@@ -1,0 +1,56 @@
+# Master branch consolidation audit
+
+Audit date: 2026-11-28  
+Authoritative target: `master`  
+Audited master HEAD: `98883d27a36962df705d58395282a490202217f0`
+
+## Result
+
+The historical branch inventory was compared against the current `master` tree. The feature families below are already represented on `master`; their historical branches must not be merged wholesale because they diverged from older snapshots and would overwrite or regress newer implementations.
+
+Verified on `master`:
+
+- V1 vector engine and multi-horizon research.
+- V2 set-theoretic attention, market-space attribution, and relationship ledger.
+- Domain-neutral core, portfolio research, algorithm runtime, derivatives, and insurance crates.
+- Firebase identity verification, server-side broker environment configuration, broker contracts/catalogue, paper sessions, operating cycles, and backtesting.
+- Web, React Native, and desktop application structure; Archive/Explore, mechanics, and Funspot-parity styling.
+- Axum route/model/handler organization and Drogon gateway separation.
+- MongoDB persistence, Docker Compose configuration, and CI workflow definitions.
+
+## Historical branch families reviewed
+
+The repository's listed historical refs were compared with `master`, including:
+
+- Repository/layout and frontend/backend branches: `backend`, `frontend`, `organized-monorepo`, `chore/explicit-frontend-backend-layout`.
+- JEPA retirement and old research branches: `chore/remove-jepa-from-v2`, `chore/remove-jepa-repository-wide`, `version-2-jepa-axum-integration`, `version-2-jepa-world-model`, `research-loss-optimization`.
+- Vector, market-space, and multi-market branches: `feat/mongodb-edge-strategy-map`, `feat/multi-horizon-research-engine`, `feat/shared-market-vector-space`, `feat/unified-multimarket-vector-platform`, `feature/functional-multimarket-confluence`, `feature/axon-historical-vector-snapshots`, `version-1-loss-optimization`, `version-1-vector-baseline`, `version-2-set-theoretic-attention`.
+- Backend/auth/broker/integration branches: `feat/dynamic-broker-registry`, `feat/firebase-users-env-broker-auth`, `qoin/backend-completion`, `qoin/backend-completion-auth`, `qoin/backend-completion-brokers`, `qoin/backend-completion-integrated`, `qoin/backend-vector-alignment-fix`, `qoin/full-integration-rework`, `qoin/full-integration-rework-paper`, `qoin/integration-chain`, `qoin/integration-completion`, `qoin/live-market-feeds-default-on`, `qoin-hardening`, `hardening/research-safety-gates`, `refactor/deterministic-engine-auditability`.
+- UI/product/adjacent suites: `feat/exchange-market-selection-ui`, `feat/funspot-inspired-archive-feed-portfolio-ui`, `feat/qoin-auth-engine-card-display`, `feat/qoin-funspot-blue-archive-explore`, `qoin-archive-explore-vector-ui`, `qoin-equal-broker-routing-policy`, `qoin/frontend-completion`, `qoin/funspot-exact-ui`, `qoin/derivatives-suite`, `qoin/insurance-suite`.
+- `main` was also compared; it is divergent and substantially behind the current `master` history. Do not merge it wholesale.
+
+## Spot-check evidence
+
+The following source files are byte-identical between `master` and their historical feature refs:
+
+- `backend/rust-axum/crates/qoin-insurance/src/lib.rs` from `qoin/insurance-suite`.
+- `backend/rust-axum/crates/qoin-derivatives/src/lib.rs` from `qoin/derivatives-suite`.
+- `backend/rust-axum/src/broker_env.rs` from `feat/firebase-users-env-broker-auth`.
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/lib.rs` from `version-2-set-theoretic-attention`.
+- `frontend/apps/web/src/funspot-parity.css` from `qoin/funspot-exact-ui`.
+
+Other sampled files differ because `master` contains later, larger implementations; examples include the mobile Archive/Explore screen, multi-horizon engine, confluence/features modules, and Axon historical-vector bridge. Those newer master copies are authoritative; the older branch copies are not replacements.
+
+## Deliberately not imported
+
+- JEPA branches and artifacts: JEPA is retired by repository policy.
+- Historical setup scripts that request administrator elevation: not imported without a separate security review; current cross-platform backend check scripts already exist on `master`.
+- Old monorepo/layout snapshots and divergent PR heads: not merged wholesale where the current tree already contains later implementations.
+
+## Verification boundary
+
+This audit establishes source-tree presence and selected exact-blob equivalence, not successful compilation or runtime acceptance. The combined-status endpoint exposed no status checks for the audited master HEAD at audit time. Run the current master CI matrix before describing the repository as fully verified or production-ready.
+
+## Operating rule
+
+Continue development directly on `master`. For any newly discovered branch-only change, compare its exact patch with the current master implementation, port only a demonstrably missing and compatible change, then run the narrow tests and full relevant CI. Preserve historical refs; do not force-reset or delete them as part of consolidation.
