@@ -353,8 +353,16 @@ pub fn decide(
         .map(|index| attended_before_interaction[index] * DIRECTIONAL_WEIGHTS[index])
         .collect();
     let pulse = [
-        pressure_blades.iter().map(|value| value.max(0.0)).sum::<f64>() + interaction.max(0.0),
-        pressure_blades.iter().map(|value| (-value).max(0.0)).sum::<f64>() + (-interaction).max(0.0),
+        pressure_blades
+            .iter()
+            .map(|value| value.max(0.0))
+            .sum::<f64>()
+            + interaction.max(0.0),
+        pressure_blades
+            .iter()
+            .map(|value| (-value).max(0.0))
+            .sum::<f64>()
+            + (-interaction).max(0.0),
     ];
     let directional = pressure_blades.iter().sum::<f64>() + interaction;
     let dampener = 1.0 / (1.0 + attended[2].abs() * config.volatility_dampener);
@@ -564,19 +572,27 @@ mod tests {
         assert_eq!(signal.pulse[0], signal.pulse[0].max(0.0));
         assert_eq!(signal.pulse[1], signal.pulse[1].max(0.0));
 
-        let blade_total = signal.feature_trace.iter()
+        let blade_total = signal
+            .feature_trace
+            .iter()
             .map(|trace| trace.directional_contribution)
             .sum::<f64>();
         let interaction = signal.interaction_contribution;
         let net_pressure = signal.pulse[0] - signal.pulse[1];
         assert!((net_pressure - (blade_total + interaction)).abs() < 1e-10);
 
-        let traced_interaction = signal.feature_trace.iter()
+        let traced_interaction = signal
+            .feature_trace
+            .iter()
             .map(|trace| trace.interaction_contribution)
             .sum::<f64>();
         assert!((traced_interaction - interaction).abs() < 1e-12);
-        assert!((signal.feature_trace[OFI_IDX].directional_contribution
-            - signal.feature_trace[OFI_IDX].attended_value * DIRECTIONAL_WEIGHTS[OFI_IDX]).abs() < 1e-12);
+        assert!(
+            (signal.feature_trace[OFI_IDX].directional_contribution
+                - signal.feature_trace[OFI_IDX].attended_value * DIRECTIONAL_WEIGHTS[OFI_IDX])
+                .abs()
+                < 1e-12
+        );
     }
 
     #[test]
