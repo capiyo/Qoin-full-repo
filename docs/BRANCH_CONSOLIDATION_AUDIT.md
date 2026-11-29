@@ -142,3 +142,11 @@ A patch-level review found the older V1 mathematical contract in `qoin/backend-c
 Source commits: `f78d1e48064ec7267c045ad661d2e42f114fbffa`, `30c5e8509d04ae76b924eee01b9982fe12434ee3`, `32e8695b07d8164660b27159caa38fae45b23951`, `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`, and documentation commits `af90ea11541ad6e986519d1fc7e2909f181f2b5b` plus this audit update.
 
 Exact code-head CI on `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`: Rust workspace tests passed; vector-engine quality tests passed; React Native typecheck passed. The Axum/Drogon/MongoDB integration, container build, engine-check matrix and full workspace matrix were still running at the time of this audit update. No full-matrix pass is claimed until those runs complete.
+
+
+## V2 formal ledger specification reconciliation — 2026-11-29
+
+The branch-only `docs/versions/VERSION_2_SET_LEDGER.md` from `chore/remove-jepa-repository-wide` contained formal definitions for the causal evidence universe, condition sets, typed binary/higher-order relations, attention eligibility and append-only provenance. Its concepts were compatible with the current V2 implementation, but the document duplicated the existing implementation-specific `VERSION_2_SET_THEORETIC_ATTENTION.md`. The formal model, evidence provenance fields, evaluation constraints and ordinary-user ledger presentation have therefore been merged into that existing V2 specification instead of creating a second competing version document.
+
+- Commit: `e3ab5587467e1789cee9338825969d2ba2da4056`.
+- V1 remains the comparison baseline; V2 remains research-only and cannot submit orders or alter V1 decisions.
