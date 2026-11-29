@@ -94,8 +94,8 @@ pub enum ExecutionPlan {
         account_id: String,
         allocation: EqualAllocation,
         cost: BrokerCost,
-        /// All selected accounts not used by this consolidated plan, with a
-        /// machine-readable reason. Empty only when a single account was selected.
+        /// Must be empty. Consolidation is only valid when exactly one account
+        /// was selected; multi-account consolidation is rejected by the fan-out boundary.
         #[serde(default)]
         unrouted_accounts: Vec<UnroutedAccount>,
         reason: String,
