@@ -4,6 +4,8 @@
 
 `master` is the sole authoritative development, integration, verification, and release branch for Qoin.
 
+Repository setting note: the GitHub repository metadata still reports `main` as its default branch. All checked-in CI workflows now target `master`, but the default-branch setting itself must be changed to `master` in GitHub repository Settings before GitHub will default new PRs and branch-based browsing to `master`.
+
 ## Required workflow
 
 - Make all new changes directly on `master`.
