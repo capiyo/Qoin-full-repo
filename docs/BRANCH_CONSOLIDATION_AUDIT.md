@@ -2,7 +2,7 @@
 
 Audit date: 2026-11-28  
 Authoritative target: `master`  
-Audited master HEAD: `60d8a2e287cff84188a942d77cbd7f391196b815`
+Audited master HEAD: `eec10e4376fb4cac4535198eadc9ca827096fdd0`
 
 ## Result
 
@@ -86,3 +86,6 @@ Exact-head CI on code commit `122666a781942cfce79db18bcb76f49a3be0d4de` complete
 - Qoin research PDF render-and-commit workflow passed.
 
 These results verify the checked paths above on that code commit. They do not claim that the separate container-image build, desktop packaging matrix, or a production deployment was run by this pass. The PDF and backlog commits after the tested code commit changed generated/documentation content only.
+
+
+Repository setting boundary: checked-in workflows and repository policy now point to `master`, but GitHub repository metadata still identifies `main` as the default branch. The available GitHub actions in this session do not expose the repository-settings mutation needed to change that default. Until an administrator changes Settings → General → Default branch to `master`, GitHub may still propose `main` as the default PR base even though `master` is the only authoritative code branch.
