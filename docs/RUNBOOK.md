@@ -10,7 +10,7 @@ Authoritative branch: `master`
 - V1 vector decisions are research signals. V2 set/relationship ledgers are evidence and attribution tools; they are not order authority.
 - The broker registry starts empty. Provider catalogue entries and environment credentials do not constitute a connected or executable adapter.
 - The private Axum order routes are fail-closed. The persisted operator kill switch always initializes disabled. No real-money order dispatch is authorized.
-- Paper-session and operating-cycle Rust modules exist, but the authenticated APIs, per-user durable lifecycle, replay-safe recovery, and client controls are not integrated on `master` yet.
+- Authenticated per-user operating-cycle and paper-session APIs are integrated in Axum, with owner-scoped MongoDB snapshots, paper-session history/run endpoints, Drogon gateway proxies, and a web control/diagnostics panel. The remaining gaps are mobile-specific cycle controls, fully crash-safe idempotent event replay across partial multi-collection writes, and production recovery drills; do not describe the paper simulator as broker execution.
 
 ## Local configuration
 
