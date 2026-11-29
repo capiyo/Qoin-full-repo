@@ -24,10 +24,12 @@ they must never call Axum's internal routes directly.
    - `QOIN_FIREBASE_PROJECT_ID`: Firebase project ID used by the clients.
    - `QOIN_EXECUTION_TOKEN` and `QOIN_LEDGER_MAINTENANCE_TOKEN` are generated
      independently by Render.
-   - Credential sealing is fail-closed until you generate a matching key pair
-     and set `QOIN_CREDENTIAL_SEAL_PUBLIC_KEY_HEX` plus
-     `QOIN_CREDENTIAL_SEAL_SECRET_KEY_HEX` in the Axum service. Keep the secret
-     key private. These are not needed to deploy research and paper trading.
+   - Optional broker credentials belong only in the Axum service's protected
+     environment as `QOIN_BROKER_<PROVIDER>_API_KEY`,
+     `QOIN_BROKER_<PROVIDER>_API_SECRET` or `API_TOKEN`, plus the provider's
+     allowlisted account IDs. The server reads these values directly; web and
+     mobile clients never collect or receive broker credentials. Credentials
+     alone do not register an adapter or enable order dispatch.
    - `VITE_QOIN_API_URL`: the public HTTPS URL of `qoin-gateway`, e.g.
      `https://qoin-gateway.onrender.com`. Use the actual hostname Render
      assigns to the service.
@@ -41,8 +43,10 @@ they must never call Axum's internal routes directly.
 - The gateway resolves Axum's private hostname and port through Render's `fromService` Blueprint reference, then proxies HTTP and WebSocket traffic over the private network. Its listener binds to Render's injected public-service port (`10000`).
 - MongoDB is external to the Blueprint so database persistence is not tied to
   an ephemeral application filesystem.
-- `QOIN_TRADING_ENABLED=false` is explicit. This deployment is research and
-  paper-trading only; market-data connectivity does not enable live orders.
+- The MongoDB-backed operator trading control initializes disabled. There
+  is no environment variable that may arm it. The broker registry also starts
+  empty, so configured credentials and market-data connectivity do not enable
+  order dispatch. This deployment remains research/paper-only.
 - Do not put broker credentials, Firebase service-account private keys, MongoDB
   passwords, or sealing secrets in Git, frontend variables, or build arguments.
 - Configure production Firebase Auth and Firestore rules independently. The
