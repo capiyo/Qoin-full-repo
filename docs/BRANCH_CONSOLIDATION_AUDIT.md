@@ -150,3 +150,41 @@ The branch-only `docs/versions/VERSION_2_SET_LEDGER.md` from `chore/remove-jepa-
 
 - Commit: `e3ab5587467e1789cee9338825969d2ba2da4056`.
 - V1 remains the comparison baseline; V2 remains research-only and cannot submit orders or alter V1 decisions.
+
+
+## Final recursive branch/tree/CI pass — 2026-11-29
+
+The latest live GitHub scan was performed against `master` HEAD `06d0b7c945a41ff04d27635873e25c499a0ab70b` (tree `dd2831d99676f40022e411f9bc03b6aa67919535`, 240 tracked files). The repository contained 45 branch refs: `master` plus 44 historical refs.
+
+### Branch ancestry verification
+
+Every one of the 44 historical refs was compared directly with the current `master` using GitHub's commit comparison. Every result reported `ahead_by = 0`; all 44 branch tips are ancestors of `master`. No historical branch has unmerged commits ahead of the authoritative branch. The old refs were preserved; no new branch was created and no historical ref was deleted.
+
+### Recursive source-tree disposition
+
+The current `master` tree was compared with each historical branch tree. The remaining branch-only paths fall into already-reviewed, deliberately excluded classes:
+
+- `backend/rust-axum/src/trading.rs`: legacy Binance USD-M-specific live-order adapter. It is not provider-neutral and bypasses the current broker-neutral risk/fan-out contract; do not restore it.
+- `backend/rust-axum/src/broker_account_store.rs` and the old `credential_vault.rs`/custom-auth paths: frontend-supplied encrypted broker credentials or legacy credential vault contracts. They conflict with Firebase identity plus server-side deployment-environment broker credentials; do not restore them.
+- JEPA sidecars, Rust modules, workflows and version documents: retired by repository policy and absent from the active master tree.
+- Old `apps/*`, `services/*`, `frontend/mobile`, `frontend/web` and `frontend/shared/core` layouts: superseded by the current workspace layout; copying them would duplicate or regress current applications.
+- Legacy phone/PIN and custom Qoin JWT authentication/notification UI: conflicts with the adopted Firebase identity and shared-core contract.
+- Old `integrate-prs.yml` and CI workflows: targeted obsolete integration branches, `main`, or outdated package scripts; current master workflows are authoritative.
+- Administrator-elevating development-tool installers: intentionally not imported without a separate security review. Existing master scripts cover the active workspace checks.
+- Branch-only readiness/decision/integration notes: describe old candidate branches, incomplete PR work and old verification states; their still-relevant constraints are represented in this audit and current architecture docs. Copying them verbatim would reintroduce stale branch and completion claims.
+
+The V1 reference research files, multi-horizon engine, V2 set-theoretic ledger, multi-market/confluence, portfolio research, derivatives, insurance, Firebase identity, server-side broker environment, paper-session and Archive/Explore implementations are represented in the current master layout. The branch-only paths above were not silently omitted: each was inspected or classified against the current architecture. No compatible branch-only executable implementation was identified that should be added without either duplicating a newer master implementation or violating an explicit architecture/security constraint.
+
+### Exact-current-HEAD CI
+
+All latest workflow runs below were attached to the exact `master` HEAD `06d0b7c945a41ff04d27635873e25c499a0ab70b` and completed successfully:
+
+- `Qoin React Native` — run `46226247004`: `mobile-typecheck` passed.
+- `Qoin engine checks` — run `46226246971`: Python reference tests, Rust engine tests and Firebase rules tests passed.
+- `Qoin live workspace checks` — run `46226246984`: Drogon gateway, React web build, Rust engine and React Native checks passed.
+
+The latest exact-head run list did not include the container-image, Tauri desktop packaging or a production deployment. Those are not claimed as verified by this pass. No live broker execution was performed; provider adapters remain fail-closed until individually implemented and conformance-tested.
+
+### Result
+
+The historical-branch port/consolidation pass is complete at the Git-history level and the source-tree audit found no remaining compatible branch-only implementation to transplant. `master` is the sole authoritative development target. This result does not mean that every obsolete historical file blob was copied: incompatible, retired and superseded implementations were deliberately excluded. Continue future implementation directly on `master` and rerun the relevant exact-head CI after any code change.
