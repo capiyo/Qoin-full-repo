@@ -1512,6 +1512,33 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_new_and_restore_reject_multi_account_consolidation_bypass() {
+        let (mut parent, mut children) =
+            build_fanout_intents(request(), &selected(), &split_plan(), risk()).unwrap();
+        children.truncate(1);
+        children[0].target_notional_portfolio = d("50");
+        children[0].allocated_notional_portfolio = d("50");
+        parent.route_mode = FanoutRouteMode::Consolidated;
+        parent.routed_accounts = vec![selected()[0].clone()];
+        parent.not_routed_accounts = vec![NotRoutedAccount {
+            account: selected()[1].clone(),
+            reason: "attempted_consolidation".into(),
+        }];
+        parent.allocated_notional_portfolio = d("50");
+        parent.unallocated_remainder_portfolio = d("50");
+        parent.aggregate_risk_approval.additional_open_positions = 1;
+
+        assert!(matches!(
+            FanoutLifecycle::new(parent.clone(), children.clone()),
+            Err(FanoutError::InvalidPlan(_))
+        ));
+        assert!(matches!(
+            FanoutLifecycle::restore(parent, children),
+            Err(FanoutError::InvalidPlan(_))
+        ));
+    }
+
+    #[test]
     fn restored_lifecycle_preserves_dispatch_guard_and_unknown_child_state() {
         let mut fanout = build(&split_plan());
         confirm_persisted(&mut fanout);
