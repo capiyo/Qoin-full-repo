@@ -95,4 +95,34 @@ Repository setting boundary: checked-in workflows and repository policy now poin
 
 - PRs #29, #28 and #32 were recognized by GitHub as merged when their branch tips became parents of the master history-closure commit. Their current master tree remains authoritative; this was not a verbatim file-tree import.
 - Historical PRs #25, #27, #18, #17, #16, #12, #13 and #2 were closed as superseded, with a disposition recorded in each PR body. Their heads are ancestors of `master`; their older snapshots were not allowed to replace newer master implementations.
-- PR #26 remains open as the sole unresolved policy item. Its V2 cross-symbol relation guard is already present on `master`, but its equal-share UI copy conflicts with the current capital-aware backend planner, which may explicitly consolidate and records unrouted accounts. The backend, API, and web/mobile contract must be changed together before accepting equal-share-only routing; copying its UI text alone would be misleading.
+- PR #26 was later reconciled through direct master changes to the equal-share backend, fan-out lifecycle, tests, and web/mobile copy; the latest open-PR scan returned no open pull requests.
+
+
+## Reconciliation pass — 2026-11-29 (patch-level disposition)
+
+The 44 historical branch tips remain preserved as ancestors of `master`; the current repository scan found no open pull requests. The source-tree comparison was extended beyond commit ancestry. A path missing from the current tree is not automatically a missing feature: many historical branches use superseded repository layouts, and several branch-only files encode incompatible or unsafe architecture.
+
+### Branch-only artifacts reviewed and deliberately not copied
+
+- `backend/rust-axum/src/trading.rs` appears on several old branches, including broker-routing, market-selection, vector, and cleanup branches. It is a Binance USD-M-specific live-order adapter, not a broker-neutral adapter. It reads Binance secrets directly, has a live execution mode, and bypasses the current Axum risk-approved broker fan-out contract. It is intentionally not restored. The current multi-broker registry, adapter contract, paper execution, risk approval and fan-out modules remain authoritative.
+- The older `backend/rust-axum-api/src/auth.rs` Firebase verifier is superseded by `backend/rust-axum/src/firebase_identity.rs`, which validates Firebase ID-token signature/issuer/audience, bounds token size, handles key rotation with a refresh lock, and checks subject/user identity and timestamps.
+- The older `frontend/apps/web/src/firebaseAuth.ts` and `frontend/apps/mobile/src/firebaseAuth.ts` are superseded by the shared `frontend/packages/core/src/firebaseAuth.ts` implementation. The current web and mobile apps use the shared Firebase account/profile/API-token contract rather than separate app-specific auth modules.
+- The old `feat/unified-multimarket-vector-platform` authentication and notification files implement a second phone/PIN plus custom Qoin JWT session model. That conflicts with the adopted Firebase identity boundary and is not copied. Its older notifications UI/API contract is likewise not copied over the current shared-core notification APIs and current backend notification module.
+- Historical `react-native-mobile.yml` and `web-build.yml` workflows target `main` and old package scripts. The current master workflows and workspace scripts are authoritative; obsolete workflow files are not imported.
+- Legacy `apps/*`, `services/*`, `frontend/mobile`, `frontend/shared/core`, and monolithic backend snapshots are older repository layouts. Their functionality is represented by the current `frontend/apps/*`, `frontend/packages/core`, and factorized `backend/rust-axum/*` structure; copying them would duplicate or regress the active workspace.
+- JEPA implementation files and workflows remain retired. JEPA cleanup branches are treated as evidence for removal policy, not as a source of implementation to restore.
+
+### Equal-share broker-routing reconciliation
+
+The equal-share routing policy has been reconciled directly on `master` rather than importing the old Binance-only adapter:
+
+- Multi-account allocation assigns an equal target notional to every selected account and fails closed if any selected account is ineligible.
+- Consolidated routing is allowed only for a single selected account. Multi-account consolidation and any plan that leaves selected accounts unrouted are rejected at fan-out construction and lifecycle restore/validation boundaries.
+- Focused tests cover equal target allocation, single-account full-notional allocation, rejection of multi-account consolidation, and lifecycle restore bypass attempts.
+- Web and mobile copy now describes the same all-selected-accounts eligibility contract; it no longer implies that a multi-account plan may silently consolidate or skip accounts.
+
+### Current reconciliation boundary
+
+History closure is complete for the 44 historical refs. The branch-only source review found no additional compatible implementation to copy from the sampled legacy paths above. This is not a claim that every historical file blob is present in the current tree: the current tree intentionally retains the newer architecture and excludes incompatible snapshots. Exact-head CI must be checked against the latest code commit after these changes; this audit does not independently certify a new full CI run or production readiness.
+
+The most recent repository scan returned no open pull requests. Continue making changes directly on `master`; preserve historical branch refs and do not reintroduce the retired Binance-specific live adapter, custom PIN/JWT auth stack, obsolete layouts, or JEPA.
