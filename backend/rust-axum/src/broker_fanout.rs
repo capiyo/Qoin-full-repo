@@ -361,9 +361,9 @@ fn validate_cost_for_child(cost: &BrokerCost, child: &crate::broker_allocation::
     Ok(())
 }
 
-/// Build parent and child records from a risk-approved route. A consolidated
-/// plan records every selected account not used by the single chosen route;
-/// an equal split must cover the complete selected account set exactly once.
+/// Build parent and child records from a risk-approved route. Multi-account
+/// selections must use an equal split covering the complete selected set exactly
+/// once. Consolidated plans are accepted only when exactly one account was selected.
 pub fn build_fanout_intents(
     request: ParentOrderRequest,
     selected_accounts: &[BrokerAccountKey],
@@ -406,11 +406,16 @@ pub fn build_fanout_intents(
         ExecutionPlan::Consolidated {
             broker_id, account_id, allocation, cost, unrouted_accounts, ..
         } => {
+            if selected.len() != 1 || !unrouted_accounts.is_empty() {
+                return Err(FanoutError::InvalidPlan(
+                    "multi-account selections require an equal split across every selected account; consolidation is prohibited".into()
+                ));
+            }
             if allocation.children.len() != 1
                 || allocation.children[0].broker_id.trim().to_ascii_lowercase() != broker_id.trim().to_ascii_lowercase()
                 || allocation.children[0].account_id.trim() != account_id.trim()
             {
-                return Err(FanoutError::InvalidPlan("consolidated plan must contain exactly its selected account".into()));
+                return Err(FanoutError::InvalidPlan("single-account plan must contain exactly the selected account".into()));
             }
             validate_cost_for_child(cost, &allocation.children[0])?;
             (FanoutRouteMode::Consolidated, allocation, unrouted_accounts.clone())
@@ -1364,11 +1369,7 @@ mod tests {
                 unallocated_remainder_portfolio: d("1"),
             },
             cost: BrokerCost { broker_id:"broker-a".into(), account_id:"account-a".into(), allocated_notional_portfolio:d("99"), estimated_fee_portfolio:Decimal::ZERO, estimated_slippage_portfolio:Decimal::ZERO, estimated_conversion_cost_portfolio:Decimal::ZERO, estimated_margin_required_portfolio:Decimal::ZERO, total_estimated_execution_cost_portfolio:Decimal::ZERO },
-            unrouted_accounts: vec![crate::broker_allocation_policy::UnroutedAccount {
-                broker_id: "broker-b".into(),
-                account_id: "account-b".into(),
-                reason: "consolidated_to_lower_cost_single_account".into(),
-            }],
+            unrouted_accounts: Vec::new(),
             reason: "consolidate".into(),
         }
     }
@@ -1443,11 +1444,8 @@ mod tests {
     }
 
     #[test]
-    fn consolidated_route_rejects_missing_non_routed_dispositions() {
-        let mut plan = consolidated_plan();
-        if let ExecutionPlan::Consolidated { unrouted_accounts, .. } = &mut plan {
-            unrouted_accounts.clear();
-        }
+    fn consolidated_route_is_rejected_for_multi_account_selection() {
+        let plan = consolidated_plan();
         let mut approval = risk();
         approval.additional_open_positions = 1;
         approval.projected_open_positions = 3;
@@ -1458,14 +1456,18 @@ mod tests {
     }
 
     #[test]
-    fn consolidated_route_records_selected_accounts_that_receive_no_child() {
+    fn one_selected_account_may_receive_the_full_parent_notional() {
+        let plan = consolidated_plan();
+        let selected = vec![BrokerAccountKey {
+            broker_id: "broker-a".into(),
+            account_id: "account-a".into(),
+        }];
         let mut approval = risk();
         approval.additional_open_positions = 1;
         approval.projected_open_positions = 3;
-        let (parent, children) = build_fanout_intents(request(), &selected(), &consolidated_plan(), approval).unwrap();
+        let (parent, children) = build_fanout_intents(request(), &selected, &plan, approval).unwrap();
         assert_eq!(children.len(), 1);
-        assert_eq!(parent.not_routed_accounts.len(), 1);
-        assert_eq!(parent.not_routed_accounts[0].reason, "consolidated_to_lower_cost_single_account");
+        assert!(parent.not_routed_accounts.is_empty());
     }
 
     #[test]
