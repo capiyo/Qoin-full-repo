@@ -126,3 +126,19 @@ The equal-share routing policy has been reconciled directly on `master` rather t
 History closure is complete for the 44 historical refs. The branch-only source review found no additional compatible implementation to copy from the sampled legacy paths above. This is not a claim that every historical file blob is present in the current tree: the current tree intentionally retains the newer architecture and excludes incompatible snapshots. Exact-head CI must be checked against the latest code commit after these changes; this audit does not independently certify a new full CI run or production readiness.
 
 The most recent repository scan returned no open pull requests. Continue making changes directly on `master`; preserve historical branch refs and do not reintroduce the retired Binance-specific live adapter, custom PIN/JWT auth stack, obsolete layouts, or JEPA.
+
+
+## V1 Attend/Pulse source reconciliation — 2026-11-29
+
+A patch-level review found the older V1 mathematical contract in `qoin/backend-completion-auth` described Attend, pressure blades and Pulse, but its serialized field claims did not match the current `qoin-vector-engine` output. Rather than copy the stale document verbatim, the current master implementation was extended additively:
+
+- `Signal.attend` now explicitly aliases the existing row-normalized `attention` matrix.
+- `Signal.pulse` exposes positive/negative pressure totals before volatility damping and score clipping.
+- Feature trace pressure blades are computed from the pre-interaction attended coordinates. The OFI/open-interest interaction remains a separate contribution and is counted exactly once; the previous trace mixed the interaction into the OFI blade and also reported it separately.
+- Shared API types and the React Native signal view expose the new diagnostics.
+- `docs/VECTOR_ENGINE_MATHEMATICS.md` documents the formulas and distinguishes Pulse from the dampened/clipped decision vector.
+- A regression test asserts Attend parity, non-negative Pulse components, Pulse net-pressure conservation and non-duplicated interaction attribution.
+
+Source commits: `f78d1e48064ec7267c045ad661d2e42f114fbffa`, `30c5e8509d04ae76b924eee01b9982fe12434ee3`, `32e8695b07d8164660b27159caa38fae45b23951`, `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`, and documentation commits `af90ea11541ad6e986519d1fc7e2909f181f2b5b` plus this audit update.
+
+Exact code-head CI on `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`: Rust workspace tests passed; vector-engine quality tests passed; React Native typecheck passed. The Axum/Drogon/MongoDB integration, container build, engine-check matrix and full workspace matrix were still running at the time of this audit update. No full-matrix pass is claimed until those runs complete.
