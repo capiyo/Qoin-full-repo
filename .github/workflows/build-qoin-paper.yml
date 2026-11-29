@@ -45,5 +45,5 @@ jobs:
             echo "PDF is already current"
           else
             git commit -m "Add generated Qoin algorithm research PDF"
-            git push origin HEAD:main
+            git push origin HEAD:master
           fi
