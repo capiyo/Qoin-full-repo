@@ -72,3 +72,50 @@ Example discovery payload:
 - The ledger records evidence and subsequent outcomes; it does not automatically train or promote a model.
 - No independent V2 predictive performance has yet been established.
 - The existing Firebase account/profile/Archive implementation is inherited unchanged; V2 does not use Funspot backend/auth.
+
+
+## Formal causal universe, relation semantics and ledger provenance
+
+For instrument (s) at decision cutoff (t), the eligible evidence universe is:
+
+\[
+U_{s,t}=\{x_i\mid \operatorname{availableAt}(x_i)\leq t\}.
+\]
+
+Each element retains a stable identity, source, event timestamp, instrument, timeframe, schema version and quality state. Missing, stale, duplicated or invalid observations remain explicitly unavailable; they are not silently replaced with zero.
+
+A condition set is a versioned subset of that universe:
+
+\[
+C_k(t)\subseteq U_{s,t}.
+\]
+
+Membership is produced by a versioned predicate with recorded parameters. Examples include trend, volatility, liquidity, order-flow, funding/carry, price-level and event conditions.
+
+Relations connect evidence items or condition sets:
+
+\[
+R_j(t)\subseteq C_a(t)\times C_b(t).
+\]
+
+Higher-order relations may be represented as hyperedges when a confluence requires three or more conditions. Relation types must have explicit semantics, such as supports, contradicts, precedes, overlaps, confirms, invalidates or depends-on. A relation is recorded evidence of a defined relationship, not proof of causation.
+
+The attention stage ranks eligible relations under versioned constraints:
+
+\[
+a_r(t)=\operatorname{Attention}_{v}(r,U_{s,t},\mathcal{R}_{s,t}).
+\]
+
+Its score components, thresholds, tie-breaking and selected relation set are reproducible for a fixed snapshot and version. Attention cannot manufacture missing evidence or bypass risk controls. The resulting research structure is:
+
+\[
+\mathcal{G}_{s,t}=(U_{s,t},\mathcal{C}_{s,t},\mathcal{R}_{s,t},A_{s,t}),
+\]
+
+where (A_{s,t}) is the selected/weighted relation set.
+
+Each append-only ledger evaluation should preserve: source event IDs and the causal cutoff; provider/schema versions and quality flags; set IDs, predicate IDs/versions, members and exclusions; relation IDs/types and supporting or contradictory evidence; candidate and selected attention scores, thresholds and tie-break outcomes; V1 comparison reference; algorithm/config/schema hashes and source commit; and later outcome observations with fees, spread, slippage and funding assumptions. Outcome and correction records reference the original decision rather than mutating it. A hash chain can improve tamper evidence but does not prove the source data was true.
+
+For V1/V2 comparisons, use identical instrument/timeframe definitions, event availability, chronological windows and risk budgets. Enforce point-in-time membership, test sparse and contradictory evidence, and report coverage and abstention alongside cost-adjusted outcomes, drawdown, turnover, regime stability and uncertainty. No V2 promotion or live execution follows automatically from a ledger score.
+
+The ordinary-user explanation surface is the chronological ledger: what conditions were present, which relations supported or contradicted the setup, what attention selected or excluded and why, the V1 comparison, the research state and the later outcome. Raw set notation and graph exploration remain optional analyst tools.
