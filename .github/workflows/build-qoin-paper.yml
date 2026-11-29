@@ -1,13 +1,13 @@
 name: Build Qoin research PDF
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - 'docs/QOIN_ALGORITHM_OBSERVATIONS_MATH_PHILOSOPHY.md'
       - 'scripts/build_qoin_paper.py'
       - '.github/workflows/build-qoin-paper.yml'
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - 'docs/QOIN_ALGORITHM_OBSERVATIONS_MATH_PHILOSOPHY.md'
       - 'scripts/build_qoin_paper.py'
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: master
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v5
         with:
