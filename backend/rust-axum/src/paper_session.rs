@@ -388,6 +388,8 @@ mod tests {
             raw_inputs: BTreeMap::new(),
             features: BTreeMap::new(),
             attention: vec![],
+            attend: vec![],
+            pulse: [0.0, 0.0],
             attended_features: vec![],
             feature_trace: vec![],
             decision_vector: [0.8, 0.1],
