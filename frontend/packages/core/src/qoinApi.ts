@@ -29,6 +29,16 @@ export type QoinSignal = {
   config_fingerprint: string;
   reject_reason: QoinRejectReason | null;
   rationale: string;
+  /** Row-normalized Attend matrix; "attention" remains the compatibility field. */
+  attend?: number[][];
+  attention?: number[][];
+  attended_features?: number[];
+  /** [positive pressure, negative pressure], before volatility damping. */
+  pulse?: [number, number];
+  decision_vector?: [number, number];
+  magnitude?: number;
+  interaction_contribution?: number;
+  feature_trace?: QoinFeatureTrace[];
 };
 
 
