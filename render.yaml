@@ -22,16 +22,10 @@ services:
         value: qoin
       - key: QOIN_FIREBASE_PROJECT_ID
         sync: false
-      - key: QOIN_CREDENTIAL_SEAL_PUBLIC_KEY_HEX
-        value: ""
-      - key: QOIN_CREDENTIAL_SEAL_SECRET_KEY_HEX
-        value: ""
       - key: QOIN_EXECUTION_TOKEN
         generateValue: true
       - key: QOIN_LEDGER_MAINTENANCE_TOKEN
         generateValue: true
-      - key: QOIN_TRADING_ENABLED
-        value: "false"
       - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
       - key: QOIN_COINBASE_STREAM_ENABLED
