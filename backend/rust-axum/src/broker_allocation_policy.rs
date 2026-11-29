@@ -48,8 +48,8 @@ pub struct BrokerExecutionQuote {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct AllocationPolicy {
-    /// Extra hurdle for multi-broker execution (operational and reconciliation
-    /// cost expressed in portfolio currency), supplied by deployment policy.
+    /// Operational/reconciliation overhead included in the reported multi-account
+    /// estimated cost. It never changes the selected equal-share recipients.
     pub multi_broker_overhead_portfolio: Decimal,
     /// All inputs to every selected account quote must be this fresh or fresher.
     pub max_quote_age_ms: i64,
@@ -76,9 +76,9 @@ pub struct BrokerCost {
     pub total_estimated_execution_cost_portfolio: Decimal,
 }
 
-/// Explicitly records every selected account that was not routed when the
-/// planner consolidates to one account. This prevents a successful plan from
-/// silently dropping an unavailable, undersized or more expensive selection.
+/// Explicitly records non-routed selections for legacy/explicit consolidated
+/// plan records. The current equal-share planner never emits a multi-account
+/// consolidated plan; every selected account must pass or the whole plan fails.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UnroutedAccount {
     pub broker_id: String,
