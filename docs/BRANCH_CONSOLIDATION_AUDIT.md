@@ -2,7 +2,7 @@
 
 Audit date: 2026-11-28  
 Authoritative target: `master`  
-Audited master HEAD: `98883d27a36962df705d58395282a490202217f0`
+Audited master HEAD: `2d9735392168733453b02dbddcbe61c4d1839d91`
 
 ## Result
 
@@ -54,3 +54,19 @@ This audit establishes source-tree presence and selected exact-blob equivalence,
 ## Operating rule
 
 Continue development directly on `master`. For any newly discovered branch-only change, compare its exact patch with the current master implementation, port only a demonstrably missing and compatible change, then run the narrow tests and full relevant CI. Preserve historical refs; do not force-reset or delete them as part of consolidation.
+
+
+## Reconciliation pass — 2026-11-29
+
+A history-closure commit was created on `master`:
+
+- Commit: `2d9735392168733453b02dbddcbe61c4d1839d91`
+- First parent: previous `master` HEAD `33ac824df08f8f840d34088f401bcc2c6ac285fb`
+- Tree: unchanged from the previous `master` tree (`93185ad1ad58c24527e9fd2937b13ea285a719f3`)
+- Additional parents: all 44 historical branch tips, including `main`, both JEPA implementation branches, and the retired layout snapshots.
+
+The repository had 45 branch refs at this scan: `master` plus 44 historical refs. The earlier count of 43 referred to branches with divergence; one additional historical ref was already behind. All 44 historical tips are now ancestors of `master`. A fresh comparison of every historical branch against `master` returned `ahead_by = 0` for all 44 branches.
+
+This is **history consolidation**, not a claim that every historical file version was copied into the current tree. The master tree was deliberately preserved to avoid regressing the newer factorized Axum routes/handlers, current React application, broker environment-auth boundary, and paper-only execution safeguards. Branch-only legacy credential-vault/sealed-box code, alternate PIN/JWT auth, old monolithic trading modules, obsolete frontend layouts, and JEPA implementation artifacts were not reintroduced. The V2 cross-symbol relation guard and the major research, portfolio, derivatives, insurance, Firebase, and Archive/Explore feature families are already represented in the current tree.
+
+The source-tree review is still a reconciliation audit, not a passing build/test matrix. Exact-head CI and runtime checks remain required before claiming release verification.
