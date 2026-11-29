@@ -2,7 +2,7 @@
 
 Audit date: 2026-11-28  
 Authoritative target: `master`  
-Audited master HEAD: `2d9735392168733453b02dbddcbe61c4d1839d91`
+Audited master HEAD: `60d8a2e287cff84188a942d77cbd7f391196b815`
 
 ## Result
 
@@ -70,3 +70,19 @@ The repository had 45 branch refs at this scan: `master` plus 44 historical refs
 This is **history consolidation**, not a claim that every historical file version was copied into the current tree. The master tree was deliberately preserved to avoid regressing the newer factorized Axum routes/handlers, current React application, broker environment-auth boundary, and paper-only execution safeguards. Branch-only legacy credential-vault/sealed-box code, alternate PIN/JWT auth, old monolithic trading modules, obsolete frontend layouts, and JEPA implementation artifacts were not reintroduced. The V2 cross-symbol relation guard and the major research, portfolio, derivatives, insurance, Firebase, and Archive/Explore feature families are already represented in the current tree.
 
 The source-tree review is still a reconciliation audit, not a passing build/test matrix. Exact-head CI and runtime checks remain required before claiming release verification.
+
+
+## Verification update — 2026-11-29
+
+Current master HEAD before this audit update: `60d8a2e287cff84188a942d77cbd7f391196b815`.
+
+The master-only workflow audit found a legacy paper-PDF workflow still listening to `main` and explicitly pushing generated output to `main`. It was corrected in two commits (`df1c69f08542ed3365bf81c2fb43b686e9470cec`, `122666a781942cfce79db18bcb76f49a3be0d4de`) to use `master` for push/PR filters, checkout, and generated-PDF push. The workflow then generated and committed the PDF successfully (`98ea484476ef474ad7b163e08b1da1819ed822ff)). The backlog's remaining `main` merge wording was changed to `master` in `60d8a2e287cff84188a942d77cbd7f391196b815`.
+
+Exact-head CI on code commit `122666a781942cfce79db18bcb76f49a3be0d4de` completed successfully:
+
+- Qoin live workspace: Rust workspace tests, React web build, React Native typecheck, and Drogon gateway build all passed.
+- Qoin engine checks: Rust engine tests, Firebase Firestore rules tests, Python reference tests, and event-schema JSON validation all passed.
+- Qoin React Native typecheck passed.
+- Qoin research PDF render-and-commit workflow passed.
+
+These results verify the checked paths above on that code commit. They do not claim that the separate container-image build, desktop packaging matrix, or a production deployment was run by this pass. The PDF and backlog commits after the tested code commit changed generated/documentation content only.
