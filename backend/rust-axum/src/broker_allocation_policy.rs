@@ -1,11 +1,10 @@
-//! Capital-aware broker routing policy.
+//! Equal-share broker routing policy.
 //!
-//! The policy compares a feasible single-account order with an equal split
-//! across every selected account. It only selects multi-account execution when
-//! every child passes adapter, account, margin, instrument-minimum and sizing
-//! checks AND its estimated all-in cost is lower by the configured hurdle.
-//! Cost inputs must come from fresh broker/market snapshots; this module does
-//! not fetch prices, estimate fills, or submit orders.
+//! Every selected account receives exactly 1/N of the parent portfolio notional.
+//! A multi-account plan is rejected unless every selected account passes adapter,
+//! account, margin, instrument-minimum, sizing and quote-freshness checks. Quantity
+//! rounding residuals remain unallocated; no account is skipped, consolidated into,
+//! or given another account's share. This module only plans; it never submits orders.
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -52,9 +51,6 @@ pub struct AllocationPolicy {
     /// Extra hurdle for multi-broker execution (operational and reconciliation
     /// cost expressed in portfolio currency), supplied by deployment policy.
     pub multi_broker_overhead_portfolio: Decimal,
-    /// Require this additional estimated saving after overhead. Zero means
-    /// any strictly positive saving is enough.
-    pub minimum_saving_portfolio: Decimal,
     /// All inputs to every selected account quote must be this fresh or fresher.
     pub max_quote_age_ms: i64,
 }
@@ -63,7 +59,6 @@ impl Default for AllocationPolicy {
     fn default() -> Self {
         Self {
             multi_broker_overhead_portfolio: Decimal::ZERO,
-            minimum_saving_portfolio: Decimal::ZERO,
             max_quote_age_ms: 5_000,
         }
     }
@@ -373,69 +368,12 @@ fn cost_for(
     })
 }
 
-fn comparable_cost_for_parent(
-    actual_cost: Decimal,
-    executed_notional: Decimal,
-    parent_notional: Decimal,
-) -> Result<Decimal, RoutingError> {
-    if executed_notional <= Decimal::ZERO {
-        return Err(RoutingError::Arithmetic("cannot normalize cost for zero executed notional".into()));
-    }
-    actual_cost.checked_div(executed_notional)
-        .and_then(|rate| rate.checked_mul(parent_notional))
-        .ok_or_else(|| RoutingError::Arithmetic("comparable execution cost overflow".into()))
-}
-
-fn unrouted_accounts_for_consolidation(
-    selected: &[BrokerExecutionQuote],
-    chosen_broker_id: &str,
-    chosen_account_id: &str,
-    parent_notional_portfolio: Decimal,
-) -> Vec<UnroutedAccount> {
-    selected.iter().filter_map(|quote| {
-        if quote.target.broker_id.eq_ignore_ascii_case(chosen_broker_id)
-            && quote.target.account_id == chosen_account_id
-        {
-            return None;
-        }
-
-        let reason = if !quote.adapter_ready {
-            "execution_adapter_not_ready"
-        } else if !quote.account_healthy {
-            "account_unhealthy"
-        } else {
-            match allocate_equal_notional(
-                parent_notional_portfolio,
-                std::slice::from_ref(&quote.target),
-            ) {
-                Err(AllocationError::BelowMinimum(_)) => "full_order_below_account_minimum",
-                Err(_) => "full_order_sizing_unavailable",
-                Ok(allocation) => match cost_for(
-                    quote,
-                    allocation.allocated_notional_portfolio,
-                    false,
-                ) {
-                    Err(RoutingError::NoFeasibleAccount) => "insufficient_margin_for_full_order",
-                    Err(_) => "single_account_cost_unavailable",
-                    Ok(_) => "consolidated_to_lower_cost_single_account",
-                },
-            }
-        };
-
-        Some(UnroutedAccount {
-            broker_id: quote.target.broker_id.trim().to_ascii_lowercase(),
-            account_id: quote.target.account_id.trim().to_string(),
-            reason: reason.to_string(),
-        })
-    }).collect()
-}
-
-/// Select a single suitable account unless splitting all selected accounts
-/// produces a lower estimated all-in cost after the configured hurdle.
+/// Build a routing plan that preserves the user's selected equal-share contract.
 ///
-/// The caller must still perform a fresh, atomic preflight of every child
-/// (account, quote, capabilities, instrument, portfolio risk and margin) and
-/// persist parent + child intents before dispatch. A plan is not an order.
+/// One selected account receives the full parent notional. With multiple selected
+/// accounts, every one must be ready and able to accept its equal child; otherwise
+/// the whole plan fails closed. Cost estimates are reported for transparency but
+/// never cause silent consolidation or target omission.
 pub fn choose_execution_plan(
     parent_notional_portfolio: Decimal,
     selected: &[BrokerExecutionQuote],
@@ -444,15 +382,13 @@ pub fn choose_execution_plan(
     if parent_notional_portfolio <= Decimal::ZERO {
         return Err(RoutingError::InvalidPolicy("parent notional must be positive".into()));
     }
-    if policy.multi_broker_overhead_portfolio < Decimal::ZERO
-        || policy.minimum_saving_portfolio < Decimal::ZERO
-        || policy.max_quote_age_ms <= 0
-    {
-        return Err(RoutingError::InvalidPolicy("overhead and minimum saving must be non-negative, and quote age must be positive".into()));
+    if policy.multi_broker_overhead_portfolio < Decimal::ZERO || policy.max_quote_age_ms <= 0 {
+        return Err(RoutingError::InvalidPolicy("multi-broker overhead must be non-negative and quote age must be positive".into()));
     }
     if selected.is_empty() || selected.len() > MAX_FANOUT_ACCOUNTS {
         return Err(RoutingError::InvalidPolicy("select between 1 and 20 broker accounts".into()));
     }
+
     let mut selected_accounts = HashSet::with_capacity(selected.len());
     for quote in selected {
         let broker_id = quote.target.broker_id.trim().to_ascii_lowercase();
@@ -467,134 +403,56 @@ pub fn choose_execution_plan(
         validate_quote(quote, policy.max_quote_age_ms)?;
     }
 
-    let mut best_single: Option<(BrokerCost, EqualAllocation, Decimal)> = None;
-    for quote in selected.iter().filter(|q| q.adapter_ready && q.account_healthy) {
-        let Ok(allocation) = allocate_equal_notional(
+    if selected.len() == 1 {
+        let quote = &selected[0];
+        if !quote.adapter_ready || !quote.account_healthy {
+            return Err(RoutingError::NoFeasibleAccount);
+        }
+        let allocation = allocate_equal_notional(
             parent_notional_portfolio,
             std::slice::from_ref(&quote.target),
-        ) else { continue };
-        let actual = allocation.allocated_notional_portfolio;
-        let Ok(cost) = cost_for(quote, actual, false) else { continue };
-        let comparable = comparable_cost_for_parent(
-            cost.total_estimated_execution_cost_portfolio,
-            cost.allocated_notional_portfolio,
-            parent_notional_portfolio,
-        )?;
-        let replace = best_single.as_ref().map_or(true, |(best, _, best_comparable)| {
-            comparable < *best_comparable
-                || (comparable == *best_comparable
-                    && (&cost.broker_id, &cost.account_id) < (&best.broker_id, &best.account_id))
-        });
-        if replace {
-            best_single = Some((cost, allocation, comparable));
-        }
-    }
-    if selected.len() == 1 {
-        return match best_single {
-            Some((single_cost, single_allocation, _)) => Ok(ExecutionPlan::Consolidated {
-                broker_id: single_cost.broker_id.clone(),
-                account_id: single_cost.account_id.clone(),
-                allocation: single_allocation,
-                cost: single_cost,
-                unrouted_accounts: Vec::new(),
-                reason: "Only one selected account is available; consolidate execution".into(),
-            }),
-            None => Err(RoutingError::NoFeasibleAccount),
-        };
-    }
-
-    let all_ready = selected.iter().all(|q| q.adapter_ready && q.account_healthy);
-    let multi = if all_ready {
-        allocate_equal_notional(
-            parent_notional_portfolio,
-            &selected.iter().map(|q| q.target.clone()).collect::<Vec<_>>(),
-        ).map_err(|error: AllocationError| RoutingError::Allocation(error.to_string())).ok()
-    } else {
-        None
-    };
-
-    if let Some(allocation) = multi {
-        let mut costs = Vec::with_capacity(selected.len());
-        let mut total_cost = Decimal::ZERO;
-        let mut all_margin_feasible = true;
-        for (quote, child) in selected.iter().zip(allocation.children.iter()) {
-            match cost_for(quote, child.allocated_notional_portfolio, true) {
-                Ok(cost) => {
-                    total_cost = total_cost.checked_add(cost.total_estimated_execution_cost_portfolio)
-                        .ok_or_else(|| RoutingError::Arithmetic("aggregate execution cost overflow".into()))?;
-                    costs.push(cost);
-                }
-                Err(_) => { all_margin_feasible = false; break; }
-            }
-        }
-        if all_margin_feasible {
-            let comparable_multi_cost = comparable_cost_for_parent(
-                total_cost,
-                allocation.allocated_notional_portfolio,
-                parent_notional_portfolio,
-            )?;
-            let multi_total = comparable_multi_cost.checked_add(policy.multi_broker_overhead_portfolio)
-                .ok_or_else(|| RoutingError::Arithmetic("multi-broker overhead overflow".into()))?;
-
-            // If no single account can safely carry the parent order, a
-            // feasible all-account split is the only executable plan. Do not
-            // reject it merely because there is no single-account comparator.
-            if let Some((single_cost, single_allocation, single_comparable_cost)) = best_single.as_ref() {
-                let required = single_comparable_cost
-                    .checked_sub(policy.minimum_saving_portfolio)
-                    .ok_or_else(|| RoutingError::Arithmetic("saving hurdle overflow".into()))?;
-                if multi_total < required {
-                    return Ok(ExecutionPlan::EqualSplit {
-                        allocation,
-                        costs,
-                        estimated_total_cost_portfolio: multi_total,
-                        single_broker_comparator_cost_portfolio: Some(*single_comparable_cost),
-                        reason: "All selected accounts passed sizing and margin checks; cost is normalized to the same parent notional and beats the best single-account route after overhead and the saving hurdle".into(),
-                    });
-                }
-                let unrouted_accounts = unrouted_accounts_for_consolidation(
-                    selected,
-                    &single_cost.broker_id,
-                    &single_cost.account_id,
-                    parent_notional_portfolio,
-                );
-                return Ok(ExecutionPlan::Consolidated {
-                    broker_id: single_cost.broker_id.clone(),
-                    account_id: single_cost.account_id.clone(),
-                    allocation: single_allocation.clone(),
-                    cost: single_cost.clone(),
-                    unrouted_accounts,
-                    reason: "Consolidation is preferred: the equal split did not beat the best feasible single-account route after costs and overhead; every other selected account is listed with its non-routing reason".into(),
-                });
-            }
-
-            return Ok(ExecutionPlan::EqualSplit {
-                allocation,
-                costs,
-                estimated_total_cost_portfolio: multi_total,
-                single_broker_comparator_cost_portfolio: None,
-                reason: "No single selected account can safely carry the parent order; every selected account passed equal-child sizing and margin checks, so the feasible split is selected".into(),
-            });
-        }
-    }
-
-    if let Some((single_cost, single_allocation, _)) = best_single {
-        let unrouted_accounts = unrouted_accounts_for_consolidation(
-            selected,
-            &single_cost.broker_id,
-            &single_cost.account_id,
-            parent_notional_portfolio,
-        );
+        ).map_err(|error| RoutingError::Allocation(error.to_string()))?;
+        let cost = cost_for(quote, allocation.allocated_notional_portfolio, false)?;
         return Ok(ExecutionPlan::Consolidated {
-            broker_id: single_cost.broker_id.clone(),
-            account_id: single_cost.account_id.clone(),
-            allocation: single_allocation,
-            cost: single_cost,
-            unrouted_accounts,
-            reason: "Consolidation is preferred: multi-account sizing, readiness, margin, or estimated cost did not justify splitting; every other selected account is listed with its non-routing reason".into(),
+            broker_id: cost.broker_id.clone(),
+            account_id: cost.account_id.clone(),
+            allocation,
+            cost,
+            unrouted_accounts: Vec::new(),
+            reason: "Exactly one account was selected; it receives the full parent notional".into(),
         });
     }
-    Err(RoutingError::NoFeasibleMultiBrokerPlan)
+
+    if selected.iter().any(|quote| !quote.adapter_ready || !quote.account_healthy) {
+        return Err(RoutingError::NoFeasibleMultiBrokerPlan);
+    }
+
+    let targets = selected.iter().map(|quote| quote.target.clone()).collect::<Vec<_>>();
+    let allocation = allocate_equal_notional(parent_notional_portfolio, &targets)
+        .map_err(|error| RoutingError::Allocation(error.to_string()))?;
+
+    let mut costs = Vec::with_capacity(selected.len());
+    let mut total_cost = Decimal::ZERO;
+    for (quote, child) in selected.iter().zip(allocation.children.iter()) {
+        let cost = cost_for(quote, child.allocated_notional_portfolio, true)
+            .map_err(|error| match error {
+                RoutingError::NoFeasibleAccount => RoutingError::NoFeasibleMultiBrokerPlan,
+                other => other,
+            })?;
+        total_cost = total_cost.checked_add(cost.total_estimated_execution_cost_portfolio)
+            .ok_or_else(|| RoutingError::Arithmetic("aggregate execution cost overflow".into()))?;
+        costs.push(cost);
+    }
+    let estimated_total_cost = total_cost.checked_add(policy.multi_broker_overhead_portfolio)
+        .ok_or_else(|| RoutingError::Arithmetic("multi-broker overhead overflow".into()))?;
+
+    Ok(ExecutionPlan::EqualSplit {
+        allocation,
+        costs,
+        estimated_total_cost_portfolio: estimated_total_cost,
+        single_broker_comparator_cost_portfolio: None,
+        reason: "Every selected account passed equal-child sizing, readiness and margin checks. Each receives 1/N of the parent notional; no selected account is consolidated, skipped or given another account's share. Quantity-step residual remains unallocated".into(),
+    })
 }
 
 #[cfg(test)]
@@ -790,14 +648,13 @@ mod tests {
     }
 
     #[test]
-    fn small_capital_consolidates_when_each_equal_share_is_below_minimum() {
+    fn small_capital_fails_closed_when_an_equal_share_is_below_minimum() {
         let quotes = (0..20).map(|i| quote(i, "1", "1", true)).collect::<Vec<_>>();
-        let plan = choose_execution_plan(d("100"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { .. }));
+        assert!(matches!(choose_execution_plan(d("100"), &quotes, AllocationPolicy::default()), Err(RoutingError::Allocation(_))));
     }
 
     #[test]
-    fn multi_broker_route_requires_lower_estimated_cost() {
+    fn multi_broker_route_preserves_equal_shares_without_a_cost_comparator() {
         let mut quotes = vec![quote(0, "0", "100", true), quote(1, "0", "100", true)];
         for item in &mut quotes { item.split_slippage_bps = d("1"); }
         let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
@@ -805,63 +662,42 @@ mod tests {
     }
 
     #[test]
-    fn multi_broker_route_is_rejected_when_one_adapter_is_not_ready() {
+    fn multi_broker_route_fails_closed_when_one_adapter_is_not_ready() {
         let quotes = vec![quote(0, "10", "10", true), quote(1, "1", "1", false)];
-        let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { broker_id, .. } if broker_id == "broker-0"));
+        assert!(matches!(choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()), Err(RoutingError::NoFeasibleMultiBrokerPlan)));
     }
 
     #[test]
-    fn consolidation_explicitly_lists_every_selected_account_not_routed() {
+    fn every_selected_account_must_be_ready_for_equal_split() {
         let mut quotes = vec![
             quote(0, "1", "1", true),
             quote(1, "1", "1", false),
             quote(2, "20", "20", true),
         ];
         quotes[2].account_healthy = false;
-        let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        match plan {
-            ExecutionPlan::Consolidated { broker_id, account_id, unrouted_accounts, .. } => {
-                assert_eq!(broker_id, "broker-0");
-                assert_eq!(account_id, "account-0");
-                assert_eq!(unrouted_accounts.len(), 2);
-                assert_eq!(unrouted_accounts[0].account_id, "account-1");
-                assert_eq!(unrouted_accounts[0].reason, "execution_adapter_not_ready");
-                assert_eq!(unrouted_accounts[1].account_id, "account-2");
-                assert_eq!(unrouted_accounts[1].reason, "account_unhealthy");
-            }
-            _ => panic!("expected consolidation with explicit non-routing dispositions"),
-        }
+        assert!(matches!(choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()), Err(RoutingError::NoFeasibleMultiBrokerPlan)));
     }
 
     #[test]
-    fn consolidation_reports_selected_accounts_that_fail_full_order_margin() {
+    fn equal_split_fails_closed_when_any_selected_child_lacks_margin() {
         let mut quotes = vec![quote(0, "1", "1", true), quote(1, "1", "1", true)];
         quotes[1].available_margin_portfolio = d("1");
-        let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        match plan {
-            ExecutionPlan::Consolidated { unrouted_accounts, .. } => {
-                assert_eq!(unrouted_accounts.len(), 1);
-                assert_eq!(unrouted_accounts[0].reason, "insufficient_margin_for_full_order");
-            }
-            _ => panic!("expected a consolidated plan"),
-        }
+        assert!(matches!(choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()), Err(RoutingError::NoFeasibleMultiBrokerPlan)));
     }
 
     #[test]
-    fn operational_overhead_can_make_single_account_better() {
+    fn operational_overhead_is_reported_but_does_not_change_selected_shares() {
         let quotes = vec![quote(0, "10", "10", true), quote(1, "1", "1", true)];
-        let policy = AllocationPolicy { multi_broker_overhead_portfolio: d("3"), minimum_saving_portfolio: d("0"), max_quote_age_ms: 5_000 };
+        let policy = AllocationPolicy { multi_broker_overhead_portfolio: d("3"), max_quote_age_ms: 5_000 };
         let plan = choose_execution_plan(d("1000"), &quotes, policy).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { .. }));
+        match plan { ExecutionPlan::EqualSplit { allocation, estimated_total_cost_portfolio, .. } => { assert_eq!(allocation.children.len(), 2); assert!(estimated_total_cost_portfolio >= d("3")); }, _ => panic!("expected every selected account to retain its equal share") }
     }
 
     #[test]
-    fn margin_shortfall_disqualifies_multi_broker_plan_but_not_other_account() {
+    fn margin_shortfall_disqualifies_the_complete_multi_broker_plan() {
         let mut quotes = vec![quote(0, "10", "10", true), quote(1, "1", "1", true)];
         quotes[1].available_margin_portfolio = d("1");
-        let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { broker_id, .. } if broker_id == "broker-0"));
+        assert!(matches!(choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()), Err(RoutingError::NoFeasibleMultiBrokerPlan)));
     }
 
     #[test]
@@ -875,13 +711,13 @@ mod tests {
     }
 
     #[test]
-    fn minimum_commissions_are_counted_for_every_child_and_can_prevent_fanout() {
+    fn minimum_commissions_are_counted_without_redistributing_selected_shares() {
         let mut quotes = vec![quote(0, "0", "10", true), quote(1, "0", "10", true)];
         for item in &mut quotes { item.split_slippage_bps = d("0.1"); }
         quotes[0].minimum_fee_portfolio = d("0.10");
         quotes[1].minimum_fee_portfolio = d("5");
         let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { broker_id, .. } if broker_id == "broker-0"));
+        match plan { ExecutionPlan::EqualSplit { costs, .. } => assert_eq!(costs[1].estimated_fee_portfolio, d("5")), _ => panic!("minimum commission must not change equal-share routing") }
     }
 
     #[test]
@@ -899,13 +735,13 @@ mod tests {
     }
 
     #[test]
-    fn fanout_is_not_rewarded_for_leaving_more_capital_unallocated() {
+    fn quantity_step_residual_stays_unallocated_without_changing_equal_targets() {
         let mut quotes = vec![quote(0, "1", "0", true), quote(1, "1", "0", true)];
         for item in &mut quotes { item.target.native_unit_value_portfolio = d("100"); }
         quotes[1].target.quantity_step = d("4");
         quotes[1].target.minimum_quantity = d("4");
         let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::Consolidated { broker_id, .. } if broker_id == "broker-0"));
+        match plan { ExecutionPlan::EqualSplit { allocation, .. } => { assert_eq!(allocation.children.len(), 2); assert_eq!(allocation.children[0].target_notional_portfolio, d("500")); assert_eq!(allocation.children[1].target_notional_portfolio, d("500")); assert_eq!(allocation.unallocated_remainder_portfolio, d("100")); }, _ => panic!("expected equal shares with the rounding remainder left unallocated") }
     }
 
     #[test]
