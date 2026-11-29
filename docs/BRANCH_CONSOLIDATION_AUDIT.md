@@ -89,3 +89,10 @@ These results verify the checked paths above on that code commit. They do not cl
 
 
 Repository setting boundary: checked-in workflows and repository policy now point to `master`, but GitHub repository metadata still identifies `main` as the default branch. The available GitHub actions in this session do not expose the repository-settings mutation needed to change that default. Until an administrator changes Settings → General → Default branch to `master`, GitHub may still propose `main` as the default PR base even though `master` is the only authoritative code branch.
+
+
+## Pull-request disposition — 2026-11-29
+
+- PRs #29, #28 and #32 were recognized by GitHub as merged when their branch tips became parents of the master history-closure commit. Their current master tree remains authoritative; this was not a verbatim file-tree import.
+- Historical PRs #25, #27, #18, #17, #16, #12, #13 and #2 were closed as superseded, with a disposition recorded in each PR body. Their heads are ancestors of `master`; their older snapshots were not allowed to replace newer master implementations.
+- PR #26 remains open as the sole unresolved policy item. Its V2 cross-symbol relation guard is already present on `master`, but its equal-share UI copy conflicts with the current capital-aware backend planner, which may explicitly consolidate and records unrouted accounts. The backend, API, and web/mobile contract must be changed together before accepting equal-share-only routing; copying its UI text alone would be misleading.
