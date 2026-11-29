@@ -530,7 +530,7 @@ function MobileBrokerCollectionPanel() {
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Selected venue preferences</Text><Text style={styles.engineValue}>{selected.length}</Text></View>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Illustrative target per selected venue · {currency}</Text><Text style={styles.engineValue}>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</Text></View>
     </View>
-    <Text style={styles.coverageDisclaimer}>{selected.length?"Signed-in preferences are saved to the user profile and checked by the backend readiness API. Account linking and server-side eligibility checks remain required.":"No execution account is connected. Select a listed adapter to save a local preference."} Equal split is a target notional, not a guaranteed fill. Backend must validate minimums, margin, risk, costs and every selected account before routing.</Text>
+    <Text style={styles.coverageDisclaimer}>{selected.length?"Signed-in preferences are saved to the user profile and checked by the backend readiness API. Account linking and server-side eligibility checks remain required.":"No execution account is connected. Select a listed adapter to save a local preference."} Equal split is a target notional, not a guaranteed fill. Every selected account must pass minimum, margin, risk and readiness checks or the complete plan is blocked; no account is skipped, consolidated or given another account’s share.</Text>
   </View>;
 }
 
