@@ -232,6 +232,12 @@ pub struct Signal {
     pub raw_inputs: BTreeMap<String, f64>,
     pub features: BTreeMap<String, f64>,
     pub attention: Vec<Vec<f64>>,
+    /// Explicit Attend alias for the row-normalized feature interaction matrix.
+    #[serde(default)]
+    pub attend: Vec<Vec<f64>>,
+    /// Positive and negative pre-dampening pressure totals, including the interaction term.
+    #[serde(default)]
+    pub pulse: [f64; 2],
     pub attended_features: Vec<f64>,
     pub feature_trace: Vec<FeatureTrace>,
     /// Positive and negative directional score components, respectively.
@@ -335,14 +341,22 @@ pub fn decide(
     }
 
     let active_force_count = selected.iter().filter(|selected| **selected).count();
-    // Convert OFI × OI reinforcement into an OFI-equivalent input. The
-    // same effective vector now drives score, cosine alignment and angle gates.
+    // Keep the Attend output immutable for attribution. The OFI×OI interaction
+    // is a separate pressure term, not a second contribution hidden in the OFI blade.
+    let attended_before_interaction = attended.clone();
     let interaction = (config.interaction_coefficient * attended[OFI_IDX] * attended[OI_IDX].abs())
         .clamp(-0.25, 0.25);
+    // Convert the interaction into OFI-equivalent input so the same effective
+    // vector continues to drive score, cosine alignment and angle gates.
     attended[OFI_IDX] += interaction / DIRECTIONAL_WEIGHTS[OFI_IDX];
-    let directional = (0..FEATURE_NAMES.len())
-        .map(|index| attended[index] * DIRECTIONAL_WEIGHTS[index])
-        .sum::<f64>();
+    let pressure_blades: Vec<f64> = (0..FEATURE_NAMES.len())
+        .map(|index| attended_before_interaction[index] * DIRECTIONAL_WEIGHTS[index])
+        .collect();
+    let pulse = [
+        pressure_blades.iter().map(|value| value.max(0.0)).sum::<f64>() + interaction.max(0.0),
+        pressure_blades.iter().map(|value| (-value).max(0.0)).sum::<f64>() + (-interaction).max(0.0),
+    ];
+    let directional = pressure_blades.iter().sum::<f64>() + interaction;
     let dampener = 1.0 / (1.0 + attended[2].abs() * config.volatility_dampener);
     let score = (directional * dampener).clamp(-config.score_clip, config.score_clip);
 
@@ -471,13 +485,13 @@ pub fn decide(
                 normalized_value: raw[index],
                 clamped_value: clipped[index],
                 selected: selected[index],
-                attended_value: attended[index],
+                attended_value: attended_before_interaction[index],
                 bullish_weight: DIRECTIONAL_WEIGHTS[index],
                 bearish_weight: -DIRECTIONAL_WEIGHTS[index],
-                bullish_weighted_term: attended[index] * DIRECTIONAL_WEIGHTS[index],
-                bearish_weighted_term: attended[index] * -DIRECTIONAL_WEIGHTS[index],
+                bullish_weighted_term: pressure_blades[index].max(0.0),
+                bearish_weighted_term: (-pressure_blades[index]).max(0.0),
                 directional_weight: DIRECTIONAL_WEIGHTS[index],
-                directional_contribution: attended[index] * DIRECTIONAL_WEIGHTS[index],
+                directional_contribution: pressure_blades[index],
                 interaction_contribution: if index == OFI_IDX { interaction } else { 0.0 },
             }
         })
@@ -501,7 +515,9 @@ pub fn decide(
             .collect(),
         raw_inputs,
         features,
+        attend: attention.clone(),
         attention,
+        pulse,
         attended_features: attended.to_vec(),
         feature_trace,
         decision_vector: [score.max(0.0), (-score).max(0.0)],
@@ -539,6 +555,28 @@ mod tests {
             spread_bps: Some(2.0),
             spread_age_ms: Some(0),
         }
+    }
+
+    #[test]
+    fn attend_and_pulse_expose_nonduplicated_pressure_attribution() {
+        let signal = decide(sample(), &EngineConfig::default(), false).unwrap();
+        assert_eq!(signal.attend, signal.attention);
+        assert_eq!(signal.pulse[0], signal.pulse[0].max(0.0));
+        assert_eq!(signal.pulse[1], signal.pulse[1].max(0.0));
+
+        let blade_total = signal.feature_trace.iter()
+            .map(|trace| trace.directional_contribution)
+            .sum::<f64>();
+        let interaction = signal.interaction_contribution;
+        let net_pressure = signal.pulse[0] - signal.pulse[1];
+        assert!((net_pressure - (blade_total + interaction)).abs() < 1e-10);
+
+        let traced_interaction = signal.feature_trace.iter()
+            .map(|trace| trace.interaction_contribution)
+            .sum::<f64>();
+        assert!((traced_interaction - interaction).abs() < 1e-12);
+        assert!((signal.feature_trace[OFI_IDX].directional_contribution
+            - signal.feature_trace[OFI_IDX].attended_value * DIRECTIONAL_WEIGHTS[OFI_IDX]).abs() < 1e-12);
     }
 
     #[test]
