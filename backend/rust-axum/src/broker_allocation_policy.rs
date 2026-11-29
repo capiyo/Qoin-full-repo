@@ -658,7 +658,29 @@ mod tests {
         let mut quotes = vec![quote(0, "0", "100", true), quote(1, "0", "100", true)];
         for item in &mut quotes { item.split_slippage_bps = d("1"); }
         let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
-        assert!(matches!(plan, ExecutionPlan::EqualSplit { .. }));
+        match plan {
+            ExecutionPlan::EqualSplit { allocation, single_broker_comparator_cost_portfolio, .. } => {
+                assert_eq!(allocation.children.len(), 2);
+                assert_eq!(allocation.children[0].target_notional_portfolio, d("500"));
+                assert_eq!(allocation.children[1].target_notional_portfolio, d("500"));
+                assert_eq!(single_broker_comparator_cost_portfolio, None);
+            }
+            _ => panic!("expected an equal share for every selected account"),
+        }
+    }
+
+    #[test]
+    fn single_selected_account_receives_the_full_parent_notional() {
+        let quotes = vec![quote(0, "1", "1", true)];
+        let plan = choose_execution_plan(d("1000"), &quotes, AllocationPolicy::default()).unwrap();
+        match plan {
+            ExecutionPlan::Consolidated { allocation, unrouted_accounts, .. } => {
+                assert_eq!(allocation.children.len(), 1);
+                assert_eq!(allocation.children[0].target_notional_portfolio, d("1000"));
+                assert!(unrouted_accounts.is_empty());
+            }
+            _ => panic!("one selected account must receive the full parent notional"),
+        }
     }
 
     #[test]
