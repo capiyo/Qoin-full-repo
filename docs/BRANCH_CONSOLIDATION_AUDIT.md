@@ -141,7 +141,7 @@ A patch-level review found the older V1 mathematical contract in `qoin/backend-c
 
 Source commits: `f78d1e48064ec7267c045ad661d2e42f114fbffa`, `30c5e8509d04ae76b924eee01b9982fe12434ee3`, `32e8695b07d8164660b27159caa38fae45b23951`, `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`, and documentation commits `af90ea11541ad6e986519d1fc7e2909f181f2b5b` plus this audit update.
 
-Exact code-head CI on `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e`: Rust workspace tests passed; vector-engine quality tests passed; React Native typecheck passed. The Axum/Drogon/MongoDB integration, container build, engine-check matrix and full workspace matrix were still running at the time of this audit update. No full-matrix pass is claimed until those runs complete.
+Exact code-head CI on `ae2a9c2aae85470e6ac3aa6c274f919c8f2fe19e` completed successfully: Rust workspace (`46225980109`), vector-engine quality (`46225980107`), React Native (`46225980106`), container build (`46225980115`), live workspace checks (`46225980161`), Axum/Drogon/MongoDB integration (`46225980289`), and engine checks (`46225980148`) all concluded `success`. These checks ran against the code-bearing commit; later commits `af90ea1`, `3d405bf`, `e3ab558` and `9f05658` only added or updated documentation. This is exact-head code CI evidence, not a production deployment, live broker conformance test, or proof of strategy profitability.
 
 
 ## V2 formal ledger specification reconciliation — 2026-11-29
