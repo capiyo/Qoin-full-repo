@@ -1,6 +1,6 @@
 # Qoin engineering backlog
 
-Research and paper-trading only. Live execution, broker order submission, exchange credentials, production deployment, and merges to `main` are out of scope without explicit approval.
+Research and paper-trading only. Live execution, broker order submission, exchange credentials, production deployment, and merges to `master` are out of scope without explicit approval.
 
 Items are ordered by dependency and risk. Do not start a lower item while a higher item has a failing verification gate.
 
