@@ -839,7 +839,8 @@ fn validate_parent_allocation_and_risk(
         || child_set != routed_set
         || !routed_set.is_disjoint(&not_routed_set)
         || routed_set.union(&not_routed_set).cloned().collect::<HashSet<_>>() != selected_set
-        || (parent.route_mode == FanoutRouteMode::Consolidated && routed.len() != 1)
+        || (parent.route_mode == FanoutRouteMode::Consolidated
+            && (selected.len() != 1 || routed.len() != 1 || !not_routed_set.is_empty()))
         || (parent.route_mode == FanoutRouteMode::EqualSplit
             && (routed_set != selected_set || !not_routed_set.is_empty()))
     {
@@ -943,7 +944,8 @@ impl FanoutLifecycle {
             || !routed_set.is_disjoint(&not_routed_set)
             || routed_set.union(&not_routed_set).cloned().collect::<HashSet<_>>() != selected_set
             || (parent.route_mode == FanoutRouteMode::EqualSplit && !not_routed_set.is_empty())
-            || (parent.route_mode == FanoutRouteMode::Consolidated && routed.len() != 1)
+            || (parent.route_mode == FanoutRouteMode::Consolidated
+            && (selected.len() != 1 || routed.len() != 1 || !not_routed_set.is_empty()))
         {
             return Err(FanoutError::InvalidPlan("persisted selected, routed and not-routed accounts do not form a valid route".into()));
         }
