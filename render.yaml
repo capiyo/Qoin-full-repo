@@ -1,0 +1,58 @@
+services:
+  # Authoritative event ingestion, vector decisions and MongoDB persistence.
+  - type: pserv
+    name: qoin-axum-flow
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/rust-axum/Dockerfile
+    dockerContext: .
+    envVars:
+      - key: QOIN_AXUM_ADDR
+        value: 0.0.0.0:8081
+      - key: QOIN_MONGODB_URI
+        sync: false
+      - key: QOIN_MONGODB_DATABASE
+        value: qoin
+      - key: RUST_LOG
+        value: info
+
+  # Public C++ gateway. It forwards to the private Axum flow engine.
+  - type: web
+    name: qoin-gateway
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/cpp-drogon/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: QOIN_AXUM_HOSTPORT
+        fromService:
+          type: pserv
+          name: qoin-axum-flow
+          property: hostport
+
+  # Public research signal API used by the current React web application.
+  - type: web
+    name: qoin-signal-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/rust-axum-api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: RUST_LOG
+        value: info
+
+  # Static React web client.
+  - type: web
+    name: qoin-web
+    runtime: static
+    buildCommand: corepack enable && corepack prepare pnpm@9.12.0 --activate && pnpm install --no-frozen-lockfile && pnpm --filter @qoin/react-web build
+    staticPublishPath: ./frontend/apps/web/dist
+    envVars:
+      - key: VITE_QOIN_API_URL
+        value: https://qoin-signal-api.onrender.com
