@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinHealth, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, getQoinMarketVector, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinHealth, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinBacktestResult } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinHealth, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, getQoinMarketVector, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinHealth, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinBacktestResult } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -819,7 +819,7 @@ function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { aut
 
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("Archive");
+  const [tab, setTab] = useState<Tab>("Explore");
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -885,7 +885,7 @@ export default function App() {
         setAvatarUrl(null);
         archivedSymbolsRef.current = null;
         if (!user) {
-          setInstruments((items) => items.map((item) => ({ ...item, archived: ["BTC/USD", "ETH/USD", "SOL/USD"].includes(item.symbol) })));
+          setInstruments((items) => items.map((item) => ({ ...item, archived: false })));
           return;
         }
         void getQoinArchivedSymbols().then((symbols) => {
@@ -929,7 +929,7 @@ export default function App() {
     return () => { active = false; };
   }, [firebaseUser?.uid]);
 
-  function requireAuthentication() { setAccountOpen(true); setAuthPanelOpen(true); setAuthError(firebaseUser ? "" : "Sign in to use this action."); }
+  function requireAuthentication() { setAccountOpen(false); setAuthPanelOpen(true); setAuthError(firebaseUser ? "" : "Sign in to use this action."); }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
     const next = { ...cardModesRef.current, [symbol]: mode };
     cardModesRef.current = next;
@@ -952,11 +952,6 @@ export default function App() {
     setSelected(null);
   }
   function selectCardMode(item: Instrument, mode: InstrumentMode) {
-    if (!firebaseUser) {
-      pendingCardModeRef.current = { symbol: item.symbol, mode };
-      requireAuthentication();
-      return;
-    }
     rememberCardMode(item.symbol, mode);
   }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
@@ -986,7 +981,6 @@ export default function App() {
   }, [firebaseUser?.uid, instruments, catalogue?.algorithms]);
 
   function openInstrument(item: Instrument) {
-    if (!firebaseUser) { pendingInstrumentRef.current = item; requireAuthentication(); return; }
     setMechanicsTab("vector");
     navigateToInstrument(item, cardModeBySymbol[item.symbol] || "live");
   }
@@ -1007,7 +1001,6 @@ export default function App() {
       if (!routePath.startsWith("/app/instrument/")) setSelected(null);
       return;
     }
-    if (!firebaseUser) return;
     const slug = decodeURIComponent(match[1]).toUpperCase();
     const item = instruments.find((candidate) => instrumentSlug(candidate.symbol) === slug);
     if (!item) return;
@@ -1152,7 +1145,7 @@ export default function App() {
     setVector(null);
     setVectorError("");
     setVectorLoading(true);
-    getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue).then((result) => {
+    (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
       if (!current) return;
       if (result.action || result.decision_vector) {
         setVector(result);
@@ -1330,7 +1323,7 @@ export default function App() {
             <button onClick={openAvatarPicker}>Change profile picture</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
-            <button onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}>Continue with Google</button>
+            <p className="account-menu-note">Public research is available without signing in.</p>
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
@@ -1340,7 +1333,7 @@ export default function App() {
             <span className="auth-gate-mark">q</span>
             <p className="eyebrow">YOUR MARKET WORKSPACE</p>
             <h2 id="qoin-auth-title">Continue to Qoin</h2>
-            <p className="auth-gate-copy">Sign in to save your Archive, open instrument mechanics and use your private research workspace.</p>
+            <p className="auth-gate-copy">Sign in to save research to your private Archive or access account-only features. Public instrument research remains available without an account.</p>
             <button type="button" className="google-signin-button" disabled={authBusy} onClick={() => void submitGoogleAuthentication()}>
               <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/><path fill="#FF3D00" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#4CAF50" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#1976D2" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/></svg>
               {authBusy ? "Connecting to Google…" : "Continue with Google"}
@@ -1402,7 +1395,7 @@ export default function App() {
                             <p className="market-pulse-footnote">Unavailable or stale provider values remain blank; Qoin does not synthesize prices.</p>
                           </div>
                         </aside>
-                      </div> : <div className="empty-state"><strong>{firebaseUser ? "Your archive is clear." : "Build your private Archive."}</strong><p>{firebaseUser ? "Explore instruments and add the ones you want to follow." : "Explore markets freely. Sign in with Google when you are ready to save instruments and open your private workspace."}</p>{firebaseUser ? <button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button> : <><button className="primary-button" onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}>Continue with Google</button><button className="text-action" onClick={() => setTab("Explore")}>Explore markets first</button></>}</div>}
+                      </div> : <div className="empty-state"><strong>{firebaseUser ? "Your archive is clear." : "Your private research collection."}</strong><p>{firebaseUser ? "Explore instruments and add the ones you want to follow." : "Explore markets freely. Save an instrument when you want to keep it in your private collection."}</p><button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button></div>}
                     </section>
           </section>
           <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
