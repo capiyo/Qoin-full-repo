@@ -583,14 +583,14 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
     </div>
     <div className="qoin-card-pager" aria-live="polite">
       {page===0?<div className="qoin-model-page">
-        <div className="qoin-model-heading"><span className="qoin-card-kicker">RESEARCH MODEL 01</span><span className="qoin-signal-state">{decision?.action?.toUpperCase()||"AWAITING DATA"}</span></div>
-        <div className="qoin-model-primary"><strong>{decision?.magnitude!=null?decision.magnitude.toFixed(4):"—"}</strong><span>Decision magnitude</span></div>
-        <div className="qoin-model-vector"><span>Resultant vector · [bull, bear]</span><strong>{decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</strong></div>
+        <div className="qoin-model-heading"><span className="qoin-card-kicker">VECTOR RESEARCH</span><span className="qoin-signal-state">{decision?.action?.toUpperCase()||"AWAITING DATA"}</span></div>
+        <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"WAITING"}</strong><span>Stored engine assessment · not an order</span></div>
+        <div className="qoin-model-vector"><span>Decision magnitude · vector [up, down]</span><strong>{decision?.magnitude?.toFixed(4)??"—"} · {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</strong></div>
         <div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name}><small>{name.replaceAll("_"," ")}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div>
         <p className="qoin-model-reason">{decision?.reason||"No persisted vector decision is available yet. Values are not fabricated."}</p>
         <small className="qoin-model-time">{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</small>
       </div>:<div className="qoin-model-page">
-        <div className="qoin-model-heading"><span className="qoin-card-kicker">RESEARCH MODEL 02</span><span className="qoin-signal-state">{ledgerStatus==="loaded"?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</span></div>
+        <div className="qoin-model-heading"><span className="qoin-card-kicker">EVIDENCE & RELATIONS</span><span className="qoin-signal-state">{ledgerStatus==="loaded"?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</span></div>
         {ledger?<><div className="qoin-model-stat-grid">
           <div><small>Event universe</small><strong>{ledger.universe_count}</strong></div>
           <div><small>Evidence sets</small><strong>{ledger.sets.length}</strong></div>
@@ -604,10 +604,10 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
     </div>
     <div className="qoin-card-footer">
       <div className="qoin-page-dots" role="group" aria-label="Research model pages">
-        <button type="button" aria-label="Show research model one" aria-pressed={page===0} className={page===0?"active":""} onClick={()=>setPage(0)}/>
-        <button type="button" aria-label="Show research model two" aria-pressed={page===1} className={page===1?"active":""} onClick={()=>setPage(1)}/>
+        <button type="button" aria-label="Show vector research details" aria-pressed={page===0} className={page===0?"active":""} onClick={()=>setPage(0)}/>
+        <button type="button" aria-label="Show evidence and relations details" aria-pressed={page===1} className={page===1?"active":""} onClick={()=>setPage(1)}/>
       </div>
-      <span>SWIPE · TWO MODELS</span>
+      <span>SWIPE · RESEARCH DETAILS</span>
       <div className="qoin-mode-switch" role="group" aria-label={`${item.name} research mode`}>
         <button type="button" aria-pressed={mode==="live"} className={mode==="live"?"active":""} onClick={()=>onSelectMode("live")}>Live</button>
         <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtesting</button>
@@ -1483,6 +1483,19 @@ export default function App() {
       {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeInstrument(); }}><section className="vector-modal mechanics-modal" role="dialog" aria-modal="true" aria-labelledby="vector-title">
         <header className="modal-header"><div><p className="eyebrow">{selectedMode === "backtest" ? "BACKTEST ARENA" : "INSTRUMENT SPACE"}</p><h2 id="vector-title">{selectedMode === "backtest" ? selected.name + " · Backtest" : selected.name}</h2><p>{selected.symbol} <i>·</i> {selected.market}</p></div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><button className="text-action" onClick={() => switchInstrumentMode(selected, selectedMode === "live" ? "backtest" : "live")}>{selectedMode === "live" ? "Open Backtest Arena" : "Return to Live"}</button><button className="close-button" onClick={closeInstrument} aria-label="Close instrument workspace">×</button></div></header>
         <div className="modal-body">
+          <section className="instrument-overview-summary" aria-label="Instrument overview">
+            <div className="instrument-overview-copy">
+              <p className="eyebrow">UNDERSTAND THIS INSTRUMENT</p>
+              <p>{selected.description || "A plain-language instrument description has not been published in the registry yet."}</p>
+              <small>Qoin separates provider observations from algorithm interpretation. A research assessment is not an order or a promise of performance.</small>
+            </div>
+            <div className="instrument-overview-facts">
+              <div><span>Latest observed price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
+              <div><span>Market / venue</span><strong>{selected.market} · {selected.venue}</strong></div>
+              <div><span>Provider state</span><strong>{selected.providerStatus || "Not reported"}</strong></div>
+              <div><span>Last source event</span><strong>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</strong></div>
+            </div>
+          </section>
           {selectedMode === "live" && <div className="mechanics-tabs" role="tablist" aria-label="Instrument mechanics">{selectedAlgorithmId==="qoin-measure-ledger-v2" ? <button type="button" role="tab" aria-selected className="active">V2 · Measure &amp; Ledger</button> : <><button type="button" role="tab" aria-selected={mechanicsTab === "vector"} className={mechanicsTab === "vector" ? "active" : ""} onClick={() => setMechanicsTab("vector")}>V1 · Vector</button><button type="button" role="tab" aria-selected={mechanicsTab === "sets"} className={mechanicsTab === "sets" ? "active" : ""} onClick={() => setMechanicsTab("sets")}>Measure Ledger</button></>}</div>}
           {selectedMode === "backtest" ? <section className="backtest-arena" style={{ display: "grid", gap: 16 }}>
             <div className="vector-intro"><div><strong>Backtest mechanics</strong><p>Replay the algorithm selected on this instrument's card, pinned to its exact version. Every simulated decision and fill remains inspectable.</p></div><span className="preview-tag">RESEARCH ONLY</span></div>
