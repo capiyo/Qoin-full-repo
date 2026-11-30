@@ -1,0 +1,229 @@
+"""Exhaustive, paired feature-ablation research for Qoin's Python reference model.
+
+This module is research-only. It never connects to an exchange or submits orders.
+Synthetic outcomes validate experimental plumbing, not real-market profitability.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+from itertools import combinations
+import json
+import math
+import random
+from pathlib import Path
+from statistics import mean, stdev
+from typing import Iterable
+
+from research.vector_model import FEATURE_NAMES, decide
+
+
+@dataclass(frozen=True)
+class Sample:
+    order_flow_imbalance: float
+    funding_rate: float | None
+    spread_bps: float | None
+    ewma_abs_return: float
+    event_intensity: float
+    liquidation_events: int
+    last_liquidation_side: str | None
+    future_return_bps: float
+
+
+@dataclass(frozen=True)
+class AblationResult:
+    enabled_features: tuple[str, ...]
+    feature_count: int
+    sample_count: int
+    trades: int
+    coverage: float
+    gross_bps_per_trade: float
+    net_bps_per_trade: float
+    win_rate: float
+    t_stat: float | None
+    action_counts: dict[str, int]
+
+
+def _validate_features(features: Iterable[str]) -> tuple[str, ...]:
+    selected = tuple(sorted(set(features)))
+    unknown = set(selected) - set(FEATURE_NAMES)
+    if unknown:
+        raise ValueError(f"unknown feature names: {sorted(unknown)}")
+    return selected
+
+
+def generate_samples(seed: int = 7, steps: int = 4000,
+                     planted_edge: float = 0.0) -> list[Sample]:
+    """Generate reproducible samples with a known, explicitly synthetic linear edge."""
+    if steps < 2 or not math.isfinite(planted_edge) or planted_edge < 0:
+        raise ValueError("steps must be >= 2 and planted_edge must be finite and non-negative")
+    rng = random.Random(seed)
+    samples: list[Sample] = []
+    # Coefficients mirror the directional signs in vector_model; the target is
+    # intentionally simple so the positive control has a known answer.
+    weights = (0.70, -0.15, -0.10, -0.08, 0.0, 0.10)
+    for _ in range(steps):
+        ofi = rng.uniform(-1.0, 1.0)
+        funding = rng.uniform(-0.01, 0.01) if rng.random() > 0.08 else None
+        spread = rng.uniform(0.1, 20.0) if rng.random() > 0.03 else None
+        ewma = rng.uniform(0.0, 0.03)
+        intensity = rng.uniform(0.1, 15.0)
+        liquidation_events = rng.randint(0, 12)
+        liquidation_side = rng.choice((None, "long", "short"))
+        spread_feature = min(max(spread if spread is not None else 100.0, 0.0), 500.0) / 500.0
+        values = (
+            max(-1.0, min(1.0, ofi)),
+            max(-1.0, min(1.0, (funding or 0.0) * 100.0)),
+            max(0.0, min(1.0, spread_feature)),
+            max(0.0, min(1.0, ewma / 0.01)),
+            max(0.0, min(1.0, intensity / 10.0)),
+            max(-1.0, min(1.0, liquidation_events / 10.0))
+            * (-1.0 if liquidation_side == "long" else 1.0 if liquidation_side == "short" else 0.0),
+        )
+        latent_edge = sum(w * x for w, x in zip(weights, values))
+        future_return = planted_edge * 30.0 * latent_edge + rng.gauss(0.0, 8.0)
+        samples.append(Sample(ofi, funding, spread, ewma, intensity,
+                              liquidation_events, liquidation_side, future_return))
+    return samples
+
+
+def decide_ablation(sample: Sample, enabled_features: Iterable[str]) -> dict:
+    """Run the reference model with selected feature contributions neutralized.
+
+    Spread and event-intensity eligibility gates remain independently satisfied
+    when their *feature contribution* is ablated. This isolates feature value
+    from the model's separate safety gates.
+    """
+    enabled = set(_validate_features(enabled_features))
+    return decide(
+        sample.order_flow_imbalance if "order_flow_imbalance" in enabled else 0.0,
+        sample.funding_rate if "funding_pressure" in enabled else 0.0,
+        sample.spread_bps if "liquidity_stress" in enabled else 0.0,
+        sample.ewma_abs_return if "volatility_shock" in enabled else 0.0,
+        sample.event_intensity if "event_intensity" in enabled else 1e-12,
+        sample.liquidation_events if "liquidation_pressure" in enabled else 0,
+        sample.last_liquidation_side if "liquidation_pressure" in enabled else None,
+    )
+
+
+def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
+             round_trip_cost_bps: float = 14.0) -> AblationResult:
+    """Evaluate one feature subset on identical samples and a fixed cost assumption."""
+    rows = list(samples)
+    if not rows:
+        raise ValueError("samples cannot be empty")
+    if not math.isfinite(round_trip_cost_bps) or round_trip_cost_bps < 0:
+        raise ValueError("round_trip_cost_bps must be finite and non-negative")
+    enabled = _validate_features(enabled_features)
+    counts = {"buy": 0, "sell": 0, "wait": 0}
+    trade_returns: list[float] = []
+    for sample in rows:
+        action = decide_ablation(sample, enabled)["action"]
+        counts[action] += 1
+        if action == "buy":
+            trade_returns.append(sample.future_return_bps - round_trip_cost_bps)
+        elif action == "sell":
+            trade_returns.append(-sample.future_return_bps - round_trip_cost_bps)
+    gross = [value + round_trip_cost_bps for value in trade_returns]
+    net_mean = mean(trade_returns) if trade_returns else 0.0
+    gross_mean = mean(gross) if gross else 0.0
+    t_stat = None
+    if len(trade_returns) >= 2:
+        deviation = stdev(trade_returns)
+        if deviation > 0:
+            t_stat = net_mean / (deviation / math.sqrt(len(trade_returns)))
+    return AblationResult(
+        enabled_features=enabled,
+        feature_count=len(enabled),
+        sample_count=len(rows),
+        trades=len(trade_returns),
+        coverage=len(trade_returns) / len(rows),
+        gross_bps_per_trade=gross_mean,
+        net_bps_per_trade=net_mean,
+        win_rate=sum(value > 0 for value in trade_returns) / len(trade_returns) if trade_returns else 0.0,
+        t_stat=t_stat,
+        action_counts=counts,
+    )
+
+
+def exhaustive_ablation(samples: Iterable[Sample],
+                        round_trip_cost_bps: float = 14.0) -> list[AblationResult]:
+    """Evaluate all 2^6 feature subsets, including the empty and full models."""
+    rows = list(samples)
+    results = []
+    names = tuple(FEATURE_NAMES)
+    for size in range(len(names) + 1):
+        for subset in combinations(names, size):
+            results.append(evaluate(rows, subset, round_trip_cost_bps))
+    return results
+
+
+def build_report(seeds: int = 12, steps: int = 4000,
+                 planted_edge: float = 0.0,
+                 round_trip_cost_bps: float = 14.0) -> dict:
+    """Aggregate paired runs over seeds; every subset sees the same seed samples."""
+    if seeds < 2:
+        raise ValueError("seeds must be >= 2")
+    by_subset: dict[tuple[str, ...], list[AblationResult]] = {}
+    for seed in range(seeds):
+        samples = generate_samples(seed=seed + 1, steps=steps, planted_edge=planted_edge)
+        for result in exhaustive_ablation(samples, round_trip_cost_bps):
+            by_subset.setdefault(result.enabled_features, []).append(result)
+    rows = []
+    for subset, results in sorted(by_subset.items(), key=lambda item: (len(item[0]), item[0])):
+        rows.append({
+            "enabled_features": list(subset),
+            "feature_count": len(subset),
+            "seeds": seeds,
+            "steps_per_seed": steps,
+            "mean_trades": mean(r.trades for r in results),
+            "mean_coverage": mean(r.coverage for r in results),
+            "mean_gross_bps_per_trade": mean(r.gross_bps_per_trade for r in results),
+            "mean_net_bps_per_trade": mean(r.net_bps_per_trade for r in results),
+            "positive_seed_fraction": sum(r.net_bps_per_trade > 0 for r in results) / seeds,
+            "mean_win_rate": mean(r.win_rate for r in results),
+            "mean_t_stat": mean(r.t_stat for r in results if r.t_stat is not None)
+                if any(r.t_stat is not None for r in results) else None,
+        })
+    return {
+        "schema_version": 1,
+        "experiment": "qoin_exhaustive_feature_ablation",
+        "research_only": True,
+        "synthetic_data_only": True,
+        "planted_edge": planted_edge,
+        "round_trip_cost_bps": round_trip_cost_bps,
+        "seeds": seeds,
+        "steps_per_seed": steps,
+        "feature_names": list(FEATURE_NAMES),
+        "subset_count": len(rows),
+        "interpretation_warning": (
+            "Synthetic results validate the harness only. They do not establish "
+            "predictive edge or profitability on recorded market data."
+        ),
+        "rows": rows,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seeds", type=int, default=12)
+    parser.add_argument("--steps", type=int, default=4000)
+    parser.add_argument("--edge", type=float, default=0.0)
+    parser.add_argument("--cost-bps", type=float, default=14.0)
+    parser.add_argument("--output", type=Path, default=Path("feature_ablation_report.json"))
+    args = parser.parse_args()
+    report = build_report(args.seeds, args.steps, args.edge, args.cost_bps)
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "output": str(args.output),
+        "subsets": report["subset_count"],
+        "seeds": args.seeds,
+        "steps_per_seed": args.steps,
+        "best_net_subset": max(report["rows"], key=lambda row: row["mean_net_bps_per_trade"]),
+        "full_model": next(row for row in report["rows"] if row["feature_count"] == len(FEATURE_NAMES)
+                           and len(row["enabled_features"]) == len(FEATURE_NAMES)),
+    }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
