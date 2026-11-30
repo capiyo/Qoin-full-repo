@@ -287,6 +287,39 @@ def pairwise_interactions(samples: Iterable[Sample], round_trip_cost_bps: float 
         })
     return results
 
+def feature_importance_report(samples: Iterable[Sample], round_trip_cost_bps: float = 14.0) -> dict:
+    """Return paired leave-one-feature-out and single-feature net-per-sample deltas."""
+    rows = list(samples)
+    full = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps)
+    empty = evaluate(rows, (), round_trip_cost_bps)
+    leave_one_out = []
+    single_feature = []
+    for feature in FEATURE_NAMES:
+        without = tuple(name for name in FEATURE_NAMES if name != feature)
+        reduced = evaluate(rows, without, round_trip_cost_bps)
+        single = evaluate(rows, (feature,), round_trip_cost_bps)
+        leave_one_out.append({
+            "feature_removed": feature,
+            "full_net_bps_per_sample": full.net_bps_per_sample,
+            "without_feature_net_bps_per_sample": reduced.net_bps_per_sample,
+            "contribution_delta_bps_per_sample": full.net_bps_per_sample - reduced.net_bps_per_sample,
+            "full_trades": full.trades,
+            "without_feature_trades": reduced.trades,
+        })
+        single_feature.append({
+            "feature": feature,
+            "empty_baseline_net_bps_per_sample": empty.net_bps_per_sample,
+            "single_feature_net_bps_per_sample": single.net_bps_per_sample,
+            "single_feature_delta_bps_per_sample": single.net_bps_per_sample - empty.net_bps_per_sample,
+            "trades": single.trades,
+        })
+    return {
+        "full_model_net_bps_per_sample": full.net_bps_per_sample,
+        "empty_model_net_bps_per_sample": empty.net_bps_per_sample,
+        "leave_one_out": leave_one_out,
+        "single_feature": single_feature,
+    }
+
 def build_report(seeds: int = 12, steps: int = 4000,
                  planted_edge: float = 0.0,
                  round_trip_cost_bps: float = 14.0) -> dict:
@@ -361,6 +394,10 @@ def build_report(seeds: int = 12, steps: int = 4000,
         ),
         "rows": rows,
         "attention_comparison": attention_comparison,
+        "feature_importance": feature_importance_report(
+            generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
+            round_trip_cost_bps,
+        ),
         "pairwise_interactions": pairwise_interactions(
             generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
             round_trip_cost_bps,
