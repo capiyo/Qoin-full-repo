@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Build and publish the master-branch React web application to Netlify.
-# The API URL must point to the public Drogon gateway for the same master deployment.
+# Defaults to the deployed Qoin Drogon gateway; set VITE_QOIN_API_URL only to override it.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_DIR="$ROOT_DIR/frontend/apps/web"
@@ -10,12 +10,9 @@ DIST_DIR="$WEB_DIR/dist"
 
 cd "$ROOT_DIR"
 
-if [[ -z "${VITE_QOIN_API_URL:-}" ]]; then
-  echo "ERROR: Set VITE_QOIN_API_URL to the public Qoin Drogon gateway URL before deploying." >&2
-  echo "Example: VITE_QOIN_API_URL=https://<your-qoin-gateway>.onrender.com" >&2
-  exit 1
-fi
+VITE_QOIN_API_URL="${VITE_QOIN_API_URL:-https://qoin-signal-api3.onrender.com}"
 export VITE_QOIN_API_URL="${VITE_QOIN_API_URL%/}"
+echo "==> Using Qoin API: $VITE_QOIN_API_URL"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "ERROR: Node.js is required but was not found in PATH." >&2
