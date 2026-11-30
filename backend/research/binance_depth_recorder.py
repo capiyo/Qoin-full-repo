@@ -128,7 +128,11 @@ def normalize_liquidation_event(event: dict, symbol: str) -> dict:
 async def record_liquidations(symbol: str, duration_seconds: float, output_root: Path) -> dict:
     import websockets
 
+    if duration_seconds <= 0:
+        raise ValueError("duration_seconds must be positive")
     symbol = symbol.upper()
+    if not symbol.isalnum():
+        raise ValueError("symbol must contain only letters and digits")
     destination = output_root / symbol / "liquidations.jsonl"
     destination.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + duration_seconds
@@ -138,9 +142,12 @@ async def record_liquidations(symbol: str, duration_seconds: float, output_root:
         while time.monotonic() < deadline:
             try:
                 async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_queue=1000) as websocket:
-                    async for message in websocket:
-                        if time.monotonic() >= deadline:
-                            break
+                    while time.monotonic() < deadline:
+                        timeout = max(0.1, min(10.0, deadline - time.monotonic()))
+                        try:
+                            message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
+                        except asyncio.TimeoutError:
+                            continue
                         event = json.loads(message)
                         if event.get("e") != "forceOrder":
                             continue
