@@ -208,7 +208,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
   return <section className="decision-insight-panel" aria-label="Decision insight">
     <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms ? new Date(decision.input_event.event_ts_ms).toLocaleString() : "No source timestamp"}</span></div>
     {decision ? <>
-      <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>{decision.research_only === false ? "Research output" : "Research only · no order submitted"}</small></div>
+      <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>Research only · no order submitted</small></div>
       <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
       <div className="decision-insight-columns">
         <div><h4>What influenced it?</h4>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{item.name.replaceAll("_", " ")}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>Observed value {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
