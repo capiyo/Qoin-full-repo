@@ -1220,6 +1220,20 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <View style={[styles.mechanicsTab,styles.mechanicsTabActive]}><Text style={styles.mechanicsTabTextActive}>V2 · Measure &amp; Ledger</Text></View> : <><Pressable accessibilityRole="tab" accessibilityState={{ selected: mechanicsTab === "vector" }} style={[styles.mechanicsTab, mechanicsTab === "vector" && styles.mechanicsTabActive]} onPress={() => setMechanicsTab("vector")}><Text style={[styles.mechanicsTabText, mechanicsTab === "vector" && styles.mechanicsTabTextActive]}>V1 · Vector</Text></Pressable>
               <Pressable accessibilityRole="tab" accessibilityState={{ selected: mechanicsTab === "sets" }} style={[styles.mechanicsTab, mechanicsTab === "sets" && styles.mechanicsTabActive]} onPress={() => setMechanicsTab("sets")}><Text style={[styles.mechanicsTabText, mechanicsTab === "sets" && styles.mechanicsTabTextActive]}>Measure Ledger</Text></Pressable></>}
             </View> : null}
+            {selectedMode === "live" ? <View style={{ padding: 14, marginBottom: 12, borderRadius: 14, borderWidth: 1, borderColor: "#244B33", backgroundColor: "#101B14", gap: 9 }}>
+              <Text style={{ color: "#9DE4B0", fontSize: 9, fontWeight: "800", letterSpacing: 1.5 }}>DECISION INSIGHT</Text>
+              <Text style={{ color: "#EDF5EF", fontSize: 15, fontWeight: "800" }}>Stored engine assessment · {vector?.action?.toUpperCase() || "WAITING"}</Text>
+              <Text style={{ color: "#B4C5B8", fontSize: 11, lineHeight: 17 }}>{vector?.reason || vectorError || "No persisted decision explanation is available yet. Qoin will not invent one."}</Text>
+              <Text style={{ color: "#EDF5EF", fontSize: 11, fontWeight: "800", marginTop: 3 }}>Observed feature contributions</Text>
+              {vector?.feature_trace?.length ? vector.feature_trace.slice(0, 5).map((feature) => <View key={feature.name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: "#244B33" }}>
+                <Text style={{ color: "#B4C5B8", fontSize: 10, flex: 1 }}>{feature.name.replaceAll("_", " ")}</Text><Text style={{ color: "#9DE4B0", fontSize: 10 }}>{feature.directional_contribution?.toFixed(4) ?? "Not reported"}</Text>
+              </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Feature-level contribution data is unavailable.</Text>}
+              <Text style={{ color: "#EDF5EF", fontSize: 11, fontWeight: "800", marginTop: 3 }}>Data availability</Text>
+              {vector?.data_coverage ? Object.entries(vector.data_coverage).filter(([, available]) => typeof available === "boolean").map(([name, available]) => <View key={name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                <Text style={{ color: "#9AADA0", fontSize: 9 }}>{name.replaceAll("_", " ")}</Text><Text style={{ color: available ? "#9DE4B0" : "#D9BD84", fontSize: 9 }}>{available ? "Available" : "Missing"}</Text>
+              </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Data coverage was not reported for this decision.</Text>}
+              <Text style={{ color: "#819789", fontSize: 9, lineHeight: 14 }}>This is recorded research output, not an order or a promise of future performance. Review source freshness and missing inputs before acting.</Text>
+            </View> : null}
             {selectedMode === "backtest" ? <View style={{ gap: 14 }}>
               <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Backtest mechanics</Text><Text style={styles.attentionCaption}>{selectedAlgorithm?.display_name||selectedAlgorithmId} · deterministic event order · no orders</Text></View>
               <View style={styles.tracePanel}>
