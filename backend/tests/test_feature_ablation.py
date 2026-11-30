@@ -5,6 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
 
 from research.feature_ablation import (
     build_report,
@@ -16,6 +17,7 @@ from research.feature_ablation import (
     feature_importance_report,
     generate_samples,
     load_samples_jsonl,
+    main,
     pairwise_interactions,
     permute_feature,
     permutation_controls,
@@ -168,6 +170,22 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertEqual(report["subset_count"], 64)
         self.assertIn("walk_forward", report)
         self.assertEqual(len(report["rows"]), 64)
+
+    def test_cli_runs_recorded_data_input_mode(self):
+        raw = generate_samples(seed=25, steps=60, planted_edge=0.5)
+        samples = [replace(row, timestamp_ms=2_000_000 + index * 60_000)
+                   for index, row in enumerate(raw)]
+        with tempfile.TemporaryDirectory() as folder:
+            input_path = Path(folder) / "samples.jsonl"
+            output_path = Path(folder) / "report.json"
+            input_path.write_text("".join(json.dumps(asdict(row)) + "\n" for row in samples),
+                                  encoding="utf-8")
+            with patch("sys.argv", ["feature_ablation", "--input", str(input_path),
+                                    "--output", str(output_path)]):
+                main()
+            report = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertFalse(report["synthetic_data_only"])
+            self.assertEqual(report["subset_count"], 64)
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
