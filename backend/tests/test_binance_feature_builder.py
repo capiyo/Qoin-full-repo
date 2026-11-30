@@ -78,6 +78,26 @@ class BinanceFeatureBuilderTests(unittest.TestCase):
             self.assertAlmostEqual(third.order_flow_imbalance, -0.2)
             self.assertAlmostEqual(third.spread_bps, 3.0)
 
+    def test_liquidation_pressure_is_asof_and_deduplicated_by_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            kline, depth, funding = self._write_inputs(Path(temp))
+            liquidation = Path(temp) / "liquidations.jsonl"
+            rows = [
+                {"record_type": "liquidation_snapshot", "event_time_ms": 1_050_000,
+                 "order_id": "L1", "liquidation_side": "long"},
+                {"record_type": "liquidation_snapshot", "event_time_ms": 1_055_000,
+                 "order_id": "L1", "liquidation_side": "long"},
+                {"record_type": "liquidation_snapshot", "event_time_ms": 1_070_000,
+                 "order_id": "S1", "liquidation_side": "short"},
+            ]
+            liquidation.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            samples = build_samples(kline, depth, funding, horizon_minutes=1,
+                                    execution_delay_minutes=0, liquidation_path=liquidation)
+            self.assertEqual(samples[0].liquidation_events, 1)
+            self.assertEqual(samples[0].last_liquidation_side, "long")
+            self.assertEqual(samples[1].liquidation_events, 2)
+            self.assertEqual(samples[1].last_liquidation_side, "short")
+
     def test_future_depth_and_funding_are_not_used(self):
         with tempfile.TemporaryDirectory() as temp:
             kline, depth, funding = self._write_inputs(Path(temp))
