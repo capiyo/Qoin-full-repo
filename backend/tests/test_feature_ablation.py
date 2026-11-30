@@ -11,6 +11,7 @@ from research.feature_ablation import (
     pairwise_interactions,
     permute_feature,
     permutation_controls,
+    walk_forward_feature_selection,
 )
 from research.vector_model import FEATURE_NAMES, decide
 
@@ -105,6 +106,19 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertEqual(len(report["single_feature"]), len(FEATURE_NAMES))
         self.assertTrue(all("contribution_delta_bps_per_sample" in row
                             for row in report["leave_one_out"]))
+
+    def test_walk_forward_selects_only_on_train_and_purges_test(self):
+        samples = generate_samples(seed=22, steps=100, planted_edge=0.5)
+        report = walk_forward_feature_selection(
+            samples, train_size=30, test_size=10, purge=3, embargo=2
+        )
+        self.assertGreaterEqual(report["fold_count"], 3)
+        for fold in report["folds"]:
+            self.assertTrue(fold["selected_on_train_only"])
+            self.assertGreaterEqual(
+                fold["test_start_index"] - fold["train_end_index_exclusive"], 5
+            )
+        self.assertEqual(report["selection_trials_per_fold"], 64)
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
