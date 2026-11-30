@@ -177,6 +177,8 @@ def build_samples(
             last_liquidation_side=last_liquidation_side,
             future_return_bps=future_return_bps,
             timestamp_ms=decision_time,
+            target_horizon_minutes=horizon_minutes,
+            execution_delay_minutes=execution_delay_minutes,
         ))
     return samples
 
