@@ -474,7 +474,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
   </section>;
 }
 
-function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, authenticated, onRequireAuth }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; authenticated: boolean; onRequireAuth: () => void }) {
+function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
   const [slippage,setSlippage]=useState("5");
@@ -486,9 +486,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [result,setResult]=useState<QoinBacktestResult|null>(null);
   const [status,setStatus]=useState("");
   const [busy,setBusy]=useState(false);
-  const [pendingRun,setPendingRun]=useState(false);
   const run=async()=>{
-    if (!authenticated) { setPendingRun(true); onRequireAuth(); setStatus("Sign in to continue the historical research replay."); return; }
     setBusy(true);setStatus("");setResult(null);
     try {
       const fromMs=from?Date.parse(from):undefined; const toMs=to?Date.parse(to):undefined;
@@ -508,9 +506,6 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
     finally {setBusy(false);}
   };
-  useEffect(() => {
-    if (authenticated && pendingRun && !busy) { setPendingRun(false); void run(); }
-  }, [authenticated, pendingRun, busy]);
   return <section className="backtest-panel">
     <div className="attention-heading"><strong>Historical event replay</strong><span>{algorithmName} · paper simulation</span></div>
     <p className="disclaimer">Replays only raw observations already stored in Qoin. It does not download missing history. Empty dates use the full stored range for this instrument.</p>
@@ -1159,7 +1154,7 @@ export default function App() {
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
 
 
   useEffect(() => {
@@ -1372,7 +1367,7 @@ export default function App() {
             <button onClick={() => setNotificationsOpen((value) => !value)}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
             <button onClick={openAvatarPicker}><span aria-hidden="true">◉</span>Change photo</button>
             <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
-          </> : <button onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}><span aria-hidden="true">↗</span>Continue with Google</button>}
+          </> : <p className="sidebar-public-note">Public research workspace</p>}
         </div>
       </aside>
         <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
@@ -1505,7 +1500,7 @@ export default function App() {
             </section>
             {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <DecisionTracePanel decision={vector} /> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
             <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(firebaseUser)} onRequireAuth={requireAuthentication} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
           </section> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <VectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} />
