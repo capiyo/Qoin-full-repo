@@ -136,7 +136,7 @@ async def record_liquidations(symbol: str, duration_seconds: float, output_root:
     destination = output_root / symbol / "liquidations.jsonl"
     destination.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + duration_seconds
-    written = reconnects = 0
+    written = snapshots = reconnects = 0
     url = f"{WS_ROOT}/{symbol.lower()}@forceOrder"
     with destination.open("a", encoding="utf-8") as output:
         while time.monotonic() < deadline:
@@ -155,6 +155,7 @@ async def record_liquidations(symbol: str, duration_seconds: float, output_root:
                         record["received_at_ms"] = int(time.time() * 1000)
                         write_record(output, record)
                         written += 1
+                        snapshots += 1
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -168,7 +169,8 @@ async def record_liquidations(symbol: str, duration_seconds: float, output_root:
                 written += 1
                 await asyncio.sleep(min(2 * reconnects, 30))
     return {"symbol": symbol, "output": str(destination),
-            "liquidation_snapshots": written, "reconnects": reconnects}
+            "records_written": written, "liquidation_snapshots": snapshots,
+            "reconnects": reconnects}
 
 async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                          snapshot_limit: int = 1000, update_speed_ms: int = 100) -> dict:
