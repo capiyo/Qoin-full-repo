@@ -6,10 +6,17 @@ from research.binance_depth_recorder import (
     top_of_book_ofi,
     event_is_contiguous,
     initial_event_bridges,
+    normalize_liquidation_event,
 )
 
 
 class BinanceDepthRecorderTests(unittest.TestCase):
+    def test_force_order_side_maps_to_liquidated_position(self):
+        sell = normalize_liquidation_event({"E": 100, "o": {"S": "SELL", "T": 99, "i": 1}}, "BTCUSDT")
+        buy = normalize_liquidation_event({"E": 101, "o": {"S": "BUY", "T": 100, "i": 2}}, "BTCUSDT")
+        self.assertEqual(sell["liquidation_side"], "long")
+        self.assertEqual(buy["liquidation_side"], "short")
+
     def test_first_event_must_bridge_snapshot_update_id(self):
         self.assertTrue(initial_event_bridges(100, {"U": 90, "u": 105}))
         self.assertFalse(initial_event_bridges(100, {"U": 101, "u": 105}))
