@@ -11,15 +11,28 @@ DEFAULT_API_URL="https://qoin-signal-api.onrender.com"
 
 cd "$ROOT_DIR"
 
-for command in node corepack; do
-  if ! command -v "$command" >/dev/null 2>&1; then
-    echo "ERROR: Required command not found: $command" >&2
-    exit 1
-  fi
-done
+if ! command -v node >/dev/null 2>&1; then
+  echo "ERROR: Node.js is required but was not found in PATH." >&2
+  exit 1
+fi
 
-corepack enable
-corepack prepare pnpm@9.12.0 --activate
+# Prefer the pnpm installation already available on the developer's machine.
+# Corepack is optional; some Windows Node distributions do not include it.
+if command -v pnpm >/dev/null 2>&1; then
+  PNPM=(pnpm)
+elif command -v corepack >/dev/null 2>&1; then
+  echo "==> pnpm not found; activating pnpm 9.12.0 through Corepack"
+  corepack enable
+  corepack prepare pnpm@9.12.0 --activate
+  PNPM=(pnpm)
+else
+  echo "ERROR: pnpm was not found and Corepack is unavailable." >&2
+  echo "Install pnpm 9.12.0 (npm install --global pnpm@9.12.0), then rerun this script." >&2
+  exit 1
+fi
+
+PNPM_VERSION="$("${PNPM[@]}" --version)"
+echo "==> Using pnpm $PNPM_VERSION"
 
 export VITE_QOIN_API_URL="${VITE_QOIN_API_URL:-$DEFAULT_API_URL}"
 
