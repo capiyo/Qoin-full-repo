@@ -693,6 +693,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const cardTouchStart = useRef<Record<string, number>>({});
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
+  const pendingAlgorithmActionRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
   const pendingInstrumentRef = useRef<Instrument | null>(null);
   useEffect(() => {
     let active = true;
@@ -753,7 +754,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return()=>{active=false;clearInterval(timer);};
   },[firebaseUser?.uid,items,selectedAlgorithmBySymbol]);
   const selectCardAlgorithm=async(item:Instrument,algorithmId:string)=>{
-    if(!firebaseUser){requireAuthentication();return;}
+    if(!firebaseUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication();return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -769,6 +770,15 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       Alert.alert("Algorithm switch failed",error instanceof Error?error.message:"The backend did not save this algorithm selection.");
     }
   };
+  useEffect(()=>{
+    if(!firebaseUser||!pendingAlgorithmActionRef.current||!catalogue?.algorithms.length)return;
+    const pending=pendingAlgorithmActionRef.current;
+    const item=items.find((candidate)=>candidate.symbol===pending.symbol);
+    const ready=catalogue.algorithms.some((candidate)=>candidate.algorithm_id===pending.algorithmId&&candidate.status==="active");
+    if(!item||!ready)return;
+    pendingAlgorithmActionRef.current=null;
+    void selectCardAlgorithm(item,pending.algorithmId);
+  },[firebaseUser?.uid,items,catalogue?.algorithms]);
   const chooseAvatar = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) { Alert.alert("Photo access needed", "Allow Qoin to access your photo library to change your profile picture."); return; }
