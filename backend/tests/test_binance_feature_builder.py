@@ -1,0 +1,87 @@
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from research.binance_feature_builder import build_samples
+
+
+class BinanceFeatureBuilderTests(unittest.TestCase):
+    def _write_inputs(self, folder: Path):
+        kline_path = folder / "klines.csv"
+        with kline_path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["open_time", "open", "high", "low", "close", "volume",
+                             "close_time", "quote_volume", "trades", "taker_buy_base",
+                             "taker_buy_quote", "ignore"])
+            for i in range(8):
+                open_time = 1_000_000 + i * 60_000
+                open_price = 100.0 + i
+                close_price = open_price + 0.5
+                writer.writerow([open_time, open_price, open_price + 1, open_price - 1,
+                                 close_price, 10, open_time + 59_999, 1000, 100 + i,
+                                 5, 500, 0])
+        depth_path = folder / "depth.jsonl"
+        depth_rows = [
+            {"record_type": "depth_update", "event_time_ms": 1_059_999,
+             "book_synced": True, "metrics": {"order_flow_imbalance": 0.4, "spread_bps": 2.0}},
+            {"record_type": "depth_update", "event_time_ms": 1_119_999,
+             "book_synced": False, "metrics": {"order_flow_imbalance": -1.0, "spread_bps": 99.0}},
+            {"record_type": "depth_update", "event_time_ms": 1_179_999,
+             "book_synced": True, "metrics": {"order_flow_imbalance": -0.2, "spread_bps": 3.0}},
+        ]
+        depth_path.write_text("".join(json.dumps(row) + "\n" for row in depth_rows), encoding="utf-8")
+        funding_path = folder / "funding.jsonl"
+        funding_path.write_text(json.dumps({"fundingTime": 1_000_000, "fundingRate": "0.001"}) + "\n",
+                                encoding="utf-8")
+        return kline_path, depth_path, funding_path
+
+    def test_features_are_asof_and_future_return_uses_delayed_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            kline, depth, funding = self._write_inputs(Path(temp))
+            samples = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=0)
+            self.assertGreater(len(samples), 0)
+            first = samples[0]
+            self.assertEqual(first.timestamp_ms, 1_059_999)
+            self.assertAlmostEqual(first.order_flow_imbalance, 0.4)
+            self.assertAlmostEqual(first.spread_bps, 2.0)
+            self.assertAlmostEqual(first.funding_rate, 0.001)
+            # Decision at bar 0 close; entry is next bar open, exit is next bar close.
+            expected = ((101.5 / 101.0) - 1.0) * 10_000
+            self.assertAlmostEqual(first.future_return_bps, expected)
+
+    def test_unsynchronized_depth_updates_are_ignored(self):
+        with tempfile.TemporaryDirectory() as temp:
+            kline, depth, funding = self._write_inputs(Path(temp))
+            samples = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=0)
+            second = samples[1]
+            # Only the synchronized depth event at 1,179,999 is eligible for the second bar.
+            self.assertAlmostEqual(second.order_flow_imbalance, -0.2)
+            self.assertAlmostEqual(second.spread_bps, 3.0)
+
+    def test_future_depth_and_funding_are_not_used(self):
+        with tempfile.TemporaryDirectory() as temp:
+            kline, depth, funding = self._write_inputs(Path(temp))
+            with depth.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    "record_type": "depth_update", "event_time_ms": 9_999_999,
+                    "book_synced": True,
+                    "metrics": {"order_flow_imbalance": 1.0, "spread_bps": 0.1},
+                }) + "\n")
+            with funding.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({"fundingTime": 9_999_999, "fundingRate": "0.5"}) + "\n")
+            samples = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=0)
+            self.assertAlmostEqual(samples[0].order_flow_imbalance, 0.4)
+            self.assertAlmostEqual(samples[0].funding_rate, 0.001)
+
+    def test_execution_delay_changes_target_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            kline, depth, funding = self._write_inputs(Path(temp))
+            immediate = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=0)
+            delayed = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=1)
+            self.assertNotAlmostEqual(immediate[0].future_return_bps, delayed[0].future_return_bps)
+
+
+if __name__ == "__main__":
+    unittest.main()
