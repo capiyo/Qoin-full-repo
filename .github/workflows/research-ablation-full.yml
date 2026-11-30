@@ -1,0 +1,32 @@
+name: Qoin full research ablation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run complete research unit tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+      - name: Run 12-seed null-world exhaustive ablation
+        working-directory: backend
+        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 0.0 --output feature_ablation_null.json
+      - name: Run 12-seed positive-control exhaustive ablation
+        working-directory: backend
+        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output feature_ablation_positive.json
+      - name: Upload full research reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoin-full-feature-ablation-reports
+          path: |
+            backend/feature_ablation_null.json
+            backend/feature_ablation_positive.json
