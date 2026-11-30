@@ -1344,7 +1344,7 @@ export default function App() {
       <div className="workspace qoin-workspace">
       <aside className="desktop-profile-sidebar" aria-label="Qoin workspace navigation">
         <div className="desktop-sidebar-profile">
-          <button className="desktop-profile-avatar" onClick={() => avatarInputRef.current?.click()} aria-label="Change profile picture">
+          <button className="desktop-profile-avatar" onClick={openAvatarPicker} aria-label="Change profile picture">
             {(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}
             <span aria-hidden="true">+</span>
           </button>
@@ -1354,9 +1354,11 @@ export default function App() {
           {profileOpen && <div className="desktop-profile-details"><span>Account</span><strong>{firebaseUser?.email}</strong><small>Signed in securely with Firebase</small></div>}
         </div>
         <div className="desktop-sidebar-bottom">
-          <button onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setNotificationsOpen((value) => !value); }}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
-          <button onClick={() => avatarInputRef.current?.click()}><span aria-hidden="true">◉</span>Change photo</button>
-          <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
+          {firebaseUser ? <>
+            <button onClick={() => setNotificationsOpen((value) => !value)}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
+            <button onClick={openAvatarPicker}><span aria-hidden="true">◉</span>Change photo</button>
+            <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
+          </> : <button onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}><span aria-hidden="true">↗</span>Continue with Google</button>}
         </div>
       </aside>
         <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
@@ -1379,7 +1381,7 @@ export default function App() {
                             <p className="market-pulse-footnote">Unavailable or stale provider values remain blank; Qoin does not synthesize prices.</p>
                           </div>
                         </aside>
-                      </div> : <div className="empty-state"><strong>Your archive is clear.</strong><p>Explore instruments and add the ones you want to follow.</p><button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button></div>}
+                      </div> : <div className="empty-state"><strong>{firebaseUser ? "Your archive is clear." : "Build your private Archive."}</strong><p>{firebaseUser ? "Explore instruments and add the ones you want to follow." : "Explore markets freely. Sign in with Google when you are ready to save instruments and open your private workspace."}</p>{firebaseUser ? <button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button> : <><button className="primary-button" onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}>Continue with Google</button><button className="text-action" onClick={() => setTab("Explore")}>Explore markets first</button></>}</div>}
                     </section>
           </section>
           <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
