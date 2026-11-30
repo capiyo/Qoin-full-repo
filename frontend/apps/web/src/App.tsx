@@ -1327,6 +1327,8 @@ export default function App() {
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <p className="account-menu-note">Public research is available without signing in.</p>
+            <button onClick={() => openAccountPage("profile")}>Profile</button>
+            <button onClick={() => openAccountPage("notifications")}>Notifications</button>
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
