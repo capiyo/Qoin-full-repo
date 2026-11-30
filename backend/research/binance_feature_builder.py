@@ -105,18 +105,12 @@ def build_samples(
     if any(not math.isfinite(float(row["fundingRate"])) for row in funding):
         raise ValueError("funding history contains a non-finite funding rate")
 
-    liquidation_by_id = {}
-    if liquidation_path is not None:
-        for row in read_jsonl(liquidation_path):
-            if row.get("record_type") != "liquidation_snapshot":
-                continue
-            if row.get("liquidation_side") not in ("long", "short"):
-                continue
-            order_id = str(row.get("order_id") or (
-                f"{row.get('trade_time_ms')}:{row.get('exchange_side')}:{row.get('price')}"
-            ))
-            liquidation_by_id[order_id] = row
-    liquidations = sorted(liquidation_by_id.values(), key=lambda row: int(row["event_time_ms"]))
+    liquidations = [
+        row for row in (read_jsonl(liquidation_path) if liquidation_path is not None else [])
+        if row.get("record_type") == "liquidation_snapshot"
+        and row.get("liquidation_side") in ("long", "short")
+    ]
+    liquidations.sort(key=lambda row: int(row["event_time_ms"]))
     liquidation_times = [int(row["event_time_ms"]) for row in liquidations]
 
     samples: list[Sample] = []
@@ -155,7 +149,16 @@ def build_samples(
 
         liquidation_end = bisect_right(liquidation_times, decision_time)
         liquidation_start = bisect_left(liquidation_times, decision_time - ofi_window_ms)
-        liquidation_window = liquidations[liquidation_start:liquidation_end]
+        liquidation_rows = liquidations[liquidation_start:liquidation_end]
+        unique_liquidations = {}
+        for liquidation in liquidation_rows:
+            order_id = str(liquidation.get("order_id") or (
+                f"{liquidation.get('trade_time_ms')}:{liquidation.get('exchange_side')}:{liquidation.get('price')}"
+            ))
+            unique_liquidations[order_id] = liquidation
+        liquidation_window = sorted(
+            unique_liquidations.values(), key=lambda row: int(row["event_time_ms"])
+        )
         liquidation_events = len(liquidation_window)
         last_liquidation_side = (
             liquidation_window[-1]["liquidation_side"] if liquidation_window else None
