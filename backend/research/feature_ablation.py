@@ -257,7 +257,9 @@ def build_report(seeds: int = 12, steps: int = 4000,
             "mean_coverage": mean(r.coverage for r in results),
             "mean_gross_bps_per_trade": mean(r.gross_bps_per_trade for r in results),
             "mean_net_bps_per_trade": mean(r.net_bps_per_trade for r in results),
-            "positive_seed_fraction": sum(r.net_bps_per_trade > 0 for r in results) / seeds,
+            "mean_gross_bps_per_sample": mean(r.gross_bps_per_sample for r in results),
+            "mean_net_bps_per_sample": mean(r.net_bps_per_sample for r in results),
+            "positive_seed_fraction": sum(r.net_bps_per_sample > 0 for r in results) / seeds,
             "mean_win_rate": mean(r.win_rate for r in results),
             "mean_t_stat": mean(r.t_stat for r in results if r.t_stat is not None)
                 if any(r.t_stat is not None for r in results) else None,
@@ -304,7 +306,7 @@ def main() -> None:
         "subsets": report["subset_count"],
         "seeds": args.seeds,
         "steps_per_seed": args.steps,
-        "best_net_subset": max(report["rows"], key=lambda row: row["mean_net_bps_per_trade"]),
+        "best_net_subset": max(report["rows"], key=lambda row: row["mean_net_bps_per_sample"]),
         "full_model": next(row for row in report["rows"] if row["feature_count"] == len(FEATURE_NAMES)
                            and len(row["enabled_features"]) == len(FEATURE_NAMES)),
     }, indent=2))
