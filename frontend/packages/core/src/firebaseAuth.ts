@@ -2,9 +2,11 @@ import { getApp, getApps, initializeApp, type FirebaseOptions } from "firebase/a
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  GoogleAuthProvider,
   initializeAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   type Auth,
@@ -85,6 +87,17 @@ export async function signInQoinUser(email: string, password: string): Promise<U
   const credential = await signInWithEmailAndPassword(authInstance, email.trim(), password);
   await saveProfile(credential.user).catch((error: unknown) => {
     console.warn("Qoin profile metadata could not be synchronized after sign-in.", error);
+  });
+  return credential;
+}
+
+export async function signInQoinWithGoogle(): Promise<UserCredential> {
+  if (!authInstance) throw new Error("Firebase is not configured. Set the Qoin Firebase client environment variables.");
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  const credential = await signInWithPopup(authInstance, provider);
+  await saveProfile(credential.user).catch((error: unknown) => {
+    console.warn("Qoin profile metadata could not be synchronized after Google sign-in.", error);
   });
   return credential;
 }
