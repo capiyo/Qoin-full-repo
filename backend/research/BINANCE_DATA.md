@@ -63,7 +63,8 @@ each completed one-minute bar. It computes an EWMA volatility feature from past
 closes, log trade-count intensity, a rolling mean of synchronized best-quote OFI,
 and an as-of spread. The target return begins at a later bar open after the
 configured execution delay and ends at the horizon close. It records decision
-timestamps in each sample. Missing/stale spread remains missing, so the model's
+timestamps in each sample. The builder rejects missing one-minute candles rather than
+silently changing the target horizon. Missing/stale spread remains missing, so the model's
 abstention gate is not bypassed. Liquidation pressure remains zero until a
 force-order stream is recorded; open-interest history is downloaded but is not
 silently injected into a model that does not currently consume it.
