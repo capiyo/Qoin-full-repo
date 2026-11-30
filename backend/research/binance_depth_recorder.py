@@ -14,7 +14,6 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-import websockets
 
 REST_ROOT = "https://fapi.binance.com"
 WS_ROOT = "wss://fstream.binance.com/ws"
@@ -84,6 +83,8 @@ def write_record(stream, record: dict) -> None:
 
 async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                          snapshot_limit: int = 1000, update_speed_ms: int = 100) -> dict:
+    import websockets
+
     if duration_seconds <= 0:
         raise ValueError("duration_seconds must be positive")
     if snapshot_limit not in (100, 500, 1000):
@@ -144,7 +145,7 @@ async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                             if event.get("e") != "depthUpdate":
                                 continue
                             final_id = int(event["u"])
-                            if final_id <= previous_id:
+                            if final_id < previous_id:
                                 continue
                             if not synced:
                                 if not initial_event_bridges(snapshot_id, event):
