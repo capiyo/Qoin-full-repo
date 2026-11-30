@@ -190,3 +190,25 @@ The interactive HTML preview is a layout and interaction study, not a production
 - No fabricated prices, returns, win rates, confidence scores or signals.
 - Web and mobile use the same Qoin visual language.
 - Existing Axum, Drogon, MongoDB and shared-core contracts remain intact.
+
+
+## Implementation status and setup notes
+
+The first implementation pass now applies the research-first shell and guest access rules to both web and native clients:
+
+- Explore is the default landing tab.
+- Public instrument inspection, Live research and historical replay do not force authentication.
+- Archive saving, private profile/notifications, algorithm preference persistence and account-only operations remain protected.
+- Protected account actions open Google authentication only after the user selects them; pending Archive, algorithm and account-page actions are resumed after authentication.
+- The web client uses Firebase Google popup authentication.
+- The native client uses Expo Auth Session to obtain a Google ID token and Firebase `signInWithCredential`.
+
+For native Google sign-in, copy `frontend/apps/mobile/.env.example` to the local mobile environment file and supply:
+
+- `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+- `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`
+- `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+
+Create the OAuth clients in the same Google Cloud project as Firebase Authentication. The Android client must match the app package and signing certificate; the iOS client must match the app's registered bundle identifier. Enable Google as a provider in Firebase Authentication. Do not commit client secrets; OAuth client IDs are public application identifiers.
+
+The static preview is also copied to `frontend/apps/web/public/qoin-design-preview.html`, so Vite serves it at `/qoin-design-preview.html` in local development and the built web app. It remains explicitly labelled as a design preview and does not perform authentication or request market data.
