@@ -136,6 +136,15 @@ class FeatureAblationTests(unittest.TestCase):
         )
         self.assertEqual(report["out_of_sample_sample_count"], expected_oos)
 
+    def test_walk_forward_gap_must_cover_forward_label_horizon(self):
+        raw = generate_samples(seed=26, steps=100, planted_edge=0.5)
+        samples = [replace(row, target_horizon_minutes=15, execution_delay_minutes=1)
+                   for row in raw]
+        with self.assertRaises(ValueError):
+            walk_forward_feature_selection(samples, 30, 10, purge=8, embargo=2)
+        report = walk_forward_feature_selection(samples, 30, 10, purge=16, embargo=2)
+        self.assertGreaterEqual(report["fold_count"], 3)
+
     def test_first_fold_selection_is_independent_of_future_test_targets(self):
         samples = generate_samples(seed=23, steps=100, planted_edge=0.5)
         changed = [
