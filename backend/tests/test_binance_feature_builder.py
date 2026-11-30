@@ -56,9 +56,12 @@ class BinanceFeatureBuilderTests(unittest.TestCase):
             kline, depth, funding = self._write_inputs(Path(temp))
             samples = build_samples(kline, depth, funding, horizon_minutes=1, execution_delay_minutes=0)
             second = samples[1]
-            # Only the synchronized depth event at 1,179,999 is eligible for the second bar.
-            self.assertAlmostEqual(second.order_flow_imbalance, -0.2)
-            self.assertAlmostEqual(second.spread_bps, 3.0)
+            third = samples[2]
+            # The unsynchronized event is ignored; the later synchronized event is future data.
+            self.assertAlmostEqual(second.order_flow_imbalance, 0.4)
+            self.assertIsNone(second.spread_bps)
+            self.assertAlmostEqual(third.order_flow_imbalance, -0.2)
+            self.assertAlmostEqual(third.spread_bps, 3.0)
 
     def test_future_depth_and_funding_are_not_used(self):
         with tempfile.TemporaryDirectory() as temp:
