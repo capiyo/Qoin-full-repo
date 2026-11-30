@@ -646,6 +646,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [calendarStatus, setCalendarStatus] = useState("loading");
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [advancedResearchOpen, setAdvancedResearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1067,24 +1068,11 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
             <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><TextInput value={query} onChangeText={setQuery} placeholder="Search instruments, symbols or venues" placeholderTextColor="#A4AFBD" style={styles.searchInput} /></View>
             <View style={styles.filters}>{["All", "Crypto", "Equities", "FX", "Indices", "Commodities"].map((name) => <Pressable key={name} onPress={() => setMarket(name)} style={[styles.filter, market === name && styles.filterActive]}><Text style={[styles.filterText, market === name && styles.filterTextActive]}>{name}</Text></Pressable>)}</View>
-            <View style={styles.coverageSection}>
-              <View style={styles.coverageHeading}><View style={styles.coverageHeadingCopy}><Text style={styles.kicker}>MARKET ACCESS DESIGN</Text><Text style={styles.newsTitle}>Coverage tiers</Text><Text style={styles.coverageSubheading}>Data breadth is separate from strategy performance and broker execution.</Text></View><Text style={styles.coverageStatus}>{catalogueStatus === "loaded" ? (catalogue?.market_access_tiers_enabled ? "ENABLED" : "PREVIEW") : catalogueStatus.toUpperCase()}</Text></View>
-              {catalogue?.market_access_tiers?.length ? catalogue.market_access_tiers.map((tier) => <View key={tier.tier_id} style={styles.coverageCard}>
-                <View style={styles.coverageCardTop}><Text style={styles.coverageName}>{tier.display_name}</Text><Text style={styles.coverageTag}>{tier.status}</Text></View>
-                <Text style={styles.coveragePrimary}>{tier.max_active_instruments} <Text style={styles.coverageUnit}>active instruments</Text></Text>
-                <Text style={styles.coverageLine}>Markets · {tier.asset_classes.join(" · ")}</Text>
-                <Text style={styles.coverageLine}>History · {tier.historical_depth_days} days</Text>
-                <Text style={styles.coverageLine}>Timeframes · {tier.supported_timeframes.join(" · ")}</Text>
-                <Text style={styles.coverageLine}>Providers · {tier.market_data_providers.join(" · ") || "None listed"}</Text>
-                <Text style={styles.coverageLine}>Execution brokers · {tier.execution_brokers.length ? tier.execution_brokers.join(" · ") : "None — research only"}</Text>
-                <Text style={styles.coverageNote}>{tier.notes}</Text>
-              </View>) : <Text style={styles.noteCopy}>{catalogueStatus === "loading" ? "Loading proposed market coverage…" : "Market coverage catalogue unavailable."}</Text>}
-              <Text style={styles.coverageDisclaimer}>Preview only: not active subscriptions, prices or enforced permissions. Finnhub data depends on a configured key and eligible access. No live broker execution is connected.</Text>
-            </View>
-            <MobileBrokerCollectionPanel />
-            <MultiHorizonPanel instruments={instruments} />
-            <InvestmentPlanPanel user={firebaseUser} />
-            <MobileOperatingCyclePanel authenticated={Boolean(firebaseUser)} accountKey={firebaseUser?.uid || ""} onRequireAuth={requireAuthentication} />
+            <Pressable onPress={() => setAdvancedResearchOpen((value) => !value)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 15, borderRadius: 14, borderWidth: 1, borderColor: "#244B33", backgroundColor: "#14231B" }}>
+              <View style={{ flex: 1, gap: 4 }}><Text style={{ color: "#EDF5EF", fontSize: 13, fontWeight: "800" }}>Advanced research and operations</Text><Text style={{ color: "#9AADA0", fontSize: 10 }}>Coverage, broker readiness, multi-horizon analysis and paper operations</Text></View>
+              <Text style={{ color: "#9DE4B0", fontSize: 20 }}>{advancedResearchOpen ? "−" : "+"}</Text>
+            </Pressable>
+            {advancedResearchOpen ? <View style={{ gap: 12, marginTop: 12 }}>{block}</View> : null}
           </>
         ) : null}
 
@@ -1203,6 +1191,16 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         {selected ? <SafeAreaView style={styles.modalShade}><View style={styles.modalCard}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>{selectedMode === "backtest" ? "BACKTEST ARENA" : "INSTRUMENT SPACE"}</Text><Text style={styles.modalTitle}>{selectedMode === "backtest" ? selected.name + " · Backtest" : selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><Pressable onPress={() => setViewModeBySymbol((current) => ({ ...current, [selected.symbol]: selectedMode === "live" ? "backtest" : "live" }))} style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 9, backgroundColor: "#eaf1ff" }}><Text style={{ color: "#2458b8", fontSize: 9, fontWeight: "800" }}>{selectedMode === "live" ? "Backtest" : "Live"}</Text></Pressable><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
+            <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#244B33", backgroundColor: "#14231B", gap: 8 }}>
+              <Text style={styles.kicker}>UNDERSTAND THIS INSTRUMENT</Text>
+              <Text style={{ color: "#EDF5EF", fontSize: 12, lineHeight: 18 }}>{selected.detail || "A plain-language description has not been published in the instrument registry yet."}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LATEST OBSERVED PRICE</Text><Text style={{ color: "#EDF5EF", fontSize: 12, fontWeight: "800" }}>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text></View>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>PROVIDER STATE</Text><Text style={{ color: "#EDF5EF", fontSize: 12, fontWeight: "800" }}>{selected.providerStatus || "Not reported"}</Text></View>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LAST SOURCE EVENT</Text><Text style={{ color: "#EDF5EF", fontSize: 11 }}>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</Text></View>
+              </View>
+              <Text style={{ color: "#9AADA0", fontSize: 9, lineHeight: 14 }}>Market observations and algorithm interpretation are separate. A research assessment is not an order or a promise of performance.</Text>
+            </View>
             {selectedMode === "live" ? <View style={styles.mechanicsTabs}>
               {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <View style={[styles.mechanicsTab,styles.mechanicsTabActive]}><Text style={styles.mechanicsTabTextActive}>V2 · Measure &amp; Ledger</Text></View> : <><Pressable accessibilityRole="tab" accessibilityState={{ selected: mechanicsTab === "vector" }} style={[styles.mechanicsTab, mechanicsTab === "vector" && styles.mechanicsTabActive]} onPress={() => setMechanicsTab("vector")}><Text style={[styles.mechanicsTabText, mechanicsTab === "vector" && styles.mechanicsTabTextActive]}>V1 · Vector</Text></Pressable>
               <Pressable accessibilityRole="tab" accessibilityState={{ selected: mechanicsTab === "sets" }} style={[styles.mechanicsTab, mechanicsTab === "sets" && styles.mechanicsTabActive]} onPress={() => setMechanicsTab("sets")}><Text style={[styles.mechanicsTabText, mechanicsTab === "sets" && styles.mechanicsTabTextActive]}>Measure Ledger</Text></Pressable></>}
