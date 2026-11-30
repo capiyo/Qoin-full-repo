@@ -6,6 +6,7 @@ import {
   initializeAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   updateProfile,
@@ -96,6 +97,17 @@ export async function signInQoinWithGoogle(): Promise<UserCredential> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   const credential = await signInWithPopup(authInstance, provider);
+  await saveProfile(credential.user).catch((error: unknown) => {
+    console.warn("Qoin profile metadata could not be synchronized after Google sign-in.", error);
+  });
+  return credential;
+}
+
+/** Completes native Google OAuth using an ID token obtained by the mobile client. */
+export async function signInQoinWithGoogleIdToken(idToken: string): Promise<UserCredential> {
+  if (!authInstance) throw new Error("Firebase is not configured. Set the Qoin Firebase client environment variables.");
+  if (!idToken.trim()) throw new Error("Google did not return an ID token. Check the mobile OAuth client configuration.");
+  const credential = await signInWithCredential(authInstance, GoogleAuthProvider.credential(idToken));
   await saveProfile(credential.user).catch((error: unknown) => {
     console.warn("Qoin profile metadata could not be synchronized after Google sign-in.", error);
   });
