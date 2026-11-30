@@ -1,10 +1,14 @@
-import React, { useState } from "react";
-import { View, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, Pressable, StyleSheet, ActivityIndicator } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text as NativeText, type TextProps, Pressable, StyleSheet, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { signInQoinUser, registerQoinUser } from "@qoin/core";
+import * as Google from "expo-auth-session/providers/google";
+import * as WebBrowser from "expo-web-browser";
+import { signInQoinWithGoogleIdToken } from "@qoin/core";
 import { colors } from "../theme";
 import type { RootStackParamList } from "../../App";
+
+WebBrowser.maybeCompleteAuthSession();
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -13,50 +17,76 @@ function Text(props: TextProps) {
   return <NativeText {...props} style={[{ fontFamily }, props.style]} />;
 }
 
-function TextInput(props: TextInputProps) {
-  return <NativeTextInput {...props} selectionColor={props.selectionColor ?? "#246BDF"} style={[{ fontFamily: "DMSans_400Regular" }, props.style]} />;
-}
-
 type Props = NativeStackScreenProps<RootStackParamList, "Login"> & { configurationError?: string };
 
-export function LoginScreen({ configurationError, route }: Props) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [register, setRegister] = useState(route.params?.mode === "register");
+export function LoginScreen({ configurationError, navigation }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+  const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID;
+  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+  const clientIdsConfigured = Boolean(webClientId && androidClientId && iosClientId);
+  const [request, response, promptAsync] = Google.useAuthRequest({
+    webClientId,
+    androidClientId,
+    iosClientId,
+    scopes: ["openid", "profile", "email"],
+  });
+
+  useEffect(() => {
+    if (response?.type !== "success") return;
+    const idToken = response.authentication?.idToken || response.params?.id_token;
+    if (!idToken) {
+      setBusy(false);
+      setError("Google did not return an ID token. Check the mobile OAuth client IDs and redirect configuration.");
+      return;
+    }
+    let active = true;
+    setBusy(true);
+    setError("");
+    void signInQoinWithGoogleIdToken(idToken)
+      .then(() => { if (active) navigation.goBack(); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Google authentication failed."); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [response, navigation]);
+
   const submit = async () => {
     setError("");
-    if (!email.trim() || !password) { setError("Enter your email and password."); return; }
+    if (configurationError) { setError(configurationError); return; }
+    if (!clientIdsConfigured || !request) {
+      setError("Configure EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID, EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID to enable Google sign-in.");
+      return;
+    }
     setBusy(true);
     try {
-      if (register) await registerQoinUser(email, password);
-      else await signInQoinUser(email, password);
+      const result = await promptAsync();
+      if (result.type !== "success") {
+        setBusy(false);
+        if (result.type === "error") setError(result.error?.message || "Google sign-in could not be completed.");
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Authentication failed.");
-    } finally { setBusy(false); }
+      setBusy(false);
+      setError(cause instanceof Error ? cause.message : "Could not open Google sign-in.");
+    }
   };
 
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.card}>
-        <Text style={styles.brand}>Qoin</Text>
-        <Text style={styles.subtitle}>A transparent market research workspace</Text>
-        <Text style={styles.label}>Email</Text>
-        <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none"
-          autoComplete="email" keyboardType="email-address" placeholder="you@example.com" placeholderTextColor={colors.textMuted} />
-        <Text style={styles.label}>Password</Text>
-        <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry
-          autoComplete={register ? "new-password" : "current-password"} placeholder="Password" placeholderTextColor={colors.textMuted} />
+        <View style={styles.mark}><Text style={styles.markText}>q</Text></View>
+        <Text style={styles.kicker}>PRIVATE QOIN WORKSPACE</Text>
+        <Text style={styles.brand}>Continue to Qoin</Text>
+        <Text style={styles.subtitle}>Sign in only when you choose to save research or access private account features. Public market research remains available without an account.</Text>
         {configurationError ? <Text style={styles.error}>{configurationError}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Pressable style={[styles.button, (busy || Boolean(configurationError)) && styles.disabled]} disabled={busy || Boolean(configurationError)} onPress={submit}>
-          {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>{register ? "Create account" : "Sign in"}</Text>}
+        <Pressable style={[styles.button, (busy || Boolean(configurationError)) && styles.disabled]} disabled={busy || Boolean(configurationError)} onPress={() => void submit()}>
+          {busy ? <ActivityIndicator color="#102016" /> : <Text style={styles.buttonText}>Continue with Google</Text>}
         </Pressable>
-        <Pressable style={styles.switch} onPress={() => { setRegister((value) => !value); setError(""); }}>
-          <Text style={styles.switchText}>{register ? "Already have an account? Sign in" : "New to Qoin? Create an account"}</Text>
+        <Pressable style={styles.cancel} disabled={busy} onPress={() => navigation.goBack()}>
+          <Text style={styles.cancelText}>Not now</Text>
         </Pressable>
-        <Text style={styles.footnote}>Your Archive and research workspace are available after you sign in.</Text>
+        <Text style={styles.footnote}>Google authentication is secured by Firebase. Qoin never asks for your Google password.</Text>
       </View>
     </SafeAreaView>
   );
@@ -64,16 +94,17 @@ export function LoginScreen({ configurationError, route }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgPrimary, justifyContent: "center", padding: 20 },
-  card: { backgroundColor: colors.bgSecondary, borderRadius: 20, padding: 22 },
-  brand: { color: colors.textPrimary, fontSize: 28, fontWeight: "800", textAlign: "center" },
-  subtitle: { color: colors.textMuted, fontSize: 12, textAlign: "center", marginTop: 6, marginBottom: 18 },
-  label: { color: colors.textMuted, fontSize: 12, marginTop: 12, marginBottom: 5 },
-  input: { backgroundColor: colors.bgPrimary, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.textPrimary },
-  button: { backgroundColor: colors.accentCyan, borderRadius: 14, padding: 13, alignItems: "center", marginTop: 20 },
-  disabled: { opacity: 0.45 },
-  buttonText: { color: "#FFFFFF", fontWeight: "700" },
-  switch: { alignItems: "center", padding: 14 },
-  switchText: { color: colors.accentCyan, fontSize: 12, fontWeight: "700" },
-  footnote: { color: colors.textMuted, fontSize: 10, textAlign: "center", lineHeight: 16, marginTop: 8 },
-  error: { color: "#C24141", fontSize: 11, marginTop: 12 },
+  card: { backgroundColor: colors.bgSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 22, padding: 24 },
+  mark: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#1B3827", alignItems: "center", justifyContent: "center", marginBottom: 18 },
+  markText: { color: colors.accent, fontSize: 24, fontWeight: "800" },
+  kicker: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 2, marginBottom: 9 },
+  brand: { color: colors.textPrimary, fontSize: 27, fontWeight: "800" },
+  subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 19, marginTop: 9, marginBottom: 20 },
+  button: { backgroundColor: colors.accent, borderRadius: 13, padding: 15, alignItems: "center", marginTop: 8 },
+  disabled: { opacity: 0.5 },
+  buttonText: { color: "#102016", fontWeight: "800", fontSize: 13 },
+  cancel: { alignItems: "center", padding: 14, marginTop: 5 },
+  cancelText: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
+  footnote: { color: colors.textMuted, fontSize: 10, textAlign: "center", lineHeight: 16, marginTop: 9 },
+  error: { color: "#E0A4A4", fontSize: 11, lineHeight: 16, marginBottom: 8 },
 });
