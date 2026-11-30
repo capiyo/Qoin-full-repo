@@ -68,9 +68,19 @@ abstention gate is not bypassed. Liquidation pressure remains zero until a
 force-order stream is recorded; open-interest history is downloaded but is not
 silently injected into a model that does not currently consume it.
 
-To run ablation on a prepared dataset, load its JSONL records into the
-`Sample` schema and pass them to the research functions; do not mix symbols or
-randomly shuffle timestamps before walk-forward evaluation.
+Run the recorded-data ablation directly on the generated JSONL:
+
+```bash
+python -m research.feature_ablation \\
+  --input data/qoin_samples.jsonl \\
+  --cost-bps 14 \\
+  --output data/qoin_real_ablation_report.json
+```
+
+The report evaluates all 64 masks, paired attention/no-attention, leave-one-out
+importance, pairwise interactions, permutation controls and purged/embargoed
+walk-forward selection. Do not mix symbols or randomly shuffle timestamps before
+walk-forward evaluation.
 
 ## Capture synchronized L2 depth prospectively
 
