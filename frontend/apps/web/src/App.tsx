@@ -194,6 +194,31 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
   </section>;
 }
 
+function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | null }) {
+  const trace = (decision?.feature_trace || []).slice().sort((a, b) => Math.abs(b.directional_contribution ?? 0) - Math.abs(a.directional_contribution ?? 0)).slice(0, 5);
+  const missing = Object.entries(decision?.data_coverage || {}).filter(([, available]) => available === false).map(([name]) => name.replaceAll("_", " "));
+  const gates = decision?.diagnostics;
+  const gateRows: Array<[string, boolean | undefined]> = [
+    ["Spread within limit", gates?.spread_within_limit],
+    ["Spread data fresh", gates?.spread_fresh],
+    ["Alignment threshold", gates?.alignment_passed],
+    ["Magnitude threshold", gates?.magnitude_passed],
+    ["Angle threshold", gates?.angle_passed],
+  ];
+  return <section className="decision-insight-panel" aria-label="Decision insight">
+    <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms ? new Date(decision.input_event.event_ts_ms).toLocaleString() : "No source timestamp"}</span></div>
+    {decision ? <>
+      <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>{decision.research_only === false ? "Research output" : "Research only · no order submitted"}</small></div>
+      <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
+      <div className="decision-insight-columns">
+        <div><h4>What influenced it?</h4>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{item.name.replaceAll("_", " ")}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>Observed value {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
+        <div><h4>What could limit it?</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : <p>No unavailable inputs were flagged in the returned coverage record.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
+      </div>
+      <p className="decision-insight-caveat">These are the engine's recorded observations and gates, not proof of future direction or a personal recommendation. Check source freshness, missing inputs and the full decision trace before taking any action.</p>
+    </> : <p className="decision-insight-reason">No persisted decision is available. Qoin will not invent an assessment or fill missing values.</p>}
+  </section>;
+}
+
 function MeasureLedgerDecisionPanel({decision}:{decision:QoinVectorDecision|null}) {
   const components=Object.entries(decision?.measure_components||{});
   return <section className="decision-trace-panel" aria-label="V2 measure theory algorithm decision">
@@ -1543,10 +1568,10 @@ export default function App() {
               </ol>
               <p className="disclaimer">This is a replay of events already stored by Qoin, not a complete historical market-data download. Missing observations remain missing; the replay reports gaps rather than inventing candles or prices.</p>
             </section>
-            {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <DecisionTracePanel decision={vector} /> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
+            {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
             <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
             <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
-          </section> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
+          </section> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><DecisionInsightPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <VectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} />
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
