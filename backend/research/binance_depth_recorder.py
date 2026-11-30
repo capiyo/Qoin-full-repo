@@ -40,6 +40,26 @@ def apply_levels(book: dict[float, float], updates: list[list[str]]) -> None:
             book[price] = quantity
 
 
+def book_flow_imbalance(
+    bids: dict[float, float],
+    asks: dict[float, float],
+    bid_updates: list[list[str]],
+    ask_updates: list[list[str]],
+) -> float:
+    """Signed quote-notional change in displayed bid depth versus ask depth."""
+    def delta(book: dict[float, float], updates: list[list[str]]) -> float:
+        total = 0.0
+        for price_text, quantity_text in updates:
+            price, new_quantity = float(price_text), float(quantity_text)
+            old_quantity = book.get(price, 0.0)
+            total += price * (new_quantity - old_quantity)
+        return total
+
+    bid_delta = delta(bids, bid_updates)
+    ask_delta = delta(asks, ask_updates)
+    denominator = abs(bid_delta) + abs(ask_delta)
+    return (bid_delta - ask_delta) / denominator if denominator > 0 else 0.0
+
 def book_metrics(bids: dict[float, float], asks: dict[float, float], levels: int = 10) -> dict:
     if levels < 1:
         raise ValueError("levels must be positive")
@@ -200,10 +220,14 @@ async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                                 written += 1
                                 continue
 
+                            flow_imbalance = book_flow_imbalance(
+                                bids, asks, event.get("b", []), event.get("a", [])
+                            )
                             apply_levels(bids, event.get("b", []))
                             apply_levels(asks, event.get("a", []))
                             previous_id = final_id
                             metrics = book_metrics(bids, asks, levels=10)
+                            metrics["order_flow_imbalance"] = flow_imbalance
                             write_record(output, {
                                 "record_type": "depth_update",
                                 "symbol": symbol,
