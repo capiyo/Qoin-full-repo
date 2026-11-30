@@ -3,8 +3,8 @@ import { InvestmentPlanPanel } from "./components/InvestmentPlanPanel";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
-import type { FormEvent, ChangeEvent } from "react";
-import { signInQoinUser, registerQoinUser, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import type { ChangeEvent } from "react";
+import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinHealth, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, getQoinMarketVector, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinHealth, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinBacktestResult } from "@qoin/core";
 
 type Instrument = {
@@ -821,14 +821,10 @@ function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { aut
 export default function App() {
   const [tab, setTab] = useState<Tab>("Archive");
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [authPanelOpen, setAuthPanelOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"signin" | "register">("signin");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -884,7 +880,6 @@ export default function App() {
       return subscribeQoinAuth((user) => {
         const requestGeneration = ++generation;
         setFirebaseUser(user);
-        setAuthReady(true);
         setAvatarUrl(null);
         archivedSymbolsRef.current = null;
         if (!user) {
@@ -915,7 +910,6 @@ export default function App() {
     } catch {
       setFirebaseUser(null);
       setAuthError("Firebase is not configured. Add the VITE_FIREBASE_* values before signing in.");
-      setAuthReady(true);
       return undefined;
     }
   }, []);
@@ -951,6 +945,7 @@ export default function App() {
     setSelected(null);
   }
   function selectCardMode(item: Instrument, mode: InstrumentMode) {
+    if (!firebaseUser) { requireAuthentication(); return; }
     rememberCardMode(item.symbol, mode);
   }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
@@ -999,12 +994,27 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
   }, [routePath, instruments, firebaseUser]);
-  async function submitAuthentication(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setAuthError(""); setAuthBusy(true);
-    try { if (authMode === "register") await registerQoinUser(authEmail, authPassword); else await signInQoinUser(authEmail, authPassword); setAuthPanelOpen(false); setAccountOpen(false); setAuthPassword(""); }
-    catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
-    finally { setAuthBusy(false); }
+  async function submitGoogleAuthentication() {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      await signInQoinWithGoogle();
+      setAuthPanelOpen(false);
+      setAccountOpen(false);
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      setAuthError(code === "auth/unauthorized-domain"
+        ? "This domain is not authorized for Google sign-in. Add qoiny.netlify.app to Firebase Authentication → Settings → Authorized domains."
+        : error instanceof Error ? error.message : "Google sign-in failed. Please try again.");
+    } finally {
+      setAuthBusy(false);
+    }
   }
+  function openAvatarPicker() {
+    if (!firebaseUser) { requireAuthentication(); return; }
+    avatarInputRef.current?.click();
+  }
+
   async function changeAvatar(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]; if (!file) return;
     try { const url = await uploadQoinAvatar(file); setAvatarUrl(url); setAuthError(""); }
@@ -1286,31 +1296,6 @@ export default function App() {
     });
   }
 
-  if (!authReady) {
-    return <main className="auth-gate" aria-live="polite"><section className="auth-gate-card"><span className="auth-gate-mark">q</span><p className="eyebrow">PRIVATE MARKET WORKSPACE</p><h1>Welcome to Qoin.</h1><p className="auth-gate-copy">Sign in to open your Archive, explore markets, and inspect the research behind each instrument.</p><div className="auth-gate-loading"><span /> Checking your session…</div></section></main>;
-  }
-
-  if (!firebaseUser) {
-    return (
-      <main className="auth-gate">
-        <section className="auth-gate-card">
-          <span className="auth-gate-mark">q</span>
-          <p className="eyebrow">YOUR MARKET WORKSPACE</p>
-          <h1>{authMode === "register" ? "Create your Qoin account." : "Welcome back."}</h1>
-          <p className="auth-gate-copy">Your Archive, selected instruments, and research workspace are available after you sign in.</p>
-          <form className="auth-gate-form" onSubmit={submitAuthentication}>
-            <label>Email<input type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required /></label>
-            <label>Password<input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} minLength={6} required /></label>
-            {authError && <p role="alert" className="auth-gate-error">{authError}</p>}
-            <button className="primary-button" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "register" ? "Create account" : "Sign in"}</button>
-          </form>
-          <button type="button" className="auth-gate-switch" onClick={() => { setAuthMode((value) => value === "signin" ? "register" : "signin"); setAuthError(""); }}>{authMode === "register" ? "Already have an account? Sign in" : "New to Qoin? Create an account"}</button>
-          <p className="auth-gate-footnote">Secure account access powered by Firebase Authentication.</p>
-        </section>
-      </main>
-    );
-  }
-
   return (
     <div className="qoin-shell">
       <header className="topbar">
@@ -1320,17 +1305,30 @@ export default function App() {
           <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Firebase" : "Not signed in"}</small></div>
           {firebaseUser ? <>
             <button onClick={() => { setAccountOpen(false); setProfileOpen((value) => !value); setAuthPanelOpen(false); }}>Profile</button>
-            <button onClick={() => { setNotificationsOpen((value) => !value); setAccountOpen(false); }}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
-            <button onClick={() => avatarInputRef.current?.click()}>Change profile picture</button>
+            <button onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setNotificationsOpen((value) => !value); setAccountOpen(false); }}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
+            <button onClick={openAvatarPicker}>Change profile picture</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
-            <button onClick={() => { setAuthMode("signin"); setAuthPanelOpen(true); }}>Sign in</button>
-            <button onClick={() => { setAuthMode("register"); setAuthPanelOpen(true); }}>Create account</button>
+            <button onClick={() => { setAuthPanelOpen(true); setAuthError(""); }}>Continue with Google</button>
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
         {profileOpen && firebaseUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{firebaseUser.displayName || "Profile"}</strong><small>{firebaseUser.email}</small><small>{firebaseUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
-        {authPanelOpen && <section className="auth-panel"><form onSubmit={submitAuthentication}><div className="account-identity"><strong>{authMode === "register" ? "Create your Qoin account" : "Sign in to Qoin"}</strong><small>Firebase-secured account</small></div><label>Email<input type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label><label>Password<input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} minLength={6} required /></label>{authError && <p role="alert">{authError}</p>}<button className="primary-button" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "register" ? "Create account" : "Sign in"}</button><button type="button" className="account-switch" onClick={() => { setAuthMode((value) => value === "signin" ? "register" : "signin"); setAuthError(""); }}>{authMode === "register" ? "Already registered? Sign in" : "New to Qoin? Create an account"}</button><button type="button" className="account-switch" onClick={() => setAuthPanelOpen(false)}>Close</button></form></section>}
+        {authPanelOpen && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !authBusy) setAuthPanelOpen(false); }}>
+          <section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title">
+            <span className="auth-gate-mark">q</span>
+            <p className="eyebrow">YOUR MARKET WORKSPACE</p>
+            <h2 id="qoin-auth-title">Continue to Qoin</h2>
+            <p className="auth-gate-copy">Sign in to save your Archive, open instrument mechanics and use your private research workspace.</p>
+            <button type="button" className="google-signin-button" disabled={authBusy} onClick={() => void submitGoogleAuthentication()}>
+              <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/><path fill="#FF3D00" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#4CAF50" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#1976D2" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/></svg>
+              {authBusy ? "Connecting to Google…" : "Continue with Google"}
+            </button>
+            {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
+            <p className="auth-gate-footnote">Secure authentication powered by Google and Firebase.</p>
+            <button type="button" className="auth-dialog-close" disabled={authBusy} onClick={() => setAuthPanelOpen(false)}>Not now</button>
+          </section>
+        </div>}
         {notificationsOpen && <section className="notification-panel" aria-label="Notification centre">
           <div className="notification-panel-heading"><div><strong>Notifications</strong><small>{unreadNotifications} unread · live engine events</small></div><button onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark read</button></div>
           <button className="notification-permission" onClick={() => void enablePushNotifications()}>Enable push notifications</button>{pushStatus ? <p className="notification-empty">{pushStatus}</p> : null}
@@ -1352,11 +1350,11 @@ export default function App() {
           </button>
           <strong>{firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "Qoin member"}</strong>
           <small>{firebaseUser?.email}</small>
-          <button className="desktop-profile-link" onClick={() => setProfileOpen((value) => !value)}>View profile</button>
+          <button className="desktop-profile-link" onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setProfileOpen((value) => !value); }}>View profile</button>
           {profileOpen && <div className="desktop-profile-details"><span>Account</span><strong>{firebaseUser?.email}</strong><small>Signed in securely with Firebase</small></div>}
         </div>
         <div className="desktop-sidebar-bottom">
-          <button onClick={() => setNotificationsOpen((value) => !value)}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
+          <button onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setNotificationsOpen((value) => !value); }}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
           <button onClick={() => avatarInputRef.current?.click()}><span aria-hidden="true">◉</span>Change photo</button>
           <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
         </div>
