@@ -49,6 +49,98 @@ class AblationResult:
     sample_returns: tuple[float, ...] = ()
 
 
+def load_samples_jsonl(path: Path) -> list[Sample]:
+    """Load builder output and reject malformed, non-finite or unordered samples."""
+    samples = []
+    with path.open("r", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                payload = json.loads(line)
+                sample = Sample(**payload)
+            except (json.JSONDecodeError, TypeError) as exc:
+                raise ValueError(f"invalid sample at {path}:{line_number}") from exc
+            values = (sample.order_flow_imbalance, sample.ewma_abs_return,
+                      sample.event_intensity, sample.future_return_bps)
+            if any(not math.isfinite(float(value)) for value in values):
+                raise ValueError(f"non-finite sample value at {path}:{line_number}")
+            if sample.funding_rate is not None and not math.isfinite(sample.funding_rate):
+                raise ValueError(f"invalid funding rate at {path}:{line_number}")
+            if sample.spread_bps is not None and (
+                not math.isfinite(sample.spread_bps) or sample.spread_bps < 0
+            ):
+                raise ValueError(f"invalid spread at {path}:{line_number}")
+            if sample.liquidation_events < 0 or sample.last_liquidation_side not in (None, "long", "short"):
+                raise ValueError(f"invalid liquidation fields at {path}:{line_number}")
+            if sample.timestamp_ms <= 0:
+                raise ValueError(f"missing decision timestamp at {path}:{line_number}")
+            if samples and sample.timestamp_ms <= samples[-1].timestamp_ms:
+                raise ValueError("sample timestamps must be strictly increasing")
+            samples.append(sample)
+    if not samples:
+        raise ValueError("sample file is empty")
+    return samples
+
+
+def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float = 14.0) -> dict:
+    """Run the same diagnostics on a chronological recorded-data sample set."""
+    rows = list(samples)
+    if len(rows) < 30:
+        raise ValueError("at least 30 chronological samples are required for walk-forward analysis")
+    if any(row.timestamp_ms <= 0 for row in rows) or any(
+        left.timestamp_ms >= right.timestamp_ms for left, right in zip(rows, rows[1:])
+    ):
+        raise ValueError("recorded samples must have strictly increasing positive timestamps")
+    grid = exhaustive_ablation(rows, round_trip_cost_bps)
+    ranked = sorted(grid, key=lambda result: (-result.net_bps_per_sample, result.feature_count, result.enabled_features))
+    attention = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps, attention=True)
+    no_attention = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps, attention=False)
+    train_size, test_size = max(10, len(rows) // 3), max(5, len(rows) // 6)
+    walk_forward = walk_forward_feature_selection(
+        rows, train_size, test_size, purge=2, embargo=2,
+        round_trip_cost_bps=round_trip_cost_bps,
+    )
+    return {
+        "schema_version": 1,
+        "experiment": "qoin_recorded_data_feature_ablation",
+        "research_only": True,
+        "synthetic_data_only": False,
+        "sample_count": len(rows),
+        "first_decision_time_ms": rows[0].timestamp_ms,
+        "last_decision_time_ms": rows[-1].timestamp_ms,
+        "round_trip_cost_bps": round_trip_cost_bps,
+        "subset_count": len(grid),
+        "best_subset_in_full_sample_descriptive_only": {
+            "features": list(ranked[0].enabled_features),
+            "net_bps_per_sample": ranked[0].net_bps_per_sample,
+            "trades": ranked[0].trades,
+        },
+        "full_model": {
+            "net_bps_per_sample": attention.net_bps_per_sample,
+            "trades": attention.trades,
+            "coverage": attention.coverage,
+        },
+        "attention_delta_bps_per_sample": attention.net_bps_per_sample - no_attention.net_bps_per_sample,
+        "feature_importance": feature_importance_report(rows, round_trip_cost_bps),
+        "pairwise_interactions": pairwise_interactions(rows, round_trip_cost_bps),
+        "permutation_controls": permutation_controls(rows, FEATURE_NAMES, round_trip_cost_bps),
+        "walk_forward": walk_forward,
+        "rows": [
+            {
+                "features": list(result.enabled_features),
+                "feature_count": result.feature_count,
+                "trades": result.trades,
+                "coverage": result.coverage,
+                "gross_bps_per_trade": result.gross_bps_per_trade,
+                "net_bps_per_trade": result.net_bps_per_trade,
+                "net_bps_per_sample": result.net_bps_per_sample,
+                "win_rate": result.win_rate,
+            } for result in grid
+        ],
+        "warning": "Recorded historical results remain backtests; they do not establish future or live profitability.",
+    }
+
 def _validate_features(features: Iterable[str]) -> tuple[str, ...]:
     selected = tuple(sorted(set(features)))
     unknown = set(selected) - set(FEATURE_NAMES)
@@ -494,13 +586,18 @@ def build_report(seeds: int = 12, steps: int = 4000,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=None, help="chronological Sample JSONL from binance_feature_builder")
     parser.add_argument("--seeds", type=int, default=12)
     parser.add_argument("--steps", type=int, default=4000)
     parser.add_argument("--edge", type=float, default=0.0)
     parser.add_argument("--cost-bps", type=float, default=14.0)
     parser.add_argument("--output", type=Path, default=Path("feature_ablation_report.json"))
     args = parser.parse_args()
-    report = build_report(args.seeds, args.steps, args.edge, args.cost_bps)
+    report = (
+        build_dataset_report(load_samples_jsonl(args.input), args.cost_bps)
+        if args.input is not None
+        else build_report(args.seeds, args.steps, args.edge, args.cost_bps)
+    )
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "output": str(args.output),
