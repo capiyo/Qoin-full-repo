@@ -38,7 +38,13 @@ function getBaseUrl(): string {
     process?: { env?: Record<string, string | undefined> };
   };
   const env = runtime.process?.env;
-  const configured = env?.EXPO_PUBLIC_QOIN_API_URL ?? env?.NEXT_PUBLIC_QOIN_API_URL;
+  const viteEnv = (import.meta as ImportMeta & {
+    env?: Record<string, string | undefined>;
+  }).env;
+  const configured =
+    viteEnv?.VITE_QOIN_API_URL ??
+    env?.EXPO_PUBLIC_QOIN_API_URL ??
+    env?.NEXT_PUBLIC_QOIN_API_URL;
   return (configured || "http://127.0.0.1:8080").replace(/\/$/, "");
 }
 
