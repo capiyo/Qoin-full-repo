@@ -29,6 +29,7 @@ class Sample:
     liquidation_events: int
     last_liquidation_side: str | None
     future_return_bps: float
+    timestamp_ms: int = 0
 
 
 @dataclass(frozen=True)
