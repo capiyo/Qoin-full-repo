@@ -10,6 +10,7 @@ from unittest.mock import patch
 from research.feature_ablation import (
     build_report,
     build_dataset_report,
+    cost_stress_report,
     decide_ablation,
     decide_without_attention,
     evaluate,
@@ -200,6 +201,16 @@ class FeatureAblationTests(unittest.TestCase):
             report = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertFalse(report["synthetic_data_only"])
             self.assertEqual(report["subset_count"], 64)
+
+    def test_cost_stress_keeps_signals_fixed_and_net_declines(self):
+        samples = generate_samples(seed=27, steps=80, planted_edge=0.5)
+        report = cost_stress_report(samples, base_cost_bps=14.0)
+        self.assertEqual(len(report), 6)
+        for strategy in ("full_model", "ofi_only"):
+            rows = [row for row in report if row["strategy"] == strategy]
+            self.assertEqual(len({row["trades"] for row in rows}), 1)
+            self.assertGreater(rows[0]["net_bps_per_sample"], rows[1]["net_bps_per_sample"])
+            self.assertGreater(rows[1]["net_bps_per_sample"], rows[2]["net_bps_per_sample"])
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
