@@ -12,7 +12,8 @@
     "dev:gateway": "cmake -S backend/cpp-drogon -B build/drogon && cmake --build build/drogon",
     "test:api": "cargo test --workspace",
     "build": "turbo run build",
-    "lint": "turbo run lint"
+    "lint": "turbo run lint",
+    "deploy:netlify": "bash scripts/deploy-qoin-netlify.sh"
   },
   "devDependencies": {
     "turbo": "^2.1.3",
