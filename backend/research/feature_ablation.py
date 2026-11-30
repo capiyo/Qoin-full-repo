@@ -655,6 +655,8 @@ def main() -> None:
             "mean_selected_test_net_bps_per_sample": report["walk_forward"]["mean_selected_test_net_bps_per_sample"],
             "positive_test_fold_fraction": report["walk_forward"]["positive_test_fold_fraction"],
             "deflated_sharpe_ratio_trials_64": report["walk_forward"]["deflated_sharpe_ratio_trials_64"],
+            "dsr_observation_count": report["walk_forward"]["dsr_observation_count"],
+            "dsr_non_overlapping_stride_samples": report["walk_forward"]["dsr_non_overlapping_stride_samples"],
         },
         "feature_importance": report["feature_importance"],
         "permutation_controls": report["permutation_controls"],
