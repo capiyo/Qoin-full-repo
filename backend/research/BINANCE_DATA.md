@@ -43,6 +43,19 @@ from Git.
 - The dataset is research input only. No result from synthetic data or downloaded
   public data is proof of live profitability.
 
+## Run the synthetic ablation harness
+
+From the `backend` directory, the full 12-seed / 4,000-step synthetic runs are:
+
+```bash
+python -m research.feature_ablation --seeds 12 --steps 4000 --edge 0.0 --output feature_ablation_null.json
+python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output feature_ablation_positive.json
+```
+
+CI runs a smaller smoke grid for fast feedback. The full grid is deliberately
+separate from CI because it evaluates all 64 feature subsets, pairwise interactions,
+and six permutation controls.
+
 ## Next research step
 
 Load the downloaded trades, klines, funding and open-interest records into a
