@@ -810,3 +810,27 @@ body{background:#0E1612;color:#EDF5EF}
 .advanced-research-tools>.coverage-preview{border-top:0}
 .advanced-research-tools>.operating-cycle-panel{border-bottom:0}
 @media(max-width:650px){.qoin-account-page{padding:20px 14px 100px}.account-page-heading{align-items:flex-start;flex-direction:column}.account-page-card{padding:16px}.account-notification-meta{flex-direction:column}.account-page-actions{width:100%}.account-page-actions button{flex:1}}
+
+
+.decision-insight-panel{display:grid;gap:14px;margin:16px 0;padding:17px;border:1px solid #244B33;border-radius:16px;background:linear-gradient(145deg,#182A20,#101B14)}
+.decision-insight-panel .attention-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.decision-insight-panel .attention-heading strong{color:#EDF5EF;font-size:13px}
+.decision-insight-panel .attention-heading span{color:#9AADA0;font-size:10px}
+.decision-insight-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.decision-insight-summary span{color:#9AADA0;font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.decision-insight-summary strong{color:#9DE4B0;font-size:18px}
+.decision-insight-summary small{color:#B4C5B8;font-size:10px}
+.decision-insight-reason{margin:0;color:#D7E5DA;font-size:12px;line-height:1.65}
+.decision-insight-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.decision-insight-columns>div{min-width:0;padding:13px;border:1px solid #244B33;border-radius:12px;background:#0E1612}
+.decision-insight-columns h4{margin:0 0 10px;color:#EDF5EF;font-size:12px}
+.decision-insight-columns p{margin:0;color:#9AADA0;font-size:10px;line-height:1.6}
+.decision-insight-feature{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:8px 0;border-top:1px solid #244B33}
+.decision-insight-feature span{color:#C7D7CC;font-size:10px;text-transform:capitalize}
+.decision-insight-feature strong{color:#9DE4B0;font-size:10px;font-variant-numeric:tabular-nums}
+.decision-insight-feature small{grid-column:1/-1;color:#819789;font-size:9px}
+.decision-insight-gate{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #244B33}
+.decision-insight-gate span{color:#B4C5B8;font-size:10px}
+.decision-insight-gate strong{color:#EDF5EF;font-size:10px}
+.decision-insight-caveat{margin:0;padding:11px 12px;border-left:2px solid #9DE4B0;border-radius:0 9px 9px 0;background:#9DE4B008;color:#9AADA0;font-size:10px;line-height:1.6}
+@media(max-width:650px){.decision-insight-panel{padding:13px}.decision-insight-columns{grid-template-columns:1fr}}
