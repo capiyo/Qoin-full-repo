@@ -46,6 +46,8 @@ def read_klines(path: Path) -> list[dict]:
     bars.sort(key=lambda row: row["open_time_ms"])
     if any(a["open_time_ms"] >= b["open_time_ms"] for a, b in zip(bars, bars[1:])):
         raise ValueError("duplicate or non-increasing kline timestamps")
+    if any(b["open_time_ms"] - a["open_time_ms"] != 60_000 for a, b in zip(bars, bars[1:])):
+        raise ValueError("one-minute kline history has gaps; repair or split the dataset before building samples")
     return bars
 
 
