@@ -383,6 +383,8 @@ def build_report(seeds: int = 12, steps: int = 4000,
     """Aggregate paired runs over seeds; every subset sees the same seed samples."""
     if seeds < 2:
         raise ValueError("seeds must be >= 2")
+    if steps < 6:
+        raise ValueError("steps must be >= 6 for purged walk-forward validation")
     by_subset: dict[tuple[str, ...], list[AblationResult]] = {}
     for seed in range(seeds):
         samples = generate_samples(seed=seed + 1, steps=steps, planted_edge=planted_edge)
@@ -492,6 +494,15 @@ def main() -> None:
         "best_net_subset": max(report["rows"], key=lambda row: row["mean_net_bps_per_sample"]),
         "full_model": next(row for row in report["rows"] if row["feature_count"] == len(FEATURE_NAMES)
                            and len(row["enabled_features"]) == len(FEATURE_NAMES)),
+        "attention_delta_bps_per_sample": report["attention_comparison"]["mean_attention_delta_bps_per_sample"],
+        "walk_forward": {
+            "fold_count": report["walk_forward"]["fold_count"],
+            "mean_selected_test_net_bps_per_sample": report["walk_forward"]["mean_selected_test_net_bps_per_sample"],
+            "positive_test_fold_fraction": report["walk_forward"]["positive_test_fold_fraction"],
+            "deflated_sharpe_ratio_trials_64": report["walk_forward"]["deflated_sharpe_ratio_trials_64"],
+        },
+        "feature_importance": report["feature_importance"],
+        "permutation_controls": report["permutation_controls"],
     }, indent=2))
 
 
