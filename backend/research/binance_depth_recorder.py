@@ -103,6 +103,66 @@ def write_record(stream, record: dict) -> None:
     stream.flush()
 
 
+def normalize_liquidation_event(event: dict, symbol: str) -> dict:
+    """Normalize Binance force-order snapshot; SELL liquidates longs, BUY shorts."""
+    order = event.get("o", {})
+    side = order.get("S")
+    liquidation_side = "long" if side == "SELL" else "short" if side == "BUY" else None
+    return {
+        "record_type": "liquidation_snapshot",
+        "symbol": symbol.upper(),
+        "event_time_ms": int(event.get("E", 0)),
+        "trade_time_ms": int(order.get("T", event.get("E", 0))),
+        "order_id": str(order.get("i", "")),
+        "exchange_side": side,
+        "liquidation_side": liquidation_side,
+        "price": str(order.get("p", "0")),
+        "average_price": str(order.get("ap", "0")),
+        "original_quantity": str(order.get("q", "0")),
+        "last_filled_quantity": str(order.get("l", "0")),
+        "accumulated_quantity": str(order.get("z", "0")),
+        "status": order.get("X"),
+    }
+
+
+async def record_liquidations(symbol: str, duration_seconds: float, output_root: Path) -> dict:
+    import websockets
+
+    symbol = symbol.upper()
+    destination = output_root / symbol / "liquidations.jsonl"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + duration_seconds
+    written = reconnects = 0
+    url = f"{WS_ROOT}/{symbol.lower()}@forceOrder"
+    with destination.open("a", encoding="utf-8") as output:
+        while time.monotonic() < deadline:
+            try:
+                async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_queue=1000) as websocket:
+                    async for message in websocket:
+                        if time.monotonic() >= deadline:
+                            break
+                        event = json.loads(message)
+                        if event.get("e") != "forceOrder":
+                            continue
+                        record = normalize_liquidation_event(event, symbol)
+                        record["received_at_ms"] = int(time.time() * 1000)
+                        write_record(output, record)
+                        written += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                reconnects += 1
+                write_record(output, {
+                    "record_type": "liquidation_recorder_error",
+                    "symbol": symbol,
+                    "received_at_ms": int(time.time() * 1000),
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+                written += 1
+                await asyncio.sleep(min(2 * reconnects, 30))
+    return {"symbol": symbol, "output": str(destination),
+            "liquidation_snapshots": written, "reconnects": reconnects}
+
 async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                          snapshot_limit: int = 1000, update_speed_ms: int = 100) -> dict:
     import websockets
@@ -274,10 +334,11 @@ async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
 
 
 async def run(args) -> None:
-    results = await asyncio.gather(*[
-        record_symbol(symbol, args.minutes * 60, args.output, args.snapshot_limit, args.speed)
-        for symbol in args.symbols
-    ])
+    tasks = []
+    for symbol in args.symbols:
+        tasks.append(record_symbol(symbol, args.minutes * 60, args.output, args.snapshot_limit, args.speed))
+        tasks.append(record_liquidations(symbol, args.minutes * 60, args.output))
+    results = await asyncio.gather(*tasks)
     print(json.dumps(results, indent=2))
 
 
