@@ -6,7 +6,7 @@ use axum::{
 };
 use qoin_vector_engine::{decide, EngineConfig, ForceObservation, Signal};
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
 #[derive(Clone)]
@@ -61,13 +61,10 @@ async fn main() {
         &config, &config_version, false,
     ).expect("Qoin engine configuration must be valid");
     let state = Arc::new(AppState { config, config_version });
+    // Public research-signal endpoint: clients may be hosted on any origin.
+    // This API only evaluates supplied inputs; it cannot submit exchange orders.
     let cors = CorsLayer::new()
-        .allow_origin([
-            HeaderValue::from_static("http://localhost:5173"),
-            HeaderValue::from_static("http://127.0.0.1:5173"),
-            HeaderValue::from_static("http://localhost:3000"),
-            HeaderValue::from_static("http://127.0.0.1:3000"),
-        ])
+        .allow_origin(tower_http::cors::Any)
         .allow_methods([Method::GET, Method::POST])
         .allow_headers([CONTENT_TYPE]);
     let app = Router::new()
@@ -76,9 +73,10 @@ async fn main() {
         .layer(cors)
         .with_state(state);
 
-    // Loopback binding keeps this research API local by default.
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
-    let listener = tokio::net::TcpListener::bind(addr).await.expect("bind API listener");
+    // Render injects PORT. Bind all interfaces so the web service can receive traffic.
+    let port: u16 = std::env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);
+    let addr = format!("0.0.0.0:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind API listener");
     tracing::info!(%addr, "Qoin research API listening; live trading is disabled");
     axum::serve(listener, app).await.expect("serve API");
 }
