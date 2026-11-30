@@ -82,9 +82,9 @@ python -m research.feature_ablation --seeds 12 --steps 4000 --edge 0.0 --output 
 python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output feature_ablation_positive.json
 ```
 
-CI runs a smaller smoke grid for fast feedback. The full grid is deliberately
-separate from CI because it evaluates all 64 feature subsets, pairwise interactions,
-and six permutation controls.
+CI runs a smaller smoke grid for fast feedback. The full grid evaluates all 64
+feature subsets, pairwise interactions, six permutation controls, leave-one-out
+feature importance, single-feature baselines, and paired attention/no-attention runs.
 
 ## Next research step
 
