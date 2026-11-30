@@ -461,12 +461,13 @@ def walk_forward_feature_selection(
     rows = list(samples)
     if not rows:
         raise ValueError("samples cannot be empty")
-    label_gaps = {
-        row.target_horizon_minutes + row.execution_delay_minutes for row in rows
+    label_configs = {
+        (row.target_horizon_minutes, row.execution_delay_minutes) for row in rows
     }
-    if len(label_gaps) != 1:
+    if len(label_configs) != 1:
         raise ValueError("all samples in a walk-forward run must use the same target horizon and delay")
-    required_gap = next(iter(label_gaps))
+    target_horizon, execution_delay = next(iter(label_configs))
+    required_gap = target_horizon + execution_delay
     if purge + embargo < required_gap:
         raise ValueError(
             f"purge + embargo ({purge + embargo}) must cover the forward-label span ({required_gap})"
