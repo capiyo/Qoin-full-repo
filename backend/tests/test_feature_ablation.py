@@ -3,6 +3,7 @@ import unittest
 from research.feature_ablation import (
     build_report,
     decide_ablation,
+    decide_without_attention,
     evaluate,
     exhaustive_ablation,
     generate_samples,
@@ -37,6 +38,14 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertEqual(result["action"], "wait")
         self.assertIn("spread missing", result["reason"])
 
+    def test_no_attention_variant_preserves_features_and_safety_gates(self):
+        sample = next(row for row in generate_samples(seed=19, steps=200) if row.spread_bps is None)
+        decision = decide_without_attention(sample, FEATURE_NAMES)
+        self.assertEqual(decision["action"], "wait")
+        self.assertIn("spread missing", decision["reason"])
+        self.assertEqual(decision["features"], decide_ablation(sample, FEATURE_NAMES)["features"])
+        self.assertEqual(decision["attention"], [])
+
     def test_unknown_feature_is_rejected(self):
         sample = generate_samples(seed=2, steps=2)[0]
         with self.assertRaises(ValueError):
@@ -60,6 +69,8 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertEqual(a["subset_count"], 64)
         self.assertTrue(a["synthetic_data_only"])
         self.assertIn("do not establish", a["interpretation_warning"])
+        self.assertIn("attention_comparison", a)
+        self.assertEqual(len(a["attention_comparison"]["rows"]), 2)
 
     def test_permutation_preserves_targets_and_sample_count(self):
         samples = generate_samples(seed=8, steps=40, planted_edge=0.5)
