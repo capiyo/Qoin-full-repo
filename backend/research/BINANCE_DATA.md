@@ -65,8 +65,8 @@ and an as-of spread. If a force-order file exists, it also counts distinct liqui
 order IDs in the trailing feature window and records the latest liquidated side. The
 target return begins at a later bar open after the
 configured execution delay and ends at the horizon close. It records decision
-timestamps in each sample. The builder rejects missing one-minute candles rather than
-silently changing the target horizon. Missing/stale spread remains missing, so the model's
+timestamps and forward-label horizon metadata in each sample. The builder rejects
+missing one-minute candles rather than silently changing the target horizon. Missing/stale spread remains missing, so the model's
 abstention gate is not bypassed. Liquidation pressure remains zero until a
 force-order stream is recorded; open-interest history is downloaded but is not
 silently injected into a model that does not currently consume it.
@@ -84,6 +84,8 @@ The report evaluates all 64 masks, paired attention/no-attention, leave-one-out
 importance, pairwise interactions, permutation controls and purged/embargoed
 walk-forward selection. The sample metadata carries target horizon and execution
 delay; the evaluator rejects purge/embargo gaps shorter than their combined span.
+The deflated-Sharpe calculation samples non-overlapping out-of-sample observations
+at that label-span interval, avoiding the false precision of overlapping 15-minute returns.
 Do not mix symbols or randomly shuffle timestamps before walk-forward evaluation.
 
 ## Capture synchronized L2 depth prospectively
