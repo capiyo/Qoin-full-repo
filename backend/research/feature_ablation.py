@@ -15,6 +15,7 @@ from pathlib import Path
 from statistics import mean, stdev
 from typing import Iterable
 
+from research.replay import deflated_sharpe_ratio, walk_forward_splits
 from research.vector_model import FEATURE_NAMES, decide
 
 
@@ -320,6 +321,62 @@ def feature_importance_report(samples: Iterable[Sample], round_trip_cost_bps: fl
         "single_feature": single_feature,
     }
 
+def walk_forward_feature_selection(
+    samples: Iterable[Sample], train_size: int, test_size: int, purge: int, embargo: int,
+    round_trip_cost_bps: float = 14.0,
+) -> dict:
+    """Select among all 64 masks on train only; score selected masks on later test folds."""
+    rows = list(samples)
+    if not rows:
+        raise ValueError("samples cannot be empty")
+    splits = walk_forward_splits(len(rows), train_size, test_size, purge, embargo)
+    if not splits:
+        raise ValueError("not enough samples for a purged/embargoed walk-forward split")
+    folds = []
+    for fold_index, (train_range, test_range) in enumerate(splits):
+        train_rows = [rows[index] for index in train_range]
+        test_rows = [rows[index] for index in test_range]
+        candidates = exhaustive_ablation(train_rows, round_trip_cost_bps)
+        selected = sorted(
+            candidates,
+            key=lambda result: (-result.net_bps_per_sample, result.feature_count, result.enabled_features),
+        )[0]
+        selected_test = evaluate(test_rows, selected.enabled_features, round_trip_cost_bps)
+        full_test = evaluate(test_rows, FEATURE_NAMES, round_trip_cost_bps)
+        no_attention_test = evaluate(test_rows, FEATURE_NAMES, round_trip_cost_bps, attention=False)
+        folds.append({
+            "fold": fold_index,
+            "train_start_index": train_range.start,
+            "train_end_index_exclusive": train_range.stop,
+            "test_start_index": test_range.start,
+            "test_end_index_exclusive": test_range.stop,
+            "purge": purge,
+            "embargo": embargo,
+            "selected_features": list(selected.enabled_features),
+            "selected_feature_count": selected.feature_count,
+            "train_net_bps_per_sample": selected.net_bps_per_sample,
+            "selected_test_net_bps_per_sample": selected_test.net_bps_per_sample,
+            "selected_test_net_bps_per_trade": selected_test.net_bps_per_trade,
+            "selected_test_trades": selected_test.trades,
+            "selected_test_coverage": selected_test.coverage,
+            "full_model_test_net_bps_per_sample": full_test.net_bps_per_sample,
+            "no_attention_test_net_bps_per_sample": no_attention_test.net_bps_per_sample,
+            "selected_on_train_only": True,
+        })
+    test_returns = [fold["selected_test_net_bps_per_sample"] for fold in folds]
+    return {
+        "selection_method": "best training net bps per sample; ties prefer fewer features then lexical order",
+        "selection_trials_per_fold": 64,
+        "purge": purge,
+        "embargo": embargo,
+        "fold_count": len(folds),
+        "mean_selected_test_net_bps_per_sample": mean(test_returns),
+        "positive_test_fold_fraction": sum(value > 0 for value in test_returns) / len(test_returns),
+        "deflated_sharpe_ratio_trials_64": deflated_sharpe_ratio(test_returns, trials=64),
+        "folds": folds,
+        "warning": "Synthetic walk-forward results validate selection mechanics only; not market edge.",
+    }
+
 def build_report(seeds: int = 12, steps: int = 4000,
                  planted_edge: float = 0.0,
                  round_trip_cost_bps: float = 14.0) -> dict:
@@ -349,6 +406,13 @@ def build_report(seeds: int = 12, steps: int = 4000,
             "mean_t_stat": mean(r.t_stat for r in results if r.t_stat is not None)
                 if any(r.t_stat is not None for r in results) else None,
         })
+    wf_samples = generate_samples(seed=1, steps=steps, planted_edge=planted_edge)
+    wf_train_size = max(10, steps // 3)
+    wf_test_size = max(5, steps // 6)
+    walk_forward_report = walk_forward_feature_selection(
+        wf_samples, wf_train_size, wf_test_size, purge=2, embargo=2,
+        round_trip_cost_bps=round_trip_cost_bps,
+    )
     attention_rows = []
     for seed in range(seeds):
         paired_samples = generate_samples(seed=seed + 1, steps=steps, planted_edge=planted_edge)
@@ -394,6 +458,7 @@ def build_report(seeds: int = 12, steps: int = 4000,
         ),
         "rows": rows,
         "attention_comparison": attention_comparison,
+        "walk_forward": walk_forward_report,
         "feature_importance": feature_importance_report(
             generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
             round_trip_cost_bps,
