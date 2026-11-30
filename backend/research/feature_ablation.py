@@ -45,6 +45,7 @@ class AblationResult:
     win_rate: float
     t_stat: float | None
     action_counts: dict[str, int]
+    sample_returns: tuple[float, ...] = ()
 
 
 def _validate_features(features: Iterable[str]) -> tuple[str, ...]:
@@ -160,7 +161,8 @@ def decide_without_attention(sample: Sample, enabled_features: Iterable[str]) ->
     return result
 
 def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
-             round_trip_cost_bps: float = 14.0, attention: bool = True) -> AblationResult:
+             round_trip_cost_bps: float = 14.0, attention: bool = True,
+             include_returns: bool = False) -> AblationResult:
     """Evaluate one feature subset on identical samples and a fixed cost assumption."""
     rows = list(samples)
     if not rows:
@@ -170,15 +172,24 @@ def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
     enabled = _validate_features(enabled_features)
     counts = {"buy": 0, "sell": 0, "wait": 0}
     trade_returns: list[float] = []
+    sample_returns: list[float] = []
     for sample in rows:
         decision = (decide_ablation(sample, enabled) if attention
                     else decide_without_attention(sample, enabled))
         action = decision["action"]
         counts[action] += 1
         if action == "buy":
-            trade_returns.append(sample.future_return_bps - round_trip_cost_bps)
+            net_return = sample.future_return_bps - round_trip_cost_bps
+            trade_returns.append(net_return)
+            if include_returns:
+                sample_returns.append(net_return)
         elif action == "sell":
-            trade_returns.append(-sample.future_return_bps - round_trip_cost_bps)
+            net_return = -sample.future_return_bps - round_trip_cost_bps
+            trade_returns.append(net_return)
+            if include_returns:
+                sample_returns.append(net_return)
+        elif include_returns:
+            sample_returns.append(0.0)
     gross = [value + round_trip_cost_bps for value in trade_returns]
     net_mean = mean(trade_returns) if trade_returns else 0.0
     gross_mean = mean(gross) if gross else 0.0
@@ -200,6 +211,7 @@ def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
         win_rate=sum(value > 0 for value in trade_returns) / len(trade_returns) if trade_returns else 0.0,
         t_stat=t_stat,
         action_counts=counts,
+        sample_returns=tuple(sample_returns),
     )
 
 
@@ -333,6 +345,7 @@ def walk_forward_feature_selection(
     if not splits:
         raise ValueError("not enough samples for a purged/embargoed walk-forward split")
     folds = []
+    out_of_sample_returns: list[float] = []
     for fold_index, (train_range, test_range) in enumerate(splits):
         train_rows = [rows[index] for index in train_range]
         test_rows = [rows[index] for index in test_range]
@@ -341,7 +354,8 @@ def walk_forward_feature_selection(
             candidates,
             key=lambda result: (-result.net_bps_per_sample, result.feature_count, result.enabled_features),
         )[0]
-        selected_test = evaluate(test_rows, selected.enabled_features, round_trip_cost_bps)
+        selected_test = evaluate(test_rows, selected.enabled_features, round_trip_cost_bps, include_returns=True)
+        out_of_sample_returns.extend(selected_test.sample_returns)
         full_test = evaluate(test_rows, FEATURE_NAMES, round_trip_cost_bps)
         no_attention_test = evaluate(test_rows, FEATURE_NAMES, round_trip_cost_bps, attention=False)
         folds.append({
@@ -372,7 +386,8 @@ def walk_forward_feature_selection(
         "fold_count": len(folds),
         "mean_selected_test_net_bps_per_sample": mean(test_returns),
         "positive_test_fold_fraction": sum(value > 0 for value in test_returns) / len(test_returns),
-        "deflated_sharpe_ratio_trials_64": deflated_sharpe_ratio(test_returns, trials=64),
+        "deflated_sharpe_ratio_trials_64": deflated_sharpe_ratio(out_of_sample_returns, trials=64),
+        "out_of_sample_sample_count": len(out_of_sample_returns),
         "folds": folds,
         "warning": "Synthetic walk-forward results validate selection mechanics only; not market edge.",
     }
