@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from research.binance_feature_builder import build_samples
+from research.binance_feature_builder import build_samples, read_klines
 
 
 class BinanceFeatureBuilderTests(unittest.TestCase):
@@ -36,6 +36,21 @@ class BinanceFeatureBuilderTests(unittest.TestCase):
         funding_path.write_text(json.dumps({"fundingTime": 1_000_000, "fundingRate": "0.001"}) + "\n",
                                 encoding="utf-8")
         return kline_path, depth_path, funding_path
+
+    def test_missing_minute_candle_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "gap.csv"
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["open_time", "open", "high", "low", "close", "volume",
+                                 "close_time", "quote_volume", "trades", "taker_buy_base",
+                                 "taker_buy_quote", "ignore"])
+                for index in (0, 2):
+                    timestamp = 1_000_000 + index * 60_000
+                    writer.writerow([timestamp, 100, 101, 99, 100, 10, timestamp + 59_999,
+                                     1000, 100, 5, 500, 0])
+            with self.assertRaises(ValueError):
+                read_klines(path)
 
     def test_features_are_asof_and_future_return_uses_delayed_entry(self):
         with tempfile.TemporaryDirectory() as temp:
