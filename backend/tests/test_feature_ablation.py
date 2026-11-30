@@ -6,6 +6,9 @@ from research.feature_ablation import (
     evaluate,
     exhaustive_ablation,
     generate_samples,
+    pairwise_interactions,
+    permute_feature,
+    permutation_controls,
 )
 from research.vector_model import FEATURE_NAMES, decide
 
@@ -51,6 +54,30 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertTrue(a["synthetic_data_only"])
         self.assertIn("do not establish", a["interpretation_warning"])
 
+    def test_permutation_preserves_targets_and_sample_count(self):
+        samples = generate_samples(seed=8, steps=40, planted_edge=0.5)
+        shuffled = permute_feature(samples, "order_flow_imbalance", seed=55)
+        self.assertEqual(len(shuffled), len(samples))
+        self.assertEqual([x.future_return_bps for x in shuffled], [x.future_return_bps for x in samples])
+        self.assertEqual(sorted(x.order_flow_imbalance for x in shuffled),
+                         sorted(x.order_flow_imbalance for x in samples))
+
+    def test_liquidity_permutation_preserves_missing_spread_gate(self):
+        samples = generate_samples(seed=10, steps=100)
+        shuffled = permute_feature(samples, "liquidity_stress", seed=77)
+        self.assertEqual([x.spread_bps is None for x in shuffled],
+                         [x.spread_bps is None for x in samples])
+
+    def test_permutation_controls_cover_each_feature(self):
+        samples = generate_samples(seed=11, steps=50, planted_edge=0.5)
+        controls = permutation_controls(samples, seed=12)
+        self.assertEqual({row["permuted_feature"] for row in controls}, set(FEATURE_NAMES))
+
+    def test_pairwise_interaction_grid_has_all_15_pairs(self):
+        samples = generate_samples(seed=12, steps=30, planted_edge=0.5)
+        interactions = pairwise_interactions(samples)
+        self.assertEqual(len(interactions), 15)
+        self.assertTrue(all("synergy_net_bps_per_sample" in row for row in interactions))
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
         free = evaluate(samples, FEATURE_NAMES, round_trip_cost_bps=0.0)
