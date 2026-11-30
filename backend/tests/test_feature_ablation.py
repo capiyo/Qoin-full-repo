@@ -38,7 +38,7 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertIn("spread missing", result["reason"])
 
     def test_unknown_feature_is_rejected(self):
-        sample = generate_samples(seed=2, steps=1)[0]
+        sample = generate_samples(seed=2, steps=2)[0]
         with self.assertRaises(ValueError):
             decide_ablation(sample, ("not_a_qoin_feature",))
 
