@@ -694,6 +694,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
   const pendingAlgorithmActionRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | null>(null);
   const pendingInstrumentRef = useRef<Instrument | null>(null);
   useEffect(() => {
     let active = true;
@@ -726,6 +727,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             setSelected((current) => current?.symbol === pendingAction.symbol ? { ...current, archived: pendingAction.archived } : current);
             if (nextSymbols !== symbols) void saveQoinArchivedSymbols(nextSymbols).catch((error) => Alert.alert("Archive could not be saved", error instanceof Error ? error.message : "Try again."));
           }
+          const pendingAccountPage = pendingAccountPageRef.current;
+          if (pendingAccountPage) { pendingAccountPageRef.current = null; if (pendingAccountPage === "profile") setProfileOpen(true); else setNotificationsOpen(true); }
         }).catch((error) => {
           if (active && requestGeneration === generation) Alert.alert("Archive unavailable", error instanceof Error ? error.message : "Could not load your archive.");
         });
@@ -1178,6 +1181,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <Pressable style={styles.accountAction} disabled={avatarBusy} onPress={() => void chooseAvatar()}><Text style={styles.accountActionText}>{avatarBusy ? "Uploading picture…" : "Change profile picture"}</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
           </> : <>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "profile"; requireAuthentication(); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "notifications"; requireAuthentication(); }}><Text style={styles.accountActionText}>Notifications</Text></Pressable>
             <Text style={styles.accountActionText}>Public research is available without signing in.</Text>
           </>}
         </Pressable></Pressable>
