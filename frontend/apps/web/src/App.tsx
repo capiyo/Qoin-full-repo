@@ -820,6 +820,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [authPanelOpen, setAuthPanelOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | null>(null);
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -828,6 +829,7 @@ export default function App() {
   const pendingInstrumentRef = useRef<Instrument | null>(null);
   const pendingCardModeRef = useRef<{ symbol: string; mode: InstrumentMode } | null>(null);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets">("vector");
@@ -902,6 +904,8 @@ export default function App() {
             pendingCardModeRef.current = null;
             rememberCardMode(pendingMode.symbol, pendingMode.mode);
           }
+          const pendingPage = pendingAccountPageRef.current;
+          if (pendingPage) { pendingAccountPageRef.current = null; setAccountPage(pendingPage); }
           if (pendingAction && nextSymbols !== symbols) {
             void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
           }
@@ -925,6 +929,10 @@ export default function App() {
   }, [firebaseUser?.uid]);
 
   function requireAuthentication() { setAccountOpen(false); setAuthPanelOpen(true); setAuthError(firebaseUser ? "" : "Sign in to use this action."); }
+  function openAccountPage(page: "profile" | "notifications") {
+    if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(); return; }
+    setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
+  }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
     const next = { ...cardModesRef.current, [symbol]: mode };
     cardModesRef.current = next;
@@ -1309,12 +1317,12 @@ export default function App() {
     <div className="qoin-shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>qoin</span></a>
-        <div className="topbar-right"><span className={"connection-dot " + (health ? "connected" : "")} /><span>{health ? "Research engine connected" : "Research workspace"}</span><nav className="desktop-header-navigation" aria-label="Workspace"><button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setTab("Archive"); closeInstrument(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" /></svg></button><button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setTab("Explore"); closeInstrument(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2M8.2 13.2l2.1-4.8 2.9 2.8z" /></svg></button></nav><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+        <div className="topbar-right"><span className={"connection-dot " + (health ? "connected" : "")} /><span>{health ? "Research engine connected" : "Research workspace"}</span><nav className="desktop-header-navigation" aria-label="Workspace"><button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" /></svg></button><button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2M8.2 13.2l2.1-4.8 2.9 2.8z" /></svg></button></nav><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Firebase" : "Not signed in"}</small></div>
           {firebaseUser ? <>
-            <button onClick={() => { setAccountOpen(false); setProfileOpen((value) => !value); setAuthPanelOpen(false); }}>Profile</button>
-            <button onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setNotificationsOpen((value) => !value); setAccountOpen(false); }}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
+            <button onClick={() => openAccountPage("profile")}>Profile</button>
+            <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
             <button onClick={openAvatarPicker}>Change profile picture</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
@@ -1359,18 +1367,37 @@ export default function App() {
           </button>
           <strong>{firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "Qoin member"}</strong>
           <small>{firebaseUser?.email}</small>
-          <button className="desktop-profile-link" onClick={() => { if (!firebaseUser) { requireAuthentication(); return; } setProfileOpen((value) => !value); }}>View profile</button>
+          <button className="desktop-profile-link" onClick={() => openAccountPage("profile")}>View profile</button>
           {profileOpen && <div className="desktop-profile-details"><span>Account</span><strong>{firebaseUser?.email}</strong><small>Signed in securely with Firebase</small></div>}
         </div>
         <div className="desktop-sidebar-bottom">
           {firebaseUser ? <>
-            <button onClick={() => setNotificationsOpen((value) => !value)}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
+            <button onClick={() => openAccountPage("notifications")}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
             <button onClick={openAvatarPicker}><span aria-hidden="true">◉</span>Change photo</button>
             <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
           </> : <p className="sidebar-public-note">Public research workspace</p>}
         </div>
       </aside>
-        <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
+        {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page">
+        <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
+        <section className="account-page-card">
+          <div className="account-page-identity">
+            <div className="account-page-avatar">{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <div><h2>{firebaseUser?.displayName || "Qoin user"}</h2><p>{firebaseUser?.email || "Email unavailable"}</p><span>Authenticated with Google</span></div>
+          </div>
+          <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
+        </section>
+        <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p></section>
+      </main> : <main className="qoin-account-page">
+        <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p>Research updates and important system events.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="primary-button" onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark all read</button></div></div>
+        <section className="account-page-card">
+          <div className="row"><div><h2>Notification centre</h2><p>{unreadNotifications} unread · live engine events</p></div><button className="secondary-button" onClick={() => void enablePushNotifications()}>Enable push</button></div>
+          {pushStatus ? <p className="account-page-status">{pushStatus}</p> : null}
+          <div className="account-notification-list">{notifications.length ? notifications.map((item) => <article className={"account-notification-item " + (item.read ? "is-read" : "")} key={item.id}>
+            <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
+          </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
+        </section>
+      </main>) : null} : <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
           <section className={`home-column archive-column ${tab === "Archive" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Archive">
             <section className="content-section">
                       <div className="section-heading"><div><p className="eyebrow">YOUR COLLECTION</p><h2>Archive</h2><p>Every instrument you follow, in one place.</p></div><span className="count-label">{archived.length} INSTRUMENTS</span></div>
@@ -1471,14 +1498,14 @@ export default function App() {
                       </div>
                     </section>
           </section>
-        </main>
+        </main>}
       </div>
 
       <footer className="footer"><span>QOIN · MARKET INTELLIGENCE</span><span>RESEARCH MODE · NO LIVE EXECUTION</span></footer>
 
       <nav className="floating-navigation" aria-label="Primary navigation">
-        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span></button>
-        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span></button>
+        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span></button>
+        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span></button>
       </nav>
 
 
