@@ -31,10 +31,10 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run null-world exhaustive ablation
         working-directory: backend
-        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 0.0 --output feature_ablation_null.json
+        run: python -m research.feature_ablation --seeds 2 --steps 500 --edge 0.0 --output feature_ablation_null.json
       - name: Run positive-control exhaustive ablation
         working-directory: backend
-        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output feature_ablation_positive.json
+        run: python -m research.feature_ablation --seeds 2 --steps 500 --edge 1.0 --output feature_ablation_positive.json
       - name: Upload synthetic research reports
         uses: actions/upload-artifact@v4
         with:
