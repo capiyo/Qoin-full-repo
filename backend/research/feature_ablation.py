@@ -108,8 +108,58 @@ def decide_ablation(sample: Sample, enabled_features: Iterable[str]) -> dict:
     )
 
 
+def decide_without_attention(sample: Sample, enabled_features: Iterable[str]) -> dict:
+    """Evaluate the same normalized features and gates without the attention transform."""
+    enabled = set(_validate_features(enabled_features))
+    spread = sample.spread_bps if "liquidity_stress" in enabled else (
+        None if sample.spread_bps is None else 0.0
+    )
+    intensity = sample.event_intensity if "event_intensity" in enabled else 1e-12
+    result = decide(
+        sample.order_flow_imbalance if "order_flow_imbalance" in enabled else 0.0,
+        sample.funding_rate if "funding_pressure" in enabled else 0.0,
+        spread,
+        sample.ewma_abs_return if "volatility_shock" in enabled else 0.0,
+        intensity,
+        sample.liquidation_events if "liquidation_pressure" in enabled else 0,
+        sample.last_liquidation_side if "liquidation_pressure" in enabled else None,
+    )
+    features = result["features"]
+    bullish = max(0.0, .70 * features[0] - .15 * features[1] - .10 * features[2]
+                  - .08 * features[3] + .10 * features[5])
+    bearish = max(0.0, -.70 * features[0] + .15 * features[1] - .10 * features[2]
+                  - .08 * features[3] - .10 * features[5])
+    magnitude = math.hypot(bullish, bearish)
+    angle = math.atan2(bearish, bullish)
+    buy_angle, sell_angle = angle, math.pi / 2 - angle
+    threshold = result["angular_threshold_radians"]
+    if spread is None or spread > 25:
+        action, reason = "wait", "spread missing or above the conservative 25 bps baseline gate"
+    elif intensity <= 0:
+        action, reason = "wait", "no recent event-intensity evidence"
+    elif magnitude < result["magnitude_threshold"]:
+        action, reason = "wait", "decision-vector magnitude below threshold"
+    elif buy_angle <= threshold and bullish > bearish:
+        action, reason = "buy", "vector lies inside buy angular boundary and passes magnitude/liquidity gates"
+    elif sell_angle <= threshold and bearish > bullish:
+        action, reason = "sell", "vector lies inside sell angular boundary and passes magnitude/liquidity gates"
+    else:
+        action, reason = "wait", "vector direction is outside both angular decision boundaries"
+    result.update({
+        "attention": [],
+        "attended_features": features,
+        "decision_vector": [bullish, bearish],
+        "magnitude": magnitude,
+        "angle_radians": angle,
+        "buy_angle_radians": buy_angle,
+        "sell_angle_radians": sell_angle,
+        "action": action,
+        "reason": reason,
+    })
+    return result
+
 def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
-             round_trip_cost_bps: float = 14.0) -> AblationResult:
+             round_trip_cost_bps: float = 14.0, attention: bool = True) -> AblationResult:
     """Evaluate one feature subset on identical samples and a fixed cost assumption."""
     rows = list(samples)
     if not rows:
@@ -120,7 +170,9 @@ def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
     counts = {"buy": 0, "sell": 0, "wait": 0}
     trade_returns: list[float] = []
     for sample in rows:
-        action = decide_ablation(sample, enabled)["action"]
+        decision = (decide_ablation(sample, enabled) if attention
+                    else decide_without_attention(sample, enabled))
+        action = decision["action"]
         counts[action] += 1
         if action == "buy":
             trade_returns.append(sample.future_return_bps - round_trip_cost_bps)
@@ -264,6 +316,34 @@ def build_report(seeds: int = 12, steps: int = 4000,
             "mean_t_stat": mean(r.t_stat for r in results if r.t_stat is not None)
                 if any(r.t_stat is not None for r in results) else None,
         })
+    attention_rows = []
+    for seed in range(seeds):
+        paired_samples = generate_samples(seed=seed + 1, steps=steps, planted_edge=planted_edge)
+        with_attention = evaluate(paired_samples, FEATURE_NAMES, round_trip_cost_bps, attention=True)
+        without_attention = evaluate(paired_samples, FEATURE_NAMES, round_trip_cost_bps, attention=False)
+        attention_rows.append({
+            "seed": seed + 1,
+            "with_attention_net_bps_per_sample": with_attention.net_bps_per_sample,
+            "without_attention_net_bps_per_sample": without_attention.net_bps_per_sample,
+            "attention_delta_bps_per_sample": (
+                with_attention.net_bps_per_sample - without_attention.net_bps_per_sample
+            ),
+            "with_attention_trades": with_attention.trades,
+            "without_attention_trades": without_attention.trades,
+        })
+    attention_comparison = {
+        "seeds": seeds,
+        "mean_with_attention_net_bps_per_sample": mean(
+            row["with_attention_net_bps_per_sample"] for row in attention_rows
+        ),
+        "mean_without_attention_net_bps_per_sample": mean(
+            row["without_attention_net_bps_per_sample"] for row in attention_rows
+        ),
+        "mean_attention_delta_bps_per_sample": mean(
+            row["attention_delta_bps_per_sample"] for row in attention_rows
+        ),
+        "rows": attention_rows,
+    }
     return {
         "schema_version": 1,
         "experiment": "qoin_exhaustive_feature_ablation",
@@ -280,6 +360,7 @@ def build_report(seeds: int = 12, steps: int = 4000,
             "predictive edge or profitability on recorded market data."
         ),
         "rows": rows,
+        "attention_comparison": attention_comparison,
         "pairwise_interactions": pairwise_interactions(
             generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
             round_trip_cost_bps,
