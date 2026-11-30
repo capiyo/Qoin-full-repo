@@ -842,3 +842,7 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-technical-detail summary:after{content:"＋";float:right;color:#9DE4B0}
 .qoin-technical-detail[open] summary:after{content:"−"}
 .qoin-technical-detail .qoin-model-feature-grid{margin-top:10px}
+
+
+.topbar-page-context{min-width:0;margin-left:18px;color:#B4C5B8;font-size:11px;font-weight:700;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:580px){.topbar-page-context{margin-left:9px;font-size:10px}.qoin-shell>.topbar{gap:7px}}
