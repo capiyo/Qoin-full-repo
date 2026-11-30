@@ -101,9 +101,9 @@ def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float =
     if len(rows) < 30:
         raise ValueError("at least 30 chronological samples are required for walk-forward analysis")
     if any(row.timestamp_ms <= 0 for row in rows) or any(
-        left.timestamp_ms >= right.timestamp_ms for left, right in zip(rows, rows[1:])
+        right.timestamp_ms - left.timestamp_ms != 60_000 for left, right in zip(rows, rows[1:])
     ):
-        raise ValueError("recorded samples must have strictly increasing positive timestamps")
+        raise ValueError("recorded samples must have contiguous one-minute timestamps")
     grid = exhaustive_ablation(rows, round_trip_cost_bps)
     ranked = sorted(grid, key=lambda result: (-result.net_bps_per_sample, result.feature_count, result.enabled_features))
     attention = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps, attention=True)
