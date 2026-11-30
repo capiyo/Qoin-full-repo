@@ -40,25 +40,27 @@ def apply_levels(book: dict[float, float], updates: list[list[str]]) -> None:
             book[price] = quantity
 
 
-def book_flow_imbalance(
-    bids: dict[float, float],
-    asks: dict[float, float],
-    bid_updates: list[list[str]],
-    ask_updates: list[list[str]],
+def top_of_book_ofi(
+    previous_bids: dict[float, float],
+    previous_asks: dict[float, float],
+    current_bids: dict[float, float],
+    current_asks: dict[float, float],
 ) -> float:
-    """Signed quote-notional change in displayed bid depth versus ask depth."""
-    def delta(book: dict[float, float], updates: list[list[str]]) -> float:
-        total = 0.0
-        for price_text, quantity_text in updates:
-            price, new_quantity = float(price_text), float(quantity_text)
-            old_quantity = book.get(price, 0.0)
-            total += price * (new_quantity - old_quantity)
-        return total
-
-    bid_delta = delta(bids, bid_updates)
-    ask_delta = delta(asks, ask_updates)
-    denominator = abs(bid_delta) + abs(ask_delta)
-    return (bid_delta - ask_delta) / denominator if denominator > 0 else 0.0
+    """Return normalized best-quote OFI using standard queue-change signs."""
+    if not previous_bids or not previous_asks or not current_bids or not current_asks:
+        return 0.0
+    old_bid_price, old_bid_qty = max(previous_bids.items())
+    old_ask_price, old_ask_qty = min(previous_asks.items())
+    new_bid_price, new_bid_qty = max(current_bids.items())
+    new_ask_price, new_ask_qty = min(current_asks.items())
+    bid_flow = (new_bid_qty if new_bid_price >= old_bid_price else 0.0) - (
+        old_bid_qty if new_bid_price <= old_bid_price else 0.0
+    )
+    ask_flow = -(new_ask_qty if new_ask_price <= old_ask_price else 0.0) + (
+        old_ask_qty if new_ask_price >= old_ask_price else 0.0
+    )
+    denominator = abs(bid_flow) + abs(ask_flow)
+    return (bid_flow + ask_flow) / denominator if denominator > 0 else 0.0
 
 def book_metrics(bids: dict[float, float], asks: dict[float, float], levels: int = 10) -> dict:
     if levels < 1:
@@ -220,14 +222,14 @@ async def record_symbol(symbol: str, duration_seconds: float, output_root: Path,
                                 written += 1
                                 continue
 
-                            flow_imbalance = book_flow_imbalance(
-                                bids, asks, event.get("b", []), event.get("a", [])
-                            )
+                            previous_bids, previous_asks = dict(bids), dict(asks)
                             apply_levels(bids, event.get("b", []))
                             apply_levels(asks, event.get("a", []))
                             previous_id = final_id
                             metrics = book_metrics(bids, asks, levels=10)
-                            metrics["order_flow_imbalance"] = flow_imbalance
+                            metrics["order_flow_imbalance"] = top_of_book_ofi(
+                                previous_bids, previous_asks, bids, asks
+                            )
                             write_record(output, {
                                 "record_type": "depth_update",
                                 "symbol": symbol,
