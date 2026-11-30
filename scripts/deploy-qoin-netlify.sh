@@ -54,7 +54,7 @@ echo "==> Local production build verified: $DIST_DIR"
 
 if ! command -v netlify >/dev/null 2>&1; then
   echo "==> Netlify CLI not found globally; using pnpm dlx"
-  NETLIFY=(pnpm dlx netlify-cli)
+  NETLIFY=(pnpm --package=netlify-cli dlx netlify)
 else
   NETLIFY=(netlify)
 fi
