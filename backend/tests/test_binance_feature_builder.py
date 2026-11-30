@@ -65,6 +65,8 @@ class BinanceFeatureBuilderTests(unittest.TestCase):
             # Decision at bar 0 close; entry is next bar open, exit is next bar close.
             expected = ((101.5 / 101.0) - 1.0) * 10_000
             self.assertAlmostEqual(first.future_return_bps, expected)
+            self.assertEqual(first.target_horizon_minutes, 1)
+            self.assertEqual(first.execution_delay_minutes, 0)
 
     def test_unsynchronized_depth_updates_are_ignored(self):
         with tempfile.TemporaryDirectory() as temp:
