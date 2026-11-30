@@ -85,7 +85,7 @@ class BinanceFeatureBuilderTests(unittest.TestCase):
             rows = [
                 {"record_type": "liquidation_snapshot", "event_time_ms": 1_050_000,
                  "order_id": "L1", "liquidation_side": "long"},
-                {"record_type": "liquidation_snapshot", "event_time_ms": 1_055_000,
+                {"record_type": "liquidation_snapshot", "event_time_ms": 1_060_000,
                  "order_id": "L1", "liquidation_side": "long"},
                 {"record_type": "liquidation_snapshot", "event_time_ms": 1_070_000,
                  "order_id": "S1", "liquidation_side": "short"},
