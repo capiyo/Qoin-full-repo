@@ -124,7 +124,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
   const attention = decision?.attention ?? [];
   const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18))
     .sort((a, b) => b.weight - a.weight).slice(0, 12);
-  const colors = ["#64A7E8","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF","#E2B86A"];
+  const colors = ["#9DE4B0","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF","#E2B86A"];
   const output = decision?.decision_vector ?? [0, 0];
   return <View style={styles.tracePanel}>
     <View style={styles.marketVectorSummary}>
@@ -1251,12 +1251,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MobileMeasureLedgerDecisionPanel decision={vector} /> : <>
               <View style={styles.mapWrap}>
                 <Svg viewBox="0 0 100 100" width="100%" height={220}>
-                  <Rect x="0" y="0" width="100" height="100" fill="#ffffff" />
-                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-v-" + i} x1={i * 12.5} y1="0" x2={i * 12.5} y2="100" stroke="#e6edf7" strokeWidth=".4" />)}
-                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-h-" + i} x1="0" y1={i * 12.5} x2="100" y2={i * 12.5} stroke="#e6edf7" strokeWidth=".4" />)}
-                  <Line x1="10" y1="8" x2="10" y2="90" stroke="#7b91b5" strokeWidth=".7" /><Line x1="10" y1="90" x2="94" y2="90" stroke="#7b91b5" strokeWidth=".7" />
-                  {vectorPoints.length > 1 ? <Polyline points={trajectoryPoints} fill="none" stroke="#3475e8" strokeWidth="1.2" /> : null}
-                  {vector?.decision_vector ? <><Line x1="10" y1="90" x2={vectorX} y2={vectorY} stroke="#3475e8" strokeWidth="1.8" /><Circle cx={vectorX} cy={vectorY} r="3.8" fill="#3475e8" stroke="#ffffff" strokeWidth="1.2" /></> : <SvgText x="50" y="50" fill="#7b8798" fontSize="5" textAnchor="middle">NO VECTOR YET</SvgText>}
+                  <Rect x="0" y="0" width="100" height="100" fill="#0E1612" />
+                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-v-" + i} x1={i * 12.5} y1="0" x2={i * 12.5} y2="100" stroke="#244B33" strokeWidth=".4" />)}
+                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-h-" + i} x1="0" y1={i * 12.5} x2="100" y2={i * 12.5} stroke="#244B33" strokeWidth=".4" />)}
+                  <Line x1="10" y1="8" x2="10" y2="90" stroke="#819789" strokeWidth=".7" /><Line x1="10" y1="90" x2="94" y2="90" stroke="#819789" strokeWidth=".7" />
+                  {vectorPoints.length > 1 ? <Polyline points={trajectoryPoints} fill="none" stroke="#9DE4B0" strokeWidth="1.2" /> : null}
+                  {vector?.decision_vector ? <><Line x1="10" y1="90" x2={vectorX} y2={vectorY} stroke="#9DE4B0" strokeWidth="1.8" /><Circle cx={vectorX} cy={vectorY} r="3.8" fill="#9DE4B0" stroke="#0E1612" strokeWidth="1.2" /></> : <SvgText x="50" y="50" fill="#9AADA0" fontSize="5" textAnchor="middle">NO VECTOR YET</SvgText>}
                 </Svg>
               </View>
               <Text style={styles.mapCopy}>Horizontal · bullish component. Vertical · bearish component. {vectorHistory.length} persisted decisions.</Text>
