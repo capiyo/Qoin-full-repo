@@ -75,6 +75,7 @@ def build_samples(
     ofi_window_ms: int = 60_000,
     max_spread_age_ms: int = 5_000,
     ewma_alpha: float = 0.06,
+    liquidation_path: Path | None = None,
 ) -> list[Sample]:
     if horizon_minutes < 1 or execution_delay_minutes < 0:
         raise ValueError("horizon must be positive and execution delay non-negative")
@@ -103,6 +104,20 @@ def build_samples(
     funding_times = [int(row["fundingTime"]) for row in funding]
     if any(not math.isfinite(float(row["fundingRate"])) for row in funding):
         raise ValueError("funding history contains a non-finite funding rate")
+
+    liquidation_by_id = {}
+    if liquidation_path is not None:
+        for row in read_jsonl(liquidation_path):
+            if row.get("record_type") != "liquidation_snapshot":
+                continue
+            if row.get("liquidation_side") not in ("long", "short"):
+                continue
+            order_id = str(row.get("order_id") or (
+                f"{row.get('trade_time_ms')}:{row.get('exchange_side')}:{row.get('price')}"
+            ))
+            liquidation_by_id[order_id] = row
+    liquidations = sorted(liquidation_by_id.values(), key=lambda row: int(row["event_time_ms"]))
+    liquidation_times = [int(row["event_time_ms"]) for row in liquidations]
 
     samples: list[Sample] = []
     ewma_abs_return = 0.0
@@ -138,6 +153,14 @@ def build_samples(
         funding_index = bisect_right(funding_times, decision_time) - 1
         funding_rate = float(funding[funding_index]["fundingRate"]) if funding_index >= 0 else None
 
+        liquidation_end = bisect_right(liquidation_times, decision_time)
+        liquidation_start = bisect_left(liquidation_times, decision_time - ofi_window_ms)
+        liquidation_window = liquidations[liquidation_start:liquidation_end]
+        liquidation_events = len(liquidation_window)
+        last_liquidation_side = (
+            liquidation_window[-1]["liquidation_side"] if liquidation_window else None
+        )
+
         entry_price = bars[entry_index]["open"]
         exit_price = bars[exit_index]["close"]
         future_return_bps = (exit_price / entry_price - 1.0) * 10_000.0
@@ -147,8 +170,8 @@ def build_samples(
             spread_bps=spread_bps,
             ewma_abs_return=ewma_abs_return,
             event_intensity=math.log1p(max(0, int(bar["trade_count"]))),
-            liquidation_events=0,
-            last_liquidation_side=None,
+            liquidation_events=liquidation_events,
+            last_liquidation_side=last_liquidation_side,
             future_return_bps=future_return_bps,
             timestamp_ms=decision_time,
         ))
@@ -167,12 +190,14 @@ def main() -> None:
     symbol = args.symbol.upper()
     archive_dir = args.archive_root / symbol
     depth_path = args.depth_root / symbol / "depth.jsonl"
+    liquidation_path = args.depth_root / symbol / "liquidations.jsonl"
     samples = build_samples(
         archive_dir / "klines_1m.csv",
         depth_path,
         archive_dir / "funding_rate.jsonl",
         horizon_minutes=args.horizon_minutes,
         execution_delay_minutes=args.execution_delay_minutes,
+        liquidation_path=liquidation_path,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as stream:
@@ -185,7 +210,10 @@ def main() -> None:
         "last_decision_time_ms": samples[-1].timestamp_ms if samples else None,
         "missing_spread_samples": sum(sample.spread_bps is None for sample in samples),
         "missing_funding_samples": sum(sample.funding_rate is None for sample in samples),
-        "liquidation_feature_status": "unavailable; set to zero until a force-order stream is captured",
+        "liquidation_feature_status": (
+            "force-order snapshots included; snapshot stream may be incomplete"
+            if liquidation_path.exists() else "unavailable; no force-order capture file"
+        ),
         "target_horizon_minutes": args.horizon_minutes,
         "execution_delay_minutes": args.execution_delay_minutes,
         "output": str(args.output),
