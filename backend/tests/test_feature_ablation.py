@@ -1,18 +1,26 @@
 import unittest
 from dataclasses import replace
 
+from dataclasses import asdict
+import json
+from pathlib import Path
+import tempfile
+
 from research.feature_ablation import (
     build_report,
+    build_dataset_report,
     decide_ablation,
     decide_without_attention,
     evaluate,
     exhaustive_ablation,
     feature_importance_report,
     generate_samples,
+    load_samples_jsonl,
     pairwise_interactions,
     permute_feature,
     permutation_controls,
     walk_forward_feature_selection,
+    Sample,
 )
 from research.vector_model import FEATURE_NAMES, decide
 
@@ -137,6 +145,29 @@ class FeatureAblationTests(unittest.TestCase):
         perturbed = walk_forward_feature_selection(changed, **kwargs)
         self.assertEqual(original["folds"][0]["selected_features"],
                          perturbed["folds"][0]["selected_features"])
+
+    def test_recorded_sample_jsonl_loads_and_enforces_time_order(self):
+        first = Sample(0.2, 0.001, 2.0, 0.001, 3.0, 0, None, 4.0, timestamp_ms=1000)
+        second = replace(first, timestamp_ms=2000)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "samples.jsonl"
+            path.write_text(json.dumps(asdict(first)) + "\n" + json.dumps(asdict(second)) + "\n",
+                            encoding="utf-8")
+            self.assertEqual(load_samples_jsonl(path), [first, second])
+            path.write_text(json.dumps(asdict(second)) + "\n" + json.dumps(asdict(first)) + "\n",
+                            encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_samples_jsonl(path)
+
+    def test_recorded_dataset_report_runs_all_diagnostics(self):
+        raw = generate_samples(seed=24, steps=60, planted_edge=0.5)
+        samples = [replace(row, timestamp_ms=1_000_000 + index * 60_000)
+                   for index, row in enumerate(raw)]
+        report = build_dataset_report(samples)
+        self.assertFalse(report["synthetic_data_only"])
+        self.assertEqual(report["subset_count"], 64)
+        self.assertIn("walk_forward", report)
+        self.assertEqual(len(report["rows"]), 64)
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
