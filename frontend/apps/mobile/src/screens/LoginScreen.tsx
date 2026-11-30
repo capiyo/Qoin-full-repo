@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text as NativeText, type TextProps, Pressable, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text as NativeText, type TextProps, Pressable, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as Google from "expo-auth-session/providers/google";
@@ -25,7 +25,7 @@ export function LoginScreen({ configurationError, navigation }: Props) {
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
   const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID;
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
-  const clientIdsConfigured = Boolean(webClientId && androidClientId && iosClientId);
+  const clientIdsConfigured = Boolean(webClientId && (Platform.OS === "android" ? androidClientId : Platform.OS === "ios" ? iosClientId : webClientId));
   const [request, response, promptAsync] = Google.useAuthRequest({
     webClientId,
     androidClientId,
