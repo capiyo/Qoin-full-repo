@@ -61,7 +61,9 @@ python -m research.binance_feature_builder \
 The builder uses only depth updates and funding records timestamped at or before
 each completed one-minute bar. It computes an EWMA volatility feature from past
 closes, log trade-count intensity, a rolling mean of synchronized best-quote OFI,
-and an as-of spread. The target return begins at a later bar open after the
+and an as-of spread. If a force-order file exists, it also counts distinct liquidation
+order IDs in the trailing feature window and records the latest liquidated side. The
+target return begins at a later bar open after the
 configured execution delay and ends at the horizon close. It records decision
 timestamps in each sample. The builder rejects missing one-minute candles rather than
 silently changing the target horizon. Missing/stale spread remains missing, so the model's
@@ -101,13 +103,16 @@ python -m research.binance_depth_recorder \
   --output data/binance_um_live
 ```
 
-The recorder opens each depth stream before fetching a REST snapshot, buffers
+The recorder runs both the USD-M depth-diff stream and the symbol force-order
+snapshot stream. It opens each depth stream before fetching a REST snapshot, buffers
 incoming updates, validates the first event against the snapshot update ID, and
 requires each subsequent event's `pu` to match the previous final update ID.
 A sequence gap invalidates the local book and triggers a fresh snapshot. Each
 synchronized depth record includes the raw delta and top-10 spread/depth metrics.
 Sequence gaps, resync snapshots, and reconnect errors are retained in JSONL for
-audit; downstream research must use only records marked `book_synced: true`.
+audit; downstream research must use only records marked `book_synced: true`. Force-order
+messages are one-second liquidation snapshots, not a guaranteed exhaustive tape; the
+builder deduplicates by order ID within each as-of window.
 
 Keep this recorder running on a stable machine for multiple weeks to accumulate
 prospective order-book history. It cannot recreate historical depth before capture
