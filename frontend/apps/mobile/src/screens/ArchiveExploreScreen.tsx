@@ -653,6 +653,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
+  const [expandedFeatureCardBySymbol, setExpandedFeatureCardBySymbol] = useState<Record<string, boolean>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
   const [algorithmPickerSymbol, setAlgorithmPickerSymbol] = useState<string|null>(null);
@@ -1113,8 +1114,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><Text style={styles.cardKicker}>VECTOR RESEARCH</Text><Text style={styles.cardPagerStatus}>{decision?.action?.toUpperCase()||"AWAITING DATA"}</Text></View>
                 <View style={{flexDirection:"row",alignItems:"baseline",gap:8}}><Text style={styles.cardPagerValue}>{decision?.action?.toUpperCase()||"WAITING"}</Text><Text style={styles.cardMetaLabel}>STORED ENGINE ASSESSMENT · NOT AN ORDER</Text></View>
                 <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><Text style={styles.cardMetaLabel}>MAGNITUDE · VECTOR [UP, DOWN]</Text><Text style={styles.cardMetaValue}>{decision?.magnitude?.toFixed(4)??"—"} · {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</Text></View>
-                <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"#182A20"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{name.replaceAll("_"," ")}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>
                 <Text style={styles.cardReasonText}>{decision?.reason||"No persisted vector decision is available. No preview values are substituted."}</Text>
+                <Pressable onPress={()=>setExpandedFeatureCardBySymbol((current)=>({...current,[item.symbol]:!current[item.symbol]}))} style={{paddingVertical:8,borderTopWidth:1,borderTopColor:"#244B33"}}><Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>{expandedFeatureCardBySymbol[item.symbol]?"Hide":"Inspect"} seven technical inputs</Text></Pressable>
+                {expandedFeatureCardBySymbol[item.symbol]?<View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"#182A20"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{name.replaceAll("_"," ")}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>:null}
                 <Text style={styles.cardMetaLabel}>{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</Text>
               </View>:<View style={[styles.cardPager,{flexDirection:"column",alignItems:"stretch",gap:9}]}>
                 <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={styles.cardKicker}>EVIDENCE & RELATIONS</Text><Text style={styles.cardPagerStatus}>{cardLedger?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</Text></View>
