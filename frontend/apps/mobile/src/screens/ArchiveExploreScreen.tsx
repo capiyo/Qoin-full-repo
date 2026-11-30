@@ -1085,7 +1085,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <View style={{ flex: 1, gap: 4 }}><Text style={{ color: "#EDF5EF", fontSize: 13, fontWeight: "800" }}>Advanced research and operations</Text><Text style={{ color: "#9AADA0", fontSize: 10 }}>Coverage, broker readiness, multi-horizon analysis and paper operations</Text></View>
               <Text style={{ color: "#9DE4B0", fontSize: 20 }}>{advancedResearchOpen ? "−" : "+"}</Text>
             </Pressable>
-            {advancedResearchOpen ? <View style={{ gap: 12, marginTop: 12 }}>{block}</View> : null}
+            {advancedResearchOpen ? <View style={{ gap: 12, marginTop: 12 }}><MobileBrokerCollectionPanel /><MultiHorizonPanel instruments={instruments} /><InvestmentPlanPanel user={firebaseUser} /><MobileOperatingCyclePanel authenticated={Boolean(firebaseUser)} accountKey={firebaseUser?.uid || ""} onRequireAuth={requireAuthentication} /></View> : null}
           </>
         ) : null}
 
