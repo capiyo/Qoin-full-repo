@@ -6,6 +6,7 @@ from research.feature_ablation import (
     decide_without_attention,
     evaluate,
     exhaustive_ablation,
+    feature_importance_report,
     generate_samples,
     pairwise_interactions,
     permute_feature,
@@ -96,6 +97,14 @@ class FeatureAblationTests(unittest.TestCase):
         interactions = pairwise_interactions(samples)
         self.assertEqual(len(interactions), 15)
         self.assertTrue(all("synergy_net_bps_per_sample" in row for row in interactions))
+
+    def test_leave_one_out_and_single_feature_importance_cover_all_features(self):
+        samples = generate_samples(seed=21, steps=40, planted_edge=0.5)
+        report = feature_importance_report(samples)
+        self.assertEqual(len(report["leave_one_out"]), len(FEATURE_NAMES))
+        self.assertEqual(len(report["single_feature"]), len(FEATURE_NAMES))
+        self.assertTrue(all("contribution_delta_bps_per_sample" in row
+                            for row in report["leave_one_out"]))
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
