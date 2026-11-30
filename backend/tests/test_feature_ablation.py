@@ -1,0 +1,63 @@
+import unittest
+
+from research.feature_ablation import (
+    build_report,
+    decide_ablation,
+    evaluate,
+    exhaustive_ablation,
+    generate_samples,
+)
+from research.vector_model import FEATURE_NAMES, decide
+
+
+class FeatureAblationTests(unittest.TestCase):
+    def test_full_feature_mask_matches_reference_decision(self):
+        sample = generate_samples(seed=9, steps=1)[0]
+        actual = decide_ablation(sample, FEATURE_NAMES)
+        expected = decide(
+            sample.order_flow_imbalance, sample.funding_rate, sample.spread_bps,
+            sample.ewma_abs_return, sample.event_intensity,
+            sample.liquidation_events, sample.last_liquidation_side,
+        )
+        self.assertEqual(actual["action"], expected["action"])
+        self.assertEqual(actual["features"], expected["features"])
+
+    def test_empty_subset_is_valid_and_abstains(self):
+        sample = generate_samples(seed=2, steps=1)[0]
+        result = decide_ablation(sample, ())
+        self.assertEqual(result["action"], "wait")
+
+    def test_unknown_feature_is_rejected(self):
+        sample = generate_samples(seed=2, steps=1)[0]
+        with self.assertRaises(ValueError):
+            decide_ablation(sample, ("not_a_qoin_feature",))
+
+    def test_exhaustive_grid_contains_all_64_subsets(self):
+        samples = generate_samples(seed=3, steps=20, planted_edge=0.5)
+        results = exhaustive_ablation(samples)
+        self.assertEqual(len(results), 64)
+        self.assertEqual(len({result.enabled_features for result in results}), 64)
+
+    def test_all_subsets_use_identical_sample_count_and_costs(self):
+        samples = generate_samples(seed=4, steps=50, planted_edge=0.5)
+        results = exhaustive_ablation(samples, round_trip_cost_bps=17.0)
+        self.assertTrue(all(result.sample_count == 50 for result in results))
+
+    def test_report_is_reproducible_and_discloses_synthetic_limit(self):
+        a = build_report(seeds=2, steps=30, planted_edge=0.0)
+        b = build_report(seeds=2, steps=30, planted_edge=0.0)
+        self.assertEqual(a, b)
+        self.assertEqual(a["subset_count"], 64)
+        self.assertTrue(a["synthetic_data_only"])
+        self.assertIn("do not establish", a["interpretation_warning"])
+
+    def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
+        samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
+        free = evaluate(samples, FEATURE_NAMES, round_trip_cost_bps=0.0)
+        costly = evaluate(samples, FEATURE_NAMES, round_trip_cost_bps=12.0)
+        self.assertAlmostEqual(free.gross_bps_per_trade, costly.gross_bps_per_trade)
+        self.assertAlmostEqual(free.net_bps_per_trade - costly.net_bps_per_trade, 12.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
