@@ -58,13 +58,25 @@ def load_samples_jsonl(path: Path) -> list[Sample]:
                 continue
             try:
                 payload = json.loads(line)
+                payload["order_flow_imbalance"] = float(payload["order_flow_imbalance"])
+                payload["ewma_abs_return"] = float(payload["ewma_abs_return"])
+                payload["event_intensity"] = float(payload["event_intensity"])
+                payload["future_return_bps"] = float(payload["future_return_bps"])
+                payload["funding_rate"] = (None if payload.get("funding_rate") is None
+                                           else float(payload["funding_rate"]))
+                payload["spread_bps"] = (None if payload.get("spread_bps") is None
+                                         else float(payload["spread_bps"]))
+                payload["liquidation_events"] = int(payload["liquidation_events"])
+                payload["timestamp_ms"] = int(payload["timestamp_ms"])
                 sample = Sample(**payload)
-            except (json.JSONDecodeError, TypeError) as exc:
+            except (json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 raise ValueError(f"invalid sample at {path}:{line_number}") from exc
             values = (sample.order_flow_imbalance, sample.ewma_abs_return,
                       sample.event_intensity, sample.future_return_bps)
-            if any(not math.isfinite(float(value)) for value in values):
+            if any(not math.isfinite(value) for value in values):
                 raise ValueError(f"non-finite sample value at {path}:{line_number}")
+            if sample.event_intensity < 0 or sample.ewma_abs_return < 0:
+                raise ValueError(f"negative non-negative feature at {path}:{line_number}")
             if sample.funding_rate is not None and not math.isfinite(sample.funding_rate):
                 raise ValueError(f"invalid funding rate at {path}:{line_number}")
             if sample.spread_bps is not None and (
