@@ -15,7 +15,7 @@ from research.vector_model import FEATURE_NAMES, decide
 
 class FeatureAblationTests(unittest.TestCase):
     def test_full_feature_mask_matches_reference_decision(self):
-        sample = generate_samples(seed=9, steps=1)[0]
+        sample = generate_samples(seed=9, steps=2)[0]
         actual = decide_ablation(sample, FEATURE_NAMES)
         expected = decide(
             sample.order_flow_imbalance, sample.funding_rate, sample.spread_bps,
@@ -26,7 +26,7 @@ class FeatureAblationTests(unittest.TestCase):
         self.assertEqual(actual["features"], expected["features"])
 
     def test_empty_subset_is_valid_and_abstains(self):
-        sample = generate_samples(seed=2, steps=1)[0]
+        sample = generate_samples(seed=2, steps=2)[0]
         result = decide_ablation(sample, ())
         self.assertEqual(result["action"], "wait")
 
@@ -78,6 +78,7 @@ class FeatureAblationTests(unittest.TestCase):
         interactions = pairwise_interactions(samples)
         self.assertEqual(len(interactions), 15)
         self.assertTrue(all("synergy_net_bps_per_sample" in row for row in interactions))
+
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
         free = evaluate(samples, FEATURE_NAMES, round_trip_cost_bps=0.0)
