@@ -100,7 +100,7 @@ def decide_ablation(sample: Sample, enabled_features: Iterable[str]) -> dict:
     return decide(
         sample.order_flow_imbalance if "order_flow_imbalance" in enabled else 0.0,
         sample.funding_rate if "funding_pressure" in enabled else 0.0,
-        sample.spread_bps if "liquidity_stress" in enabled else 0.0,
+        sample.spread_bps if "liquidity_stress" in enabled else (None if sample.spread_bps is None else 0.0),
         sample.ewma_abs_return if "volatility_shock" in enabled else 0.0,
         sample.event_intensity if "event_intensity" in enabled else 1e-12,
         sample.liquidation_events if "liquidation_pressure" in enabled else 0,
