@@ -146,6 +146,7 @@ def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float =
             "with_attention_net_bps_per_sample": attention.net_bps_per_sample,
             "without_attention_net_bps_per_sample": no_attention.net_bps_per_sample,
         },
+        "cost_stress": cost_stress_report(rows, round_trip_cost_bps),
         "feature_importance": feature_importance_report(rows, round_trip_cost_bps),
         "pairwise_interactions": pairwise_interactions(rows, round_trip_cost_bps),
         "permutation_controls": permutation_controls(rows, FEATURE_NAMES, round_trip_cost_bps),
@@ -526,6 +527,30 @@ def walk_forward_feature_selection(
         "warning": "Synthetic walk-forward results validate selection mechanics only; not market edge.",
     }
 
+def cost_stress_report(samples: Iterable[Sample], base_cost_bps: float = 14.0) -> list[dict]:
+    """Stress fixed round-trip costs without changing signals or sample selection."""
+    rows = list(samples)
+    strategies = {
+        "full_model": FEATURE_NAMES,
+        "ofi_only": ("order_flow_imbalance",),
+    }
+    report = []
+    for strategy_name, features in strategies.items():
+        for multiplier in (1.0, 1.5, 2.0):
+            cost = base_cost_bps * multiplier
+            result = evaluate(rows, features, cost)
+            report.append({
+                "strategy": strategy_name,
+                "cost_multiplier": multiplier,
+                "round_trip_cost_bps": cost,
+                "trades": result.trades,
+                "coverage": result.coverage,
+                "gross_bps_per_trade": result.gross_bps_per_trade,
+                "net_bps_per_trade": result.net_bps_per_trade,
+                "net_bps_per_sample": result.net_bps_per_sample,
+            })
+    return report
+
 def build_report(seeds: int = 12, steps: int = 4000,
                  planted_edge: float = 0.0,
                  round_trip_cost_bps: float = 14.0) -> dict:
@@ -609,6 +634,10 @@ def build_report(seeds: int = 12, steps: int = 4000,
         ),
         "rows": rows,
         "attention_comparison": attention_comparison,
+        "cost_stress": cost_stress_report(
+            generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
+            round_trip_cost_bps,
+        ),
         "walk_forward": walk_forward_report,
         "feature_importance": feature_importance_report(
             generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
@@ -659,6 +688,7 @@ def main() -> None:
             "dsr_non_overlapping_stride_samples": report["walk_forward"]["dsr_non_overlapping_stride_samples"],
         },
         "feature_importance": report["feature_importance"],
+        "cost_stress": report["cost_stress"],
         "permutation_controls": report["permutation_controls"],
     }, indent=2))
 
