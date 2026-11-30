@@ -1,0 +1,45 @@
+name: Qoin research ablation
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/research/**"
+      - "backend/tests/**"
+      - ".github/workflows/research-ablation.yml"
+  push:
+    branches: [master]
+    paths:
+      - "backend/research/**"
+      - "backend/tests/**"
+      - ".github/workflows/research-ablation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  research-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Run research unit tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+      - name: Run null-world exhaustive ablation
+        working-directory: backend
+        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 0.0 --output feature_ablation_null.json
+      - name: Run positive-control exhaustive ablation
+        working-directory: backend
+        run: python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output feature_ablation_positive.json
+      - name: Upload synthetic research reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoin-feature-ablation-reports
+          path: |
+            backend/feature_ablation_null.json
+            backend/feature_ablation_positive.json
