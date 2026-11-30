@@ -1452,7 +1452,8 @@ export default function App() {
             <section className="content-section">
                       <div className="explore-workspace">
                       <div className="explore-main-column">
-                      <div className="section-heading"><div><p className="eyebrow">DISCOVERY</p><h2>Explore</h2><p>Find instruments to bring into your archive.</p></div><span className="count-label">CRYPTO · EQUITIES · FX · INDICES · COMMODITIES</span></div>
+                      <div className="section-heading"><div><p className="eyebrow">DISCOVERY</p><h2>Explore</h2><p>Find an instrument, inspect the evidence and understand risk before you decide.</p></div><span className="count-label">CRYPTO · EQUITIES · FX · INDICES · COMMODITIES</span></div>
+                      <div className="explore-intro"><p className="eyebrow">RESEARCH BEFORE ACTION</p><h1>Understand the market before you act.</h1><p>Start with an instrument. Then inspect what the research engine observes, what information is missing and what could change the picture.</p></div>
                       <section className="exchange-selector" aria-label="Exchange and quote currency filters">
                         <div className="exchange-selector-heading"><div><p className="eyebrow">MARKET DISCOVERY</p><h3>Exchange and quote currency</h3><p>Filter the instrument registry by its published venue and quote currency.</p></div><span className="exchange-selector-count">{availableVenues.length} venues</span></div>
                         <div className="exchange-selector-controls">
