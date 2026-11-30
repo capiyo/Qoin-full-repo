@@ -620,3 +620,153 @@ html[data-qoin-platform="desktop"] .qoin-shell>.topbar>.brand{display:flex}
 .auth-dialog-close{display:block;margin:13px auto 0;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#8290a3;font-size:11px;font-weight:700}
 .auth-dialog-close:hover{background:#f3f6fa;color:#43546c}
 .auth-dialog-close:disabled{opacity:.5;cursor:wait}
+
+
+/* QOIN RESEARCH-FIRST VISUAL SYSTEM */
+:root{color-scheme:dark;--qoin-bg:#0E1612;--qoin-surface:#14231B;--qoin-panel:#182A20;--qoin-line:#244B33;--qoin-accent:#9DE4B0;--qoin-accent-soft:#1B3827;--qoin-text:#EDF5EF;--qoin-muted:#9AADA0}
+html,body,#root{min-height:100%;background:#0E1612;color:#EDF5EF}
+body{background:#0E1612;color:#EDF5EF}
+.qoin-shell{background:#0E1612;color:#EDF5EF}
+.qoin-shell>.topbar{border-bottom:1px solid #244B33;background:#0E1612}
+.qoin-shell .brand{color:#EDF5EF}
+.qoin-shell .brand-mark{background:#14231B;border:1px solid #244B33;color:#9DE4B0}
+.qoin-shell .topbar-right{color:#9AADA0}
+.qoin-shell .connection-dot.connected{background:#9DE4B0;box-shadow:0 0 0 3px #9DE4B018}
+.qoin-workspace{background:#0E1612}
+.qoin-workspace>.desktop-profile-sidebar{background:#101B14;border-right:1px solid #244B33;color:#EDF5EF}
+.desktop-profile-sidebar .desktop-profile-avatar{background:#14231B;border-color:#244B33;color:#9DE4B0}
+.desktop-sidebar-profile>strong{color:#EDF5EF}
+.desktop-sidebar-profile>small{color:#9AADA0}
+.desktop-profile-link{color:#9DE4B0}
+.desktop-profile-details{background:#14231B;border:1px solid #244B33;color:#9AADA0}
+.desktop-sidebar-bottom{border-top:1px solid #244B33}
+.desktop-sidebar-bottom button,.sidebar-public-note{color:#B8C9BC}
+.desktop-sidebar-bottom button:hover{background:#1B3827}
+.qoin-home-columns{display:block;min-width:0;min-height:0;overflow:auto;padding:26px clamp(18px,3vw,44px)}
+.qoin-home-columns>.home-column{display:none!important;width:100%;height:auto;min-height:0;overflow:visible}
+.qoin-home-columns>.home-column.mobile-tab-active{display:block!important}
+.qoin-home-columns .content-section{max-width:1120px;padding:8px 0 54px}
+.qoin-home-columns .section-heading{align-items:flex-end;flex-direction:row;gap:18px;margin-bottom:22px}
+.qoin-home-columns .section-heading h2{color:#EDF5EF;font-size:clamp(26px,3vw,34px);letter-spacing:-.05em}
+.qoin-home-columns .section-heading p:not(.eyebrow){color:#9AADA0;font-size:13px;line-height:1.6}
+.qoin-home-columns .eyebrow{color:#9DE4B0}
+.qoin-home-columns .count-label{color:#9AADA0}
+.qoin-home-columns .instrument-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+.qoin-home-columns .archive-workspace{display:block}
+.qoin-home-columns .archive-market-sidebar,.qoin-home-columns .explore-market-sidebar{display:none}
+.qoin-home-columns .explore-workspace{display:block}
+.qoin-home-columns .explore-main-column{width:100%;max-width:none}
+.qoin-home-columns .search-box{max-width:100%;height:50px;border-color:#244B33;background:#14231B;color:#9AADA0}
+.qoin-home-columns .search-box input{color:#EDF5EF;font-size:13px}
+.qoin-home-columns .search-box input::placeholder{color:#738879}
+.qoin-home-columns .filter-row{flex-wrap:wrap;gap:8px;margin:14px 0 22px}
+.qoin-home-columns .filter{padding:8px 13px;border-color:#244B33;background:#14231B;color:#B5C6B9}
+.qoin-home-columns .filter.active{border-color:#9DE4B0;background:#1B3827;color:#9DE4B0}
+.qoin-home-columns .instrument-card,.qoin-home-columns .instrument-card.qoin-instrument-card{border:1px solid #244B33;border-radius:19px;background:linear-gradient(145deg,#182A20,#122018);box-shadow:0 12px 32px #0003}
+.qoin-home-columns .instrument-card:hover{border-color:#477653;box-shadow:0 15px 38px #0005}
+.qoin-home-columns .qoin-instrument-card:before{background:#9DE4B0}
+.qoin-instrument-card .asset-copy strong{color:#EDF5EF}
+.qoin-instrument-card .asset-copy small{color:#9AADA0}
+.qoin-instrument-card .open-arrow{background:#1B3827;color:#9DE4B0}
+.qoin-card-meta{margin-left:0}
+.qoin-meta-chip{border-color:#244B33;background:#101B14;color:#9AADA0}
+.qoin-meta-chip.is-live{border-color:#477653;background:#1B3827;color:#9DE4B0}
+.qoin-card-pager{grid-template-columns:minmax(0,1fr);min-height:0;border-color:#244B33;background:#101B14}
+.qoin-model-heading .qoin-card-kicker{color:#9DE4B0}
+.qoin-model-primary strong{color:#EDF5EF;font-size:22px}
+.qoin-model-primary span,.qoin-model-vector span{color:#9AADA0}
+.qoin-model-vector{background:#182A20}
+.qoin-model-vector strong{color:#DDEBE0}
+.qoin-model-feature-grid>div{background:#182A20}
+.qoin-model-feature-grid small{color:#9AADA0}
+.qoin-model-feature-grid strong{color:#EDF5EF}
+.qoin-model-reason{color:#C7D7CC}
+.qoin-model-time,.qoin-card-footer>span{color:#819789}
+.qoin-signal-state{border-color:#477653;background:#1B3827;color:#9DE4B0}
+.qoin-card-footer{border-top:1px solid #244B33}
+.qoin-mode-switch{background:#0E1612;border:1px solid #244B33}
+.qoin-mode-switch button{color:#9AADA0}
+.qoin-mode-switch button.active{background:#9DE4B0;color:#102016}
+.qoin-algorithm-picker{color:#9AADA0}
+.qoin-algorithm-picker select{border-color:#244B33;background:#14231B;color:#EDF5EF}
+.qoin-home-columns .empty-state{border-color:#315A3D;background:#14231B}
+.qoin-home-columns .empty-state strong{color:#EDF5EF}
+.qoin-home-columns .empty-state p{color:#9AADA0}
+.qoin-home-columns .primary-button{background:#9DE4B0;color:#102016}
+.qoin-home-columns .secondary-button{background:#1B3827;color:#C7D7CC}
+.qoin-home-columns .text-action{color:#9DE4B0}
+.qoin-home-columns .coverage-preview,.qoin-home-columns .algorithm-catalogue,.qoin-home-columns .news-section,.qoin-home-columns .macro-section{border-color:#244B33}
+.qoin-home-columns .coverage-heading h3,.qoin-home-columns .news-heading h3{color:#EDF5EF}
+.qoin-home-columns .coverage-heading p:not(.eyebrow),.qoin-home-columns .coverage-disclaimer,.qoin-home-columns .coverage-unavailable,.qoin-home-columns .news-heading p:not(.eyebrow){color:#9AADA0}
+.qoin-home-columns .coverage-status{background:#1B3827;color:#9DE4B0}
+.qoin-home-columns .coverage-card,.qoin-home-columns .algorithm-card,.qoin-home-columns .news-item,.qoin-home-columns .macro-item{border-color:#244B33;background:#14231B}
+.qoin-home-columns .coverage-card-top strong,.qoin-home-columns .algorithm-card-top strong,.qoin-home-columns .news-item>a,.qoin-home-columns .macro-item strong{color:#EDF5EF}
+.qoin-home-columns .coverage-card dd,.qoin-home-columns .algorithm-card dd,.qoin-home-columns .algorithm-card>p,.qoin-home-columns .news-item>p{color:#B4C5B8}
+.qoin-home-columns .coverage-card dt,.qoin-home-columns .algorithm-card dt,.qoin-home-columns .algorithm-card-top small,.qoin-home-columns .algorithm-card-footer,.qoin-home-columns .news-meta,.qoin-home-columns .news-item>small,.qoin-home-columns .macro-item small{color:#8FA395}
+.qoin-home-columns .algorithm-status.active{background:#1B3827;color:#9DE4B0}
+.qoin-home-columns .algorithm-status.preview{background:#203B2A;color:#C7D7CC}
+.qoin-home-columns .exchange-selector{border-color:#244B33;background:#14231B}
+.qoin-home-columns .exchange-selector-heading h3{color:#EDF5EF}
+.qoin-home-columns .exchange-selector-heading p,.qoin-home-columns .exchange-selector-footnote{color:#9AADA0}
+.qoin-home-columns .exchange-selector select{border-color:#244B33;background:#0E1612;color:#EDF5EF}
+.qoin-home-columns .market-pulse-panel,.qoin-home-columns .broker-collection,.qoin-home-columns .broker-allocation-panel,.qoin-home-columns .multi-horizon-panel,.qoin-home-columns .operating-cycle-panel{border-color:#244B33;background:#14231B;color:#EDF5EF}
+.qoin-home-columns .market-pulse-heading strong,.qoin-home-columns .broker-directory-card h3,.qoin-home-columns .coverage-heading h3{color:#EDF5EF}
+.qoin-home-columns .market-pulse-copy,.qoin-home-columns .market-pulse-footnote,.qoin-home-columns .broker-detail,.qoin-home-columns .broker-market-label{color:#9AADA0}
+.qoin-home-columns .broker-directory-card{border-color:#244B33;background:#101B14}
+.qoin-home-columns .broker-status{background:#1B3827;color:#C7D7CC}
+.qoin-home-columns .broker-select{border-color:#477653;background:#14231B;color:#C7D7CC}
+.qoin-home-columns .broker-select.selected{background:#9DE4B0;color:#102016}
+.qoin-home-columns .footer,.qoin-shell>.footer{border-color:#244B33;color:#819789}
+.qoin-shell>.floating-navigation{border-color:#244B33;background:rgba(20,35,27,.96);box-shadow:0 12px 38px #0006}
+.qoin-shell>.floating-navigation .floating-nav-item{color:#9AADA0}
+.qoin-shell>.floating-navigation .floating-nav-item.active{background:#1B3827;color:#9DE4B0}
+.qoin-shell .desktop-header-nav-item{color:#9AADA0}
+.qoin-shell .desktop-header-nav-item:hover,.qoin-shell .desktop-header-nav-item.active{background:#1B3827;color:#9DE4B0}
+.qoin-shell .avatar{background:#1B3827;color:#9DE4B0}
+.qoin-shell .account-menu,.qoin-shell .notification-panel,.qoin-shell .profile-menu{border-color:#244B33;background:#14231B;box-shadow:0 18px 50px #0008}
+.qoin-shell .account-identity strong,.qoin-shell .notification-panel-heading strong,.qoin-shell .notification-item strong{color:#EDF5EF}
+.qoin-shell .account-identity small,.qoin-shell .notification-panel-heading small,.qoin-shell .notification-item p,.qoin-shell .notification-item-top,.qoin-shell .notification-empty{color:#9AADA0}
+.qoin-shell .account-menu>button,.qoin-shell .notification-panel-heading button,.qoin-shell .notification-permission{color:#9DE4B0}
+.qoin-shell .account-menu>button:hover,.qoin-shell .notification-permission{background:#1B3827}
+.account-menu-note,.sidebar-public-note{margin:8px 10px;color:#9AADA0;font-size:11px;line-height:1.5}
+.auth-overlay,.modal-backdrop{background:#050b07d9;backdrop-filter:blur(9px)}
+.auth-dialog,.vector-modal.mechanics-modal{border-color:#244B33;background:#14231B;color:#EDF5EF;box-shadow:0 28px 90px #000a}
+.auth-dialog h2,.modal-header h2{color:#EDF5EF}
+.auth-dialog .auth-gate-copy,.auth-dialog .auth-gate-footnote,.modal-header p:not(.eyebrow){color:#9AADA0}
+.auth-dialog .auth-gate-mark{background:#1B3827;color:#9DE4B0}
+.auth-dialog-close{color:#9AADA0}
+.google-signin-button{border-color:#315A3D;background:#EDF5EF;color:#14231B}
+.vector-modal.mechanics-modal .modal-header,.vector-modal.mechanics-modal .modal-footer{border-color:#244B33}
+.vector-modal.mechanics-modal .modal-body{color:#EDF5EF}
+.vector-modal.mechanics-modal .close-button{background:#1B3827;color:#C7D7CC}
+.vector-modal.mechanics-modal .mechanics-tabs{border-color:#244B33;background:#101B14}
+.vector-modal.mechanics-modal .mechanics-tabs button{color:#9AADA0}
+.vector-modal.mechanics-modal .mechanics-tabs button.active{background:#1B3827;color:#9DE4B0}
+.vector-modal.mechanics-modal .preview-tag{background:#1B3827;color:#9DE4B0}
+.vector-modal.mechanics-modal .disclaimer{background:#101B14;color:#9AADA0}
+.vector-modal.mechanics-modal .vector-intro strong,.vector-modal.mechanics-modal .attention-heading strong,.vector-modal.mechanics-modal .live-state-heading strong{color:#EDF5EF}
+.vector-modal.mechanics-modal .vector-intro p,.vector-modal.mechanics-modal .attention-heading span,.vector-modal.mechanics-modal .live-state-heading span{color:#9AADA0}
+.vector-modal.mechanics-modal .vector-space-mechanics,.vector-modal.mechanics-modal .live-state-panel,.vector-modal.mechanics-modal .attention-panel,.vector-modal.mechanics-modal .contribution-panel,.vector-modal.mechanics-modal .strategy-map-panel,.vector-modal.mechanics-modal .feature-space-panel,.vector-modal.mechanics-modal .decision-trace-panel,.vector-modal.mechanics-modal .backtest-panel,.vector-modal.mechanics-modal .backtest-method-panel,.vector-modal.mechanics-modal .raw-tape{border-color:#244B33;background:#14231B}
+.vector-modal.mechanics-modal .live-state-grid span,.vector-modal.mechanics-modal .engine-metrics span,.vector-modal.mechanics-modal .engine-feature>span,.vector-modal.mechanics-modal .engine-feature>small,.vector-modal.mechanics-modal .contribution-row span,.vector-modal.mechanics-modal .strategy-gates span,.vector-modal.mechanics-modal .trace-source span,.vector-modal.mechanics-modal .trace-source small{color:#9AADA0}
+.vector-modal.mechanics-modal .live-state-grid strong,.vector-modal.mechanics-modal .engine-metrics strong,.vector-modal.mechanics-modal .engine-feature>strong,.vector-modal.mechanics-modal .contribution-row b,.vector-modal.mechanics-modal .strategy-gates strong{color:#EDF5EF}
+.vector-modal.mechanics-modal .engine-metrics>div,.vector-modal.mechanics-modal .trace-source,.vector-modal.mechanics-modal .trace-gates>div,.vector-modal.mechanics-modal .backtest-metrics>div{border-color:#244B33;background:#101B14}
+.vector-modal.mechanics-modal .backtest-controls label{color:#B4C5B8}
+.vector-modal.mechanics-modal .backtest-controls input{border-color:#315A3D;background:#0E1612;color:#EDF5EF}
+.vector-modal.mechanics-modal .backtest-controls button{background:#9DE4B0;color:#102016}
+.vector-modal.mechanics-modal .backtest-metrics span{color:#9AADA0}
+.vector-modal.mechanics-modal .backtest-metrics strong{color:#EDF5EF}
+.vector-modal.mechanics-modal .trace-table-wrap{border-color:#244B33}
+.vector-modal.mechanics-modal .trace-table th{background:#1B3827;color:#C7D7CC}
+.vector-modal.mechanics-modal .trace-table td{border-color:#244B33;color:#D7E5DA}
+.vector-modal.mechanics-modal .trace-details pre,.vector-modal.mechanics-modal .raw-event-list pre{background:#0E1612;color:#C7D7CC}
+.vector-modal.mechanics-modal .raw-tape-toggle{background:#1B3827;color:#EDF5EF}
+.instrument-overview-summary{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(260px,1fr);gap:16px;margin:0 0 18px;padding:17px;border:1px solid #244B33;border-radius:16px;background:linear-gradient(145deg,#182A20,#101B14)}
+.instrument-overview-copy>p:not(.eyebrow){margin:0;color:#D7E5DA;font-size:13px;line-height:1.65}
+.instrument-overview-copy>small{display:block;margin-top:12px;color:#9AADA0;font-size:10px;line-height:1.6}
+.instrument-overview-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.instrument-overview-facts>div{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid #244B33;border-radius:11px;background:#0E1612}
+.instrument-overview-facts span{color:#9AADA0;font-size:9px;text-transform:uppercase;letter-spacing:.07em}
+.instrument-overview-facts strong{color:#EDF5EF;font-size:11px;overflow-wrap:anywhere}
+@media(min-width:651px){html[data-qoin-platform="desktop"] .qoin-home-columns{display:block!important;overflow:auto!important}html[data-qoin-platform="desktop"] .qoin-home-columns>.home-column{display:none!important}html[data-qoin-platform="desktop"] .qoin-home-columns>.home-column.mobile-tab-active{display:block!important}}
+@media(max-width:650px){.qoin-home-columns{padding:16px 14px 100px}.qoin-home-columns .section-heading{align-items:flex-start;flex-direction:column}.instrument-overview-summary{grid-template-columns:1fr}.instrument-overview-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-shell>.floating-navigation{border-color:#244B33;background:rgba(20,35,27,.97)}}
+@media(prefers-reduced-motion:reduce){.qoin-shell *{scroll-behavior:auto!important;transition:none!important}}
