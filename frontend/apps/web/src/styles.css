@@ -604,3 +604,19 @@ html[data-qoin-platform="desktop"] .qoin-shell>.topbar>.brand{display:flex}
 .consensus-line{margin:12px 0 0;color:#4d5e75;font-size:11px}
 @media(max-width:850px){.horizon-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){.multi-horizon-panel{padding:13px}.horizon-controls{grid-template-columns:1fr}.horizon-grid{grid-template-columns:1fr 1fr}}
+
+
+/* Public Qoin shell with a focused Google authentication gate for private actions. */
+.auth-overlay{position:fixed;z-index:120;inset:0;display:grid;place-items:center;padding:22px;background:rgba(17,31,52,.42);backdrop-filter:blur(7px)}
+.auth-dialog{width:min(420px,100%);padding:30px;border:1px solid #e7edf6;border-radius:22px;background:#fff;box-shadow:0 28px 90px rgba(17,31,52,.24);color:#243750}
+.auth-dialog h2{margin:0;color:#172943;font:800 clamp(27px,6vw,34px)/1.12 Manrope,sans-serif;letter-spacing:-.055em}
+.auth-dialog .auth-gate-copy{margin:12px 0 22px}
+.google-signin-button{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:48px;padding:11px 16px;border:1px solid #dfe5ed;border-radius:11px;background:#fff;color:#243750;font-size:13px;font-weight:700;box-shadow:0 2px 5px rgba(20,38,64,.05);transition:background .16s,border-color .16s,transform .16s}
+.google-signin-button:hover{border-color:#c8d3e2;background:#f9fbfd;transform:translateY(-1px)}
+.google-signin-button:disabled{opacity:.6;cursor:wait;transform:none}
+.google-signin-button svg{width:19px;height:19px;flex:0 0 19px}
+.auth-dialog .auth-gate-error{margin:13px 0 0;color:#b42318}
+.auth-dialog .auth-gate-footnote{margin:17px 0 0}
+.auth-dialog-close{display:block;margin:13px auto 0;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#8290a3;font-size:11px;font-weight:700}
+.auth-dialog-close:hover{background:#f3f6fa;color:#43546c}
+.auth-dialog-close:disabled{opacity:.5;cursor:wait}
