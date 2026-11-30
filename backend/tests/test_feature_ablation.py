@@ -120,6 +120,11 @@ class FeatureAblationTests(unittest.TestCase):
                 fold["test_start_index"] - fold["train_end_index_exclusive"], 5
             )
         self.assertEqual(report["selection_trials_per_fold"], 64)
+        expected_oos = sum(
+            fold["test_end_index_exclusive"] - fold["test_start_index"]
+            for fold in report["folds"]
+        )
+        self.assertEqual(report["out_of_sample_sample_count"], expected_oos)
 
     def test_first_fold_selection_is_independent_of_future_test_targets(self):
         samples = generate_samples(seed=23, steps=100, planted_edge=0.5)
