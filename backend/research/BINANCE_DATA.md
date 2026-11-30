@@ -82,8 +82,9 @@ python -m research.feature_ablation \
 
 The report evaluates all 64 masks, paired attention/no-attention, leave-one-out
 importance, pairwise interactions, permutation controls and purged/embargoed
-walk-forward selection. Do not mix symbols or randomly shuffle timestamps before
-walk-forward evaluation.
+walk-forward selection. The sample metadata carries target horizon and execution
+delay; the evaluator rejects purge/embargo gaps shorter than their combined span.
+Do not mix symbols or randomly shuffle timestamps before walk-forward evaluation.
 
 ## Capture synchronized L2 depth prospectively
 
