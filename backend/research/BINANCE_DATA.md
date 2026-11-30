@@ -84,7 +84,8 @@ python -m research.feature_ablation --seeds 12 --steps 4000 --edge 1.0 --output 
 
 CI runs a smaller smoke grid for fast feedback. The full grid evaluates all 64
 feature subsets, pairwise interactions, six permutation controls, leave-one-out
-feature importance, single-feature baselines, and paired attention/no-attention runs.
+feature importance, single-feature baselines, paired attention/no-attention runs, and
+purged/embargoed walk-forward feature selection.
 
 ## Next research step
 
