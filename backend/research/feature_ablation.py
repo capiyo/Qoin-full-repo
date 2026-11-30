@@ -6,7 +6,7 @@ Synthetic outcomes validate experimental plumbing, not real-market profitability
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 import json
 import math
@@ -39,6 +39,8 @@ class AblationResult:
     coverage: float
     gross_bps_per_trade: float
     net_bps_per_trade: float
+    gross_bps_per_sample: float
+    net_bps_per_sample: float
     win_rate: float
     t_stat: float | None
     action_counts: dict[str, int]
@@ -140,6 +142,8 @@ def evaluate(samples: Iterable[Sample], enabled_features: Iterable[str],
         coverage=len(trade_returns) / len(rows),
         gross_bps_per_trade=gross_mean,
         net_bps_per_trade=net_mean,
+        gross_bps_per_sample=sum(gross) / len(rows),
+        net_bps_per_sample=sum(trade_returns) / len(rows),
         win_rate=sum(value > 0 for value in trade_returns) / len(trade_returns) if trade_returns else 0.0,
         t_stat=t_stat,
         action_counts=counts,
@@ -157,6 +161,79 @@ def exhaustive_ablation(samples: Iterable[Sample],
             results.append(evaluate(rows, subset, round_trip_cost_bps))
     return results
 
+
+def permute_feature(samples: Iterable[Sample], feature: str, seed: int) -> list[Sample]:
+    """Shuffle one feature across rows while keeping targets and gate eligibility paired."""
+    rows = list(samples)
+    if feature not in FEATURE_NAMES:
+        raise ValueError(f"unknown feature: {feature}")
+    rng = random.Random(seed)
+    if feature == "liquidity_stress":
+        # Preserve missing-spread locations so this tests feature contribution,
+        # not the independent missing-spread abstention gate.
+        indices = [i for i, row in enumerate(rows) if row.spread_bps is not None]
+        values = [rows[i].spread_bps for i in indices]
+        rng.shuffle(values)
+        for index, value in zip(indices, values):
+            rows[index] = replace(rows[index], spread_bps=value)
+    elif feature == "liquidation_pressure":
+        values = [(row.liquidation_events, row.last_liquidation_side) for row in rows]
+        rng.shuffle(values)
+        rows = [replace(row, liquidation_events=value[0], last_liquidation_side=value[1])
+                for row, value in zip(rows, values)]
+    else:
+        attr = {
+            "order_flow_imbalance": "order_flow_imbalance",
+            "funding_pressure": "funding_rate",
+            "volatility_shock": "ewma_abs_return",
+            "event_intensity": "event_intensity",
+        }[feature]
+        values = [getattr(row, attr) for row in rows]
+        rng.shuffle(values)
+        rows = [replace(row, **{attr: value}) for row, value in zip(rows, values)]
+    return rows
+
+
+def permutation_controls(samples: Iterable[Sample], enabled_features: Iterable[str] = FEATURE_NAMES,
+                         round_trip_cost_bps: float = 14.0, seed: int = 101) -> list[dict]:
+    """Compare intact features with one-at-a-time shuffled controls on identical targets."""
+    rows = list(samples)
+    enabled = _validate_features(enabled_features)
+    original = evaluate(rows, enabled, round_trip_cost_bps)
+    controls = []
+    for index, feature in enumerate(enabled):
+        shuffled = permute_feature(rows, feature, seed + index)
+        result = evaluate(shuffled, enabled, round_trip_cost_bps)
+        controls.append({
+            "permuted_feature": feature,
+            "original_net_bps_per_sample": original.net_bps_per_sample,
+            "permuted_net_bps_per_sample": result.net_bps_per_sample,
+            "net_per_sample_delta": original.net_bps_per_sample - result.net_bps_per_sample,
+            "original_trades": original.trades,
+            "permuted_trades": result.trades,
+        })
+    return controls
+
+
+def pairwise_interactions(samples: Iterable[Sample], round_trip_cost_bps: float = 14.0) -> list[dict]:
+    """Estimate descriptive two-feature synergy using net return per input sample."""
+    rows = list(samples)
+    empty = evaluate(rows, (), round_trip_cost_bps).net_bps_per_sample
+    singles = {name: evaluate(rows, (name,), round_trip_cost_bps).net_bps_per_sample
+               for name in FEATURE_NAMES}
+    results = []
+    for left, right in combinations(FEATURE_NAMES, 2):
+        pair = evaluate(rows, (left, right), round_trip_cost_bps).net_bps_per_sample
+        synergy = pair - singles[left] - singles[right] + empty
+        results.append({
+            "feature_a": left, "feature_b": right,
+            "empty_baseline_net_bps_per_sample": empty,
+            "feature_a_net_bps_per_sample": singles[left],
+            "feature_b_net_bps_per_sample": singles[right],
+            "pair_net_bps_per_sample": pair,
+            "synergy_net_bps_per_sample": synergy,
+        })
+    return results
 
 def build_report(seeds: int = 12, steps: int = 4000,
                  planted_edge: float = 0.0,
@@ -201,6 +278,14 @@ def build_report(seeds: int = 12, steps: int = 4000,
             "predictive edge or profitability on recorded market data."
         ),
         "rows": rows,
+        "pairwise_interactions": pairwise_interactions(
+            generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
+            round_trip_cost_bps,
+        ),
+        "permutation_controls": permutation_controls(
+            generate_samples(seed=1, steps=steps, planted_edge=planted_edge),
+            FEATURE_NAMES, round_trip_cost_bps, seed=991,
+        ),
     }
 
 
