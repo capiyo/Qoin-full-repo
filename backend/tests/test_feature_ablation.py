@@ -144,6 +144,11 @@ class FeatureAblationTests(unittest.TestCase):
             walk_forward_feature_selection(samples, 30, 10, purge=8, embargo=2)
         report = walk_forward_feature_selection(samples, 30, 10, purge=16, embargo=2)
         self.assertGreaterEqual(report["fold_count"], 3)
+        self.assertEqual(report["dsr_non_overlapping_stride_samples"], 16)
+        self.assertEqual(
+            report["dsr_observation_count"],
+            (report["out_of_sample_sample_count"] + 15) // 16,
+        )
 
     def test_first_fold_selection_is_independent_of_future_test_targets(self):
         samples = generate_samples(seed=23, steps=100, planted_edge=0.5)
