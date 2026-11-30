@@ -134,6 +134,11 @@ def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float =
             "coverage": attention.coverage,
         },
         "attention_delta_bps_per_sample": attention.net_bps_per_sample - no_attention.net_bps_per_sample,
+        "attention_comparison": {
+            "mean_attention_delta_bps_per_sample": attention.net_bps_per_sample - no_attention.net_bps_per_sample,
+            "with_attention_net_bps_per_sample": attention.net_bps_per_sample,
+            "without_attention_net_bps_per_sample": no_attention.net_bps_per_sample,
+        },
         "feature_importance": feature_importance_report(rows, round_trip_cost_bps),
         "pairwise_interactions": pairwise_interactions(rows, round_trip_cost_bps),
         "permutation_controls": permutation_controls(rows, FEATURE_NAMES, round_trip_cost_bps),
@@ -141,12 +146,15 @@ def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float =
         "rows": [
             {
                 "features": list(result.enabled_features),
+                "enabled_features": list(result.enabled_features),
                 "feature_count": result.feature_count,
                 "trades": result.trades,
                 "coverage": result.coverage,
                 "gross_bps_per_trade": result.gross_bps_per_trade,
                 "net_bps_per_trade": result.net_bps_per_trade,
+                "mean_net_bps_per_trade": result.net_bps_per_trade,
                 "net_bps_per_sample": result.net_bps_per_sample,
+                "mean_net_bps_per_sample": result.net_bps_per_sample,
                 "win_rate": result.win_rate,
             } for result in grid
         ],
@@ -614,8 +622,9 @@ def main() -> None:
     print(json.dumps({
         "output": str(args.output),
         "subsets": report["subset_count"],
-        "seeds": args.seeds,
-        "steps_per_seed": args.steps,
+        "seeds": report.get("seeds"),
+        "steps_per_seed": report.get("steps_per_seed"),
+        "sample_count": report.get("sample_count"),
         "best_net_subset": max(report["rows"], key=lambda row: row["mean_net_bps_per_sample"]),
         "full_model": next(row for row in report["rows"] if row["feature_count"] == len(FEATURE_NAMES)
                            and len(row["enabled_features"]) == len(FEATURE_NAMES)),
