@@ -203,7 +203,7 @@ class FeatureAblationTests(unittest.TestCase):
             self.assertEqual(report["subset_count"], 64)
 
     def test_cost_stress_keeps_signals_fixed_and_net_declines(self):
-        samples = generate_samples(seed=27, steps=80, planted_edge=0.5)
+        samples = generate_samples(seed=27, steps=80, planted_edge=1.0)
         report = cost_stress_report(samples, base_cost_bps=14.0)
         self.assertEqual(len(report), 6)
         for strategy in ("full_model", "ofi_only"):
