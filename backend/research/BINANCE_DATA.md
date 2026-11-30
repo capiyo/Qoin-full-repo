@@ -71,7 +71,7 @@ silently injected into a model that does not currently consume it.
 Run the recorded-data ablation directly on the generated JSONL:
 
 ```bash
-python -m research.feature_ablation \\
+python -m research.feature_ablation \
   --input data/qoin_samples.jsonl \\
   --cost-bps 14 \\
   --output data/qoin_real_ablation_report.json
