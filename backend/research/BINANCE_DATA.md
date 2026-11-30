@@ -43,6 +43,36 @@ from Git.
 - The dataset is research input only. No result from synthetic data or downloaded
   public data is proof of live profitability.
 
+## Capture synchronized L2 depth prospectively
+
+Install the optional research WebSocket dependency:
+
+```bash
+python -m pip install -r research-requirements.txt
+```
+
+Then, from the `backend` directory, capture two USD-M books for one hour:
+
+```bash
+python -m research.binance_depth_recorder \
+  --symbols BTCUSDT ETHUSDT \
+  --minutes 60 \
+  --speed 100 \
+  --output data/binance_um_live
+```
+
+The recorder opens each depth stream before fetching a REST snapshot, buffers
+incoming updates, validates the first event against the snapshot update ID, and
+requires each subsequent event's `pu` to match the previous final update ID.
+A sequence gap invalidates the local book and triggers a fresh snapshot. Each
+synchronized depth record includes the raw delta and top-10 spread/depth metrics.
+Sequence gaps, resync snapshots, and reconnect errors are retained in JSONL for
+audit; downstream research must use only records marked `book_synced: true`.
+
+Keep this recorder running on a stable machine for multiple weeks to accumulate
+prospective order-book history. It cannot recreate historical depth before capture
+began.
+
 ## Run the synthetic ablation harness
 
 From the `backend` directory, the full 12-seed / 4,000-step synthetic runs are:
