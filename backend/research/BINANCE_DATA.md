@@ -82,7 +82,8 @@ python -m research.feature_ablation \
 
 The report evaluates all 64 masks, paired attention/no-attention, leave-one-out
 importance, pairwise interactions, permutation controls and purged/embargoed
-walk-forward selection. The sample metadata carries target horizon and execution
+walk-forward selection, and fixed-signal cost stress at 1.0x, 1.5x and 2.0x
+round-trip costs against both the full model and OFI-only baseline. The sample metadata carries target horizon and execution
 delay; the evaluator rejects purge/embargo gaps shorter than their combined span.
 The deflated-Sharpe calculation samples non-overlapping out-of-sample observations
 at that label-span interval, avoiding the false precision of overlapping 15-minute returns.
