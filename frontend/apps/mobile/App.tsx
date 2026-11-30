@@ -13,7 +13,7 @@ import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
 import { initializeQoinFirebase, subscribeQoinAuth } from "@qoin/core";
 
-export type RootStackParamList = { Login: { mode?: "signin" | "register" } | undefined; Dashboard: undefined };
+export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const queryClient = new QueryClient();
 type MainTab = "Archive" | "Explore";
@@ -28,12 +28,12 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
             {tab === "Archive" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#FFFFFF" : "#7D8BA1"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#FFFFFF" : "#7D8BA1"} strokeWidth={1.8} />
-                <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#FFFFFF" : "#7D8BA1"} strokeWidth={1.8} strokeLinecap="round" />
+                <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} />
+                <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} strokeLinecap="round" />
               </Svg>
             )}
           </Pressable>
@@ -44,12 +44,12 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
 }
 
 function MainTabs({ navigation }: MainTabsProps) {
-  const [tab, setTab] = useState<MainTab>("Archive");
+  const [tab, setTab] = useState<MainTab>("Explore");
   const [chromeVisible, setChromeVisible] = useState(true);
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab} onAuthRequested={(mode) => navigation.navigate("Login", { mode })} onHeaderVisibilityChange={setChromeVisible} />
+        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} />
       </View>
       <TabBar current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
@@ -59,7 +59,6 @@ function MainTabs({ navigation }: MainTabsProps) {
 export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
   const [authError, setAuthError] = useState("");
   useEffect(() => {
     const config = {
@@ -77,7 +76,7 @@ export default function App() {
     }
     try {
       initializeQoinFirebase(config, getReactNativePersistence(AsyncStorage));
-      return subscribeQoinAuth((user) => { setSignedIn(Boolean(user)); setAuthReady(true); });
+      return subscribeQoinAuth(() => { setAuthReady(true); });
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Firebase initialization failed.");
       setAuthReady(true);
@@ -89,16 +88,13 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
         <NavigationContainer>
-          <StatusBar style="dark" backgroundColor="#F5F8FC" />
+          <StatusBar style="light" backgroundColor="#0E1612" />
           {authReady ? (
-            <Stack.Navigator screenOptions={{ headerShown: false }}>
-              {signedIn ? (
-                <Stack.Screen name="Dashboard" component={MainTabs} />
-              ) : (
-                <Stack.Screen name="Login">
-                  {(props) => <LoginScreen {...props} configurationError={authError} />}
-                </Stack.Screen>
-              )}
+            <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="Dashboard" component={MainTabs} />
+              <Stack.Screen name="Login">
+                {(props) => <LoginScreen {...props} configurationError={authError} />}
+              </Stack.Screen>
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
@@ -108,9 +104,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  main: { flex: 1, backgroundColor: "#F5F8FC" },
+  main: { flex: 1, backgroundColor: "#0E1612" },
   screen: { flex: 1 },
-  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E5EBF3", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#14231B", borderWidth: 1, borderColor: "#244B33", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
-  tabItemActive: { backgroundColor: "#246BDF" },
+  tabItemActive: { backgroundColor: "#1B3827" },
 });
