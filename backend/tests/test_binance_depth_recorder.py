@@ -3,6 +3,7 @@ import unittest
 from research.binance_depth_recorder import (
     apply_levels,
     book_metrics,
+    book_flow_imbalance,
     event_is_contiguous,
     initial_event_bridges,
 )
@@ -31,6 +32,15 @@ class BinanceDepthRecorderTests(unittest.TestCase):
         self.assertEqual(result["best_ask"], 101.0)
         self.assertAlmostEqual(result["spread_bps"], (1 / 100.5) * 10_000)
         self.assertAlmostEqual(result["depth_imbalance"], 2 / 14)
+
+    def test_depth_delta_flow_imbalance_is_signed_and_bounded(self):
+        bids = {100.0: 2.0}
+        asks = {101.0: 2.0}
+        positive = book_flow_imbalance(bids, asks, [["100", "3"]], [["101", "1"]])
+        negative = book_flow_imbalance(bids, asks, [["100", "1"]], [["101", "3"]])
+        self.assertEqual(positive, 1.0)
+        self.assertEqual(negative, -1.0)
+        self.assertEqual(book_flow_imbalance(bids, asks, [], []), 0.0)
 
     def test_invalid_levels_are_rejected(self):
         with self.assertRaises(ValueError):
