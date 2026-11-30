@@ -509,6 +509,7 @@ def walk_forward_feature_selection(
             "selected_on_train_only": True,
         })
     test_returns = [fold["selected_test_net_bps_per_sample"] for fold in folds]
+    dsr_returns = out_of_sample_returns[::required_gap]
     return {
         "selection_method": "best training net bps per sample; ties prefer fewer features then lexical order",
         "selection_trials_per_fold": 64,
@@ -517,8 +518,10 @@ def walk_forward_feature_selection(
         "fold_count": len(folds),
         "mean_selected_test_net_bps_per_sample": mean(test_returns),
         "positive_test_fold_fraction": sum(value > 0 for value in test_returns) / len(test_returns),
-        "deflated_sharpe_ratio_trials_64": deflated_sharpe_ratio(out_of_sample_returns, trials=64),
+        "deflated_sharpe_ratio_trials_64": deflated_sharpe_ratio(dsr_returns, trials=64),
         "out_of_sample_sample_count": len(out_of_sample_returns),
+        "dsr_observation_count": len(dsr_returns),
+        "dsr_non_overlapping_stride_samples": required_gap,
         "folds": folds,
         "warning": "Synthetic walk-forward results validate selection mechanics only; not market edge.",
     }
