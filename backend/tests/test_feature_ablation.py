@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 
 from research.feature_ablation import (
     build_report,
@@ -119,6 +120,18 @@ class FeatureAblationTests(unittest.TestCase):
                 fold["test_start_index"] - fold["train_end_index_exclusive"], 5
             )
         self.assertEqual(report["selection_trials_per_fold"], 64)
+
+    def test_first_fold_selection_is_independent_of_future_test_targets(self):
+        samples = generate_samples(seed=23, steps=100, planted_edge=0.5)
+        changed = [
+            replace(sample, future_return_bps=sample.future_return_bps + 1000.0) if index >= 35 else sample
+            for index, sample in enumerate(samples)
+        ]
+        kwargs = dict(train_size=30, test_size=10, purge=3, embargo=2)
+        original = walk_forward_feature_selection(samples, **kwargs)
+        perturbed = walk_forward_feature_selection(changed, **kwargs)
+        self.assertEqual(original["folds"][0]["selected_features"],
+                         perturbed["folds"][0]["selected_features"])
 
     def test_costs_reduce_net_return_by_exact_round_trip_amount(self):
         samples = generate_samples(seed=5, steps=100, planted_edge=1.0)
