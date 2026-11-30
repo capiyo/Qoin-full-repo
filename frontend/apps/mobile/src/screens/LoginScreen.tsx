@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text as NativeText, type TextProps, Pressable, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import * as AuthSession from "expo-auth-session";
 import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 import { signInQoinWithGoogleIdToken } from "@qoin/core";
@@ -31,6 +32,8 @@ export function LoginScreen({ configurationError, navigation }: Props) {
     androidClientId,
     iosClientId,
     scopes: ["openid", "profile", "email"],
+    responseType: AuthSession.ResponseType.IdToken,
+    redirectUri: AuthSession.makeRedirectUri({ scheme: "qoin" }),
   });
 
   useEffect(() => {
