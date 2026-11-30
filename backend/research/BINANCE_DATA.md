@@ -43,6 +43,35 @@ from Git.
 - The dataset is research input only. No result from synthetic data or downloaded
   public data is proof of live profitability.
 
+## Build causal ablation samples
+
+After downloading archives and recording synchronized depth, build timestamp-aligned
+samples for a 15-minute target with a one-minute execution delay:
+
+```bash
+python -m research.binance_feature_builder \
+  --archive-root data/binance_um \
+  --depth-root data/binance_um_live \
+  --symbol BTCUSDT \
+  --horizon-minutes 15 \
+  --execution-delay-minutes 1 \
+  --output data/qoin_samples.jsonl
+```
+
+The builder uses only depth updates and funding records timestamped at or before
+each completed one-minute bar. It computes an EWMA volatility feature from past
+closes, log trade-count intensity, a rolling mean of synchronized best-quote OFI,
+and an as-of spread. The target return begins at a later bar open after the
+configured execution delay and ends at the horizon close. It records decision
+timestamps in each sample. Missing/stale spread remains missing, so the model's
+abstention gate is not bypassed. Liquidation pressure remains zero until a
+force-order stream is recorded; open-interest history is downloaded but is not
+silently injected into a model that does not currently consume it.
+
+To run ablation on a prepared dataset, load its JSONL records into the
+`Sample` schema and pass them to the research functions; do not mix symbols or
+randomly shuffle timestamps before walk-forward evaluation.
+
 ## Capture synchronized L2 depth prospectively
 
 Install the optional research WebSocket dependency:
