@@ -8,7 +8,7 @@ import type { User } from "firebase/auth";
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -26,7 +26,7 @@ type Instrument = {
   tint: string;
 };
 
-type Props = { mode: "Archive" | "Explore"; onAuthRequested: (mode: "signin" | "register") => void; onHeaderVisibilityChange?: (visible: boolean) => void };
+type Props = { mode: "Archive" | "Explore"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -319,7 +319,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
   </View>;
 }
 
-function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, authenticated, onRequireAuth }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; authenticated: boolean; onRequireAuth: () => void }) {
+function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
   const [capital, setCapital] = useState("10000");
   const [fee, setFee] = useState("10");
   const [slippage, setSlippage] = useState("5");
@@ -331,9 +331,7 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
   const [result, setResult] = useState<QoinBacktestResult | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pendingRun, setPendingRun] = useState(false);
   const run = async () => {
-    if (!authenticated) { setPendingRun(true); onRequireAuth(); setStatus("Sign in to continue the historical research replay."); return; }
     const initialCapital = Number(capital), feeBps = Number(fee), slippageBps = Number(slippage);
     const latencyMs = Number(latency), participationRate = Number(participation), impactBps = Number(impact);
     const fromMs = from.trim() ? Date.parse(from) : undefined;
@@ -362,9 +360,6 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
       setStatus(error instanceof Error ? error.message : "Historical replay unavailable.");
     } finally { setBusy(false); }
   };
-  useEffect(() => {
-    if (authenticated && pendingRun && !busy) { setPendingRun(false); void run(); }
-  }, [authenticated, pendingRun, busy]);
   const fields: Array<[string, string, (value: string) => void, "decimal-pad" | "default"]> = [
     ["Starting capital", capital, setCapital, "decimal-pad"],
     ["Fee (bps)", fee, setFee, "decimal-pad"],
@@ -806,15 +801,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const availableQuotes = useMemo(() => [...new Set(items.map((item) => item.quoteCurrency).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [items]);
   const discovered = useMemo(() => items.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quotes" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [items, market, venueFilter, quoteCurrencyFilter, query]);
   const requireAuthentication = () => {
-    setAccountOpen(true);
-    Alert.alert("Sign in required", "Sign in to open instrument research, change your archive or run a historical replay.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign in", onPress: () => onAuthRequested("signin") },
-      { text: "Create account", onPress: () => onAuthRequested("register") },
+    setAccountOpen(false);
+    Alert.alert("Sign in required", "Continue with Google to save this instrument to your private Archive or access private account features.", [
+      { text: "Not now", style: "cancel" },
+      { text: "Continue with Google", onPress: onAuthRequested },
     ]);
   };
   const openInstrument = (item: Instrument) => {
-    if (!firebaseUser) { pendingInstrumentRef.current = item; requireAuthentication(); return; }
     setMechanicsTab((selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
     setSelected(item);
   };
@@ -907,7 +900,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setVector(null);
     setVectorError("");
     setVectorLoading(true);
-    getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue).then((result) => {
+    (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
       if (!current) return;
       if (result.action || result.decision_vector) {
         setVector(result);
@@ -921,7 +914,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
   useEffect(() => {
     if (!selected) { setVectorHistory([]); setRawEvents([]); setSetLedger(null); setSetLedgerStatus("Select an instrument to inspect V2 sets."); setMarketState(null); setLastEvent(null); return; }
     let active = true;
@@ -936,7 +929,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
     getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
     return () => { active = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
 
   useEffect(() => {
     const symbols = items.map((item) => item.engineSymbol);
@@ -1187,8 +1180,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <Pressable style={styles.accountAction} disabled={avatarBusy} onPress={() => void chooseAvatar()}><Text style={styles.accountActionText}>{avatarBusy ? "Uploading picture…" : "Change profile picture"}</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
           </> : <>
-            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onAuthRequested("signin"); }}><Text style={styles.accountActionText}>Sign in</Text></Pressable>
-            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onAuthRequested("register"); }}><Text style={styles.accountActionText}>Create account</Text></Pressable>
+            <Text style={styles.accountActionText}>Public research is available without signing in.</Text>
           </>}
         </Pressable></Pressable>
       </Modal>
@@ -1246,7 +1238,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
               </>}
               <MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(firebaseUser)} onRequireAuth={requireAuthentication} />
+              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
             </View> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
             <MobileVectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} />
