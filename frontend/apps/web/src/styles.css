@@ -834,3 +834,11 @@ body{background:#0E1612;color:#EDF5EF}
 .decision-insight-gate strong{color:#EDF5EF;font-size:10px}
 .decision-insight-caveat{margin:0;padding:11px 12px;border-left:2px solid #9DE4B0;border-radius:0 9px 9px 0;background:#9DE4B008;color:#9AADA0;font-size:10px;line-height:1.6}
 @media(max-width:650px){.decision-insight-panel{padding:13px}.decision-insight-columns{grid-template-columns:1fr}}
+
+
+.qoin-technical-detail{margin-top:9px;border-top:1px solid #244B33;padding-top:9px}
+.qoin-technical-detail summary{cursor:pointer;color:#9DE4B0;font-size:10px;font-weight:750;list-style:none}
+.qoin-technical-detail summary::-webkit-details-marker{display:none}
+.qoin-technical-detail summary:after{content:"＋";float:right;color:#9DE4B0}
+.qoin-technical-detail[open] summary:after{content:"−"}
+.qoin-technical-detail .qoin-model-feature-grid{margin-top:10px}
