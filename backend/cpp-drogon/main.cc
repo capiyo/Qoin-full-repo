@@ -5,7 +5,10 @@
 namespace {
 std::string upstream() {
     const char* value = std::getenv("QOIN_AXUM_URL");
-    return value ? std::string(value) : "http://127.0.0.1:8081";
+    if (value && *value) return std::string(value);
+    const char* hostport = std::getenv("QOIN_AXUM_HOSTPORT");
+    if (hostport && *hostport) return std::string("http://") + hostport;
+    return "http://127.0.0.1:8081";
 }
 void proxyGet(const drogon::HttpRequestPtr&,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
@@ -105,10 +108,11 @@ int main() {
             cb(forwarded);
         });
     }, {drogon::Get, drogon::Put});
-    const char* portEnv = std::getenv("QOIN_DROGON_PORT");
+    const char* portEnv = std::getenv("PORT");
+    if (!portEnv) portEnv = std::getenv("QOIN_DROGON_PORT");
     const auto port = portEnv ? std::stoi(portEnv) : 8080;
-    drogon::app().addListener("127.0.0.1", static_cast<uint16_t>(port));
+    drogon::app().addListener("0.0.0.0", static_cast<uint16_t>(port));
     drogon::app().setLogLevel(trantor::Logger::kInfo);
-    LOG_INFO << "Qoin gateway listening on loopback port " << port << "; upstream=" << upstream();
+    LOG_INFO << "Qoin gateway listening on 0.0.0.0 port " << port << "; upstream=" << upstream();
     drogon::app().run();
 }
