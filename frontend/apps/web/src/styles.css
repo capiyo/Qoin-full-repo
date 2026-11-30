@@ -846,3 +846,9 @@ body{background:#0E1612;color:#EDF5EF}
 
 .topbar-page-context{min-width:0;margin-left:18px;color:#B4C5B8;font-size:11px;font-weight:700;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:580px){.topbar-page-context{margin-left:9px;font-size:10px}.qoin-shell>.topbar{gap:7px}}
+
+
+.explore-intro{margin:5px 0 23px;padding:20px 22px;border:1px solid #244B33;border-radius:18px;background:linear-gradient(120deg,#182A20,#101B14)}
+.explore-intro h1{max-width:760px;margin:0;color:#EDF5EF;font:800 clamp(25px,3.2vw,38px)/1.08 Manrope,sans-serif;letter-spacing:-.055em}
+.explore-intro>p:last-child{max-width:680px;margin:10px 0 0;color:#B4C5B8;font-size:12px;line-height:1.7}
+@media(max-width:580px){.explore-intro{padding:16px}.explore-intro h1{font-size:27px}}
