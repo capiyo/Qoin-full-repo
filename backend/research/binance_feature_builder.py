@@ -32,7 +32,9 @@ def read_klines(path: Path) -> list[dict]:
                 trade_count = int(row[8])
             except (ValueError, IndexError):
                 continue
-            if open_price <= 0 or close_price <= 0 or close_time < open_time:
+            if (not math.isfinite(open_price) or not math.isfinite(close_price)
+                    or open_price <= 0 or close_price <= 0 or close_time < open_time
+                    or trade_count < 0):
                 raise ValueError(f"invalid kline row in {path}: {row}")
             bars.append({
                 "open_time_ms": open_time,
@@ -86,6 +88,7 @@ def build_samples(
         and row.get("book_synced") is True
         and isinstance(row.get("metrics"), dict)
         and isinstance(row["metrics"].get("order_flow_imbalance"), (int, float))
+        and math.isfinite(float(row["metrics"]["order_flow_imbalance"]))
     ]
     depth.sort(key=lambda row: int(row["event_time_ms"]))
     depth_times = [int(row["event_time_ms"]) for row in depth]
@@ -96,6 +99,8 @@ def build_samples(
     ]
     funding.sort(key=lambda row: int(row["fundingTime"]))
     funding_times = [int(row["fundingTime"]) for row in funding]
+    if any(not math.isfinite(float(row["fundingRate"])) for row in funding):
+        raise ValueError("funding history contains a non-finite funding rate")
 
     samples: list[Sample] = []
     ewma_abs_return = 0.0
@@ -123,7 +128,10 @@ def build_samples(
             age = decision_time - int(latest_depth["event_time_ms"])
             candidate = latest_depth["metrics"].get("spread_bps")
             if 0 <= age <= max_spread_age_ms and isinstance(candidate, (int, float)):
-                spread_bps = float(candidate)
+                candidate = float(candidate)
+                if not math.isfinite(candidate) or candidate < 0:
+                    raise ValueError("depth history contains an invalid spread")
+                spread_bps = candidate
 
         funding_index = bisect_right(funding_times, decision_time) - 1
         funding_rate = float(funding[funding_index]["fundingRate"]) if funding_index >= 0 else None
