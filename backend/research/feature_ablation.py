@@ -30,6 +30,8 @@ class Sample:
     last_liquidation_side: str | None
     future_return_bps: float
     timestamp_ms: int = 0
+    target_horizon_minutes: int = 1
+    execution_delay_minutes: int = 0
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ def load_samples_jsonl(path: Path) -> list[Sample]:
                                          else float(payload["spread_bps"]))
                 payload["liquidation_events"] = int(payload["liquidation_events"])
                 payload["timestamp_ms"] = int(payload["timestamp_ms"])
+                payload["target_horizon_minutes"] = int(payload.get("target_horizon_minutes", 1))
+                payload["execution_delay_minutes"] = int(payload.get("execution_delay_minutes", 0))
                 sample = Sample(**payload)
             except (json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                 raise ValueError(f"invalid sample at {path}:{line_number}") from exc
@@ -87,6 +91,8 @@ def load_samples_jsonl(path: Path) -> list[Sample]:
                 raise ValueError(f"invalid liquidation fields at {path}:{line_number}")
             if sample.timestamp_ms <= 0:
                 raise ValueError(f"missing decision timestamp at {path}:{line_number}")
+            if sample.target_horizon_minutes < 1 or sample.execution_delay_minutes < 0:
+                raise ValueError(f"invalid label horizon metadata at {path}:{line_number}")
             if samples and sample.timestamp_ms <= samples[-1].timestamp_ms:
                 raise ValueError("sample timestamps must be strictly increasing")
             samples.append(sample)
@@ -109,8 +115,9 @@ def build_dataset_report(samples: Iterable[Sample], round_trip_cost_bps: float =
     attention = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps, attention=True)
     no_attention = evaluate(rows, FEATURE_NAMES, round_trip_cost_bps, attention=False)
     train_size, test_size = max(10, len(rows) // 3), max(5, len(rows) // 6)
+    label_gap = rows[0].target_horizon_minutes + rows[0].execution_delay_minutes
     walk_forward = walk_forward_feature_selection(
-        rows, train_size, test_size, purge=2, embargo=2,
+        rows, train_size, test_size, purge=label_gap, embargo=2,
         round_trip_cost_bps=round_trip_cost_bps,
     )
     return {
@@ -454,6 +461,16 @@ def walk_forward_feature_selection(
     rows = list(samples)
     if not rows:
         raise ValueError("samples cannot be empty")
+    label_gaps = {
+        row.target_horizon_minutes + row.execution_delay_minutes for row in rows
+    }
+    if len(label_gaps) != 1:
+        raise ValueError("all samples in a walk-forward run must use the same target horizon and delay")
+    required_gap = next(iter(label_gaps))
+    if purge + embargo < required_gap:
+        raise ValueError(
+            f"purge + embargo ({purge + embargo}) must cover the forward-label span ({required_gap})"
+        )
     splits = walk_forward_splits(len(rows), train_size, test_size, purge, embargo)
     if not splits:
         raise ValueError("not enough samples for a purged/embargoed walk-forward split")
