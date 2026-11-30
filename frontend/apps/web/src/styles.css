@@ -770,3 +770,43 @@ body{background:#0E1612;color:#EDF5EF}
 @media(min-width:651px){html[data-qoin-platform="desktop"] .qoin-home-columns{display:block!important;overflow:auto!important}html[data-qoin-platform="desktop"] .qoin-home-columns>.home-column{display:none!important}html[data-qoin-platform="desktop"] .qoin-home-columns>.home-column.mobile-tab-active{display:block!important}}
 @media(max-width:650px){.qoin-home-columns{padding:16px 14px 100px}.qoin-home-columns .section-heading{align-items:flex-start;flex-direction:column}.instrument-overview-summary{grid-template-columns:1fr}.instrument-overview-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-shell>.floating-navigation{border-color:#244B33;background:rgba(20,35,27,.97)}}
 @media(prefers-reduced-motion:reduce){.qoin-shell *{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Private account pages and progressive disclosure */
+.qoin-account-page{display:block;flex:1;min-width:0;min-height:0;overflow:auto;padding:clamp(24px,4vw,54px);background:#0E1612;color:#EDF5EF}
+.account-page-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;max-width:1000px;margin:0 auto 24px}
+.account-page-heading h1{margin:0;color:#EDF5EF;font:750 clamp(30px,4vw,42px)/1.08 Manrope,sans-serif;letter-spacing:-.055em}
+.account-page-heading p:not(.eyebrow){margin:8px 0 0;color:#9AADA0;font-size:13px}
+.account-page-card{max-width:1000px;margin:0 auto 14px;padding:22px;border:1px solid #244B33;border-radius:18px;background:#14231B}
+.account-page-card h2{margin:0 0 7px;color:#EDF5EF;font-size:18px}
+.account-page-card>p:not(.eyebrow){color:#9AADA0;font-size:13px;line-height:1.65}
+.account-page-identity{display:flex;align-items:center;gap:16px}
+.account-page-avatar{display:grid;place-items:center;overflow:hidden;width:64px;height:64px;border:1px solid #477653;border-radius:20px;background:#1B3827;color:#9DE4B0;font-size:23px;font-weight:800}
+.account-page-avatar img{width:100%;height:100%;object-fit:cover}
+.account-page-identity h2{margin:0 0 4px;color:#EDF5EF;font-size:18px}
+.account-page-identity p{margin:0;color:#C7D7CC;font-size:13px}
+.account-page-identity span{display:block;margin-top:5px;color:#9DE4B0;font-size:10px}
+.account-page-actions{display:flex;gap:9px;flex-wrap:wrap}
+.account-page-card>.account-page-actions{margin-top:20px;padding-top:16px;border-top:1px solid #244B33}
+.account-page-status{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:#1B3827;color:#C7D7CC;font-size:12px}
+.account-notification-list{display:grid;gap:9px;margin-top:18px}
+.account-notification-item{padding:15px;border:1px solid #244B33;border-radius:13px;background:#101B14}
+.account-notification-item.is-read{opacity:.65}
+.account-notification-meta{display:flex;justify-content:space-between;gap:12px;color:#9AADA0;font-size:10px}
+.account-notification-item h3{margin:8px 0 4px;color:#EDF5EF;font-size:14px}
+.account-notification-item>p{margin:0;color:#B4C5B8;font-size:12px;line-height:1.6}
+.account-notification-item details{margin-top:9px;color:#9DE4B0;font-size:11px}
+.account-notification-item pre{max-height:260px;overflow:auto;padding:12px;border-radius:9px;background:#0E1612;color:#C7D7CC;font-size:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.advanced-research-tools{margin:30px 0;border:1px solid #244B33;border-radius:17px;background:#101B14;overflow:hidden}
+.advanced-research-tools>summary{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:17px 19px;cursor:pointer;list-style:none}
+.advanced-research-tools>summary::-webkit-details-marker{display:none}
+.advanced-research-tools>summary span{display:grid;gap:4px}
+.advanced-research-tools>summary strong{color:#EDF5EF;font-size:14px}
+.advanced-research-tools>summary small{color:#9AADA0;font-size:11px}
+.advanced-research-tools>summary>b{display:grid;place-items:center;width:30px;height:30px;border:1px solid #315A3D;border-radius:50%;color:#9DE4B0;font-size:18px;font-weight:500}
+.advanced-research-tools[open]>summary{border-bottom:1px solid #244B33;background:#14231B}
+.advanced-research-tools[open]>summary>b{transform:rotate(45deg)}
+.advanced-research-tools>section,.advanced-research-tools>.broker-collection,.advanced-research-tools>.multi-horizon-panel,.advanced-research-tools>.investment-plan-panel,.advanced-research-tools>.operating-cycle-panel{margin:0;padding:20px;border:0;border-radius:0;border-bottom:1px solid #244B33}
+.advanced-research-tools>.coverage-preview{border-top:0}
+.advanced-research-tools>.operating-cycle-panel{border-bottom:0}
+@media(max-width:650px){.qoin-account-page{padding:20px 14px 100px}.account-page-heading{align-items:flex-start;flex-direction:column}.account-page-card{padding:16px}.account-notification-meta{flex-direction:column}.account-page-actions{width:100%}.account-page-actions button{flex:1}}
