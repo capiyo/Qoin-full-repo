@@ -30,6 +30,13 @@ class FeatureAblationTests(unittest.TestCase):
         result = decide_ablation(sample, ())
         self.assertEqual(result["action"], "wait")
 
+    def test_liquidity_ablation_does_not_bypass_missing_spread_gate(self):
+        sample = next(row for row in generate_samples(seed=18, steps=200) if row.spread_bps is None)
+        features = tuple(name for name in FEATURE_NAMES if name != "liquidity_stress")
+        result = decide_ablation(sample, features)
+        self.assertEqual(result["action"], "wait")
+        self.assertIn("spread missing", result["reason"])
+
     def test_unknown_feature_is_rejected(self):
         sample = generate_samples(seed=2, steps=1)[0]
         with self.assertRaises(ValueError):
