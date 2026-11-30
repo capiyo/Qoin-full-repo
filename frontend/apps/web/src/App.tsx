@@ -979,7 +979,8 @@ export default function App() {
     if (!firebaseUser || !pendingAlgorithmRef.current) return;
     const pending = pendingAlgorithmRef.current;
     const item = instruments.find((candidate) => candidate.symbol === pending.symbol);
-    if (!item) return;
+    const algorithmReady = catalogue?.algorithms.some((candidate) => candidate.algorithm_id === pending.algorithmId && candidate.status === "active");
+    if (!item || !algorithmReady) return;
     pendingAlgorithmRef.current = null;
     void selectCardAlgorithm(item, pending.algorithmId);
   }, [firebaseUser?.uid, instruments, catalogue?.algorithms]);
