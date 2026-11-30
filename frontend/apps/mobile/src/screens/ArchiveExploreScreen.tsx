@@ -1011,7 +1011,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         if (selected) {
           setSetLedgerStatus("Stream gap · restoring authoritative snapshots…");
           void Promise.all([
-            getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue),
+            (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)),
             getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue),
             getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue),
             getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue),
@@ -1110,8 +1110,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   <Text style={styles.cardMetaLabel}>{cardLedger.universe_truncated?"Evidence sample is capped.":"Membership is derived from persisted event IDs."}</Text></>:<View style={{gap:7}}><Text style={styles.cardReasonText}>{ledgerStatus==="loading"?"Loading persisted event memberships and measures…":ledgerStatus==="unavailable"?"V2 ledger evidence is unavailable for this instrument.":"Swipe to load the set and ledger model."}</Text>{ledgerStatus==="unavailable"?<Pressable onPress={()=>{setCardLedgerStatus((current)=>{const next={...current};delete next[item.symbol];return next;});loadCardLedger(item);}} style={styles.addButton}><Text style={styles.addText}>Retry evidence load</Text></Pressable>:null}</View>}
               </View>}
               <View style={styles.cardPagerFooter}><View style={styles.cardPagerDots}>
-                <Pressable accessibilityLabel="Show research model one" accessibilityState={{selected:page===0}} onPress={()=>setPage(0)} style={[styles.cardPagerDot,page===0&&styles.cardPagerDotActive]}/>
-                <Pressable accessibilityLabel="Show research model two" accessibilityState={{selected:page===1}} onPress={()=>setPage(1)} style={[styles.cardPagerDot,page===1&&styles.cardPagerDotActive]}/>
+                <Pressable accessibilityLabel="Show vector research details" accessibilityState={{selected:page===0}} onPress={()=>setPage(0)} style={[styles.cardPagerDot,page===0&&styles.cardPagerDotActive]}/>
+                <Pressable accessibilityLabel="Show evidence and relations details" accessibilityState={{selected:page===1}} onPress={()=>setPage(1)} style={[styles.cardPagerDot,page===1&&styles.cardPagerDotActive]}/>
               </View><Text style={styles.cardSwipeHint}>SWIPE · RESEARCH DETAILS</Text></View>
             </View>
             <View style={{flexDirection:"row",alignItems:"center",gap:8,marginTop:9,marginLeft:48,flexWrap:"wrap"}}>
