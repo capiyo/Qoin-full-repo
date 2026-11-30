@@ -831,6 +831,8 @@ export default function App() {
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
   const pendingInstrumentRef = useRef<Instrument | null>(null);
+  const pendingCardModeRef = useRef<{ symbol: string; mode: InstrumentMode } | null>(null);
+  const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets">("vector");
@@ -900,6 +902,11 @@ export default function App() {
             pendingInstrumentRef.current = null;
             navigateToInstrument({ ...pendingInstrument, archived: nextSymbols.includes(pendingInstrument.symbol) }, cardModesRef.current[pendingInstrument.symbol] || "live");
           }
+          const pendingMode = pendingCardModeRef.current;
+          if (pendingMode) {
+            pendingCardModeRef.current = null;
+            rememberCardMode(pendingMode.symbol, pendingMode.mode);
+          }
           if (pendingAction && nextSymbols !== symbols) {
             void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
           }
@@ -945,11 +952,15 @@ export default function App() {
     setSelected(null);
   }
   function selectCardMode(item: Instrument, mode: InstrumentMode) {
-    if (!firebaseUser) { requireAuthentication(); return; }
+    if (!firebaseUser) {
+      pendingCardModeRef.current = { symbol: item.symbol, mode };
+      requireAuthentication();
+      return;
+    }
     rememberCardMode(item.symbol, mode);
   }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
-    if(!firebaseUser){requireAuthentication();return;}
+    if(!firebaseUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication();return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=algorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -964,6 +975,15 @@ export default function App() {
       setAuthError(error instanceof Error?error.message:"Algorithm selection could not be saved.");
     }
   }
+  useEffect(() => {
+    if (!firebaseUser || !pendingAlgorithmRef.current) return;
+    const pending = pendingAlgorithmRef.current;
+    const item = instruments.find((candidate) => candidate.symbol === pending.symbol);
+    if (!item) return;
+    pendingAlgorithmRef.current = null;
+    void selectCardAlgorithm(item, pending.algorithmId);
+  }, [firebaseUser?.uid, instruments, catalogue?.algorithms]);
+
   function openInstrument(item: Instrument) {
     if (!firebaseUser) { pendingInstrumentRef.current = item; requireAuthentication(); return; }
     setMechanicsTab("vector");
