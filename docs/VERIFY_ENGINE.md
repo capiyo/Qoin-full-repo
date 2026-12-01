@@ -391,6 +391,26 @@ Expected evidence: documentation describes append-only revisioned IDs and the ro
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(research): include funding outflows in cost stress`
+
+Files:
+- `backend/rust-axum/src/backtest.rs`
+- `docs/DECISIONS.md`
+- `docs/READINESS.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml cost_stress_scales_funding_outflows_but_not_funding_credits
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: the 1.5x and 2.0x cost scenarios scale negative funding outflows, do not inflate positive funding credits, and continue to report that fills are not recomputed.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
