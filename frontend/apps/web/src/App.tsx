@@ -1439,6 +1439,31 @@ export default function App() {
             {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}
           </section>}
         </main>}
+        <aside className="desktop-funspot-profile" aria-label="Profile">
+          <div className="desktop-funspot-profile-top">
+            <div className="desktop-funspot-avatar">{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <strong>{firebaseUser?.displayName || "Qoin"}</strong>
+            <small>{firebaseUser?.email || "Your research workspace"}</small>
+            <button type="button" onClick={() => firebaseUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{firebaseUser ? "View profile" : "Sign in with Google"}</button>
+          </div>
+          <div className="desktop-funspot-profile-bottom">
+            <button type="button" onClick={openAvatarPicker} disabled={!firebaseUser}>Change profile picture</button>
+            <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
+            {firebaseUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
+          </div>
+        </aside>
+        <aside className="desktop-archive-column" aria-label="Archive">
+          <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
+          <div className="desktop-archive-list">
+            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+          </div>
+        </aside>
+        <section className="desktop-mechanics-dock" aria-label="Mechanics">
+          <span className="desktop-mechanics-mark">◈</span>
+          <p className="eyebrow">MECHANICS</p>
+          <h2>{selected ? selected.name : "Select an instrument"}</h2>
+          <p>{selected ? "The selected instrument's live research and mechanics are open." : "Choose an instrument from your Archive to inspect its live mechanics and research evidence."}</p>
+        </section>
       </div>
 
 
