@@ -868,17 +868,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const availableVenues = useMemo(() => [...new Set(items.map((item) => item.venue).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
   const availableQuotes = useMemo(() => [...new Set(items.map((item) => item.quoteCurrency).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [items]);
   const discovered = useMemo(() => items.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quotes" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [items, market, venueFilter, quoteCurrencyFilter, query]);
-  const requireAuthentication = (reason = "Sign in to access this private Qoin feature.") => {
+  const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
-    Alert.alert("Sign in required", reason, [
-      { text: "Not now", style: "cancel", onPress: () => {
-        pendingArchiveActionRef.current = null;
-        pendingAlgorithmActionRef.current = null;
-        pendingAccountPageRef.current = null;
-        pendingInstrumentRef.current = null;
-      } },
-      { text: "Continue with Google", onPress: onAuthRequested },
-    ]);
+    onAuthRequested();
   };
   const openInstrument = (item: Instrument) => {
     setMechanicsTab((selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
