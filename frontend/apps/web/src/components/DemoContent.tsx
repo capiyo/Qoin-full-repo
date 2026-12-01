@@ -14,34 +14,34 @@ export function DemoArchiveCollection() {
   return <DemoInstrumentGrid items={DEMO_ARCHIVE} />;
 }
 
-export function DemoExploreCollection({ social, news, liveCommodities = [], onLike, onComments }: {
+export function DemoExploreCollection({ social, news, liveEquities = [], onLike, onComments }: {
   social: Record<string, { liked: boolean; comments: Array<{ id: string; author: string; body: string; createdAt: number }> }>;
   news?: DemoExploreNews[];
-  liveCommodities?: QoinDemoInstrument[];
+  liveEquities?: QoinDemoInstrument[];
   onLike: (id: string) => void;
   onComments: (id: string, symbol: string, name: string) => void;
 }) {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
-  const categories = ["All", "Energy", "Precious metals", "Industrial metals", "Agriculture", "Soft commodities", "Battery materials", "Energy materials", "Forest products", "Other commodities"];
+  const categories = ["All", "Technology", "Semiconductors", "Financials", "Healthcare", "Energy", "Consumer & Retail", "Communication Services", "Industrials", "Other equities"];
   const knownSymbols = new Set(DEMO_EXPLORE.map((item) => item.symbol.toUpperCase()));
-  const allCommodities = [...DEMO_EXPLORE, ...liveCommodities.filter((item) => !knownSymbols.has(item.symbol.toUpperCase()))];
-  const commodities = allCommodities.filter((item) => (category === "All" || item.category === category) && (search === "" || `${item.name} ${item.symbol} ${item.category}`.toLowerCase().includes(search.toLowerCase())));
+  const allEquities = [...DEMO_EXPLORE, ...liveEquities.filter((item) => !knownSymbols.has(item.symbol.toUpperCase()))];
+  const equities = allEquities.filter((item) => (category === "All" || item.category === category) && (search === "" || `${item.name} ${item.symbol} ${item.category}`.toLowerCase().includes(search.toLowerCase())));
   const headlines = news?.length ? news : DEMO_EXPLORE_NEWS;
   return <div className="explore-discovery">
     <section className="explore-discovery-heading">
-      <div><p className="eyebrow">MARKET DISCOVERY</p><h2>Explore commodities</h2><p>Browse markets beyond your Archive. Market prices appear only when a connected provider supplies them.</p></div>
-      <label className="explore-market-search"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search commodities…" aria-label="Search commodities"/></label>
+      <div><p className="eyebrow">MARKET DISCOVERY</p><h2>Explore stocks &amp; markets</h2><p>Discover listed companies, follow market themes and catch up on equity-market news.</p></div>
+      <label className="explore-market-search"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search companies or tickers…" aria-label="Search companies or tickers"/></label>
     </section>
-    <div className="explore-category-tabs" role="tablist" aria-label="Commodity categories">
+    <div className="explore-category-tabs" role="tablist" aria-label="Stock market sectors">
       {categories.map((item) => <button type="button" role="tab" aria-selected={category === item} className={category === item ? "active" : ""} key={item} onClick={() => setCategory(item)}>{item}</button>)}
     </div>
     <section className="explore-market-section">
-      <div className="explore-section-heading"><div><h3>Commodity markets</h3><p>{commodities.length} markets · Sample directory until live instrument coverage is connected</p></div><span className="explore-demo-label">DEMO DIRECTORY</span></div>
-      {commodities.length ? <div className="explore-commodity-grid">{commodities.map((item) => {
+      <div className="explore-section-heading"><div><h3>Listed companies</h3><p>{equities.length} companies · Live quotes appear only when supplied by a connected market-data provider</p></div><span className="explore-demo-label">SAMPLE DIRECTORY</span></div>
+      {equities.length ? <div className="explore-commodity-grid">{equities.map((item) => {
         const state = social[item.id] || { liked: false, comments: [] };
         return <article className="explore-commodity-card" key={item.id}>
-          <div className="explore-commodity-top"><span className="explore-commodity-mark">{item.name.slice(0,1)}</span><span className="explore-commodity-category">{item.category}</span></div>
+          <div className="explore-commodity-top"><span className="explore-commodity-mark">{item.symbol.slice(0,1)}</span><span className="explore-commodity-category">{item.category}</span></div>
           <div className="explore-commodity-name"><strong>{item.name}</strong><span>{item.symbol}</span></div>
           <p>{item.thesis}</p>
           <div className="explore-commodity-market-data"><strong>—</strong><span>Live quote unavailable</span></div>
@@ -50,17 +50,17 @@ export function DemoExploreCollection({ social, news, liveCommodities = [], onLi
             <button type="button" onClick={() => onComments(item.id,item.symbol,item.name)}>Comments <span className="qoin-social-count">{state.comments.length}</span></button>
           </div>
         </article>;
-      })}</div> : <p className="provider-empty">No commodities match that search.</p>}
+      })}</div> : <p className="provider-empty">No listed companies match that search.</p>}
     </section>
     <section className="explore-news-section">
-      <div className="explore-section-heading"><div><p className="eyebrow">MARKET UPDATES</p><h3>Commodities news</h3><p>Provider headlines when available; otherwise clearly labelled sample briefs.</p></div><span className="explore-news-count">{headlines.length} stories</span></div>
+      <div className="explore-section-heading"><div><p className="eyebrow">MARKET UPDATES</p><h3>Stock-market news</h3><p>Provider headlines when available; otherwise clearly labelled illustrative briefs.</p></div><span className="explore-news-count">{headlines.length} stories</span></div>
       <div className="explore-news-grid">{headlines.map((item) => {
         const state = social[item.id] || { liked: false, comments: [] };
         return <article className="explore-news-card" key={item.id}>
           <div className="explore-news-meta"><span>{item.source}</span><time>{item.publishedAt}</time></div>
           <span className="explore-news-category">{item.category}</span>
           <h4>{item.headline}</h4><p>{item.summary}</p>
-          {item.related && <small className="explore-news-related">Related markets · {item.related}</small>}
+          {item.related && <small className="explore-news-related">Related stocks · {item.related}</small>}
           {item.url ? <a className="explore-news-read" href={item.url} target="_blank" rel="noreferrer">Read source ↗</a> : null}
           <div className="explore-social-actions">
             <button type="button" className={state.liked ? "liked" : ""} aria-pressed={state.liked} onClick={() => onLike(item.id)}>♥ <span>{state.liked ? "Liked" : "Like"}</span></button>
