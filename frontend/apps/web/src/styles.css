@@ -1986,3 +1986,117 @@ body{background:#0E1612;color:#EDF5EF}
     min-height:100dvh!important;
   }
 }
+
+
+/* Qoin dark mechanics: remove legacy white Backtesting surfaces in every entry point. */
+.qoin-shell .backtest-panel,
+.vector-modal .backtest-panel,
+.instrument-page .backtest-panel {
+  color: #EDF4EE !important;
+  border: 1px solid rgba(71, 118, 83, .42) !important;
+  border-radius: 16px !important;
+  background: linear-gradient(145deg, rgba(20, 35, 27, .98), rgba(14, 22, 18, .98)) !important;
+  box-shadow: inset 0 1px 0 rgba(157, 228, 176, .035), 0 12px 32px rgba(0, 0, 0, .12) !important;
+}
+.qoin-shell .backtest-panel .attention-heading strong,
+.vector-modal .backtest-panel .attention-heading strong,
+.instrument-page .backtest-panel .attention-heading strong { color: #EDF4EE !important; }
+.qoin-shell .backtest-panel .attention-heading span,
+.vector-modal .backtest-panel .attention-heading span,
+.instrument-page .backtest-panel .attention-heading span { color: #9AADA0 !important; }
+.qoin-shell .backtest-panel .disclaimer,
+.vector-modal .backtest-panel .disclaimer,
+.instrument-page .backtest-panel .disclaimer {
+  border: 1px solid rgba(71, 118, 83, .20) !important;
+  border-radius: 10px !important;
+  background: rgba(7, 15, 10, .48) !important;
+  color: #AABCAF !important;
+}
+.qoin-shell .backtest-panel .backtest-controls label,
+.vector-modal .backtest-panel .backtest-controls label,
+.instrument-page .backtest-panel .backtest-controls label { color: #B4C5B8 !important; }
+.qoin-shell .backtest-panel .backtest-controls input,
+.vector-modal .backtest-panel .backtest-controls input,
+.instrument-page .backtest-panel .backtest-controls input {
+  min-height: 40px !important;
+  border: 1px solid #315A3D !important;
+  border-radius: 10px !important;
+  background: #0B140E !important;
+  color: #EDF4EE !important;
+  color-scheme: dark !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .22) !important;
+}
+.qoin-shell .backtest-panel .backtest-controls input:focus,
+.vector-modal .backtest-panel .backtest-controls input:focus,
+.instrument-page .backtest-panel .backtest-controls input:focus {
+  outline: 2px solid rgba(157, 228, 176, .24) !important;
+  outline-offset: 1px !important;
+  border-color: #79B98A !important;
+}
+.qoin-shell .backtest-panel .backtest-controls button,
+.vector-modal .backtest-panel .backtest-controls button,
+.instrument-page .backtest-panel .backtest-controls button {
+  min-height: 40px !important;
+  border: 1px solid rgba(157, 228, 176, .22) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(110deg, #244B33, #1B3827) !important;
+  color: #BDF0C8 !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .backtest-panel .backtest-metrics > div,
+.vector-modal .backtest-panel .backtest-metrics > div,
+.instrument-page .backtest-panel .backtest-metrics > div {
+  min-width: 0 !important;
+  border: 1px solid rgba(71, 118, 83, .24) !important;
+  border-radius: 11px !important;
+  background: linear-gradient(145deg, rgba(27, 56, 39, .52), rgba(16, 27, 20, .72)) !important;
+}
+.qoin-shell .backtest-panel .backtest-metrics span,
+.vector-modal .backtest-panel .backtest-metrics span,
+.instrument-page .backtest-panel .backtest-metrics span { color: #9AADA0 !important; }
+.qoin-shell .backtest-panel .backtest-metrics strong,
+.vector-modal .backtest-panel .backtest-metrics strong,
+.instrument-page .backtest-panel .backtest-metrics strong { color: #EDF4EE !important; overflow-wrap: anywhere !important; }
+.qoin-shell .backtest-panel h4,
+.vector-modal .backtest-panel h4,
+.instrument-page .backtest-panel h4 { color: #C7D7CC !important; }
+.qoin-shell .backtest-panel .trace-table-wrap,
+.vector-modal .backtest-panel .trace-table-wrap,
+.instrument-page .backtest-panel .trace-table-wrap {
+  border: 1px solid #244B33 !important;
+  border-radius: 11px !important;
+  background: #0E1612 !important;
+}
+.qoin-shell .backtest-panel .trace-table th,
+.vector-modal .backtest-panel .trace-table th,
+.instrument-page .backtest-panel .trace-table th { background: #1B3827 !important; color: #C7D7CC !important; }
+.qoin-shell .backtest-panel .trace-table td,
+.vector-modal .backtest-panel .trace-table td,
+.instrument-page .backtest-panel .trace-table td { border-color: #244B33 !important; color: #D7E5DA !important; }
+.qoin-shell .backtest-panel .trace-details,
+.vector-modal .backtest-panel .trace-details,
+.instrument-page .backtest-panel .trace-details { border-color: #244B33 !important; }
+.qoin-shell .backtest-panel .trace-details summary,
+.vector-modal .backtest-panel .trace-details summary,
+.instrument-page .backtest-panel .trace-details summary { color: #9DE4B0 !important; }
+.qoin-shell .backtest-panel .trace-details pre,
+.vector-modal .backtest-panel .trace-details pre,
+.instrument-page .backtest-panel .trace-details pre { background: #0A120D !important; color: #C7D7CC !important; }
+@media (max-width: 640px) {
+  .qoin-shell .backtest-panel,
+  .vector-modal .backtest-panel,
+  .instrument-page .backtest-panel { padding: 13px !important; gap: 12px !important; }
+  .qoin-shell .backtest-panel .backtest-controls,
+  .vector-modal .backtest-panel .backtest-controls,
+  .instrument-page .backtest-panel .backtest-controls { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 9px !important; }
+  .qoin-shell .backtest-panel .backtest-controls label,
+  .vector-modal .backtest-panel .backtest-controls label,
+  .instrument-page .backtest-panel .backtest-controls label { min-width: 0 !important; font-size: 10px !important; }
+  .qoin-shell .backtest-panel .backtest-controls input,
+  .vector-modal .backtest-panel .backtest-controls input,
+  .instrument-page .backtest-panel .backtest-controls input { padding: 8px !important; font-size: 11px !important; }
+  .qoin-shell .backtest-panel .backtest-metrics,
+  .vector-modal .backtest-panel .backtest-metrics,
+  .instrument-page .backtest-panel .backtest-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
