@@ -1380,7 +1380,7 @@ export default function App() {
             </button>
           </> : <>
             <label className="qoin-auth-field-label" htmlFor="qoin-auth-code">6-digit verification code</label>
-            <input id="qoin-auth-code" className="qoin-auth-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\\D/g, "").slice(0, 6))} placeholder="000000" />
+            <input id="qoin-auth-code" className="qoin-auth-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
             <button type="button" className="qoin-email-auth-button" onClick={() => void verifyEmailAuthentication()} disabled={authBusy || authCode.length !== 6}>
               {authBusy ? "Verifying…" : "Verify email and continue"}
             </button>
