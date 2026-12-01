@@ -1,12 +1,10 @@
-import { MultiHorizonPanel } from "../components/MultiHorizonPanel";
-import { DEMO_ARCHIVE, DEMO_EXPLORE, DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
-import { InvestmentPlanPanel } from "../components/InvestmentPlanPanel";
+import { DEMO_MECHANICS_CHATS, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, Image } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import type { User } from "firebase/auth";
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinNotificationPreferences } from "@qoin/core";
@@ -623,19 +621,6 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 
 
 
-function DemoInstrumentCollection({ title, items }: { title: string; items: typeof DEMO_ARCHIVE }) {
-  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor:"#101B14",borderWidth:1,borderColor:"#244B33",gap:9}}>
-    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><View style={{flex:1,gap:3}}><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800",letterSpacing:1}}>SAMPLE DATASET</Text><Text style={{color:"#EDF5EF",fontSize:16,fontWeight:"800"}}>{title}</Text><Text style={{color:"#9AADA0",fontSize:9}}>Structured instrument examples · no live prices</Text></View><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>{items.length} ITEMS</Text></View>
-    {items.map((item,index)=><View key={item.id} style={{padding:10,borderRadius:10,backgroundColor:"#14231B",gap:5}}>
-      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={{color:"#EDF5EF",fontSize:12,fontWeight:"800"}}>{item.symbol} · {item.name}</Text><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text></View>
-      <Text style={{color:"#9AADA0",fontSize:9}}>{item.assetClass.toUpperCase()} · {item.category} · {item.venue}</Text>
-      <Text style={{color:"#B4C5B8",fontSize:9,lineHeight:14}}>{item.thesis}</Text>
-      <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={{color:"#9AADA0",fontSize:8}}>{item.horizon} horizon</Text><Text style={{color:item.risk==="Elevated"?"#D9BD84":item.risk==="Moderate"?"#B4C5B8":"#9DE4B0",fontSize:8,fontWeight:"800"}}>{item.risk} risk</Text></View>
-    </View>)}
-    <Text style={{color:"#819789",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
-  </View>;
-}
-
 function DemoMechanicsChatLibrary() {
   const [expanded,setExpanded]=useState<string|null>(null);
   return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor:"#101B14",borderWidth:1,borderColor:"#244B33",gap:8}}>
@@ -671,10 +656,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
-  const [query, setQuery] = useState("");
-  const [market, setMarket] = useState("All");
-  const [venueFilter, setVenueFilter] = useState("All exchanges");
-  const [quoteCurrencyFilter, setQuoteCurrencyFilter] = useState("All quotes");
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets">("vector");
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -696,21 +677,19 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
   const [news, setNews] = useState<QoinNewsItem[]>([]);
   const [newsStatus, setNewsStatus] = useState("loading");
-  const [newsCategory, setNewsCategory] = useState("general");
+  const [newsCategory] = useState("general");
   const [macroEvents, setMacroEvents] = useState<QoinMacroEvent[]>([]);
   const [calendarStatus, setCalendarStatus] = useState("loading");
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [advancedResearchOpen, setAdvancedResearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
-  const [expandedFeatureCardBySymbol, setExpandedFeatureCardBySymbol] = useState<Record<string, boolean>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
   const [algorithmPickerSymbol, setAlgorithmPickerSymbol] = useState<string|null>(null);
@@ -894,9 +873,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const archived = useMemo(() => items.filter((item) => item.archived), [items]);
   const instruments = items;
   const decisionStrategy = strategy;
-  const availableVenues = useMemo(() => [...new Set(items.map((item) => item.venue).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
-  const availableQuotes = useMemo(() => [...new Set(items.map((item) => item.quoteCurrency).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [items]);
-  const discovered = useMemo(() => items.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quotes" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [items, market, venueFilter, quoteCurrencyFilter, query]);
+  const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
   const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
     onAuthRequested();
@@ -980,6 +957,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   }, []);
   useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
   const data = mode === "Archive" ? archived : discovered;
+  void news;
+  void newsStatus;
+  void newsCategory;
+  void macroEvents;
+  void calendarStatus;
+  void MobileBrokerCollectionPanel;
+  void MobileOperatingCyclePanel;
   useEffect(() => {
     if(selected) setMechanicsTab(selectedAlgorithmId==="qoin-measure-ledger-v2"?"sets":"vector");
   },[selected?.engineSymbol,selectedAlgorithmId]);
@@ -1144,123 +1128,29 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         <View style={styles.topline}><Text style={styles.brand}>qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.avatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</Pressable></View></View>
                 
         {mode === "Explore" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
-         {mode === "Explore" ? (
-          <>
-            <View style={styles.exchangePicker}>
-              <Text style={styles.kicker}>EXCHANGE / VENUE</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.exchangeChips}>
-                {["All exchanges", ...availableVenues].map((venue) => <Pressable key={venue} onPress={() => setVenueFilter(venue)} style={[styles.exchangeChip, venueFilter === venue && styles.exchangeChipActive]}><Text style={[styles.exchangeChipText, venueFilter === venue && styles.exchangeChipTextActive]}>{venue}</Text></Pressable>)}
-              </ScrollView>
-              <Text style={styles.kicker}>QUOTE CURRENCY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.exchangeChips}>
-                {["All quotes", ...availableQuotes].map((currency) => <Pressable key={currency} onPress={() => setQuoteCurrencyFilter(currency)} style={[styles.exchangeChip, quoteCurrencyFilter === currency && styles.exchangeChipActive]}><Text style={[styles.exchangeChipText, quoteCurrencyFilter === currency && styles.exchangeChipTextActive]}>{currency}</Text></Pressable>)}
-              </ScrollView>
-              <Pressable onPress={() => { setVenueFilter("All exchanges"); setQuoteCurrencyFilter("All quotes"); }}><Text style={styles.exchangeReset}>Reset market filters</Text></Pressable>
-            </View>
-            <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><TextInput value={query} onChangeText={setQuery} placeholder="Search instruments, symbols or venues" placeholderTextColor="#A4AFBD" style={styles.searchInput} /></View>
-            <View style={styles.filters}>{["All", "Crypto", "Equities", "FX", "Indices", "Commodities"].map((name) => <Pressable key={name} onPress={() => setMarket(name)} style={[styles.filter, market === name && styles.filterActive]}><Text style={[styles.filterText, market === name && styles.filterTextActive]}>{name}</Text></Pressable>)}</View>
-            <Pressable onPress={() => setAdvancedResearchOpen((value) => !value)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 15, borderRadius: 14, borderWidth: 1, borderColor: "#244B33", backgroundColor: "#14231B" }}>
-              <View style={{ flex: 1, gap: 4 }}><Text style={{ color: "#EDF5EF", fontSize: 13, fontWeight: "800" }}>Advanced research and operations</Text><Text style={{ color: "#9AADA0", fontSize: 10 }}>Coverage, broker readiness, multi-horizon analysis and paper operations</Text></View>
-              <Text style={{ color: "#9DE4B0", fontSize: 20 }}>{advancedResearchOpen ? "−" : "+"}</Text>
-            </Pressable>
-            {advancedResearchOpen ? <View style={{ gap: 12, marginTop: 12 }}><MobileBrokerCollectionPanel /><MultiHorizonPanel instruments={instruments} /><InvestmentPlanPanel user={firebaseUser} /><MobileOperatingCyclePanel authenticated={Boolean(firebaseUser)} accountKey={firebaseUser?.uid || ""} onRequireAuth={requireAuthentication} /></View> : null}
-          </>
-        ) : null}
-
-        {data.length ? data.map((item) => {
-          const live=liveBySymbol[item.engineSymbol.toUpperCase()];
-          const decision=algorithmDecisions[item.symbol] || live?.decision;
-          const spreadGate=decision?.diagnostics?.spread_within_limit;
-          const quoteFresh=decision?.diagnostics?.spread_fresh;
-          const page=algorithmBySymbol[item.symbol]??0;
-          const cardLedger=cardLedgers[item.symbol];
-          const ledgerStatus=cardLedgerStatus[item.symbol]||"idle";
-          const setPage=(next:0|1)=>{setAlgorithmBySymbol((current)=>({...current,[item.symbol]:next}));if(next===1)loadCardLedger(item);};
-          const sourceTime=decision?.input_event?.event_ts_ms;
-          const activeAlgorithmId=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
-          const activeAlgorithm=catalogue?.algorithms.find((entry)=>entry.algorithm_id===activeAlgorithmId&&entry.status==="active");
-          const contributors=(decision?.feature_trace||[]).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,3);
-          return <View key={item.symbol} style={styles.card}>
-            <View onTouchStart={(event)=>{cardTouchStart.current[item.symbol]=event.nativeEvent.pageX;}} onTouchEnd={(event)=>{const start=cardTouchStart.current[item.symbol],end=event.nativeEvent.pageX;if(start!=null&&Math.abs(end-start)>38)setPage(end<start?1:0);delete cardTouchStart.current[item.symbol];}}>
-              <Pressable onPress={()=>openInstrument(item)} style={styles.cardMain}>
-                <View style={[styles.assetMark,{backgroundColor:item.tint}]}><Text style={styles.assetMarkText}>{item.symbol.slice(0,1)}</Text></View>
-                <View style={styles.assetCopy}><Text style={styles.assetName}>{item.name}</Text><Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text></View>
-                <Text style={styles.arrow}>↗</Text>
+         {data.length ? <View style={styles.instrumentList}>
+          {data.map((item) => {
+            const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
+            const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
+            return <View key={item.symbol} style={styles.instrumentListRow}>
+              <Pressable onPress={() => openInstrument(item)} style={styles.instrumentListMain}>
+                <View style={[styles.assetMark, { backgroundColor: item.tint }]}><Text style={styles.assetMarkText}>{item.symbol.slice(0,1)}</Text></View>
+                <View style={styles.instrumentListCopy}>
+                  <Text numberOfLines={1} style={styles.assetName}>{item.name}</Text>
+                  <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
+                </View>
+                <View style={styles.instrumentListValue}>
+                  <Text style={styles.cardLivePrice}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
+                  <Text style={styles.cardLiveDecision}>{decision?.action?.toUpperCase() || "—"}</Text>
+                </View>
+                <Text style={styles.arrow}>›</Text>
               </Pressable>
-              <View style={styles.cardMetaRow}>
-                <Text style={styles.cardMetaChip}>{item.market}</Text><Text style={styles.cardMetaChip}>{item.venue}</Text>
-                <Text style={[styles.cardMetaChip,item.providerStatus?.toLowerCase().includes("connected")&&styles.cardMetaLive]}>{item.providerStatus||"Provider unknown"}</Text>
-                <Text style={styles.cardMetaChip}>PRICE · {live?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8})??"—"}</Text>
-              </View>
-              {page===0?<View style={[styles.cardPager,{flexDirection:"column",alignItems:"stretch",gap:8}]}>
-                <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><Text style={styles.cardKicker}>RESEARCH APPROACH</Text><Text style={styles.cardPagerStatus}>{decision?.action?.toUpperCase()||"WAITING FOR DATA"}</Text></View>
-                <Text style={{color:"#EDF5EF",fontSize:15,fontWeight:"800"}}>{activeAlgorithm?.display_name||"Vector research"}</Text>
-                <Text style={styles.cardReasonText}>{activeAlgorithm?.description||"A plain-language description of this research approach is not currently available."}</Text>
-                <View style={{flexDirection:"row",alignItems:"baseline",gap:8}}><Text style={styles.cardPagerValue}>{decision?.action?.toUpperCase()||"NOT YET ASSESSED"}</Text><Text style={styles.cardMetaLabel}>{decision?"STORED RESEARCH ASSESSMENT · NOT AN ORDER":"NO STORED ASSESSMENT"}</Text></View>
-                <Text style={styles.cardReasonText}>{decision?.reason||"The engine has not returned an explanation for this state. Missing data is not a trading direction."}</Text>
-                <Text style={styles.cardMetaLabel}>WHAT IS INFLUENCING THIS?</Text>
-                {contributors.length?contributors.map((feature)=><View key={feature.name} style={{flexDirection:"row",justifyContent:"space-between",gap:8,paddingVertical:4,borderTopWidth:1,borderTopColor:"#244B33"}}><Text style={{flex:1,color:"#B4C5B8",fontSize:9}}>{explainQoinFeature(feature.name)}</Text><Text style={styles.cardMetaValue}>{feature.directional_contribution?.toFixed(4)??"—"}</Text></View>):<Text style={styles.cardMetaLabel}>Feature-level contributions are not available in this decision.</Text>}
-                <Text style={styles.cardMetaLabel}>RISK CHECKS · SPREAD {spreadGate==null?"NOT REPORTED":spreadGate?"WITHIN LIMIT":"OUTSIDE LIMIT"} · QUOTE {quoteFresh==null?"NOT REPORTED":quoteFresh?"FRESH":"STALE"}</Text>
-                <Pressable onPress={()=>setExpandedFeatureCardBySymbol((current)=>({...current,[item.symbol]:!current[item.symbol]}))} style={{paddingVertical:8,borderTopWidth:1,borderTopColor:"#244B33"}}><Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>{expandedFeatureCardBySymbol[item.symbol]?"Hide":"Inspect"} seven technical inputs</Text></Pressable>
-                {expandedFeatureCardBySymbol[item.symbol]?<View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"#182A20"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{explainQoinFeature(name)}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>:null}
-                <Text style={styles.cardMetaLabel}>{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</Text>
-              </View>:<View style={[styles.cardPager,{flexDirection:"column",alignItems:"stretch",gap:9}]}>
-                <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={styles.cardKicker}>EVIDENCE & RELATIONS</Text><Text style={styles.cardPagerStatus}>{cardLedger?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</Text></View>
-                {cardLedger?<><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[["UNIVERSE",cardLedger.universe_count],["SETS",cardLedger.sets.length],["RELATIONS",cardLedger.relations.length]].map(([label,value])=><View key={String(label)} style={{flex:1,minWidth:72,padding:9,borderRadius:9,backgroundColor:"#182A20"}}><Text style={styles.cardMetaLabel}>{label}</Text><Text style={styles.cardPagerValue}>{value}</Text></View>)}</View>
-                  {cardLedger.sets.slice(0,5).map((set)=><View key={set.set_id} style={{flexDirection:"row",alignItems:"center",gap:7}}><Text numberOfLines={1} style={{width:105,color:"#B4C5B8",fontSize:8}}>{set.label}</Text><View style={{flex:1,height:7,borderRadius:6,backgroundColor:"#244B33",overflow:"hidden"}}><View style={{height:7,width:percentageWidth(set.measure.counting_measure,cardLedger.universe_count),backgroundColor:"#9DE4B0"}}/></View><Text style={{width:22,textAlign:"right",fontSize:9,color:"#EDF5EF"}}>{set.measure.counting_measure}</Text></View>)}
-                  <Text style={styles.cardMetaLabel}>{cardLedger.universe_truncated?"Evidence sample is capped.":"Membership is derived from persisted event IDs."}</Text></>:<View style={{gap:7}}><Text style={styles.cardReasonText}>{ledgerStatus==="loading"?"Loading persisted event memberships and measures…":ledgerStatus==="unavailable"?"V2 ledger evidence is unavailable for this instrument.":"Swipe to load the set and ledger model."}</Text>{ledgerStatus==="unavailable"?<Pressable onPress={()=>{setCardLedgerStatus((current)=>{const next={...current};delete next[item.symbol];return next;});loadCardLedger(item);}} style={styles.addButton}><Text style={styles.addText}>Retry evidence load</Text></Pressable>:null}</View>}
-              </View>}
-              <View style={styles.cardPagerFooter}><View style={styles.cardPagerDots}>
-                <Pressable accessibilityLabel="Show vector research details" accessibilityState={{selected:page===0}} onPress={()=>setPage(0)} style={[styles.cardPagerDot,page===0&&styles.cardPagerDotActive]}/>
-                <Pressable accessibilityLabel="Show evidence and relations details" accessibilityState={{selected:page===1}} onPress={()=>setPage(1)} style={[styles.cardPagerDot,page===1&&styles.cardPagerDotActive]}/>
-              </View><Text style={styles.cardSwipeHint}>SWIPE · RESEARCH DETAILS</Text></View>
-            </View>
-            <View style={{flexDirection:"row",alignItems:"center",gap:8,marginTop:9,marginLeft:48,flexWrap:"wrap"}}>
-              <View accessibilityRole="tablist" accessibilityLabel={item.name+" research mode"} style={{flexDirection:"row",alignItems:"center",gap:3,padding:3,borderRadius:999,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
-                {(["live","backtest"] as const).map((nextMode)=><Pressable key={nextMode} accessibilityRole="tab" accessibilityState={{selected:(viewModeBySymbol[item.symbol]||"live")===nextMode}} onPress={()=>setViewModeBySymbol((current)=>({...current,[item.symbol]:nextMode}))} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:999,backgroundColor:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#9DE4B0":"transparent"}}><Text style={{color:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#102016":"#9AADA0",fontSize:9,fontWeight:"800"}}>{nextMode==="live"?"Live":"Backtest"}</Text></Pressable>)}
-              </View>
-              <Pressable onPress={()=>setAlgorithmPickerSymbol(item.symbol)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
-                <Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>APPROACH · {activeAlgorithm?.display_name || "Vector research"} ▾</Text>
-              </Pressable>
-              <Modal visible={algorithmPickerSymbol===item.symbol} transparent animationType="fade" onRequestClose={()=>setAlgorithmPickerSymbol(null)}>
-                <Pressable onPress={()=>setAlgorithmPickerSymbol(null)} style={{flex:1,justifyContent:"center",padding:24,backgroundColor:"#050B07D9"}}>
-                  <View style={{padding:16,borderRadius:16,backgroundColor:"#14231B",gap:8}}>
-                    <Text style={styles.attentionTitle}>Choose algorithm · {item.symbol}</Text>
-                    {catalogue?.algorithms.filter((entry)=>entry.status==="active").map((entry)=><Pressable key={entry.algorithm_id+entry.version} onPress={()=>void selectCardAlgorithm(item,entry.algorithm_id)} style={{paddingVertical:12,paddingHorizontal:10,borderRadius:10,backgroundColor:(selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")===entry.algorithm_id?"#1B3827":"#101B14"}}>
-                      <Text style={{color:"#EDF5EF",fontSize:11,fontWeight:"800"}}>{entry.display_name}</Text>
-                      <Text style={{color:"#9AADA0",fontSize:8,marginTop:3}}>{entry.version} · {entry.execution_mode.replaceAll("_"," ")}</Text>
-                    </Pressable>)}
-                    <Pressable onPress={()=>setAlgorithmPickerSymbol(null)} style={{padding:10,alignItems:"center"}}><Text style={{color:"#9AADA0",fontSize:10}}>Cancel</Text></Pressable>
-                  </View>
-                </Pressable>
-              </Modal>
-              <Pressable onPress={()=>openInstrument(item)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:10,borderWidth:1,borderColor:"#477653",backgroundColor:"#1B3827"}}><Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>Inspect mechanics ↗</Text></Pressable>
-              {mode==="Explore"?<Pressable onPress={()=>toggle(item.symbol)} style={styles.addButton}><Text style={styles.addText}>＋ Add to archive</Text></Pressable>:null}
-            </View>
-          </View>;
-        }) : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode==="Archive"&&!firebaseUser?"Your private research space":"Nothing here yet."}</Text><Text style={styles.emptyCopy}>{mode==="Archive"&&!firebaseUser?"Your saved instruments and research are kept private to your account. Explore remains open while your collection stays private.":mode==="Archive"?"Explore instruments and save the ones you want to follow.":"Try another name or market."}</Text></View>}
+              {mode === "Explore" ? <Pressable accessibilityRole="button" onPress={() => toggle(item.symbol)} style={styles.listAdd}><Text style={styles.addText}>＋</Text></Pressable> : null}
+            </View>;
+          })}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "Your Archive is empty." : "No listed equities are available."}</Text></View>}
 
-        <DemoInstrumentCollection title={mode === "Archive" ? "Sample archive" : "Explore examples"} items={mode === "Archive" ? DEMO_ARCHIVE : DEMO_EXPLORE} />
 
-        {mode === "Explore" ? <View style={styles.newsSection}>
-          <Text style={styles.kicker}>GLOBAL FINANCIAL INTELLIGENCE</Text><Text style={styles.newsTitle}>News & macro events</Text>
-          <Text style={styles.noteCopy}>Provider-attributed headlines with publication timestamps and original links.</Text>
-          <View style={styles.filters}>{["general", "forex", "crypto", "merger"].map((category) => <Pressable key={category} onPress={() => setNewsCategory(category)} style={[styles.filter, newsCategory === category && styles.filterActive]}><Text style={[styles.filterText, newsCategory === category && styles.filterTextActive]}>{category}</Text></Pressable>)}</View>
-          {news.length ? news.map((item) => <Pressable key={String(item.id)} style={styles.newsItem} onPress={() => Linking.openURL(item.url).catch(() => undefined)}>
-            <Text style={styles.newsMeta}>{item.source} · {item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Timestamp unavailable"}</Text>
-            <Text style={styles.newsHeadline}>{item.headline}</Text><Text style={styles.newsSummary} numberOfLines={3}>{item.summary}</Text>
-          </Pressable>) : <Text style={styles.noteCopy}>{newsStatus === "loading" ? "Loading sourced headlines…" : newsStatus + ". Configure FINNHUB_API_KEY on the backend. No placeholder headlines are generated."}</Text>}
-        </View> : null}
-        {mode === "Explore" ? <View style={styles.macroSection}>
-          <Text style={styles.kicker}>UPCOMING CATALYSTS</Text><Text style={styles.newsTitle}>Economic calendar</Text>
-          <Text style={styles.noteCopy}>Scheduled releases, with actual, estimate and previous values where published.</Text>
-          {macroEvents.length ? macroEvents.map((item,index) => <View key={item.time + item.country + item.event + index} style={styles.macroItem}>
-            <Text style={styles.newsHeadline}>{item.event}</Text><Text style={styles.newsMeta}>{item.country} · {item.time} · {item.impact || "Impact not supplied"}</Text>
-            <View style={styles.macroValues}><Text style={styles.newsMeta}>Actual: {item.actual ?? "—"}</Text><Text style={styles.newsMeta}>Estimate: {item.estimate ?? "—"}</Text><Text style={styles.newsMeta}>Previous: {item.previous ?? "—"}</Text></View>
-          </View>) : <Text style={styles.noteCopy}>{calendarStatus === "loading" ? "Loading economic calendar…" : calendarStatus + ". Configure FINNHUB_API_KEY to load macro events. No event dates are fabricated."}</Text>}
-        </View> : null}
-
-        <Text style={styles.footer}>QOIN · RESEARCH MODE · NO LIVE EXECUTION</Text>
       </ScrollView>
 
       <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
