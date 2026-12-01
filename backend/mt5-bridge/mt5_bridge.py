@@ -177,7 +177,9 @@ def instrument_spec(broker_id: str, account_id: str, symbol: str):
     path = (getattr(info, "path", "") or "").lower()
     if "commodit" in path or "metal" in path or "energy" in path:
         asset_class = "commodity"
-    elif "crypto" in path or "cryptocurrency" in path:\n        asset_class = "crypto"\n    elif "stock" in path or "equity" in path:
+    elif "crypto" in path or "cryptocurrency" in path:
+        asset_class = "crypto"
+    elif "stock" in path or "equity" in path:
         asset_class = "equity"
     elif "index" in path:
         asset_class = "index"
