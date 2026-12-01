@@ -849,6 +849,8 @@ export default function App() {
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | null>(null);
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Qoin account.");
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
@@ -900,6 +902,7 @@ export default function App() {
       return subscribeQoinAuth((user) => {
         const requestGeneration = ++generation;
         setFirebaseUser(user);
+        if (user) setAuthPromptOpen(false);
         setAvatarUrl(null);
         archivedSymbolsRef.current = null;
         if (!user) {
@@ -977,7 +980,7 @@ export default function App() {
     }
   }
 
-  function requireAuthentication(_reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); if (!authBusy) void submitGoogleAuthentication(); }
+  function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications") {
     if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
@@ -1064,6 +1067,7 @@ export default function App() {
     try {
       await signInQoinWithGoogle();
       setAccountOpen(false);
+      setAuthPromptOpen(false);
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       setAuthError(code === "auth/unauthorized-domain"
@@ -1376,7 +1380,22 @@ export default function App() {
           <div className="notification-list">{notifications.length ? notifications.map((item) => <article className={"notification-item " + (item.read ? "is-read" : "")} key={item.id}><div className="notification-item-top"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div><strong>{item.title}</strong><p>{item.body}</p><details><summary>Inspect trigger payload</summary><pre>{item.details}</pre></details></article>) : <p className="notification-empty">No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</p>}</div>
         </section>}
       </header>
-      {authError && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
+      {authPromptOpen && !firebaseUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !authBusy) setAuthPromptOpen(false); }}>
+        <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
+          <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={() => setAuthPromptOpen(false)}>×</button>
+          <div className="qoin-auth-brand" aria-hidden="true">Q</div>
+          <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
+          <h2 id="qoin-auth-title">Welcome to Qoin</h2>
+          <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
+          <button type="button" className="google-signin-button" onClick={() => void submitGoogleAuthentication()} disabled={authBusy}>
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.88c-.58 2.96-2.26 5.48-4.74 7.18l7.72 6C44.37 37.99 46.98 31.88 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.72-6c-2.14 1.44-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>
+            {authBusy ? "Connecting to Google…" : "Continue with Google"}
+          </button>
+          {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
+          <p className="auth-gate-footnote">Secure sign-in powered by Google and Firebase.</p>
+        </section>
+      </div>}
+      {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
         {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
