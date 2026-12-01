@@ -7,8 +7,9 @@ import {
 } from "@qoin/core";
 import type { QoinVectorDecision } from "@qoin/core";
 import { DemoMechanicsChats } from "./DemoContent";
+import TradingChart from "./TradingChart";
 
-type Props = { decision: QoinVectorDecision | null; streamStatus: string };
+type Props = { decision: QoinVectorDecision | null; streamStatus: string; symbol: string; market: string; name: string; };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 
 function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
@@ -57,7 +58,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
     </>}
   </section></div>;
 }
-export default function MechanicsScreen({decision,streamStatus}:Props){
+export default function MechanicsScreen({decision,streamStatus,symbol,market,name}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
