@@ -135,6 +135,32 @@ impl Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Broker("MT5 historical candles missing".into()))
     }
 
+    pub async fn market_depth(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<Value, ContractError> {
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        let suffix = Self::symbol_suffix(&symbol, "depth")?;
+        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 market depth response missing".into()))
+    }
+
+    pub async fn historical_ticks(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+        from_ms: i64, to_ms: i64, limit: usize,
+    ) -> Result<Value, ContractError> {
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        if from_ms <= 0 || to_ms <= from_ms || to_ms - from_ms > 7 * 24 * 60 * 60 * 1000
+            || !(1..=5000).contains(&limit)
+        {
+            return Err(ContractError::InvalidInstrument("MT5 tick history requires a valid range up to seven days and limit 1..=5000".into()));
+        }
+        let suffix = format!(
+            "instruments/{symbol}/ticks?from_ms={from_ms}&to_ms={to_ms}&limit={limit}"
+        );
+        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 historical ticks missing".into()))
+    }
+
     fn symbol_suffix(symbol: &str, endpoint: &str) -> Result<String, ContractError> {
         if symbol.is_empty() || symbol.len() > 32
             || !symbol.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
