@@ -1072,6 +1072,15 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
   }, [routePath, instruments, firebaseUser]);
+  function cancelAuthentication() {
+    pendingArchiveActionRef.current = null;
+    pendingInstrumentRef.current = null;
+    pendingCardModeRef.current = null;
+    pendingAlgorithmRef.current = null;
+    pendingAccountPageRef.current = null;
+    setAuthPanelOpen(false);
+    setAuthError("");
+  }
   async function submitGoogleAuthentication() {
     setAuthError("");
     setAuthBusy(true);
@@ -1395,7 +1404,7 @@ export default function App() {
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
         {profileOpen && firebaseUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{firebaseUser.displayName || "Profile"}</strong><small>{firebaseUser.email}</small><small>{firebaseUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
-        {authPanelOpen && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !authBusy) setAuthPanelOpen(false); }}>
+        {authPanelOpen && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !authBusy) cancelAuthentication(); }}>
           <section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title">
             <span className="auth-gate-mark">q</span>
             <p className="eyebrow">YOUR MARKET WORKSPACE</p>
@@ -1407,7 +1416,7 @@ export default function App() {
             </button>
             {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
             <p className="auth-gate-footnote">Secure authentication powered by Google and Firebase.</p>
-            <button type="button" className="auth-dialog-close" disabled={authBusy} onClick={() => setAuthPanelOpen(false)}>Not now</button>
+            <button type="button" className="auth-dialog-close" disabled={authBusy} onClick={cancelAuthentication}>Not now</button>
           </section>
         </div>}
         {notificationsOpen && <section className="notification-panel" aria-label="Notification centre">
