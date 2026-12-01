@@ -1,5 +1,5 @@
 import { MultiHorizonPanel } from "./components/MultiHorizonPanel";
-import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats } from "./components/DemoContent";
 import { InvestmentPlanPanel } from "./components/InvestmentPlanPanel";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -1423,7 +1423,6 @@ export default function App() {
             <button onClick={openAvatarPicker}>Change profile picture</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
-            <p className="account-menu-note">Public research is available without signing in.</p>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
           </>}
         </section>}
@@ -1437,25 +1436,7 @@ export default function App() {
       </header>
       {authError && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
-      <aside className="desktop-profile-sidebar" aria-label="Qoin workspace navigation">
-        <div className="desktop-sidebar-profile">
-          <button className="desktop-profile-avatar" onClick={openAvatarPicker} aria-label="Change profile picture">
-            {(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}
-            <span aria-hidden="true">+</span>
-          </button>
-          <strong>{firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "Qoin member"}</strong>
-          <small>{firebaseUser?.email}</small>
-          <button className="desktop-profile-link" onClick={() => openAccountPage("profile")}>View profile</button>
-          {profileOpen && <div className="desktop-profile-details"><span>Account</span><strong>{firebaseUser?.email}</strong><small>Signed in securely with Firebase</small></div>}
-        </div>
-        <div className="desktop-sidebar-bottom">
-          {firebaseUser ? <>
-            <button onClick={() => openAccountPage("notifications")}><span aria-hidden="true">♧</span>Notifications{unreadNotifications > 0 && <small>{unreadNotifications}</small>}</button>
-            <button onClick={openAvatarPicker}><span aria-hidden="true">◉</span>Change photo</button>
-            <button onClick={() => { void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}><span aria-hidden="true">↗</span>Sign out</button>
-          </> : <p className="sidebar-public-note">Public research workspace</p>}
-        </div>
-      </aside>
+
         {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
         <section className="account-page-card">
@@ -1465,7 +1446,6 @@ export default function App() {
           </div>
           <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
-        <DemoProfileSummary />
         <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);setTab("Archive");}}>Open your Archive</button></section>
         <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Qoin should send. These settings are saved to your account.</p>
           {notificationPreferences ? <div className="account-preference-list">
@@ -1501,7 +1481,7 @@ export default function App() {
                             <p className="market-pulse-footnote">Unavailable or stale provider values remain blank; Qoin does not synthesize prices.</p>
                           </div>
                         </aside>
-                      </div> : <div className="empty-state"><strong>{firebaseUser ? "Your archive is clear." : "Your private research collection."}</strong><p>{firebaseUser ? "Explore instruments and add the ones you want to follow." : "Explore markets freely. Save an instrument when you want to keep it in your private collection."}</p><button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button></div>}
+                      </div> : <div className="empty-state"><strong>No instruments saved yet.</strong><p>Browse the market and save instruments you want to follow.</p><button className="primary-button" onClick={() => setTab("Explore")}>Browse markets</button></div>}
                       <DemoArchiveCollection />
                     </section>
           </section>
