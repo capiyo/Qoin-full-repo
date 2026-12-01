@@ -88,7 +88,7 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
     </div>
     {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
     <section className="qoin-live-data-panel" aria-label="Live provider market data">
-      <div className="qoin-live-data-heading"><strong>Live market inputs</strong><span>{marketState?.event_count ? String(marketState.event_count.toLocaleString()) + " events" : "Waiting for source events"}</span></div>
+      <div className="qoin-live-data-heading"><strong>Live market inputs · {marketState?.venue || "No source yet"}</strong><span>{marketState?.event_count ? String(marketState.event_count.toLocaleString()) + " events" : "Waiting for source events"}</span></div>
       <div className="qoin-live-data-grid">
         <span>Last price <b>{fmt(marketState?.last_price,8)}</b></span>
         <span>Best bid / ask <b>{fmt(marketState?.best_bid,8)} / {fmt(marketState?.best_ask,8)}</b></span>
