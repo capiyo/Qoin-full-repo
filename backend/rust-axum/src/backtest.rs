@@ -392,6 +392,28 @@ pub fn replay_with_order_flow_baseline(
     )
 }
 
+/// No-trade baseline for the experiment-log control comparison.
+pub fn replay_no_trade(
+    events: Vec<ReplayEvent>,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    replay_with_decider(
+        events, "no-trade".into(), "no-trade-v1".into(),
+        |_symbol, _state, _event| Ok(ReplayDecision {
+            action: "wait".into(), reason: "no-trade baseline".into(),
+            score: Some(0.0), alignment: None, angle_radians: None,
+            feature_trace: None, measure_trace: None,
+        }),
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
+}
+
 /// Buy-and-hold baseline: submit one long entry at the first eligible signal.
 pub fn replay_buy_and_hold(
     events: Vec<ReplayEvent>,
@@ -1276,11 +1298,13 @@ mod adaptive_walk_forward_harness {
         for fold in 2..5 {
             let train_end = block_size * fold;
             let test_end = if fold == 4 { events.len() } else { block_size * (fold + 1) };
-            let training = events[..train_end].to_vec();
+            let validation_start = train_end * 4 / 5;
+            let training = events[..validation_start].to_vec();
+            let validation = events[validation_start..train_end].to_vec();
             let test = events[train_end..test_end].to_vec();
-            if training.is_empty() || test.is_empty() { continue; }
+            if training.is_empty() || validation.is_empty() || test.is_empty() { continue; }
 
-            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value)> = None;
+            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value)> = None;
             for learning_rate in [0.001, 0.005, 0.01] {
                 for min_batch in [16usize, 32usize] {
                     for horizon in [300_000_i64, 900_000_i64] {
@@ -1289,19 +1313,24 @@ mod adaptive_walk_forward_harness {
                         config.learning_rate = learning_rate;
                         config.min_outcome_batch = min_batch;
                         config.label_horizon_ms = horizon;
-                        let result = run_adaptive(training.clone(), config.clone(), &engine,
+                        let training_result = run_adaptive(training.clone(), config.clone(), &engine,
                             fees, slippage, latency, participation, impact)
-                            .expect("historical configuration replay");
+                            .expect("historical training replay");
                         configuration_trials += 1;
-                        let score = result.net_return_pct;
-                        let candidate_summary = summary(&result);
-                        if best.as_ref().is_none_or(|(best_score, _, _)| score > *best_score) {
-                            best = Some((score, config, candidate_summary));
+                        let validation_result = run_adaptive(validation.clone(), config.clone(), &engine,
+                            fees, slippage, latency, participation, impact)
+                            .expect("chronological validation replay");
+                        configuration_trials += 1;
+                        let score = validation_result.net_return_pct;
+                        let training_summary = summary(&training_result);
+                        let validation_summary = summary(&validation_result);
+                        if best.as_ref().is_none_or(|(best_score, _, _, _)| score > *best_score) {
+                            best = Some((score, config, training_summary, validation_summary));
                         }
                     }
                 }
             }
-            let (_, selected, training_summary) = best.expect("at least one configuration evaluated");
+            let (_, selected, training_summary, validation_summary) = best.expect("at least one configuration evaluated");
             let test_result = run_adaptive(test.clone(), selected.clone(), &engine,
                 fees, slippage, latency, participation, impact)
                 .expect("held-out adaptive replay");
@@ -1310,10 +1339,13 @@ mod adaptive_walk_forward_harness {
                 "fold": fold - 1,
                 "training_events": training.len(),
                 "training_end_ts_ms": training.last().map(|event| event.ts_ms),
+                "validation_events": validation.len(),
+                "validation_end_ts_ms": validation.last().map(|event| event.ts_ms),
                 "test_events": test.len(),
                 "test_start_ts_ms": test.first().map(|event| event.ts_ms),
                 "selected_config": selected,
-                "training_selection_result": training_summary,
+                "training_result": training_summary,
+                "validation_selection_result": validation_summary,
                 "out_of_sample_result": summary(&test_result),
                 "parameters_frozen_before_test": true,
                 "episode_mode": "fresh_reset_at_test_start",
@@ -1333,6 +1365,10 @@ mod adaptive_walk_forward_harness {
         let buy_hold = replay_buy_and_hold(final_test_events.clone(),
             10_000.0, fees, slippage, latency, participation, impact)
             .expect("buy-and-hold baseline replay");
+        configuration_trials += 1;
+        let no_trade = replay_no_trade(final_test_events.clone(),
+            10_000.0, fees, slippage, latency, participation, impact)
+            .expect("no-trade baseline replay");
         configuration_trials += 1;
 
         let mut ablations = serde_json::Map::new();
@@ -1387,6 +1423,7 @@ mod adaptive_walk_forward_harness {
                 "v1_seven_force": summary(&v1),
                 "one_variable_order_flow": summary(&ofi),
                 "buy_and_hold": summary(&buy_hold),
+                "no_trade": summary(&no_trade),
             },
             "ablations": ablations,
             "remove_each_variable": variable_ablations,
