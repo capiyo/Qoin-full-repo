@@ -5,7 +5,7 @@ use mongodb::{bson::{doc, DateTime, Document}, Collection};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use std::{env, time::{SystemTime, UNIX_EPOCH}};
+use std::time::{SystemTime, UNIX_EPOCH};
 use crate::AppState;
 
 type HmacSha256 = Hmac<Sha256>;
