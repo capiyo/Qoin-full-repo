@@ -1536,7 +1536,7 @@ body{background:#0E1612;color:#EDF5EF}
   }
   .qoin-shell>.topbar.home-chrome-hidden{
     opacity:0;
-    transform:translateY(-8px);
+    transform:translateY(-100%);
     pointer-events:none;
   }
   .qoin-shell>.floating-navigation{
@@ -1550,7 +1550,7 @@ body{background:#0E1612;color:#EDF5EF}
   }
   .qoin-shell>.floating-navigation.home-chrome-hidden{
     opacity:0;
-    transform:translateX(-50%) translateY(24px);
+    transform:translateX(-50%) translateY(calc(100% + 32px));
     pointer-events:none;
   }
 }
