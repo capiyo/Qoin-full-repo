@@ -3460,6 +3460,81 @@ pub(crate) async fn submit_market_event(client: &reqwest::Client, endpoint: &str
 
 /// Exness account-scoped tick ingestion. Each account resolves its own access point,
 /// discovers its available instruments, and reconnects with bounded backoff.
+
+
+/// Poll configured MT5 bridge quotes into the same normalized live market-event
+/// stream. Only explicitly configured symbols are polled; account balances never
+/// enter this public market-data path.
+pub(crate) async fn spawn_mt5_stream(
+    axum_addr: String,
+    environment: Arc<crate::broker_env::BrokerEnvironment>,
+) {
+    let symbols = env::var("QOIN_MT5_STREAM_SYMBOLS").unwrap_or_default()
+        .split(',').map(str::trim).filter(|value| !value.is_empty())
+        .map(str::to_ascii_uppercase).collect::<Vec<_>>();
+    if symbols.is_empty() {
+        tracing::warn!("MT5 market stream enabled but QOIN_MT5_STREAM_SYMBOLS is empty");
+        return;
+    }
+    let interval_ms = env::var("QOIN_MT5_STREAM_INTERVAL_MS").ok()
+        .and_then(|value| value.parse::<u64>().ok()).unwrap_or(1000).clamp(250, 10_000);
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let http = reqwest::Client::new();
+    for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
+        let Some(credentials) = environment.credentials(broker_id) else { continue; };
+        let account_ids = credentials.account_ids().to_vec();
+        for account_id in account_ids {
+            let adapter = Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, environment.clone()));
+            let available = match adapter.list_symbols("qoin-market-data-worker", &account_id).await {
+                Ok(values) => values.into_iter().map(|value| value.to_ascii_uppercase()).collect::<std::collections::HashSet<_>>(),
+                Err(error) => {
+                    tracing::warn!(broker_id,account_id=%account_id,error=%error,"MT5 symbol discovery failed");
+                    continue;
+                }
+            };
+            let selected = symbols.iter().filter(|symbol| available.contains(*symbol)).cloned().collect::<Vec<_>>();
+            if selected.is_empty() {
+                tracing::warn!(broker_id,account_id=%account_id,"no configured MT5 stream symbols are available on this account");
+                continue;
+            }
+            let adapter = adapter.clone();
+            let endpoint = endpoint.clone();
+            let http = http.clone();
+            let broker = broker_id;
+            tokio::spawn(async move {
+                loop {
+                    for symbol in &selected {
+                        match adapter.latest_quote("qoin-market-data-worker", &account_id, symbol).await {
+                            Ok(quote) => {
+                                let midpoint = (quote.bid.to_string().parse::<f64>().unwrap_or(0.0)
+                                    + quote.ask.to_string().parse::<f64>().unwrap_or(0.0)) / 2.0;
+                                let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
+                                let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
+                                let event = MarketEvent {
+                                    event_id: format!("mt5_quote:{}:{}:{}:{}", broker, symbol, quote.observed_at_ms, bid),
+                                    venue: broker.into(),
+                                    symbol: format!("{}_{}", symbol, broker.to_ascii_uppercase()),
+                                    event_type: "book".into(),
+                                    ts_ms: quote.observed_at_ms,
+                                    price: Some(midpoint), size: None, side: None,
+                                    bid: Some(bid), ask: Some(ask),
+                                    bid_size: None, ask_size: None, funding_rate: None,
+                                    open_interest: None, liquidation_side: None,
+                                };
+                                if validate_event(&event).is_ok() {
+                                    submit_market_event(&http, &endpoint, &event, broker).await;
+                                }
+                            }
+                            Err(error) => tracing::debug!(broker_id=broker,account_id=%account_id,symbol,error=%error,"MT5 quote poll failed"),
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(interval_ms)).await;
+                }
+            });
+        }
+    }
+}
+
 pub(crate) async fn spawn_exness_stream(
     axum_addr: String,
     environment: Arc<crate::broker_env::BrokerEnvironment>,
