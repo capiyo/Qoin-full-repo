@@ -397,6 +397,10 @@ int main() {
         }
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/market-data/backfill/binance-derivatives", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/binance-derivatives");
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/market-data/backfill/mt5-ticks", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/mt5-ticks");
