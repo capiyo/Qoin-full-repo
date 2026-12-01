@@ -1,6 +1,7 @@
 export type QoinUser = { uid: string; email: string; displayName: string; photoURL: string | null };
 const TOKEN_KEY = "qoin:session:v1";
-const API_BASE = (import.meta as ImportMeta & { env?: { VITE_QOIN_API_URL?: string } }).env?.VITE_QOIN_API_URL || "";
+const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; process?: { env?: Record<string,string|undefined> } };
+const API_BASE = runtime.__QOIN_API_URL || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL || (import.meta as ImportMeta & { env?: { VITE_QOIN_API_URL?: string } }).env?.VITE_QOIN_API_URL || "";
 function endpoint(path: string) { return API_BASE.replace(/\/$/, "") + path; }
 function saveToken(token: string | null) { if (typeof window === "undefined") return; if (token) window.localStorage.setItem(TOKEN_KEY, token); else window.localStorage.removeItem(TOKEN_KEY); }
 export function getQoinSessionToken(): string { if (typeof window === "undefined") throw new Error("Sign in to continue."); const token=window.localStorage.getItem(TOKEN_KEY); if(!token) throw new Error("Sign in to continue."); return token; }
@@ -11,7 +12,7 @@ export async function signOutQoinUser():Promise<void>{saveToken(null);window.dis
 export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){let active=true;const read=()=>{if(!active)return;const token=typeof window!=="undefined"?window.localStorage.getItem(TOKEN_KEY):null;if(!token){callback(null);return;}void fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}}).then(async response=>{if(!response.ok)throw new Error("Session expired");const data=await response.json();if(active)callback({uid:data.user.id,email:data.user.email,displayName:data.user.display_name,photoURL:null});}).catch(()=>{saveToken(null);if(active)callback(null);});};const listener=()=>read();window.addEventListener("qoin:auth-change",listener);read();return()=>{active=false;window.removeEventListener("qoin:auth-change",listener);};}
 export async function getQoinFirebaseIdToken():Promise<string>{return getQoinSessionToken();}
 export async function uploadQoinAvatar(_file:Blob):Promise<string>{throw new Error("Profile image storage will be enabled after Qoin's account media endpoint is configured.");}
-export async function getQoinArchivedSymbols():Promise<string[]>{return [];}
-export async function saveQoinArchivedSymbols(_symbols:string[]):Promise<void>{}
-export async function getQoinBrokerSelections():Promise<string[]>{return [];}
-export async function saveQoinBrokerSelections(_selections:string[]):Promise<void>{}
+export async function getQoinArchivedSymbols():Promise<string[]>{try{return JSON.parse(localStorage.getItem("qoin:archived-symbols")||"[]").filter((x:unknown):x is string=>typeof x==="string");}catch{return [];}}
+export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{localStorage.setItem("qoin:archived-symbols",JSON.stringify([...new Set(symbols)]));}
+export async function getQoinBrokerSelections():Promise<string[]>{try{return JSON.parse(localStorage.getItem("qoin:broker-selections")||"[]").filter((x:unknown):x is string=>typeof x==="string");}catch{return [];}}
+export async function saveQoinBrokerSelections(selections:string[]):Promise<void>{localStorage.setItem("qoin:broker-selections",JSON.stringify([...new Set(selections)]));}
