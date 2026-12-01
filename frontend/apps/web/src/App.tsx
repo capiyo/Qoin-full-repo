@@ -1059,7 +1059,7 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
   }, [routePath, instruments, exploreStocks, qoinUser]);
-  async function submitGoogleAuthentication() {
+  async function requestEmailVerificationCode() {
     setAuthError("");
     setAuthBusy(true);
     try {
@@ -1383,7 +1383,7 @@ export default function App() {
           {!authCodeSent ? <>
             <label className="qoin-auth-field-label" htmlFor="qoin-auth-email">Email address</label>
             <input id="qoin-auth-email" className="qoin-auth-input" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required />
-            <button type="button" className="google-signin-button" onClick={() => void submitGoogleAuthentication()} disabled={authBusy || !authEmail.trim()}>
+            <button type="button" className="google-signin-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy || !authEmail.trim()}>
               {authBusy ? "Sending code…" : "Continue with email"}
             </button>
           </> : <>
