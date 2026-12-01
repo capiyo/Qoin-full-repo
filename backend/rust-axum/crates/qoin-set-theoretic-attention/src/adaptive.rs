@@ -100,8 +100,6 @@ impl AdaptiveConfig {
             .chain(self.minimum_stable_observations.to_le_bytes())
             .chain(self.stability_tolerance.to_bits().to_le_bytes())
             .chain((self.min_outcome_batch as u64).to_le_bytes())
-            .chain(self.live_weight.to_bits().to_le_bytes())
-            .chain(self.learned_weight.to_bits().to_le_bytes())
             .chain(self.learning_rate.to_bits().to_le_bytes())
             .chain(self.weight_decay.to_bits().to_le_bytes())
             .chain(self.drift_guard.to_bits().to_le_bytes())
