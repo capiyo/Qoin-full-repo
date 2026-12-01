@@ -166,7 +166,9 @@ pub(super) async fn list_relationship_events(
         .sort(doc!{"recorded_at_ms":-1,"event_id":1})
         .limit(limit)
         .build();
-    let cursor = state.relationship_ledger.find(None, Some(options)).await.map_err(|error| {
+    // The shared MongoDB collection also stores adaptive V2 state snapshots.
+    // This endpoint remains the typed append-only RelationshipLedgerEvent API.
+    let cursor = state.relationship_ledger.find(doc! { "event_type": { "$exists": true } }, Some(options)).await.map_err(|error| {
         tracing::error!(error=%error, "relationship ledger query failed");
         (StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({"error":"relationship ledger unavailable"})))
