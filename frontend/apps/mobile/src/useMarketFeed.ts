@@ -66,7 +66,7 @@ export function useMarketFeed() {
       if (staleTimer.current) clearTimeout(staleTimer.current);
       staleTimer.current = setTimeout(() => setStatus("stale"), 5000);
     }, (connection) => {
-      if (connection === "connected") setStatus("live");
+      if (connection === "connected") { setStatus("connecting"); if (staleTimer.current) clearTimeout(staleTimer.current); staleTimer.current = setTimeout(() => setStatus("stale"), 10000); }
       else if (connection === "disconnected") setStatus("disconnected");
       else if (connection === "error") setStatus("stale");
       else setStatus("connecting");
