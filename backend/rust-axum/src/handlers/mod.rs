@@ -3856,3 +3856,22 @@ mod stream_flag_tests {
         assert!(!parse_env_bool(None, false));
     }
 }
+
+#[derive(Deserialize)]
+pub(crate) struct UserPreferencesPayload { #[serde(default)] archived_symbols: Vec<String>, #[serde(default)] broker_selections: Vec<String> }
+pub(crate) async fn get_qoin_user_preferences(State(s):State<AppState>, headers:HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
+ let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
+ ensure_user_record(&s.users,&uid).await?;
+ let user=s.users.find_one(doc!{"_id":&uid},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::NOT_FOUND)?;
+ let strings=|key:&str,limit:usize|user.get_array(key).ok().map(|items|items.iter().filter_map(|v|v.as_str().map(str::to_owned)).take(limit).collect::<Vec<_>>()).unwrap_or_default();
+ Ok(Json(serde_json::json!({"archived_symbols":strings("archived_symbols",500),"broker_selections":strings("broker_selections",20)})))
+}
+pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,headers:HeaderMap,Json(p):Json<UserPreferencesPayload>)->Result<Json<serde_json::Value>,StatusCode>{
+ let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
+ if p.archived_symbols.len()>500||p.broker_selections.len()>20||p.archived_symbols.iter().any(|v|v.trim().is_empty()||v.len()>40)||p.broker_selections.iter().any(|v|v.trim().is_empty()||v.len()>80){return Err(StatusCode::BAD_REQUEST)}
+ ensure_user_record(&s.users,&uid).await?;
+ let archived=p.archived_symbols.into_iter().map(|v|v.trim().to_ascii_uppercase()).collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+ let brokers=p.broker_selections.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+ s.users.update_one(doc!{"_id":&uid},doc!{"$set":{"archived_symbols":archived,"broker_selections":brokers,"updated_at":mongodb::bson::DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ Ok(Json(serde_json::json!({"success":true})))
+}
