@@ -600,7 +600,7 @@ pub(crate) async fn qoin_uid_from_headers(
         .and_then(|value| value.to_str().ok())
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let token = authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
-    verifier.verify_id_token(token).await.map_err(|error| {
+    verifier.verify_session(token).await.map_err(|error| {
         tracing::warn!(reason=%error, "Qoin session verification rejected an authenticated request");
         StatusCode::UNAUTHORIZED
     })
