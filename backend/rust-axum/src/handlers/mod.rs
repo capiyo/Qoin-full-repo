@@ -60,7 +60,7 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
     Ok(())
 }
 pub(crate) async fn authenticated_owner_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
-    let owner_uid = firebase_uid_from_headers(s.firebase_verifier.as_ref(), headers).await?;
+    let owner_uid = firebase_uid_from_headers(s.identity_verifier.as_ref(), headers).await?;
     ensure_user_record(&s.users, &owner_uid).await?;
     Ok(owner_uid)
 }
@@ -570,8 +570,8 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
         "Provider-specific credentials and account permissions have not been verified.".to_string(),
         "Live dispatch remains disabled until account authorization and provider conformance tests pass.".to_string(),
     ];
-    if s.firebase_verifier.is_none() {
-        blockers.push("QOIN_FIREBASE_PROJECT_ID is not configured; server-side Firebase identity verification is unavailable.".into());
+    if s.identity_verifier.is_none() {
+        blockers.push("QOIN_AUTH_SECRET is not configured; Qoin session verification is unavailable.".into());
     }
     if configured.is_empty() {
         blockers.push("No provider adapters are registered in this runtime.".into());
@@ -592,7 +592,7 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
 
 
 pub(crate) async fn firebase_uid_from_headers(
-    verifier: Option<&firebase_identity::FirebaseIdentityVerifier>,
+    verifier: Option<&firebase_identity::QoinIdentityVerifier>,
     headers: &HeaderMap,
 ) -> Result<String, StatusCode> {
     let verifier = verifier.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -601,7 +601,7 @@ pub(crate) async fn firebase_uid_from_headers(
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let token = authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
     verifier.verify_id_token(token).await.map_err(|error| {
-        tracing::warn!(reason=%error, "Firebase identity verification rejected an order request");
+        tracing::warn!(reason=%error, "Qoin session verification rejected an authenticated request");
         StatusCode::UNAUTHORIZED
     })
 }
