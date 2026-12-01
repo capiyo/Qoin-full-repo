@@ -15,6 +15,10 @@ fn adaptive_replay_sort() -> Document {
     }
 }
 
+fn adaptive_snapshot_event_id(venue: &str, symbol: &str, vector_id: &str, revision: u64) -> String {
+    format!("adaptive:{venue}:{symbol}:{vector_id}:r{revision}")
+}
+
 fn env_i64(name: &str, default: i64) -> Result<i64, String> {
     match env::var(name) {
         Ok(value) => value.parse::<i64>().map_err(|error| format!("{name}: {error}")),
@@ -278,7 +282,13 @@ pub(super) async fn update_adaptive_state(
         || state.version != state.persisted_version
         || state.warmup.phase != state.persisted_warmup_phase;
     if should_persist {
-        let previous_snapshot = (state.snapshot_at_ms, state.persisted_version, state.persisted_warmup_phase);
+        let previous_snapshot = (
+            state.snapshot_at_ms,
+            state.persisted_version,
+            state.persisted_warmup_phase,
+            state.snapshot_revision,
+        );
+        state.snapshot_revision = state.snapshot_revision.saturating_add(1);
         state.snapshot_at_ms = vector.available_at_ms;
         state.persisted_version = state.version;
         state.persisted_warmup_phase = state.warmup.phase;
@@ -286,7 +296,9 @@ pub(super) async fn update_adaptive_state(
         document.insert("record_type", "adaptive_model_snapshot");
         document.insert("venue", &vector.venue);
         document.insert("symbol", &vector.symbol);
-        document.insert("event_id", format!("adaptive:{}:{}:{}", vector.venue, vector.symbol, vector.vector_id));
+        document.insert("event_id", adaptive_snapshot_event_id(
+            &vector.venue, &vector.symbol, &vector.vector_id, state.snapshot_revision,
+        ));
         document.insert("recorded_at_ms", vector.available_at_ms);
         document.insert("stored_at", mongodb::bson::DateTime::now());
         match ledger.insert_one(document, None).await {
@@ -296,6 +308,7 @@ pub(super) async fn update_adaptive_state(
                 state.snapshot_at_ms = previous_snapshot.0;
                 state.persisted_version = previous_snapshot.1;
                 state.persisted_warmup_phase = previous_snapshot.2;
+                state.snapshot_revision = previous_snapshot.3;
                 cache.write().map_err(|_| "adaptive state cache lock poisoned".to_owned())?
                     .insert(cache_key, state);
                 return Err(format!("adaptive snapshot persistence failed: {error}"));
@@ -311,6 +324,15 @@ pub(super) async fn update_adaptive_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adaptive_snapshot_event_ids_are_revisioned_and_deterministic() {
+        let first = adaptive_snapshot_event_id("binance_usdm", "BTCUSDT", "vector-1", 1);
+        let repeated = adaptive_snapshot_event_id("binance_usdm", "BTCUSDT", "vector-1", 1);
+        let next = adaptive_snapshot_event_id("binance_usdm", "BTCUSDT", "vector-1", 2);
+        assert_eq!(first, repeated);
+        assert_ne!(first, next);
+    }
 
     #[test]
     fn adaptive_replay_sort_has_stable_event_time_tie_breakers() {
