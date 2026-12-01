@@ -564,3 +564,17 @@ html, body, #root,
     font-size: 10px !important;
   }
 }
+
+
+/* Keep the chart swipe face full-height on narrow screens despite the feed's auto-height reset. */
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-chart-face {
+    height: 290px !important;
+    min-height: 290px !important;
+    max-height: 290px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-chart-stage .qoin-trading-chart-panel {
+    height: 246px !important;
+    min-height: 246px !important;
+  }
+}
