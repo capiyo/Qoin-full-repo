@@ -8,7 +8,7 @@ use qoin_market_space::{FeatureAvailability, MarketFeature, MarketVector};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
-pub const ADAPTIVE_SCHEMA_VERSION: u16 = 1;
+pub const ADAPTIVE_SCHEMA_VERSION: u16 = 2;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
@@ -221,6 +221,7 @@ pub struct AdaptiveSnapshot {
     pub version: u64,
     pub created_at_ms: i64,
     pub shadow_weights: BTreeMap<MarketFeature, f64>,
+    pub config: AdaptiveConfig,
     pub config_fingerprint: u64,
     pub checksum: String,
 }
@@ -263,6 +264,7 @@ pub struct AdaptiveModelState {
     pub labeled_batch: Vec<PendingOutcome>,
     pub snapshots: Vec<AdaptiveSnapshot>,
     pub version: u64,
+    pub config: AdaptiveConfig,
     pub config_fingerprint: u64,
     pub last_event_time_ms: i64,
     pub last_available_at_ms: i64,
@@ -340,6 +342,7 @@ impl AdaptiveModelState {
             version: 0,
             created_at_ms: vector.available_at_ms,
             shadow_weights: shadow_weights.clone(),
+            config: config.clone(),
             config_fingerprint,
             checksum: snapshot_checksum(0, vector.available_at_ms, config_fingerprint, &shadow_weights),
         };
@@ -356,6 +359,8 @@ impl AdaptiveModelState {
             labeled_batch: Vec::new(),
             snapshots: vec![initial_snapshot],
             version: 0,
+            config: config.clone(),
+            config_fingerprint,
             last_event_time_ms: vector.event_time_cutoff_ms,
             last_available_at_ms: vector.available_at_ms,
             previous_values,
@@ -365,7 +370,9 @@ impl AdaptiveModelState {
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
-        if self.schema_version != ADAPTIVE_SCHEMA_VERSION || self.venue.trim().is_empty()
+        if self.schema_version != ADAPTIVE_SCHEMA_VERSION || self.config.validate().is_err()
+            || self.config.model_fingerprint() != self.config_fingerprint
+            || self.venue.trim().is_empty()
             || self.symbol.trim().is_empty() || self.warmup.started_at_ms <= 0
             || self.last_event_time_ms < self.warmup.started_at_ms
             || self.variables.len() > MAX_ADAPTIVE_VARIABLES
@@ -393,13 +400,15 @@ impl AdaptiveModelState {
     pub fn observe(&mut self, vector: &MarketVector, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
         config.validate()?;
         vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
-        if vector.venue != self.venue || vector.symbol != self.symbol
+        if config.model_fingerprint() != self.config_fingerprint
+            || vector.venue != self.venue || vector.symbol != self.symbol
             || vector.event_time_cutoff_ms <= self.last_event_time_ms
             || vector.available_at_ms < vector.event_time_cutoff_ms
         {
             return Err(AdaptiveError::InvalidChronology);
         }
 
+        self.config = config.clone();
         let values = observed_values(vector);
         for feature in values.keys() {
             if !self.variables.contains(feature) && self.variables.len() < MAX_ADAPTIVE_VARIABLES {
@@ -519,17 +528,17 @@ impl AdaptiveModelState {
             }
         }
 
-        for (feature, value) in values {
-            self.previous_values.insert(feature, (vector.event_time_cutoff_ms, value));
-        }
-        if let Some(vol) = volatility {
-            self.previous_volatility = Some(vol);
-        }
         if !frame_has_relationship {
-            frame_stable = values.iter().all(|(feature, value)| {
+            frame_stable = !values.is_empty() && values.iter().all(|(feature, value)| {
                 self.previous_values.get(feature)
                     .is_none_or(|(_, previous)| (value - previous).abs() <= 0.05)
             });
+        }
+        for (feature, value) in &values {
+            self.previous_values.insert(*feature, (vector.event_time_cutoff_ms, *value));
+        }
+        if let Some(vol) = volatility {
+            self.previous_volatility = Some(vol);
         }
         if frame_stable {
             self.stable_frame_count = self.stable_frame_count.saturating_add(1);
@@ -635,6 +644,7 @@ impl AdaptiveModelState {
             version: self.version,
             created_at_ms: self.last_available_at_ms,
             shadow_weights: self.shadow_weights.clone(),
+            config: self.config.clone(),
             config_fingerprint: self.config_fingerprint,
             checksum,
         });
@@ -654,13 +664,16 @@ impl AdaptiveModelState {
                 && snapshot.checksum == snapshot_checksum(snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights)
         }).ok_or(AdaptiveError::InvalidState)?;
         self.shadow_weights = snapshot.shadow_weights.clone();
+        self.config = snapshot.config.clone();
         self.version = snapshot.version;
         Ok(())
     }
 
     pub fn decision(&self, live_score: f64, config: &AdaptiveConfig) -> Result<AdaptiveDecision, AdaptiveError> {
         config.validate()?;
-        if !live_score.is_finite() { return Err(AdaptiveError::InvalidConfig); }
+        if !live_score.is_finite() || config.model_fingerprint() != self.config_fingerprint {
+            return Err(AdaptiveError::InvalidConfig);
+        }
         let total_weight = self.shadow_weights.values().map(|weight| weight.abs()).sum::<f64>();
         let learned_score = if total_weight > f64::EPSILON {
             self.shadow_weights.iter().map(|(feature, weight)| {
@@ -672,7 +685,7 @@ impl AdaptiveModelState {
         let elapsed = self.last_event_time_ms.saturating_sub(self.warmup.started_at_ms);
         let warmup_complete = elapsed >= config.warmup_ms;
         let stability_passed = self.warmup.stable_observation_count >= config.minimum_stable_observations;
-        let trading_enabled = warmup_complete && stability_passed
+        let trading_enabled = !self.variables.is_empty() && warmup_complete && stability_passed
             && config.validation_passed && config.risk_checks_passed;
         let mut warmup = self.warmup.clone();
         if warmup_complete {
