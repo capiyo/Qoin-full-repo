@@ -7,3 +7,4 @@ export * from "./qoinApi";
 export * from "./firebaseAuth";
 
 export * from "./marketVector";
+export * from "./demoContent";
