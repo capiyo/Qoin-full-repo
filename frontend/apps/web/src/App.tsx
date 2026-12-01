@@ -1523,7 +1523,7 @@ export default function App() {
             <section className="content-section">
               <DemoExploreCollection
                 social={exploreSocial}
-                liveCommodities={instruments.filter((item) => item.market.toLowerCase() === "commodities").map((item) => ({ id: `registry-${item.symbol}`, symbol: item.symbol, name: item.name, assetClass: "commodity" as const, venue: item.venue, quote: item.quoteCurrency || "—", category: "Other commodities", thesis: item.description || "Listed commodity from the connected instrument registry.", risk: "Moderate" as const, horizon: "Swing" as const }))}
+                liveEquities={instruments.filter((item) => item.market.toLowerCase() === "equity" || item.market.toLowerCase() === "equities" || item.market.toLowerCase() === "stocks").map((item) => ({ id: `registry-${item.symbol}`, symbol: item.symbol, name: item.name, assetClass: "equity" as const, venue: item.venue, quote: item.quoteCurrency || "—", category: "Other equities", thesis: item.description || "Listed company from the connected instrument registry.", risk: "Moderate" as const, horizon: "Long-term" as const }))}
                 news={news.map((item) => ({
                   id: `provider-news-${String(item.id)}`,
                   source: item.source,
