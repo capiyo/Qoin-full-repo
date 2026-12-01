@@ -867,6 +867,7 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | null>(null);
   const [authError, setAuthError] = useState("");
+  const [authReason, setAuthReason] = useState("Sign in to access this private Qoin feature.");
   const [authBusy, setAuthBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const archivedSymbolsRef = useRef<string[] | null>(null);
@@ -973,9 +974,9 @@ export default function App() {
     return () => { active = false; };
   }, [firebaseUser?.uid]);
 
-  function requireAuthentication() { setAccountOpen(false); setAuthPanelOpen(true); setAuthError(firebaseUser ? "" : "Sign in to use this action."); }
+  function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthReason(reason); setAuthPanelOpen(true); setAuthError(""); }
   function openAccountPage(page: "profile" | "notifications") {
-    if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(); return; }
+    if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
@@ -1003,7 +1004,7 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
   }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
-    if(!firebaseUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication();return;}
+    if(!firebaseUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=algorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -1073,7 +1074,7 @@ export default function App() {
     }
   }
   function openAvatarPicker() {
-    if (!firebaseUser) { requireAuthentication(); return; }
+    if (!firebaseUser) { requireAuthentication("Sign in to change your profile photo."); return; }
     avatarInputRef.current?.click();
   }
 
@@ -1336,7 +1337,7 @@ export default function App() {
     if (!target) return;
     if (!firebaseUser) {
       pendingArchiveActionRef.current = { symbol, archived: !target.archived };
-      requireAuthentication();
+      requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
       return;
     }
     if (archivedSymbolsRef.current === null) {
@@ -1384,7 +1385,7 @@ export default function App() {
             <span className="auth-gate-mark">q</span>
             <p className="eyebrow">YOUR MARKET WORKSPACE</p>
             <h2 id="qoin-auth-title">Continue to Qoin</h2>
-            <p className="auth-gate-copy">Sign in to save research to your private Archive or access account-only features. Public instrument research remains available without an account.</p>
+            <p className="auth-gate-copy">{authReason} Public instrument research remains available without an account.</p>
             <button type="button" className="google-signin-button" disabled={authBusy} onClick={() => void submitGoogleAuthentication()}>
               <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/><path fill="#FF3D00" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#4CAF50" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#1976D2" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/></svg>
               {authBusy ? "Connecting to Google…" : "Continue with Google"}
@@ -1559,9 +1560,9 @@ export default function App() {
 
 
 
-      {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeInstrument(); }}><section className="vector-modal mechanics-modal" role="dialog" aria-modal="true" aria-labelledby="vector-title">
-        <header className="modal-header"><div><p className="eyebrow">{selectedMode === "backtest" ? "BACKTEST ARENA" : "INSTRUMENT SPACE"}</p><h2 id="vector-title">{selectedMode === "backtest" ? selected.name + " · Backtest" : selected.name}</h2><p>{selected.symbol} <i>·</i> {selected.market}</p></div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><button className="text-action" onClick={() => switchInstrumentMode(selected, selectedMode === "live" ? "backtest" : "live")}>{selectedMode === "live" ? "Open Backtest Arena" : "Return to Live"}</button><button className="close-button" onClick={closeInstrument} aria-label="Close instrument workspace">×</button></div></header>
-        <div className="modal-body">
+      {selected && <main className="instrument-page-shell"><section className="instrument-page" aria-labelledby="vector-title">
+        <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to Explore</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={selectedMode==="live"} className={selectedMode==="live"?"active":""} onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={selectedMode==="backtest"} className={selectedMode==="backtest"?"active":""} onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
+        <div className="instrument-page-body">
           <section className="instrument-overview-summary" aria-label="Instrument overview">
             <div className="instrument-overview-copy">
               <p className="eyebrow">UNDERSTAND THIS INSTRUMENT</p>
@@ -1715,8 +1716,8 @@ export default function App() {
             </section>
           </div>}
         </div>
-        <footer className="modal-footer"><button className="secondary-button" onClick={closeInstrument}>Back to Archive</button><button className="primary-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "Remove from archive" : "Add to archive"}</button></footer>
-      </section></div>}
+        <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to Explore</button></footer>
+      </section></main>}
     </div>
   );
 }
