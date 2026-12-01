@@ -1617,3 +1617,27 @@ a { color: inherit; }
 @media(max-width:650px){.qoin-demo-collection{padding:13px}.qoin-demo-instrument-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-demo-instrument{padding:9px}.qoin-demo-instrument>footer{flex-direction:column;gap:3px}.qoin-mechanics-screen .qoin-mechanics-canvas{flex-basis:48vh;min-height:280px}.demo-mechanics-chats{max-height:none}.demo-mechanics-chats .demo-chat-list{grid-template-columns:minmax(0,1fr)}}
 
 .qoin-demo-profile-label{margin:0 0 10px;color:#25D9E8;font-size:8px;font-weight:850;letter-spacing:.1em}
+
+@media(max-width:650px){
+  /* Phone browsers and Android WebView show one large feed card at a time.
+     The four-pixel side inset keeps the card off the screen edges. */
+  .qoin-demo-collection{margin:16px 0}
+  .qoin-demo-instrument-grid{
+    grid-template-columns:minmax(0,1fr);
+    max-height:calc(100dvh - 250px);
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scroll-snap-type:y mandatory;
+    padding:0 4px 8px;
+  }
+  .qoin-demo-instrument{
+    min-height:max(420px,calc(100dvh - 290px));
+    margin:0;
+    padding:16px;
+    scroll-snap-align:start;
+    scroll-snap-stop:always;
+  }
+  .qoin-demo-instrument>footer{flex-direction:row;gap:8px}
+  .demo-mechanics-chats{max-height:none}
+  .demo-mechanics-chats .demo-chat-list{grid-template-columns:minmax(0,1fr)}
+}
