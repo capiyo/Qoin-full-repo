@@ -23,7 +23,7 @@ type Instrument = {
   color: string;
 };
 
-type Tab = "Archive" | "Explore";
+type Tab = "Archive" | "Explore" | "Mechanics";
 type InstrumentMode = "live" | "backtest";
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
 function instrumentRoute(item: Instrument, mode: InstrumentMode): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/${mode === "backtest" ? "backtest" : "vector"}`; }
@@ -1583,14 +1583,21 @@ export default function App() {
                       <DemoExploreCollection />
                     </section>
           </section>
+          <section className={`home-column mechanics-column ${tab === "Mechanics" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Mechanics">
+            <section className="content-section mechanics-workspace-section">
+              <div className="section-heading"><div><p className="eyebrow">RESEARCH WORKSPACE</p><h2>Mechanics</h2><p>Understand how Qoin evaluates market structure, data quality, vector movement and risk.</p></div></div>
+              <DemoMechanicsChats />
+            </section>
+          </section>
         </main>}
       </div>
 
       <footer className="footer"><span>QOIN · MARKET INTELLIGENCE</span><span>RESEARCH MODE · NO LIVE EXECUTION</span></footer>
 
       <nav className="floating-navigation" aria-label="Primary navigation">
-        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span></button>
-        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span></button>
+        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
+        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">Explore</span></button>
+        <button type="button" className={tab === "Mechanics" || selected ? "floating-nav-item active" : "floating-nav-item"} aria-label="Mechanics" title="Mechanics" aria-current={tab === "Mechanics" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Mechanics"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌘</span><span className="floating-nav-label">Mechanics</span></button>
       </nav>
 
 
