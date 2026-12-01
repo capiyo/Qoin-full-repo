@@ -3474,11 +3474,11 @@ pub(crate) async fn spawn_exness_stream(
     let http = reqwest::Client::new();
     for account_id in account_ids {
         let client = match crate::exness_api::ExnessApiClient::from_credentials(
-            credentials, &account_id, http.clone()
+            credentials, &account_id
         ) {
             Ok(client) => client,
             Err(error) => {
-                tracing::warn!(account_id=%account_id,error=%error,"Exness stream credentials rejected");
+                tracing::warn!(account_id=%stream_account_id,error=%error,"Exness stream credentials rejected");
                 continue;
             }
         };
@@ -3490,14 +3490,18 @@ pub(crate) async fn spawn_exness_stream(
             }
         };
         if instruments.is_empty() { continue; }
-        let client = client.clone();
-        let endpoint = endpoint.clone();
-        tokio::spawn(async move {
+        for instrument_chunk in instruments.chunks(100) {
+            let stream_symbols = instrument_chunk.to_vec();
+            let stream_client_base = client.clone();
+            let stream_endpoint = endpoint.clone();
+            let stream_http = http.clone();
+            let stream_account_id = account_id.clone();
+            tokio::spawn(async move {
             let mut backoff = 1_u64;
             loop {
                 let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
-                let stream_client = client.clone();
-                let stream_symbols = instruments.clone();
+                let stream_client = stream_client_base.clone();
+                let stream_symbols = stream_symbols.clone();
                 let stream_task = tokio::spawn(async move {
                     stream_client.stream_ticks_once(&stream_symbols, sender).await
                 });
@@ -3516,7 +3520,7 @@ pub(crate) async fn spawn_exness_stream(
                         open_interest: None, liquidation_side: None,
                     };
                     if validate_event(&event).is_ok() {
-                        submit_market_event(&http, &endpoint, &event, "exness").await;
+                        submit_market_event(&stream_http, &stream_endpoint, &event, "exness").await;
                     }
                 }
                 let outcome = stream_task.await;
@@ -3529,6 +3533,7 @@ pub(crate) async fn spawn_exness_stream(
                 backoff = (backoff * 2).min(30);
             }
         });
+        }
     }
 }
 
