@@ -1885,3 +1885,10 @@ body{background:#0E1612;color:#EDF5EF}
     padding: 0 !important;
   }
 }
+
+@media (max-width: 650px) {
+  .qoin-shell > .floating-navigation > .floating-nav-item > .floating-nav-icon {
+    width: 16px !important;
+    height: 16px !important;
+  }
+}
