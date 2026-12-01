@@ -27,6 +27,8 @@ For local development, copy the placeholders from `.env.example`, generate a sec
 
 ## Client configuration
 
+- Gateway: set `QOIN_CORS_ORIGINS` to a comma-separated exact allowlist of browser origins, for example `https://your-qoin-web-domain.example`. For local Vite development, allow `http://localhost:5173` and `http://127.0.0.1:5173`. Do not use `*` for production.
+
 - Web: set `VITE_QOIN_API_URL` to the Drogon gateway base URL.
 - Expo: set `EXPO_PUBLIC_QOIN_API_URL` to a gateway address reachable from the device, not `127.0.0.1` on a physical phone.
 
