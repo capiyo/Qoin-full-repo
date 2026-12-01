@@ -1008,6 +1008,25 @@ mod tests {
     }
 
     #[test]
+    fn online_shadow_mode_records_labels_without_fitting_weights() {
+        let mut config = AdaptiveConfig::default();
+        config.min_outcome_batch = 2;
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.record_decision("one", 1_000, 100.0, &config).unwrap();
+        let second = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        state.observe(&second, &config).unwrap();
+        assert!(!state.label_outcome("one", second.event_time_cutoff_ms, "future-one", 100.0, &config).unwrap());
+        state.record_decision("two", second.event_time_cutoff_ms, 100.0, &config).unwrap();
+        let third = vector(1_000 + 2 * config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
+        state.observe(&third, &config).unwrap();
+        assert!(!state.label_outcome("two", third.event_time_cutoff_ms, "future-two", 100.0, &config).unwrap());
+        assert_eq!(state.version, 0);
+        assert_eq!(state.labeled_batch.len(), 2);
+        assert!(state.shadow_weights.values().all(|weight| *weight == 0.0));
+    }
+
+    #[test]
     fn one_future_trade_cannot_count_as_multiple_batch_labels() {
         let mut config = AdaptiveConfig::default();
         config.min_outcome_batch = 2;
