@@ -2,9 +2,8 @@ import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent
 import MechanicsScreen from "./components/MechanicsScreen";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
-import type { ChangeEvent } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
-import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
@@ -844,7 +843,6 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | null>(null);
@@ -852,7 +850,6 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Qoin account.");
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
   const pendingInstrumentRef = useRef<Instrument | null>(null);
@@ -904,7 +901,6 @@ export default function App() {
         const requestGeneration = ++generation;
         setQoinUser(user);
         if (user) setAuthPromptOpen(false);
-        setAvatarUrl(null);
         archivedSymbolsRef.current = null;
         if (!user) {
           setInstruments((items) => items.map((item) => ({ ...item, archived: false })));
@@ -1089,17 +1085,6 @@ export default function App() {
     } finally {
       setAuthBusy(false);
     }
-  }
-  function openAvatarPicker() {
-    if (!qoinUser) { requireAuthentication("Sign in to change your profile photo."); return; }
-    avatarInputRef.current?.click();
-  }
-
-  async function changeAvatar(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]; if (!file) return;
-    try { const url = await uploadQoinAvatar(file); setAvatarUrl(url); setAuthError(""); }
-    catch (error) { setAuthError(error instanceof Error ? error.message : "Avatar upload failed."); }
-    finally { event.target.value = ""; }
   }
   const unreadNotifications = notifications.filter((item) => !item.read).length;
   async function enablePushNotifications() {
@@ -1367,7 +1352,7 @@ export default function App() {
           <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
         </nav>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser && (avatarUrl || qoinUser.photoURL) ? <img className="mobile-header-avatar" src={avatarUrl || qoinUser.photoURL || ""} alt="" /> : <span aria-hidden="true">☰</span>}</button>
-        <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+        <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
@@ -1375,14 +1360,12 @@ export default function App() {
           {qoinUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
-            <button onClick={openAvatarPicker}>Change profile picture</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with email</button>
           </>}
         </section>}
-        <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
         {notificationsOpen && <section className="notification-panel" aria-label="Notification centre">
           <div className="notification-panel-heading"><div><strong>Notifications</strong><small>{unreadNotifications} unread · live engine events</small></div><button onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark read</button></div>
@@ -1421,10 +1404,10 @@ export default function App() {
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
         <section className="account-page-card">
           <div className="account-page-identity">
-            <div className="account-page-avatar">{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
             <div><h2>{qoinUser?.displayName || "Qoin user"}</h2><p>{qoinUser?.email || "Email unavailable"}</p><span>Email verified</span></div>
           </div>
-          <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
+          <div className="account-page-actions"><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
          <DemoProfileSummary />
         <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);goToHomeSlide("Archive");}}>Open your Archive</button></section>
@@ -1461,13 +1444,12 @@ export default function App() {
         </main>}
         <aside className="desktop-funspot-profile" aria-label="Profile">
           <div className="desktop-funspot-profile-top">
-            <div className="desktop-funspot-avatar">{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <div className="desktop-funspot-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
             <strong>{qoinUser?.displayName || "Qoin"}</strong>
             <small>{qoinUser?.email || "Your research workspace"}</small>
             <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{qoinUser ? "View profile" : "Sign in with email"}</button>
           </div>
           <div className="desktop-funspot-profile-bottom">
-            <button type="button" onClick={openAvatarPicker} disabled={!qoinUser}>Change profile picture</button>
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
             {qoinUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
           </div>
