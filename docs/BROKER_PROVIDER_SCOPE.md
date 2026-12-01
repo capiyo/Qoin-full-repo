@@ -39,7 +39,7 @@ The directory is a provider-selection catalogue, not proof that an account is el
 
 ## What is implemented
 
-- A broker-neutral Rust contract covers normalized instruments, account snapshots, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status and cancellation.
+- A broker-neutral Rust contract covers normalized instruments, account details, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status and cancellation.
 - A runtime broker registry exists. HFM, XM, FXPesa and FXTM register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The default registry remains empty when no bridge is configured.
 - Twenty-five provider IDs are represented by the catalogue/scaffold directory. The four MT5 providers use `broker_mt5_bridge.rs` rather than the fail-closed per-provider skeletons. Exness market data uses `exness_api.rs`; it is intentionally not registered as an execution adapter.
 - `broker_catalogue.rs` lists all twenty-five providers and official documentation links, marks them selectable for connection preference only, and hard-codes `execution_ready=false`.
