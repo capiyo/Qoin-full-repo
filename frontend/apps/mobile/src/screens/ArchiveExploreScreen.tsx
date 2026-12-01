@@ -130,18 +130,18 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 
 function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null }) {
   const names = QOIN_FEATURE_NAMES;
-  const raw = names.map((name) => decision?.features?.[name] ?? 0);
-  const attended = names.map((_, index) => decision?.attended_features?.[index] ?? 0);
+  const raw = names.map((name) => decision?.features?.[name]);
+  const attended = names.map((_, index) => decision?.attended_features?.[index]);
   const directions = names.map((_, index) => -Math.PI / 2 + index * Math.PI * 2 / names.length);
-  const endpoints = attended.map((value, index) => ({
+  const endpoints = attended.map((value, index) => value == null ? null : ({
     x: 50 + Math.cos(directions[index]) * Math.max(-1, Math.min(1, value / 3)) * 34,
     y: 50 - Math.sin(directions[index]) * Math.max(-1, Math.min(1, value / 3)) * 34,
   }));
   const attention = decision?.attention ?? [];
-  const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18))
+  const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18 && endpoints[link.from] !== null && endpoints[link.to] !== null))
     .sort((a, b) => b.weight - a.weight).slice(0, 12);
   const colors = ["#9DE4B0","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF","#E2B86A"];
-  const output = decision?.decision_vector ?? [0, 0];
+  const output = decision?.decision_vector;
   return <View style={styles.tracePanel}>
     <View style={styles.marketVectorSummary}>
       <Text style={styles.marketVectorTitle}>Shared market vector · 53 axes</Text>
@@ -180,18 +180,18 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
         {[12,22,32].map((radius)=><Circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#E5EBF3" strokeWidth=".35" strokeDasharray="1.5 2"/>)}
         <Line x1="5" y1="50" x2="95" y2="50" stroke="#7D8BA1" strokeWidth=".5"/>
         <Line x1="50" y1="5" x2="50" y2="95" stroke="#7D8BA1" strokeWidth=".5"/>
-        {links.map((link,index)=><Line key={index} x1={endpoints[link.from].x} y1={endpoints[link.from].y} x2={endpoints[link.to].x} y2={endpoints[link.to].y} stroke="#D6A85C" strokeWidth={0.35+link.weight*1.1} opacity={0.18+link.weight*.55}/>)}
-        {endpoints.map((point,index)=><React.Fragment key={names[index]}>
+        {links.map((link,index)=>{const from=endpoints[link.from],to=endpoints[link.to];return from&&to?<Line key={index} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#D6A85C" strokeWidth={0.35+link.weight*1.1} opacity={0.18+link.weight*.55}/>:null;})}
+        {endpoints.map((point,index)=>point?<React.Fragment key={names[index]}>
           <Line x1="50" y1="50" x2={point.x} y2={point.y} stroke={colors[index]} strokeWidth="1.2"/>
           <Circle cx={point.x} cy={point.y} r="1.8" fill={colors[index]}/>
-          <SvgText x={50+Math.cos(directions[index])*43} y={50-Math.sin(directions[index])*43} fill="#52637A" fontSize="3.8" textAnchor="middle">{names[index].slice(0,8)}</SvgText>
-        </React.Fragment>)}
+          <SvgText x={50+Math.cos(directions[index])*43} y={50-Math.sin(directions[index])*43} fill="#52637A" fontSize="3.8" textAnchor="middle">{QOIN_FEATURE_SHORT_NAMES[index]}</SvgText>
+        </React.Fragment>:null)}
         <Circle cx="50" cy="50" r="1.8" fill="#FFFFFF"/>
       </Svg>
     </View>
     {names.map((name,index)=><View key={name} style={styles.metric}>
-      <Text style={styles.metricLabel}>{name.replaceAll("_"," ")}</Text>
-      <Text style={styles.metricValue}>{raw[index].toFixed(4)} → {attended[index].toFixed(4)}</Text>
+      <Text style={styles.metricLabel}>{explainQoinFeature(name)}</Text>
+      <Text style={styles.metricValue}>{raw[index]?.toFixed(4) ?? "—"} → {attended[index]?.toFixed(4) ?? "—"}</Text>
     </View>)}
     <Text style={styles.attentionTitle}>Top directed attention links</Text>
     {links.slice(0,6).map((link,index)=><View key={index} style={styles.metric}>
@@ -201,7 +201,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
     <View style={styles.vectorOutputBridge}>
       <View style={{flex:1}}>
         <Text style={styles.engineLabel}>Resultant decision vector</Text>
-        <Text style={styles.engineValue}>({output[0].toFixed(5)}, {output[1].toFixed(5)})</Text>
+        <Text style={styles.engineValue}>{output ? "(" + output[0].toFixed(5) + ", " + output[1].toFixed(5) + ")" : "Not available"}</Text>
       </View>
       <View style={{flex:1}}>
         <Text style={styles.engineLabel}>Engine output</Text>
