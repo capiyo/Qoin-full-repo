@@ -73,9 +73,12 @@ test("motion changes only when the frame changes", () => {
 
 test("interpolation settles at the target frame", () => {
   const first = buildMechanicsFrame(payload(7));
-  const next = buildMechanicsFrame({ ...payload(7), features: { variable_0: 99 } });
-  const state = updateMechanicsMotion(updateMechanicsMotion(createMechanicsMotionState(), first, 0), next, 100, 180);
-  assert.deepEqual(getMechanicsMotionFrame(state, 280), next);
+  const changed = payload(7);
+  changed.feature_trace[0] = { ...changed.feature_trace[0], raw_value: 99, normalized_value: 0.9, clamped_value: 0.9, directional_contribution: 0.9 };
+  const target = buildMechanicsFrame(changed);
+  assert.notDeepEqual(first, target);
+  const state = updateMechanicsMotion(updateMechanicsMotion(createMechanicsMotionState(), first, 0), target, 100, 180);
+  assert.deepEqual(getMechanicsMotionFrame(state, 280), target);
 });
 
 test("stale data freezes and reconnect resumes without changing the payload", () => {
