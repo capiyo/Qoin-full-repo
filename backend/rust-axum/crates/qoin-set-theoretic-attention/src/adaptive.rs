@@ -12,6 +12,7 @@ pub const ADAPTIVE_SCHEMA_VERSION: u16 = 2;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
+pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
 pub const DEFAULT_WARMUP_MS: i64 = 60 * 60 * 1_000;
 pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
 pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
@@ -548,7 +549,7 @@ impl AdaptiveModelState {
                     volatility_context: volatility,
                     volume_context,
                 });
-                if cell.samples.len() > 2_048 { cell.samples.remove(0); }
+                if cell.samples.len() > MAX_RELATIONSHIP_SAMPLES { cell.samples.remove(0); }
                 cell.observations = next_count;
                 cell.last_event_time_ms = vector.event_time_cutoff_ms;
                 cell.last_available_at_ms = vector.available_at_ms;
@@ -854,6 +855,12 @@ mod tests {
         let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
         let state = AdaptiveModelState::new(&v, &config).unwrap();
         assert!(state.can_resume(1_001, &config));
+        let mut runtime_gates = config.clone();
+        runtime_gates.enable_learned_influence = true;
+        runtime_gates.validation_passed = true;
+        runtime_gates.risk_checks_passed = true;
+        runtime_gates.resume_gap_ms += 60_000;
+        assert!(state.can_resume(1_001, &runtime_gates));
         assert!(!state.can_resume(1_000 + config.resume_gap_ms + 1, &config));
         let a = snapshot_checksum(1, 1_000, state.config_fingerprint, &state.shadow_weights);
         let b = snapshot_checksum(1, 1_000, state.config_fingerprint, &state.shadow_weights);
