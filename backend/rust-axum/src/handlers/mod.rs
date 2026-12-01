@@ -3583,12 +3583,13 @@ pub(crate) async fn spawn_exness_stream(
                     .and_then(|items| items.iter().find(|item| item.get("path").and_then(serde_json::Value::as_str)
                         .is_some_and(|path| path.ends_with("/ws/ticks"))));
                 let subscription_wait = tick_endpoint.and_then(|endpoint| endpoint.get("subscription_operation_rate"))
-                    .and_then(|value| value.get("ticks"))
-                    .and_then(|value| {
+                    .and_then(serde_json::Value::as_object)
+                    .map(|rates| rates.values().filter_map(|value| {
                         let limit = value.get("limit")?.as_f64()?;
                         let window = value.get("window_seconds")?.as_f64()?;
                         (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
-                    }).unwrap_or(1);
+                    }).max().unwrap_or(1))
+                    .unwrap_or(1);
                 (max_connections, connection_wait.max(subscription_wait).clamp(1, 60))
             }
             Err(error) => {
