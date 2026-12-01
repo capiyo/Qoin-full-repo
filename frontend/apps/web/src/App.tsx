@@ -544,33 +544,9 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, social, onLike, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest?: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
-  const [face, setFace] = useState<"live" | "news">("live");
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
-  const suppressClickRef = useRef(false);
-  const relatedSymbols = new Set([item.symbol, item.engineSymbol, item.symbol.replace(/[^A-Z0-9]/gi, "")].map(value => value.toUpperCase()));
-  const matchingNews = newsItems.filter(news => (news.related || "").split(/[,;\\s]+/).map(value => value.trim().toUpperCase()).some(value => relatedSymbols.has(value))).slice(0, 4);
-  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!archiveFeatures || (event.pointerType === "mouse" && event.button !== 0)) return;
-    swipeStartRef.current = { x: event.clientX, y: event.clientY };
-  };
-  const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!archiveFeatures) return;
-    const start = swipeStartRef.current;
-    swipeStartRef.current = null;
-    if (!start) return;
-    const deltaX = event.clientX - start.x;
-    const deltaY = event.clientY - start.y;
-    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
-    suppressClickRef.current = true;
-    setFace(deltaX < 0 ? "news" : "live");
-    window.setTimeout(() => { suppressClickRef.current = false; }, 450);
-  };
-  const formattedNewsDate = (timestamp: number) => timestamp > 0
-    ? new Date(timestamp).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-    : "Recent";
 
   if (!archiveFeatures) {
     const comments = social?.comments || [];
@@ -599,44 +575,38 @@ function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, soc
     { name: "OANDA", short: "OANDA" },
   ];
 
-  return <article className="instrument-card qoin-instrument-card archive-swipe-card"
-    onPointerDown={handlePointerDown}
-    onPointerUp={handlePointerUp}
-    onPointerCancel={() => { swipeStartRef.current = null; }}
-    onClickCapture={(event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } }}>
-    <div className="archive-card-face-switch" role="group" aria-label={item.name + " card views"}>
-      <button type="button" className="archive-card-live-action active" onClick={onLive || onOpen}><span className="archive-face-live-dot" />Live</button>
-      <button type="button" className="archive-card-backtest-button" onClick={onBacktest}>Backtesting</button>
-      <button type="button" className={face === "news" ? "active" : ""} aria-pressed={face === "news"} onClick={() => setFace(value => value === "news" ? "live" : "news")}>News <span className="archive-face-news-count">{matchingNews.length || "—"}</span></button>
-      <span className="archive-card-swipe-hint" aria-hidden="true">‹ swipe ›</span>
+  return <article className="instrument-card qoin-instrument-card archive-swipe-card">
+    <div className="archive-card-face-viewport" aria-label={item.name + " research views"}>
+      <div className="archive-card-face-track">
+        <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
+          <div className="archive-card-face-heading"><strong>Live</strong></div>
+          <div className="card-main-row">
+            <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
+              <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+              <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {item.market}</small></span>
+              <span className="instrument-list-value">
+                <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
+                <small>{action ? action.toUpperCase() : "NO SIGNAL"}</small>
+              </span>
+              <span className="open-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div>
+          <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
+            <div className="archive-broker-heading"><strong>Broker directory</strong><span>MOCK · NOT CONNECTED</span></div>
+            <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>Adapter pending</span></div>)}</div>
+          </section>
+          {onDiscuss ? <button type="button" className="explore-comment-preview archive-comment-preview" onClick={onDiscuss}>
+            {social?.comments?.length ? <><span className="explore-comment-author">{social.comments[social.comments.length - 1].author}</span><span className="explore-comment-body">{social.comments[social.comments.length - 1].body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
+          </button> : null}
+        </section>
+        <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting view"}>
+          <div className="archive-card-face-heading"><strong>Backtesting</strong></div>
+          <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} mode="backtest" /></div>
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
+        </section>
+      </div>
     </div>
-    <div className="card-main-row">
-      <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
-        <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
-        <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {item.market}</small></span>
-        <span className="instrument-list-value">
-          <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
-          <small>{action ? action.toUpperCase() : "NO SIGNAL"}</small>
-        </span>
-        <span className="open-arrow" aria-hidden="true">›</span>
-      </button>
-    </div>
-    <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div>
-    <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
-      <div className="archive-broker-heading"><strong>Broker directory</strong><span>MOCK · NOT CONNECTED</span></div>
-      <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>Adapter pending</span></div>)}</div>
-    </section>
-    {onDiscuss ? <button type="button" className="explore-comment-preview archive-comment-preview" onClick={onDiscuss}>
-      {social?.comments?.length ? <><span className="explore-comment-author">{social.comments[social.comments.length - 1].author}</span><span className="explore-comment-body">{social.comments[social.comments.length - 1].body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
-    </button> : null}
-    {face === "news" ? <section className="archive-card-news-face" aria-label={item.name + " related news"}>
-      <div className="archive-card-news-heading"><div><small>INSTRUMENT NEWS</small><strong>{item.name} · {item.symbol}</strong></div><span>{matchingNews.length} STORIES</span></div>
-      {matchingNews.length ? <div className="archive-card-news-list">{matchingNews.map(news => <a className="archive-card-news-item" href={news.url} target="_blank" rel="noopener noreferrer" key={String(news.id)}>
-        {news.image ? <img src={news.image} alt="" loading="lazy" /> : null}
-        <span className="archive-card-news-copy"><strong>{news.headline}</strong><small>{news.source || "News source"} · {formattedNewsDate(news.published_at_ms)}</small>{news.summary ? <span>{news.summary}</span> : null}</span>
-        <span className="archive-card-news-open" aria-hidden="true">↗</span>
-      </a>)}</div> : <div className="archive-card-news-empty">{newsStatus === "loading" ? "Loading attributed headlines…" : newsStatus === "unavailable" ? "The news provider is unavailable right now." : "No recent headlines are tagged to this instrument."}</div>}
-    </section> : null}
   </article>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
@@ -1438,7 +1408,7 @@ export default function App() {
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} onLive={() => switchInstrumentMode(item, "live")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />; })}</div> : null}
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="instrument-list">
@@ -1467,7 +1437,7 @@ export default function App() {
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
           <div className="desktop-archive-list">
-            {archived.length ? archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} onLive={() => switchInstrumentMode(item, "live")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />; }) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} onLive={() => switchInstrumentMode(item, "live")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />; }) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
