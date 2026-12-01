@@ -210,7 +210,9 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 }
 
 function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | null }) {
-  const trace = (decision?.feature_trace || []).slice().sort((a, b) => Math.abs(b.directional_contribution ?? 0) - Math.abs(a.directional_contribution ?? 0)).slice(0, 5);
+  const trace = (decision?.feature_trace || []).slice().filter((item) => item.directional_contribution != null).sort((a, b) => Math.abs(b.directional_contribution ?? 0) - Math.abs(a.directional_contribution ?? 0));
+  const supporting = trace.filter((item) => (item.directional_contribution ?? 0) > 0).slice(0, 3);
+  const conflicting = trace.filter((item) => (item.directional_contribution ?? 0) < 0).slice(0, 3);
   const missing = Object.entries(decision?.data_coverage || {}).filter(([, available]) => available === false).map(([name]) => name.replaceAll("_", " "));
   const hasCoverage = Boolean(decision?.data_coverage && Object.keys(decision.data_coverage).length);
   const gates = decision?.diagnostics;
@@ -221,16 +223,22 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
     ["Magnitude threshold", gates?.magnitude_passed],
     ["Angle threshold", gates?.angle_passed],
   ];
+  const failedGates = gateRows.filter(([, passed]) => passed === false).map(([label]) => label.toLowerCase());
+  const renderFeature = (item: NonNullable<QoinVectorDecision["feature_trace"]>[number]) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution?.toFixed(4) ?? "Not reported"}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>;
   return <section className="decision-insight-panel" aria-label="Decision insight">
     <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms ? new Date(decision.input_event.event_ts_ms).toLocaleString() : "No source timestamp"}</span></div>
     {decision ? <>
       <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>Research only · no order submitted</small></div>
       <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
       <div className="decision-insight-columns">
-        <div><h4>Pressure blades · what pushed the assessment?</h4><p className="decision-insight-caveat">Each blade is one input’s recorded contribution to the engine assessment. Positive and negative values show its direction; they are not independent predictions.</p>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
-        <div><h4>What could limit it?</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : hasCoverage ? <p>No unavailable inputs were flagged in the returned coverage record.</p> : <p>Input coverage was not reported for this decision, so data completeness cannot be confirmed.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
+        <div><h4>What supports this assessment?</h4><p className="decision-insight-caveat">Positive recorded contributions helped move the engine output in its positive direction. They are inputs to the calculation, not independent predictions.</p>{supporting.length ? supporting.map(renderFeature) : <p>No positive feature contributions were returned.</p>}</div>
+        <div><h4>What conflicts with it?</h4><p className="decision-insight-caveat">Negative recorded contributions pulled against the positive direction. Their presence does not by itself predict a reversal.</p>{conflicting.length ? conflicting.map(renderFeature) : <p>No negative feature contributions were returned.</p>}</div>
       </div>
-      <p className="decision-insight-caveat">These are the engine's recorded observations and gates, not proof of future direction or a personal recommendation. Check source freshness, missing inputs and the full decision trace before taking any action.</p>
+      <div className="decision-insight-columns">
+        <div><h4>Risk and data quality</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : hasCoverage ? <p>No unavailable inputs were flagged in the returned coverage record.</p> : <p>Input coverage was not reported, so data completeness cannot be confirmed.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
+        <div><h4>What could change this view?</h4>{failedGates.length ? <p>These engine checks are currently not passing and should be reviewed before relying on this assessment: {failedGates.join(", ")}.</p> : <p>No failed checks were reported in the available diagnostics. This does not remove market risk or confirm that all possible invalidation conditions are covered.</p>}{!hasCoverage ? <p>Because input coverage was not reported, missing source data may not be visible in this view.</p> : null}</div>
+      </div>
+      <p className="decision-insight-caveat">These are the engine’s recorded observations and checks, not proof of future direction or a personal recommendation. Review source freshness, missing inputs, conflicting contributions and the full decision trace before any protected action.</p>
     </> : <p className="decision-insight-reason">No persisted decision is available. Qoin will not invent an assessment or fill missing values.</p>}
   </section>;
 }
