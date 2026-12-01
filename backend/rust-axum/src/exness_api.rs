@@ -515,6 +515,13 @@ pub(crate) async fn get_connection(
             Value::Null
         }
     };
+    let limits = match client.get_limits().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::info!(error=%error, "Exness account API limits are unavailable");
+            Value::Null
+        }
+    };
     let settings = account.get("settings").cloned().unwrap_or(Value::Null);
     let account_state = snapshot.get("account_state").cloned().unwrap_or(Value::Null);
     let open_positions = snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
@@ -526,7 +533,7 @@ pub(crate) async fn get_connection(
         "account_currency":settings.get("currency").cloned().unwrap_or(Value::Null),
         "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
         "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
-        "account_state":account_state,
+        "account_state":account_state,\n        "api_limits":limits,
         "open_positions":open_positions,
         "instrument_count":instruments.len(),
         "instruments":instruments,
