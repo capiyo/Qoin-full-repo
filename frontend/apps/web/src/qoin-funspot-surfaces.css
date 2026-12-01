@@ -817,3 +817,10 @@ html, body, #root,
     padding: 28px 8px 20px;
   }
 }
+
+/* Qoin email verification form */
+.qoin-google-auth .qoin-auth-field-label{display:block;margin:16px 0 7px;color:#9AADA0;font-size:11px;font-weight:600}
+.qoin-google-auth .qoin-auth-input{display:block;box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid rgba(157,228,176,.16);border-radius:7px;background:#14231B;color:#EDF4EE;font:inherit;font-size:14px;outline:none}
+.qoin-google-auth .qoin-auth-input:focus{border-color:#9DE4B0}
+.qoin-google-auth .qoin-auth-input::placeholder{color:#718579}
+.qoin-google-auth .qoin-auth-resend{display:block;margin:14px auto 0;padding:7px;background:transparent;border:0;color:#9DE4B0;font-size:11px}
