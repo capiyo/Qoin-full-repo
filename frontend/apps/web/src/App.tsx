@@ -25,6 +25,10 @@ type Instrument = {
 
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
+type ExploreComment = { id:string; author:string; body:string; createdAt:number };
+type ExploreSocialState = { liked:boolean; comments:ExploreComment[] };
+function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
+
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
 function instrumentRoute(item: Instrument, mode: InstrumentMode): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/${mode === "backtest" ? "backtest" : "vector"}`; }
 function loadCardModes(): Record<string, InstrumentMode> {
@@ -533,6 +537,13 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
   </section>;
 }
 
+function BacktestPanel(
+function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecision;algorithmId:string}){
+ const ledger=algorithmId==="qoin-measure-ledger-v2";
+ const values=ledger?Object.entries(decision?.measure_components||{}).map(([name,item])=>({name,value:item.weighted_value})):(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
+ const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
+ return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#9DE4B0":"#D98B83"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
+}
 function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
@@ -611,7 +622,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algorithmId, algorithms, onSelectAlgorithm }: { item: Instrument; onOpen: () => void; action?: { label: string; onClick: () => void }; mode: "live" | "backtest"; onSelectMode: (mode: InstrumentMode) => void; algorithmId: string; algorithms: QoinAlgorithmCatalogue["algorithms"]; onSelectAlgorithm: (algorithmId: string) => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] } }) {
+function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algorithmId, algorithms, onSelectAlgorithm, social, onLike, onComments }: { item: Instrument; onOpen: () => void; action?: { label: string; onClick: () => void }; mode: "live" | "backtest"; onSelectMode: (mode: InstrumentMode) => void; algorithmId: string; algorithms: QoinAlgorithmCatalogue["algorithms"]; onSelectAlgorithm: (algorithmId: string) => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; social?: ExploreSocialState; onLike?: () => void; onComments?: () => void }) {
   const [page,setPage]=useState<0|1>(0);
   const [ledger,setLedger]=useState<QoinSetLedger|null>(null);
   const [ledgerStatus,setLedgerStatus]=useState<"idle"|"loading"|"loaded"|"unavailable">("idle");
@@ -653,6 +664,7 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
         <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"NOT YET ASSESSED"}</strong><span>{decision?"Stored engine assessment · research only":"No stored assessment is available for this instrument."}</span></div>
         <p className="qoin-model-reason">{decision?.reason||"The engine has not returned an explanation for the current state. Do not infer a trading direction from missing data."}</p>
         <section className="qoin-card-evidence"><div className="qoin-card-section-title">What is influencing the assessment?</div>{contributors.length?contributors.map((feature)=><div className="qoin-card-contributor" key={feature.name}><span>{explainQoinFeature(feature.name)}</span><strong>{feature.directional_contribution?.toFixed(4)??"—"}</strong></div>):<p className="qoin-card-muted">Feature-level contributions are not available in the returned decision.</p>}</section>
+        <CardContributionGraph decision={decision} algorithmId={algorithmId}/>
         <section className="qoin-card-risk"><div className="qoin-card-section-title">Risk and data checks</div>{diagnostics?<><div className="qoin-card-contributor"><span>Market spread</span><strong>{diagnostics.spread_within_limit==null?"Not reported":diagnostics.spread_within_limit?"Within limit":"Outside limit"}</strong></div><div className="qoin-card-contributor"><span>Input freshness</span><strong>{diagnostics.spread_fresh==null?"Not reported":diagnostics.spread_fresh?"Fresh":"Stale"}</strong></div><div className="qoin-card-contributor"><span>Signal alignment check</span><strong>{diagnostics.alignment_passed==null?"Not reported":diagnostics.alignment_passed?"Passed":"Not passed"}</strong></div></>:<p className="qoin-card-muted">Risk-gate details were not supplied for this assessment.</p>}</section>
         <small className="qoin-model-time">Risk checks · spread {spreadGate == null ? "not reported" : spreadGate ? "within limit" : "outside limit"} · quote freshness {quoteFresh == null ? "not reported" : quoteFresh ? "fresh" : "stale"}</small>
         <details className="qoin-technical-detail"><summary>Inspect technical values</summary><div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name} title={name.replaceAll("_"," ")}><small>{explainQoinFeature(name)}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div><p className="qoin-model-time">Magnitude {decision?.magnitude?.toFixed(4)??"—"} · vector {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</p></details>
@@ -680,12 +692,13 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
         <button type="button" aria-pressed={mode==="live"} className={mode==="live"?"active":""} onClick={()=>onSelectMode("live")}>Live</button>
         <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtest</button>
       </div>
-      <label className="qoin-algorithm-picker"><span>RESEARCH VIEW</span><select aria-label={`${item.name} research view`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
-        {algorithms.filter((algorithm)=>algorithm.status==="active").map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.algorithm_id==="qoin-measure-ledger-v2"?"Set & relation analysis":"Vector analysis"}</option>)}
+      <label className="qoin-algorithm-picker"><span>ALGORITHM</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
+        {algorithms.filter((algorithm)=>algorithm.status==="active").map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.algorithm_id==="qoin-measure-ledger-v2"?"V2 · Measure + Ledger":"V1 · Vector"}</option>)}
       </select></label>
       <button type="button" className="qoin-mechanics-action" onClick={onOpen}>Inspect mechanics <span aria-hidden="true">↗</span></button>
       {action&&<button className="text-action" onClick={action.onClick}>{action.label}</button>}
     </div>
+    {social&&onLike&&onComments?<div className="qoin-explore-social"><button type="button" className={social.liked?"liked":""} aria-pressed={social.liked} onClick={onLike}>♥ {social.liked?"Liked":"Like"}</button><button type="button" onClick={onComments}>Comments <span className="qoin-social-count">{social.comments.length}</span></button></div>:null}
   </article>;
 }
 
@@ -903,7 +916,11 @@ export default function App() {
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [cardModeBySymbol, setCardModeBySymbol] = useState<Record<string, InstrumentMode>>(loadCardModes);
+  const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
+  const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
+  const [commentDraft,setCommentDraft]=useState("");
   const cardModesRef = useRef(cardModeBySymbol);
+  useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
   const [query, setQuery] = useState("");
   const [market, setMarket] = useState("All");
@@ -1384,6 +1401,11 @@ export default function App() {
   const discovered = useMemo(() => instruments.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quote currencies" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [instruments, market, venueFilter, quoteCurrencyFilter, query]);
 
   function toggleArchive(symbol: string) {
+  function toggleExploreLike(id:string){setExploreSocial(current=>({...current,[id]:{liked:!current[id]?.liked,comments:current[id]?.comments||[]}}))}
+  function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
+  function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:firebaseUser?.displayName||firebaseUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
+
+  function toggleArchive(symbol: string) {
     const target = instruments.find((item) => item.symbol === symbol);
     if (!target) return;
     if (!firebaseUser) {
@@ -1483,7 +1505,7 @@ export default function App() {
           <section className={`home-column archive-column ${tab === "Archive" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Archive">
             <section className="content-section">
                       {archived.length ? <div className="archive-workspace">
-                        <div className="instrument-grid">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => selectCardMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} />)}</div>
+                        <div className="instrument-grid">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => switchInstrumentMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} />)}</div>
                         <aside className="archive-market-sidebar" aria-label="Market pulse">
                           <div className="market-pulse-panel">
                             <div className="market-pulse-heading"><strong>Market pulse</strong><span>OBSERVED DATA</span></div>
@@ -1517,7 +1539,7 @@ export default function App() {
                       <label className="search-box"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search instruments, symbols or venues" /></label>
                       <div className="filter-row">{["All", "Crypto", "Equities", "FX", "Indices", "Commodities"].map((name) => <button key={name} className={market === name ? "filter active" : "filter"} onClick={() => setMarket(name)}>{name}</button>)}</div>
                       {registryError ? <p className="disclaimer" role="alert">Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</p> : null}
-                       {discovered.length ? <div className="instrument-grid">{discovered.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => selectCardMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} action={{ label: "＋ Add to archive", onClick: () => toggleArchive(item.symbol) }} />)}</div> : <div className="empty-state"><strong>No instruments found.</strong><p>Try another name or market.</p></div>}
+                       {discovered.length ? <div className="instrument-grid">{discovered.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => selectCardMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} action={{ label: "＋ Add to archive", onClick: () => toggleArchive(item.symbol) }} social={exploreSocial[item.symbol]||{liked:false,comments:[]}} onLike={()=>toggleExploreLike(item.symbol)} onComments={()=>openExploreComments(item.symbol,item.symbol,item.name)} />)}</div> : <div className="empty-state"><strong>No instruments found.</strong><p>Try another name or market.</p></div>}
                       <section className="algorithm-catalogue" aria-label="Research algorithm catalogue">
                         <div className="coverage-heading"><div><p className="eyebrow">STRATEGY LIBRARY</p><h3>Research algorithms</h3><p>Independent models, explicit versions and declared market requirements.</p></div><span className="coverage-status">{catalogue?.selection_enabled ? "SELECTION ENABLED" : "READ-ONLY CATALOGUE"}</span></div>
                         {catalogue?.algorithms?.length ? <div className="algorithm-grid">{catalogue.algorithms.map((algorithm) => <article className="algorithm-card" key={algorithm.algorithm_id}>
@@ -1577,7 +1599,7 @@ export default function App() {
                         </div>
                       </aside>
                       </div>
-                      <DemoExploreCollection />
+                      <DemoExploreCollection social={exploreSocial} onLike={toggleExploreLike} onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)} />
                     </section>
           </section>
           <section className="home-column mechanics-column desktop-mechanics-column" aria-label="Mechanics">
@@ -1770,6 +1792,13 @@ export default function App() {
         </div>
         <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
       </section></main>}
+
+      {commentsTarget?<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
+       <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
+        <header className="qoin-comments-header"><div><p className="eyebrow">{commentsTarget.symbol}</p><h2 id="qoin-comments-title">Comments · {commentsTarget.name}</h2></div><button type="button" className="qoin-comments-close" aria-label="Close comments" onClick={()=>setCommentsTarget(null)}>×</button></header>
+        <div className="qoin-comments-list">{(exploreSocial[commentsTarget.id]?.comments||[]).length?(exploreSocial[commentsTarget.id]?.comments||[]).map(c=><article className="qoin-comment" key={c.id}><div><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time></div><p>{c.body}</p></article>):<div className="qoin-comments-empty"><strong>No comments yet</strong><p>Start the discussion about this instrument.</p></div>}</div>
+        <form className="qoin-comment-composer" onSubmit={e=>{e.preventDefault();submitExploreComment()}}><textarea value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Share a research observation…" rows={3} maxLength={1200}/><button type="submit" className="primary-button" disabled={!commentDraft.trim()}>Post comment</button></form>
+       </section></div>:null}
     </div>
   );
 }
