@@ -170,6 +170,7 @@ pub(crate) async fn run(){
         broker_environment,
         firebase_verifier,
         memory:Arc::new(RwLock::new(restored_memory)),
+        adaptive_memory:Arc::new(RwLock::new(HashMap::new())),
         symbol_ingest_locks:Arc::new((0..64).map(|_| tokio::sync::Mutex::new(())).collect()),
         active_strategy:Arc::new(RwLock::new(active)),
         signal_config,
