@@ -3,7 +3,7 @@ use axum::{response::IntoResponse, Json};
 use serde_json::{json, Value};
 
 pub fn catalogue() -> Value {
-    // Deliberately balanced: ten crypto venues and ten FX/CFD brokers.
+    // Ten crypto venues and fifteen FX/CFD brokers, including Kenya-first connector candidates.
     let providers = [
         ("binance_usdm","Binance USD-M","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("coinbase_advanced_trade","Coinbase Advanced Trade","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
@@ -25,11 +25,11 @@ pub fn catalogue() -> Value {
         ("ic_markets","IC Markets","forex_broker","forex_cfds","cTrader Open API / platform integration","adapter_scaffolded",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
-        ("hfm","HFM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; no public retail REST API verified","adapter_scaffolded",true),
-        ("xm","XM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; partner API is not trading API","adapter_scaffolded",true),
-        ("exness","Exness","forex_broker","forex_cfds","Official REST + WebSocket Trader API; Ed25519 signed requests","adapter_scaffolded",true),
-        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; public trading API unverified","adapter_scaffolded",true),
-        ("fxtm","FXTM","forex_broker","forex_cfds","MT4/MT5 integration path; direct API access to confirm","adapter_scaffolded",true),
+        ("hfm","HFM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; no public retail REST API verified","mt5_bridge_available",true),
+        ("xm","XM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; partner API is not trading API","mt5_bridge_available",true),
+        ("exness","Exness","forex_broker","forex_cfds","Native REST + WebSocket Trader API; signed read-only account, candles and ticks","native_market_data_available",true),
+        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; public trading API unverified","mt5_bridge_available",true),
+        ("fxtm","FXTM","forex_broker","forex_cfds","MT4/MT5 integration path; direct API access to confirm","mt5_bridge_available",true),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -62,10 +62,12 @@ pub fn catalogue() -> Value {
             _ => ""
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
-        "note": if *id == "binance_usdm" {
-            "Qoin exposes a broker-neutral execution contract and runtime adapter registry. No provider adapter is currently registered or execution-ready."
+        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm") {
+            "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
+        } else if *id == "exness" {
+            "Native Exness API supports signed account reads, instrument conditions, candle history and opt-in live ticks. Order execution is not implemented."
         } else {
-            "Provider-specific adapter remains fail-closed until its documented API or approved MT4/MT5 bridge is implemented and conformance-tested."
+            "Provider-specific adapter remains fail-closed until its documented API is implemented and conformance-tested."
         }
     })).collect();
     json!({
