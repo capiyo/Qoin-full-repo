@@ -30,7 +30,15 @@ services:
         generateValue: true
       - key: QOIN_LEDGER_MAINTENANCE_TOKEN
         generateValue: true
-      - key: QOIN_BROKER_EXNESS_API_KEY\n        sync: false\n      - key: QOIN_BROKER_EXNESS_API_SECRET\n        sync: false\n      - key: QOIN_BROKER_EXNESS_ACCOUNT_IDS\n        sync: false\n      - key: QOIN_BROKER_EXNESS_BASE_URL\n        sync: false\n      - key: QOIN_BINANCE_STREAM_ENABLED
+      - key: QOIN_BROKER_EXNESS_API_KEY
+        sync: false
+      - key: QOIN_BROKER_EXNESS_API_SECRET
+        sync: false
+      - key: QOIN_BROKER_EXNESS_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_EXNESS_BASE_URL
+        sync: false
+      - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
       - key: QOIN_COINBASE_STREAM_ENABLED
         value: "true"
