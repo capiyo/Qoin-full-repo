@@ -229,3 +229,35 @@ html, body, #root,
     transition: background-color .18s ease, opacity .18s ease !important;
   }
 }
+
+/* Explore should read as one clean, full-width feed lane: no avatar-offset
+   indentation, no boxed comment preview, and no vertical pane rule. */
+.qoin-shell .qoin-home-columns > .explore-column,
+.qoin-shell .qoin-home-columns > .explore-column.mobile-tab-active {
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .explore-social-card {
+  border: 0 !important;
+  border-bottom: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-actions {
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+.qoin-shell .explore-comment-preview {
+  padding: 7px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .explore-social-actions {
+  padding-top: 2px !important;
+}
