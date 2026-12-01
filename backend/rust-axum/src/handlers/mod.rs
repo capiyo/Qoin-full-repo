@@ -3539,15 +3539,27 @@ pub(crate) async fn spawn_mt5_stream(
                                 let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
                                 let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
                                 let midpoint = (bid + ask) / 2.0;
+                                let depth = adapter.market_depth("qoin-market-data-worker", &stream_account_id, symbol).await.ok();
+                                let sum_depth = |side: &str| -> Option<f64> {
+                                    depth.as_ref()?.get(side)?.as_array().map(|levels| levels.iter()
+                                        .filter_map(|level| level.as_array().and_then(|pair| stream_number(pair.get(1))))
+                                        .filter(|quantity| *quantity > 0.0).sum::<f64>())
+                                };
+                                let bid_depth = depth.as_ref().filter(|value| value.get("supported").and_then(|v|v.as_bool())==Some(true))
+                                    .and_then(|_|sum_depth("bids"));
+                                let ask_depth = depth.as_ref().filter(|value| value.get("supported").and_then(|v|v.as_bool())==Some(true))
+                                    .and_then(|_|sum_depth("asks"));
+                                let depth_ts = depth.as_ref().and_then(|value|value.get("observed_at_ms").and_then(|v|v.as_i64()))
+                                    .unwrap_or(quote.observed_at_ms);
                                 let event = MarketEvent {
-                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}", stream_broker_id, symbol, quote.observed_at_ms, bid, ask),
+                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}:{}", stream_broker_id, symbol, quote.observed_at_ms, depth_ts, bid, ask),
                                     venue: stream_broker_id.into(),
                                     symbol: format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase()),
                                     event_type: "book".into(),
-                                    ts_ms: quote.observed_at_ms,
+                                    ts_ms: quote.observed_at_ms.max(depth_ts),
                                     price: Some(midpoint), size: None, side: None,
                                     bid: Some(bid), ask: Some(ask),
-                                    bid_size: None, ask_size: None, funding_rate: None,
+                                    bid_size: bid_depth, ask_size: ask_depth, funding_rate: None,
                                     open_interest: None, liquidation_side: None,
                                 };
                                 if validate_event(&event).is_ok() {
