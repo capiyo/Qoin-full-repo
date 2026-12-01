@@ -1216,7 +1216,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
           </> : <>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "profile"; requireAuthentication("Sign in to view and manage your Qoin profile."); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
-            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "notifications"; requireAuthentication("Sign in to view private research notifications."); }}><Text style={styles.accountActionText}>Notifications</Text></Pressable>
             <Text style={styles.accountActionText}>Public research is available without signing in.</Text>
           </>}
         </Pressable></Pressable>
