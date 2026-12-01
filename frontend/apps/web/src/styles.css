@@ -2100,3 +2100,15 @@ body{background:#0E1612;color:#EDF5EF}
   .vector-modal .backtest-panel .backtest-metrics,
   .instrument-page .backtest-panel .backtest-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
+
+
+/* Live source evidence shown alongside the mechanics engine. */
+.qoin-live-data-panel{flex:0 0 auto;max-height:142px;overflow:auto;border:1px solid #244B33;border-radius:13px;background:#14231B;padding:10px 12px;color:#9AADA0}
+.qoin-live-data-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:10px}
+.qoin-live-data-heading strong{color:#9DE4B0;font-size:11px}
+.qoin-live-data-heading span{font-size:9px;font-variant-numeric:tabular-nums}
+.qoin-live-data-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 12px}
+.qoin-live-data-grid span{display:flex;justify-content:space-between;gap:5px;min-width:0;font-size:9px}
+.qoin-live-data-grid b{overflow:hidden;color:#EDF5EF;text-align:right;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.qoin-live-data-panel small{display:block;margin-top:7px;color:#82988A;font-size:8px;line-height:1.35}
+@media(max-width:650px){.qoin-live-data-panel{max-height:110px;padding:8px}.qoin-live-data-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}.qoin-live-data-grid span{font-size:8px}.qoin-live-data-panel small{font-size:7px}}
