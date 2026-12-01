@@ -1248,9 +1248,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <View style={{ flex: 1, gap: 2 }}><Text style={{ color: "#B4C5B8", fontSize: 10 }}>{explainQoinFeature(feature.name)}</Text><Text style={{ color: "#819789", fontSize: 8 }}>{feature.name.replaceAll("_", " ")} · observed {feature.raw_value.toFixed(4)}</Text></View><Text style={{ color: "#9DE4B0", fontSize: 10 }}>{feature.directional_contribution?.toFixed(4) ?? "Not reported"}</Text>
               </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Feature-level contribution data is unavailable.</Text>}
               <Text style={{ color: "#EDF5EF", fontSize: 11, fontWeight: "800", marginTop: 3 }}>Data availability</Text>
-              {vector?.data_coverage ? Object.entries(vector.data_coverage).filter(([, available]) => typeof available === "boolean").map(([name, available]) => <View key={name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              {vector?.data_coverage && Object.keys(vector.data_coverage).length ? Object.entries(vector.data_coverage).filter(([, available]) => typeof available === "boolean").map(([name, available]) => <View key={name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <Text style={{ color: "#9AADA0", fontSize: 9 }}>{name.replaceAll("_", " ")}</Text><Text style={{ color: available ? "#9DE4B0" : "#D9BD84", fontSize: 9 }}>{available ? "Available" : "Missing"}</Text>
-              </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Data coverage was not reported for this decision.</Text>}
+              </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Data coverage was not reported for this decision, so completeness cannot be confirmed.</Text>}
               <Text style={{ color: "#819789", fontSize: 9, lineHeight: 14 }}>This is recorded research output, not an order or a promise of future performance. Review source freshness and missing inputs before acting.</Text>
             </View> : null}
             {selectedMode === "backtest" ? <View style={{ gap: 14 }}>
