@@ -6,7 +6,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::{env, time::{SystemTime, UNIX_EPOCH}};
-use crate::models::AppState;
+use crate::AppState;
 
 type HmacSha256 = Hmac<Sha256>;
 
