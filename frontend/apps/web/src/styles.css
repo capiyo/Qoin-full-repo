@@ -989,3 +989,6 @@ body{background:#0E1612;color:#EDF5EF}
 .topbar-page-context,.desktop-header-navigation{display:none!important}
 .qoin-shell>.floating-navigation{display:flex!important}
 @media(min-width:651px){.qoin-shell>.floating-navigation{display:flex!important}}
+
+.auth-inline-error{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;border-bottom:1px solid #7f3939;background:#2a1717;color:#ffd5d5;font-size:12px;line-height:1.5}
+.auth-inline-error button{flex:0 0 auto;border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer}
