@@ -266,6 +266,7 @@ pub struct AdaptiveModelState {
     pub version: u64,
     pub config: AdaptiveConfig,
     pub config_fingerprint: u64,
+    pub last_vector_id: String,
     pub last_event_time_ms: i64,
     pub last_available_at_ms: i64,
     pub previous_values: BTreeMap<MarketFeature, (i64, f64)>,
@@ -374,6 +375,7 @@ impl AdaptiveModelState {
             || self.config.model_fingerprint() != self.config_fingerprint
             || self.venue.trim().is_empty()
             || self.symbol.trim().is_empty() || self.warmup.started_at_ms <= 0
+            || self.last_vector_id.trim().is_empty()
             || self.last_event_time_ms < self.warmup.started_at_ms
             || self.variables.len() > MAX_ADAPTIVE_VARIABLES
             || self.variables.windows(2).any(|pair| pair[0] >= pair[1])
@@ -402,7 +404,9 @@ impl AdaptiveModelState {
         vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
         if config.model_fingerprint() != self.config_fingerprint
             || vector.venue != self.venue || vector.symbol != self.symbol
-            || vector.event_time_cutoff_ms <= self.last_event_time_ms
+            || vector.event_time_cutoff_ms < self.last_event_time_ms
+            || vector.vector_id == self.last_vector_id
+            || vector.available_at_ms < self.last_available_at_ms
             || vector.available_at_ms < vector.event_time_cutoff_ms
         {
             return Err(AdaptiveError::InvalidChronology);
@@ -548,6 +552,7 @@ impl AdaptiveModelState {
             self.warmup.stable_observation_count = 0;
         }
         self.warmup.advance(vector.event_time_cutoff_ms, config);
+        self.last_vector_id = vector.vector_id.clone();
         self.last_event_time_ms = vector.event_time_cutoff_ms;
         self.last_available_at_ms = vector.available_at_ms;
         self.validate()
@@ -555,6 +560,9 @@ impl AdaptiveModelState {
 
     pub fn record_decision(&mut self, decision_id: impl Into<String>, decision_ts_ms: i64, reference_price: f64, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
         config.validate()?;
+        if config.model_fingerprint() != self.config_fingerprint {
+            return Err(AdaptiveError::InvalidConfig);
+        }
         let decision_id = decision_id.into();
         if decision_ts_ms <= 0 || decision_ts_ms > self.last_event_time_ms
             || !reference_price.is_finite() || reference_price <= 0.0
@@ -587,6 +595,9 @@ impl AdaptiveModelState {
         config: &AdaptiveConfig,
     ) -> Result<bool, AdaptiveError> {
         config.validate()?;
+        if config.model_fingerprint() != self.config_fingerprint {
+            return Err(AdaptiveError::InvalidConfig);
+        }
         let pending = self.pending_outcomes.iter_mut()
             .find(|item| item.decision_id == decision_id)
             .ok_or(AdaptiveError::UnknownDecision)?;
