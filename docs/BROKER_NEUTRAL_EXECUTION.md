@@ -110,3 +110,12 @@ The provider selection layer may expose these as connection preferences, but exe
 The native Exness client and opt-in tick worker are documented in `BROKER_PROVIDER_SCOPE.md`. Its request signer follows Exness' published Ed25519 EXN-* header protocol and verifies the 128-hex-character generated key's embedded public half before use. It disables HTTP redirects so signed headers cannot be forwarded to a redirected host. Account Access Points are discovered per account and cached in-process. Exness order submission is deliberately unsupported until asynchronous ACK/transaction-event reconciliation and operation recovery are implemented.
 
 HFM, XM, FXPesa and FXTM use a shared authenticated MT5 bridge transport. The Windows bridge owns the MT5 terminal connection and a durable SQLite client-order journal. Rust adapters call a provider-neutral JSON contract. A bridge adapter is registered only when its server-side bearer token, account allowlist and HTTPS base URL are configured. No credentials are stored in the client app. Live routing remains disabled globally.
+
+
+## 2026-12-01 connector implementation update
+
+The previous empty-registry statement is conditional: four MT5 bridge adapters (HFM, XM, FXPesa, FXTM) are now registered at startup only when their per-provider bridge URL, bearer token and allowlisted account IDs are configured. They share one implementation and one Windows terminal bridge. The bridge uses an SQLite idempotency journal and fails closed on ambiguous submission outcomes.
+
+Exness now has a native signed read-only API client and an opt-in tick ingestion worker. It is not a BrokerAdapter execution route yet. Exness uses a 128-character hex Ed25519 private key, API key identifier, Key Management DNS Gateway host, and account ID. It discovers each account's Access Point before signed requests. Historical candles are exposed separately and never rewrite the live event log.
+
+The catalogue continues to report `execution_ready=false` for all providers and global order dispatch remains disabled. A registered MT5 bridge means only that the transport is configured, not that the broker account is connected or approved.
