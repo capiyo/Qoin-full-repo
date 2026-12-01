@@ -2,6 +2,7 @@ import type { QoinVectorDecision } from "./qoinApi";
 
 export const QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF = 0.18;
 export const QOIN_MECHANICS_MOTION_DURATION_MS = 180;
+export const QOIN_MECHANICS_VECTOR_HIT_RADIUS = 0.055;
 
 export type MechanicsPoint = { x: number; y: number };
 export type MechanicsVector = {
@@ -169,6 +170,19 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   }
   wires.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   return { vectors, wires };
+}
+
+export function findMechanicsVectorAtPoint(frame: MechanicsFrame, point: MechanicsPoint): string | null {
+  let nearestName: string | null = null;
+  let nearestDistance = QOIN_MECHANICS_VECTOR_HIT_RADIUS;
+  for (const vector of frame.vectors) {
+    const distance = Math.hypot(vector.origin.x - point.x, vector.origin.y - point.y);
+    if (distance <= nearestDistance) {
+      nearestDistance = distance;
+      nearestName = vector.name;
+    }
+  }
+  return nearestName;
 }
 
 export function createMechanicsSelection(): MechanicsSelection {

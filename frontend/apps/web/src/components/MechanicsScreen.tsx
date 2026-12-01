@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
-  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, findMechanicsVectorAtPoint,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
@@ -70,8 +70,8 @@ export default function MechanicsScreen({decision,streamStatus}:Props){
   },[frame,stale,selection.selectedId]);
   useEffect(()=>{const el=canvas.current;if(!el)return;const resize=()=>paint(el,getMechanicsMotionFrame(motion.current,performance.now()),selection.selectedId);window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);},[selection.selectedId]);
   const selectAt=(event:MouseEvent<HTMLCanvasElement>)=>{const r=event.currentTarget.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,y=(event.clientY-r.top)/r.height;
-    const hit=frame.vectors.map(v=>({v,d:Math.hypot(v.origin.x-x,v.origin.y-y)})).filter(x=>x.d<.055).sort((a,b)=>a.d-b.d)[0];
-    if(hit)setSelection(s=>selectMechanicsVector(s,hit.v.name));
+    const name=findMechanicsVectorAtPoint(frame,{x,y});
+    if(name)setSelection(s=>selectMechanicsVector(s,name));
   };
   const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
   const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);

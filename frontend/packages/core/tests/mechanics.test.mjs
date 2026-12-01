@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF,
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, findMechanicsVectorAtPoint, QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion,
@@ -79,6 +79,13 @@ test("stale data freezes and reconnect resumes without changing the payload", ()
   assert.equal(stale.stale, true);
   assert.deepEqual(getMechanicsMotionFrame(stale, 1000), frame);
   assert.equal(resumeMechanicsMotion(stale).stale, false);
+});
+
+test("vector hit testing is shared and selects the nearest payload position", () => {
+  const frame = buildMechanicsFrame(payload(7));
+  const first = frame.vectors[0];
+  assert.equal(findMechanicsVectorAtPoint(frame, first.origin), first.name);
+  assert.equal(findMechanicsVectorAtPoint(frame, { x: -2, y: -2 }), null);
 });
 
 test("selection opens only after deliberate vector or decision selection", () => {
