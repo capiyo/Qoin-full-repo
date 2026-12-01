@@ -397,6 +397,15 @@ int main() {
         }
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/market-data/coverage", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        std::string path = "/internal/market-data/coverage";
+        const auto symbol = req->getParameter("symbol");
+        const auto venue = req->getParameter("venue");
+        if (!symbol.empty()) path += "?symbol=" + drogon::utils::urlEncode(symbol);
+        if (!venue.empty()) path += (path.find('?') == std::string::npos ? "?" : "&") + std::string("venue=") + drogon::utils::urlEncode(venue);
+        proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/market-data/backfill/binance-derivatives", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/binance-derivatives");
