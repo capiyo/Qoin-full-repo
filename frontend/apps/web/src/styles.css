@@ -1043,3 +1043,50 @@ body{background:#0E1612;color:#EDF5EF}
 .demo-chat-followup strong{font-size:9px;color:#EDF5EF}
 .demo-chat-method{color:#819789;font-size:8px}
 @media(max-width:640px){.demo-content-section,.demo-profile-section{padding:12px;margin:14px 0}.demo-content-heading{align-items:flex-start}.demo-instrument-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.demo-instrument-card{padding:9px}.demo-instrument-card p{min-height:65px}.demo-profile-columns{grid-template-columns:1fr}.demo-profile-stats strong{font-size:15px}.demo-count{font-size:7px}}
+
+/* Qoin app header and responsive primary navigation. */
+.qoin-shell>.topbar{position:sticky;top:0;display:flex;align-items:center;gap:24px;padding:0 26px;border-bottom:1px solid #244B33;background:rgba(14,22,18,.97);backdrop-filter:blur(18px)}
+.qoin-shell>.topbar>.brand{flex:0 0 auto;gap:10px;font-size:20px;letter-spacing:-.07em}
+.qoin-shell>.topbar>.brand .brand-mark{width:34px;height:34px;border-radius:12px;font-size:20px}
+.topbar-workspace-label{display:flex;align-items:center;gap:9px;min-width:0;color:#819789;font-size:10px;white-space:nowrap}
+.topbar-workspace-label strong{overflow:hidden;color:#EDF5EF;font-size:10px;text-overflow:ellipsis}
+.topbar-status-mark{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#9DE4B0;box-shadow:0 0 0 4px #9DE4B018}
+.topbar-divider{color:#42604C}
+.desktop-header-navigation{display:none;align-items:center;gap:5px;margin-left:auto}
+.desktop-header-nav-item{min-height:38px;padding:0 15px;border:0;border-radius:10px;background:transparent;color:#9AADA0;font-size:10px;font-weight:700;transition:background .16s,color .16s}
+.desktop-header-nav-item:hover,.desktop-header-nav-item.active{background:#1B3827;color:#9DE4B0}
+.desktop-header-nav-item:focus-visible,.floating-nav-item:focus-visible{outline:2px solid #9DE4B0;outline-offset:3px}
+.qoin-shell>.topbar .topbar-right{flex:0 0 auto;margin-left:0}
+.qoin-shell>.topbar .avatar{width:36px;height:36px;border:1px solid #244B33}
+.qoin-home-columns.mechanics-mode{grid-template-columns:minmax(0,1fr)}
+.qoin-home-columns.mechanics-mode>.home-column{display:none!important}
+.qoin-home-columns.mechanics-mode>.mechanics-column{display:block!important;width:100%;max-width:1120px;margin:0 auto}
+.qoin-home-columns.mechanics-mode .mechanics-workspace-section{max-width:1120px;padding:8px 0 36px}
+.qoin-home-columns.mechanics-mode .demo-content-section{margin-top:10px}
+.qoin-shell>.floating-navigation{display:none}
+@media(min-width:651px){
+ .qoin-shell>.topbar{gap:22px;padding-right:30px;padding-left:30px}
+ .qoin-shell .desktop-header-navigation{display:flex!important}
+ .qoin-shell>.floating-navigation{display:none!important}
+ .topbar-workspace-label{margin-left:4px}
+}
+@media(max-width:650px){
+ .qoin-shell>.topbar{z-index:90;gap:10px;padding:0 14px}
+ .qoin-shell>.topbar>.brand{gap:7px;font-size:18px}
+ .qoin-shell>.topbar>.brand .brand-mark{width:31px;height:31px}
+ .topbar-workspace-label{gap:6px;margin-left:auto;font-size:9px}
+ .topbar-workspace-label>span:nth-child(2),.topbar-divider{display:none}
+ .topbar-workspace-label strong{font-size:9px}
+ .qoin-shell>.topbar .topbar-right{margin-left:0}
+ .qoin-shell>.topbar .avatar{width:34px;height:34px;margin-left:0}
+ .qoin-shell>.floating-navigation{display:flex!important;align-items:center;justify-content:center;gap:4px;width:auto;max-width:calc(100vw - 28px);padding:5px;border:1px solid #31543C;border-radius:999px;background:rgba(20,35,27,.97);box-shadow:0 12px 38px #0008}
+ .qoin-shell>.floating-navigation .floating-nav-item{display:flex;width:auto;min-width:0;height:43px;min-height:43px;align-items:center;justify-content:center;gap:7px;padding:0 13px;border-radius:999px;font-size:10px}
+ .qoin-shell>.floating-navigation .floating-nav-icon{display:grid;width:18px;height:18px;place-items:center;font-size:16px}
+ .qoin-shell>.floating-navigation .floating-nav-label{display:inline;color:inherit;font-size:9px;font-weight:800}
+ .qoin-home-columns.mechanics-mode{display:flex}
+ .qoin-home-columns.mechanics-mode>.mechanics-column{display:block!important}
+}
+@media(max-width:370px){
+ .qoin-shell>.floating-navigation .floating-nav-item{gap:4px;padding:0 9px}
+ .qoin-shell>.floating-navigation .floating-nav-label{font-size:8px}
+}
