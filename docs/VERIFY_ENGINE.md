@@ -145,6 +145,27 @@ Expected evidence: a fitted directed-pair coefficient survives state/snapshot se
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(attention): exclude stale and missing coordinates from scoring`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: newly observed variables do not mutate the prior snapshot's learned coefficient map; absent/not-applicable values are removed from current decision state; neither feature nor pairwise terms reuse stale values; decision-time pending snapshots contain only currently observed features and pairs.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.

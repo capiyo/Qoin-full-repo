@@ -557,7 +557,6 @@ impl AdaptiveModelState {
                 self.variables.push(*feature);
                 self.variables.sort();
                 self.variable_weights.entry(*feature).or_insert(0.0);
-                self.shadow_weights.entry(*feature).or_insert(0.0);
             }
         }
 
@@ -580,7 +579,6 @@ impl AdaptiveModelState {
                 let Some(target_value) = values.get(target).copied() else { continue; };
                 let source_previous = self.previous_values.get(source).copied();
                 let target_previous = self.previous_values.get(target).copied();
-                self.relationship_weights.entry(relationship_key(*source, *target)).or_insert(0.0);
                 let cell = self.relationships.iter_mut().find(|cell| cell.source == *source && cell.target == *target);
                 let cell = match cell {
                     Some(cell) => cell,
@@ -689,12 +687,13 @@ impl AdaptiveModelState {
                     .is_none_or(|(_, previous)| (value - previous).abs() <= config.stability_tolerance)
             });
         }
+        // A missing or not_applicable coordinate is absent from this frame.
+        // Drop its prior value rather than carrying stale data into a decision.
+        self.previous_values.retain(|feature, _| values.contains_key(feature));
         for (feature, value) in &values {
             self.previous_values.insert(*feature, (vector.event_time_cutoff_ms, *value));
         }
-        if let Some(vol) = volatility {
-            self.previous_volatility = Some(vol);
-        }
+        self.previous_volatility = volatility;
         if frame_stable {
             self.stable_frame_count = self.stable_frame_count.saturating_add(1);
             self.warmup.stable_observation_count = self.warmup.stable_observation_count.saturating_add(1);
@@ -725,6 +724,8 @@ impl AdaptiveModelState {
             .map(|(feature, (_, value))| (*feature, *value))
             .collect();
         let relationship_snapshot = self.relationships.iter()
+            .filter(|cell| self.previous_values.contains_key(&cell.source)
+                && self.previous_values.contains_key(&cell.target))
             .map(|cell| (
                 relationship_key(cell.source, cell.target),
                 cell.last_contemporaneous_product,
@@ -890,11 +891,16 @@ impl AdaptiveModelState {
         let mut learned_numerator = 0.0;
         let mut total_weight = 0.0;
         for (feature, weight) in &self.shadow_weights {
-            let value = self.previous_values.get(feature).map(|(_, value)| *value).unwrap_or(0.0);
-            learned_numerator += value * weight;
-            total_weight += weight.abs();
+            if let Some((_, value)) = self.previous_values.get(feature) {
+                learned_numerator += value * weight;
+                total_weight += weight.abs();
+            }
         }
         for cell in &self.relationships {
+            if !self.previous_values.contains_key(&cell.source)
+                || !self.previous_values.contains_key(&cell.target) {
+                continue;
+            }
             let key = relationship_key(cell.source, cell.target);
             if let Some(weight) = self.relationship_weights.get(&key) {
                 learned_numerator += cell.last_contemporaneous_product * weight;
@@ -935,7 +941,9 @@ impl AdaptiveModelState {
             learned_state_version: self.version,
             warmup,
             matrix: self.relationships.clone(),
-            variable_weights: self.shadow_weights.clone(),
+            variable_weights: self.variables.iter().map(|feature| (
+                *feature, self.shadow_weights.get(feature).copied().unwrap_or(0.0),
+            )).collect(),
             relationship_weights: self.relationship_weights.clone(),
             trading_enabled,
         })
@@ -1001,6 +1009,65 @@ mod tests {
         let state = AdaptiveModelState::new(&v, &AdaptiveConfig::default()).unwrap();
         assert_eq!(state.variables, vec![MarketFeature::OrderFlowImbalance]);
         assert!(!state.previous_values.contains_key(&MarketFeature::FundingPressure));
+    }
+
+    #[test]
+    fn newly_observed_features_do_not_mutate_the_snapshot_weight_map() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        let later = vector(16 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.3),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.observe(&later, &config).unwrap();
+        state.validate().unwrap();
+        assert!(state.variables.contains(&MarketFeature::RealizedVolatility));
+        assert!(!state.shadow_weights.contains_key(&MarketFeature::RealizedVolatility));
+        assert_eq!(state.decision(0.0, &config).unwrap().variable_weights[
+            &MarketFeature::RealizedVolatility
+        ], 0.0);
+    }
+
+    #[test]
+    fn missing_coordinates_are_not_reused_in_feature_or_pairwise_scores() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let establishing = vector(16 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.3),
+        ]);
+        let missing_volatility = vector(17 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        let pair_key = relationship_key(MarketFeature::OrderFlowImbalance, MarketFeature::RealizedVolatility);
+        state.shadow_weights.insert(MarketFeature::RealizedVolatility, 1.0);
+        state.relationship_weights.insert(pair_key.clone(), 1.0);
+        state.snapshots[0].shadow_weights = state.shadow_weights.clone();
+        state.snapshots[0].relationship_weights = state.relationship_weights.clone();
+        state.snapshots[0].checksum = snapshot_checksum_with_relationships(
+            state.snapshots[0].version,
+            state.snapshots[0].created_at_ms,
+            state.snapshots[0].config_fingerprint,
+            &state.shadow_weights,
+            &state.relationship_weights,
+        );
+        state.observe(&establishing, &config).unwrap();
+        assert!(state.decision(0.0, &config).unwrap().learned_score > 0.0);
+
+        state.observe(&missing_volatility, &config).unwrap();
+        assert!(!state.previous_values.contains_key(&MarketFeature::RealizedVolatility));
+        assert!(!state.record_decision(
+            "missing-frame", missing_volatility.event_time_cutoff_ms, 100.0, &config,
+        ).is_err());
+        let pending = state.pending_outcomes.iter().find(|item| item.decision_id == "missing-frame").unwrap();
+        assert!(!pending.feature_snapshot.contains_key(&MarketFeature::RealizedVolatility));
+        assert!(!pending.relationship_snapshot.contains_key(&pair_key));
+        assert_eq!(state.decision(0.0, &config).unwrap().learned_score, 0.0);
     }
 
     #[test]
