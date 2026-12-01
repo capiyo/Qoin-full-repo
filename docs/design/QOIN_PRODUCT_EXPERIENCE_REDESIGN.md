@@ -23,18 +23,17 @@ The redesign must preserve and explain existing source-backed capabilities:
 
 The design must not synthesize quotes, event histories, backtest results, feature contributions, confidence values, or algorithm performance.
 
-## Findings from the current master branch
+## Baseline audit before implementation
 
-At the inspected master head, `b8f1ecee3de03cc640f0b5a4d5a7419f88f9a20d`:
+The initial audit was performed against `b8f1ecee3de03cc640f0b5a4d5a7419f88f9a20d`. It identified the following gaps, which this redesign is intended to close:
 
-1. The initial tab is `Archive`; the public discovery experience should be the first landing state.
-2. The guest Archive empty state renders a permanent “Continue with Google” button.
-3. The desktop profile sidebar renders a permanent guest Google button.
-4. The account menu also offers Google sign-in, which is appropriate only after the user opens the account menu or chooses a protected action.
-5. `openInstrument` currently gates the entire instrument workspace behind authentication. This prevents a guest from inspecting public research.
-6. The instrument experience is currently a modal, while the route is already represented as `/app/instrument/:symbol/(vector|backtest)`. The redesign should make this a proper page-level research workspace with browser history and deep links.
-7. Instrument cards currently lead with raw decision magnitude and vector coordinates. Those are valuable technical details, but should be secondary to a plain-language purpose, evidence state, freshness and risk summary.
-8. Explore currently mixes discovery with broker selection, allocation, operating-cycle controls, investment planning, multi-horizon analysis, the algorithm catalogue, news and calendar. These should be grouped into purposeful sections and advanced tools should not dominate the first-time journey.
+1. Explore needed to be the default landing page.
+2. Guest Archive and desktop sidebar must not contain a permanent Google sign-in button.
+3. Account-only pages and actions must request authentication only after the user explicitly chooses them.
+4. Public instrument overviews and research must be inspectable without authentication.
+5. Instrument research should be a page-level workspace with browser history and deep links, not a blocking modal.
+6. Instrument cards should lead with the approach purpose, evidence state, contributing inputs and risk checks; raw coordinates belong in technical detail.
+7. Advanced broker, allocation, operating-cycle and portfolio tools should be grouped away from the first-time discovery path.
 
 ## Information architecture
 
@@ -212,3 +211,18 @@ For native Google sign-in, copy `frontend/apps/mobile/.env.example` to the local
 Create the OAuth clients in the same Google Cloud project as Firebase Authentication. The Android client must match the app package and signing certificate; the iOS client must match the app's registered bundle identifier. Enable Google as a provider in Firebase Authentication. Do not commit client secrets; OAuth client IDs are public application identifiers.
 
 The static preview is also copied to `frontend/apps/web/public/qoin-design-preview.html`, so Vite serves it at `/qoin-design-preview.html` in local development and the built web app. It remains explicitly labelled as a design preview and does not perform authentication or request market data.
+
+### Follow-up implementation pass
+
+The current `master` implementation extends the initial pass:
+
+- Web instrument routes now render as full research pages rather than a centered modal. The route remains deep-linkable under `/app/instrument/:symbol/vector` and `/app/instrument/:symbol/backtest`; returning from the page restores the Archive or Explore tab that opened it.
+- The instrument page has explicit Live research / Backtest controls and an Archive action in its page header.
+- Instrument-specific research approach cards show the published method description, declared risk profile, validation state and required inputs. Choosing a personal default remains an authenticated action.
+- Instrument cards on web and native lead with the selected research approach, its plain-language purpose, the stored assessment (when available), recorded top feature contributions and reported spread/freshness gates. Technical magnitude and vector coordinates are moved behind expandable detail on web.
+- Web authentication copy is contextual to the protected action (saving/removing an Archive item, selecting a personal default, profile, notifications or avatar). The modal remains the only place where the Google sign-in button is rendered.
+- Missing attention weights and missing contribution inputs render as unavailable rather than being silently converted to zero.
+- Native protected-action alerts now explain the specific action that requires a Google account; guest Archive remains an explanation-only empty state.
+- The page-by-page preview covers Explore, Archive, instrument overview, mechanics, Backtest, Live, decision insight, profile, notifications and the explicit sign-in state. It remains a static interaction study, not a live data client.
+
+The implementation does not add a broker execution path. Live means current research observations, not live order execution. Catalogue metadata and historical replay results are displayed only when returned by the existing APIs.
