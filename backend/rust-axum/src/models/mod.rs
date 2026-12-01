@@ -77,6 +77,7 @@ pub(crate) struct AppState {
     pub(crate) broker_environment: Arc<broker_env::BrokerEnvironment>,
     pub(crate) firebase_verifier: Option<firebase_identity::FirebaseIdentityVerifier>,
     pub(crate) memory: Arc<RwLock<HashMap<String, SymbolState>>>,
+    pub(crate) adaptive_memory: Arc<RwLock<HashMap<String, qoin_set_theoretic_attention::AdaptiveModelState>>>,
     pub(crate) symbol_ingest_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     pub(crate) active_strategy: Arc<RwLock<EdgeStrategy>>,
     pub(crate) signal_config: EngineConfig,
