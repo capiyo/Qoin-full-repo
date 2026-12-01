@@ -604,6 +604,9 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
   const quoteFresh=decision?.diagnostics?.spread_fresh;
   const price=live?.state?.last_price;
   const sourceTime=decision?.input_event?.event_ts_ms;
+  const algorithm=algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
+  const contributors=(decision?.feature_trace||[]).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,3);
+  const diagnostics=decision?.diagnostics;
   useEffect(()=>{
     if(page!==1||ledger||ledgerStatus==="loading"||ledgerStatus==="unavailable")return;
     let active=true;
@@ -627,12 +630,15 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
     </div>
     <div className="qoin-card-pager" aria-live="polite">
       {page===0?<div className="qoin-model-page">
-        <div className="qoin-model-heading"><span className="qoin-card-kicker">VECTOR RESEARCH</span><span className="qoin-signal-state">{decision?.action?.toUpperCase()||"AWAITING DATA"}</span></div>
-        <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"WAITING"}</strong><span>Stored engine assessment · not an order</span></div>
-        <div className="qoin-model-vector"><span>Decision magnitude · vector [up, down]</span><strong>{decision?.magnitude?.toFixed(4)??"—"} · {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</strong></div>
-        <p className="qoin-model-reason">{decision?.reason||"No persisted vector decision is available yet. Values are not fabricated."}</p>
+        <div className="qoin-model-heading"><span className="qoin-card-kicker">RESEARCH APPROACH</span><span className="qoin-signal-state">{decision?.action?.toUpperCase()||"WAITING FOR DATA"}</span></div>
+        <h3 className="qoin-approach-name">{algorithm?.display_name||"Vector research"}</h3>
+        <p className="qoin-approach-purpose">{algorithm?.description||"Examines the instrument’s observed market inputs. A published purpose for this approach is not currently available."}</p>
+        <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"NOT YET ASSESSED"}</strong><span>{decision?"Stored engine assessment · research only":"No stored assessment is available for this instrument."}</span></div>
+        <p className="qoin-model-reason">{decision?.reason||"The engine has not returned an explanation for the current state. Do not infer a trading direction from missing data."}</p>
+        <section className="qoin-card-evidence"><div className="qoin-card-section-title">What is influencing the assessment?</div>{contributors.length?contributors.map((feature)=><div className="qoin-card-contributor" key={feature.name}><span>{explainQoinFeature(feature.name)}</span><strong>{feature.directional_contribution?.toFixed(4)??"—"}</strong></div>):<p className="qoin-card-muted">Feature-level contributions are not available in the returned decision.</p>}</section>
+        <section className="qoin-card-risk"><div className="qoin-card-section-title">Risk and data checks</div>{diagnostics?<><div className="qoin-card-contributor"><span>Market spread</span><strong>{diagnostics.spread_within_limit==null?"Not reported":diagnostics.spread_within_limit?"Within limit":"Outside limit"}</strong></div><div className="qoin-card-contributor"><span>Input freshness</span><strong>{diagnostics.spread_fresh==null?"Not reported":diagnostics.spread_fresh?"Fresh":"Stale"}</strong></div><div className="qoin-card-contributor"><span>Signal alignment check</span><strong>{diagnostics.alignment_passed==null?"Not reported":diagnostics.alignment_passed?"Passed":"Not passed"}</strong></div></>:<p className="qoin-card-muted">Risk-gate details were not supplied for this assessment.</p>}</section>
         <small className="qoin-model-time">Risk checks · spread {spreadGate == null ? "not reported" : spreadGate ? "within limit" : "outside limit"} · quote freshness {quoteFresh == null ? "not reported" : quoteFresh ? "fresh" : "stale"}</small>
-        <details className="qoin-technical-detail"><summary>Inspect the seven technical inputs</summary><div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name} title={name.replaceAll("_"," ")}><small>{explainQoinFeature(name)}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div></details>
+        <details className="qoin-technical-detail"><summary>Inspect technical values</summary><div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name} title={name.replaceAll("_"," ")}><small>{explainQoinFeature(name)}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div><p className="qoin-model-time">Magnitude {decision?.magnitude?.toFixed(4)??"—"} · vector {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</p></details>
         <small className="qoin-model-time">{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</small>
       </div>:<div className="qoin-model-page">
         <div className="qoin-model-heading"><span className="qoin-card-kicker">EVIDENCE & RELATIONS</span><span className="qoin-signal-state">{ledgerStatus==="loaded"?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</span></div>
@@ -655,11 +661,12 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
       <span>SWIPE · RESEARCH DETAILS</span>
       <div className="qoin-mode-switch" role="group" aria-label={`${item.name} research mode`}>
         <button type="button" aria-pressed={mode==="live"} className={mode==="live"?"active":""} onClick={()=>onSelectMode("live")}>Live</button>
-        <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtesting</button>
+        <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtest</button>
       </div>
-      <label className="qoin-algorithm-picker"><span>ALGORITHM</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
+      <label className="qoin-algorithm-picker"><span>APPROACH</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
         {algorithms.filter((algorithm)=>algorithm.status==="active").map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.display_name}</option>)}
       </select></label>
+      <button type="button" className="qoin-mechanics-action" onClick={onOpen}>Inspect mechanics <span aria-hidden="true">↗</span></button>
       {action&&<button className="text-action" onClick={action.onClick}>{action.label}</button>}
     </div>
   </article>;
