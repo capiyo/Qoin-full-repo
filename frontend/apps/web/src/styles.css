@@ -946,3 +946,11 @@ body{background:#0E1612;color:#EDF5EF}
 
 .qoin-workspace.research-route-active{display:none}
 .instrument-back-link{font:inherit;font-size:11px;font-weight:700}
+
+
+.account-preference-list{display:grid;gap:0;margin-top:14px}
+.account-preference-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0;border-top:1px solid #244B33;cursor:pointer}
+.account-preference-row>span{display:grid;gap:4px}
+.account-preference-row strong{color:#EDF5EF;font-size:12px}
+.account-preference-row small{color:#9AADA0;font-size:10px;line-height:1.5}
+.account-preference-row input{width:18px;height:18px;accent-color:#9DE4B0;flex:0 0 auto}
