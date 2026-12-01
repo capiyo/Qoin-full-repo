@@ -93,7 +93,7 @@ pub struct ReplayResult {
     pub fills: Vec<ReplayFill>, pub last_decision: Option<ReplayDecision>,
     pub unfilled_pending_order: Option<ReplayPendingOrder>,
     pub execution_stress_scenarios: Vec<ExecutionStressScenario>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub adaptive_v2_state: Option<AdaptiveModelState>,
     pub assumptions: Vec<String>,
 }
