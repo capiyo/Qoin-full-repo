@@ -1181,3 +1181,230 @@ mod vector_engine_replay_tests {
         assert!(last.reason.contains("stale"));
     }
 }
+
+
+#[cfg(test)]
+mod adaptive_walk_forward_harness {
+    use super::*;
+    use qoin_market_space::MarketFeature;
+    use qoin_set_theoretic_attention::AdaptiveConfig;
+    use qoin_vector_engine::EngineConfig;
+    use std::collections::{BTreeMap, HashSet};
+
+    fn summary(result: &ReplayResult) -> serde_json::Value {
+        let mut exits = BTreeMap::<String, f64>::new();
+        let mut orders = HashSet::new();
+        for fill in &result.fills {
+            orders.insert(fill.order_id.clone());
+            if fill.action == "SELL" {
+                let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
+                *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
+            }
+        }
+        let wins = exits.values().filter(|value| **value > 0.0).sum::<f64>();
+        let losses = exits.values().filter(|value| **value < 0.0).map(|value| value.abs()).sum::<f64>();
+        let expectancy = if exits.is_empty() { None } else {
+            Some(exits.values().sum::<f64>() / exits.len() as f64)
+        };
+        let profit_factor = if losses > 0.0 { Some(wins / losses) } else if wins > 0.0 { Some(f64::INFINITY) } else { None };
+        serde_json::json!({
+            "algorithm": result.algorithm_version,
+            "events": result.events_replayed,
+            "decision_count": result.decisions,
+            "trade_count": orders.len(),
+            "fill_count": result.fills.len(),
+            "net_pnl": result.net_pnl,
+            "net_return_pct": result.net_return_pct,
+            "expectancy_per_exit_order": expectancy,
+            "profit_factor": profit_factor,
+            "sharpe": serde_json::Value::Null,
+            "sortino": serde_json::Value::Null,
+            "max_drawdown_pct": result.max_drawdown_pct,
+            "fees_paid": result.fees_paid,
+            "slippage_paid": result.slippage_paid,
+            "market_impact_paid": result.market_impact_paid,
+            "net_funding_cashflow": result.net_funding_cashflow,
+            "funding_settlements": result.funding_settlements,
+            "cost_stress": result.execution_stress_scenarios,
+            "unfilled_pending_order": result.unfilled_pending_order.is_some(),
+        })
+    }
+
+    fn run_adaptive(
+        events: Vec<ReplayEvent>,
+        config: AdaptiveConfig,
+        engine: &EngineConfig,
+        fees: f64,
+        slippage: f64,
+        latency: i64,
+        participation: f64,
+        impact: f64,
+    ) -> Result<ReplayResult, String> {
+        replay_with_adaptive_v2(
+            events, engine, "adaptive-v2-walk-forward", config,
+            10_000.0, fees, slippage, latency, participation, impact,
+        )
+    }
+
+    /// Run manually with QOIN_ADAPTIVE_DATASET_JSON pointing to an immutable
+    /// JSON array of ReplayEvent records. Parameters are selected only on each
+    /// fold's expanding historical prefix; the next block is held out.
+    #[test]
+    #[ignore = "requires an immutable market-event dataset; run via scripts/run-adaptive-evaluation.ps1"]
+    fn adaptive_walk_forward_harness_from_dataset() {
+        let dataset_path = std::env::var("QOIN_ADAPTIVE_DATASET_JSON")
+            .expect("set QOIN_ADAPTIVE_DATASET_JSON to a persisted ReplayEvent JSON array");
+        let bytes = std::fs::read(&dataset_path).expect("read immutable replay dataset");
+        let mut events: Vec<ReplayEvent> = serde_json::from_slice(&bytes)
+            .expect("dataset must be a JSON array of ReplayEvent objects");
+        events.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
+            .then_with(|| left.event_id.cmp(&right.event_id)));
+        assert!(events.len() >= 5, "dataset must contain at least five chronological blocks");
+
+        let fees = std::env::var("QOIN_REPLAY_FEE_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0);
+        let slippage = std::env::var("QOIN_REPLAY_SLIPPAGE_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(4.0);
+        let latency = std::env::var("QOIN_REPLAY_LATENCY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(250);
+        let participation = std::env::var("QOIN_REPLAY_MAX_PARTICIPATION").ok().and_then(|v| v.parse().ok()).unwrap_or(0.10);
+        let impact = std::env::var("QOIN_REPLAY_MARKET_IMPACT_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
+        let engine = EngineConfig::default();
+        let block_size = events.len() / 5;
+        let mut configuration_trials = 0usize;
+        let mut walk_forward = Vec::new();
+        let mut final_test_events = Vec::new();
+        let mut final_selected_config = AdaptiveConfig::default();
+
+        for fold in 2..5 {
+            let train_end = block_size * fold;
+            let test_end = if fold == 4 { events.len() } else { block_size * (fold + 1) };
+            let training = events[..train_end].to_vec();
+            let test = events[train_end..test_end].to_vec();
+            if training.is_empty() || test.is_empty() { continue; }
+
+            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value)> = None;
+            for learning_rate in [0.001, 0.005, 0.01] {
+                for min_batch in [16usize, 32usize] {
+                    for horizon in [300_000_i64, 900_000_i64] {
+                        let mut config = AdaptiveConfig::default();
+                        config.enable_learned_influence = true;
+                        config.learning_rate = learning_rate;
+                        config.min_outcome_batch = min_batch;
+                        config.label_horizon_ms = horizon;
+                        let result = run_adaptive(training.clone(), config.clone(), &engine,
+                            fees, slippage, latency, participation, impact)
+                            .expect("historical configuration replay");
+                        configuration_trials += 1;
+                        let score = result.net_return_pct;
+                        let candidate_summary = summary(&result);
+                        if best.as_ref().is_none_or(|(best_score, _, _)| score > *best_score) {
+                            best = Some((score, config, candidate_summary));
+                        }
+                    }
+                }
+            }
+            let (_, selected, training_summary) = best.expect("at least one configuration evaluated");
+            let test_result = run_adaptive(test.clone(), selected.clone(), &engine,
+                fees, slippage, latency, participation, impact)
+                .expect("held-out adaptive replay");
+            configuration_trials += 1;
+            walk_forward.push(serde_json::json!({
+                "fold": fold - 1,
+                "training_events": training.len(),
+                "training_end_ts_ms": training.last().map(|event| event.ts_ms),
+                "test_events": test.len(),
+                "test_start_ts_ms": test.first().map(|event| event.ts_ms),
+                "selected_config": selected,
+                "training_selection_result": training_summary,
+                "out_of_sample_result": summary(&test_result),
+                "parameters_frozen_before_test": true,
+                "episode_mode": "fresh_reset_at_test_start",
+            }));
+            final_test_events = test;
+            final_selected_config = selected;
+        }
+
+        assert!(!final_test_events.is_empty(), "no non-empty out-of-sample fold");
+        let v1 = replay_with_vector_engine(final_test_events.clone(), &engine, "qoin-vector-v1",
+            10_000.0, fees, slippage, latency, participation, impact).expect("V1 baseline replay");
+        configuration_trials += 1;
+        let ofi = replay_with_order_flow_baseline(final_test_events.clone(),
+            10_000.0, fees, slippage, latency, participation, impact, 0.20)
+            .expect("one-variable order-flow baseline replay");
+        configuration_trials += 1;
+        let buy_hold = replay_buy_and_hold(final_test_events.clone(),
+            10_000.0, fees, slippage, latency, participation, impact)
+            .expect("buy-and-hold baseline replay");
+        configuration_trials += 1;
+
+        let mut ablations = serde_json::Map::new();
+        let mut zero_learned = final_selected_config.clone();
+        zero_learned.live_weight = 1.0;
+        zero_learned.learned_weight = 0.0;
+        zero_learned.enable_learned_influence = true;
+        let zero_result = run_adaptive(final_test_events.clone(), zero_learned, &engine,
+            fees, slippage, latency, participation, impact).expect("zero learned-weight ablation");
+        configuration_trials += 1;
+        ablations.insert("learned_weight_0_percent".into(), summary(&zero_result));
+
+        let mut twenty_learned = final_selected_config.clone();
+        twenty_learned.live_weight = 0.80;
+        twenty_learned.learned_weight = 0.20;
+        twenty_learned.enable_learned_influence = true;
+        let twenty_result = run_adaptive(final_test_events.clone(), twenty_learned, &engine,
+            fees, slippage, latency, participation, impact).expect("20 percent learned-weight ablation");
+        configuration_trials += 1;
+        ablations.insert("learned_weight_20_percent".into(), summary(&twenty_result));
+
+        let mut no_interactions = final_selected_config.clone();
+        no_interactions.enable_interactions = false;
+        let no_interaction_result = run_adaptive(final_test_events.clone(), no_interactions, &engine,
+            fees, slippage, latency, participation, impact).expect("no-interactions ablation");
+        configuration_trials += 1;
+        ablations.insert("no_interactions".into(), summary(&no_interaction_result));
+
+        let mut variable_ablations = serde_json::Map::new();
+        for feature in qoin_set_theoretic_attention::QUALIFIED_FEATURES {
+            let mut config = final_selected_config.clone();
+            config.excluded_features = vec![feature];
+            let result = run_adaptive(final_test_events.clone(), config, &engine,
+                fees, slippage, latency, participation, impact)
+                .unwrap_or_else(|error| panic!("remove-{} ablation failed: {error}", feature.as_str()));
+            configuration_trials += 1;
+            variable_ablations.insert(feature.as_str().into(), summary(&result));
+        }
+
+        let report = serde_json::json!({
+            "dataset": dataset_path,
+            "event_count": events.len(),
+            "venue": events.first().map(|event| event.venue.as_str()),
+            "symbol": events.first().map(|event| event.symbol.as_str()),
+            "event_range": {
+                "from_ts_ms": events.first().map(|event| event.ts_ms),
+                "to_ts_ms": events.last().map(|event| event.ts_ms),
+            },
+            "configuration_trials": configuration_trials,
+            "walk_forward": walk_forward,
+            "baselines": {
+                "v1_seven_force": summary(&v1),
+                "one_variable_order_flow": summary(&ofi),
+                "buy_and_hold": summary(&buy_hold),
+            },
+            "ablations": ablations,
+            "remove_each_variable": variable_ablations,
+            "cost_stress_multiplier_1_5": "see moderate_cost_stress in each replay result",
+            "probability_calibration": "not_applicable_score_only_no_probability_output",
+            "real_money_execution": "disabled",
+            "results_are_research_only": true,
+            "residual_limitations": [
+                "Each held-out fold starts a fresh adaptive episode; carry-over and informed-prior state comparisons remain separate experiments.",
+                "The replay simulator's 1.5x and 2.0x cost scenarios are cost-only estimates; fills are not recomputed under stressed liquidity.",
+                "Sharpe and Sortino require an equity time series and remain null in this harness summary."
+            ]
+        });
+        let rendered = serde_json::to_string_pretty(&report).expect("serialize readiness report");
+        let output_path = std::env::var("QOIN_ADAPTIVE_REPORT_PATH")
+            .unwrap_or_else(|_| "adaptive-readiness-output.json".into());
+        std::fs::write(&output_path, &rendered).expect("write adaptive evaluation report");
+        println!("{rendered}");
+        println!("configuration_trials={configuration_trials}");
+    }
+}
