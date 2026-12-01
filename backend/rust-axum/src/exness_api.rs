@@ -36,7 +36,42 @@ pub struct ExnessTick {
     pub instrument: String,
     pub bid: f64,
     pub ask: f64,
-    pub timestamp: String,
+    pub observed_at_ms: i64,
+}
+
+fn json_number(value: Option<&Value>) -> Option<f64> {
+    value.and_then(|value| value.as_f64().or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok())))
+}
+
+fn json_timestamp_ms(value: Option<&Value>) -> Option<i64> {
+    let value = value?;
+    if let Some(raw) = value.as_str() {
+        if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+            return Some(parsed.timestamp_millis());
+        }
+        if let Ok(number) = raw.parse::<i64>() {
+            return Some(if number > 10_000_000_000 { number } else { number.saturating_mul(1000) });
+        }
+    }
+    value.as_i64().map(|number| if number > 10_000_000_000 { number } else { number.saturating_mul(1000) })
+}
+
+fn parse_exness_tick(value: &Value) -> Option<ExnessTick> {
+    let payload = value.get("data").or_else(|| value.get("tick"))
+        .or_else(|| value.get("payload")).unwrap_or(value);
+    let instrument = payload.get("instrument").or_else(|| payload.get("symbol"))
+        .and_then(Value::as_str)?;
+    let bid = json_number(payload.get("bid").or_else(|| payload.get("bid_price")))?;
+    let ask = json_number(payload.get("ask").or_else(|| payload.get("ask_price")))?;
+    let observed_at_ms = json_timestamp_ms(
+        payload.get("timestamp").or_else(|| payload.get("event_time"))
+            .or_else(|| payload.get("time")).or_else(|| payload.get("timestamp_ms"))
+            .or_else(|| payload.get("time_ms"))
+    )?;
+    if instrument.is_empty() || bid <= 0.0 || ask < bid || observed_at_ms <= 0 {
+        return None;
+    }
+    Some(ExnessTick { instrument: instrument.to_owned(), bid, ask, observed_at_ms })
 }
 
 #[derive(Clone)]
@@ -381,20 +416,11 @@ impl ExnessApiClient {
                 Message::Text(text) => {
                     let value: Value = serde_json::from_str(&text)
                         .map_err(|_| "Exness tick stream returned invalid JSON".to_string())?;
-                    if let (Some(instrument), Some(bid), Some(ask), Some(timestamp)) = (
-                        value.get("instrument").and_then(Value::as_str),
-                        value.get("bid").and_then(Value::as_f64),
-                        value.get("ask").and_then(Value::as_f64),
-                        value.get("timestamp").and_then(Value::as_str),
-                    ) {
-                        if bid > 0.0 && ask >= bid && !instrument.is_empty() {
-                            sender.send(ExnessTick {
-                                instrument: instrument.to_owned(), bid, ask, timestamp: timestamp.to_owned()
-                            }).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
-                        }
-                    }
-                    if value.get("error_message").is_some() || value.get("code").is_some() {
+                    if value.get("error_message").is_some() || value.get("error").is_some() {
                         return Err("Exness tick stream returned a subscription error".into());
+                    }
+                    if let Some(tick) = parse_exness_tick(&value) {
+                        sender.send(tick).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
                     }
                 }
                 Message::Ping(payload) => socket.send(Message::Pong(payload)).await
@@ -419,6 +445,25 @@ fn validate_instrument(instrument: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_flat_and_enveloped_exness_ticks_with_numeric_or_rfc3339_times() {
+        let flat = serde_json::json!({
+            "instrument":"EURUSD","bid":"1.0800","ask":1.0802,"timestamp":"2026-12-01T10:00:00Z"
+        });
+        let tick = parse_exness_tick(&flat).unwrap();
+        assert_eq!(tick.instrument, "EURUSD");
+        assert_eq!(tick.bid, 1.08);
+        assert!(tick.observed_at_ms > 0);
+
+        let enveloped = serde_json::json!({
+            "data":{"symbol":"XAUUSD","bid_price":2600.0,"ask_price":"2600.5","time_ms":1_765_000_000_000_i64}
+        });
+        let tick = parse_exness_tick(&enveloped).unwrap();
+        assert_eq!(tick.instrument, "XAUUSD");
+        assert_eq!(tick.ask, 2600.5);
+        assert_eq!(tick.observed_at_ms, 1_765_000_000_000);
+    }
 
     #[test]
     fn exness_signing_matches_documented_rfc8032_test_vector() {
