@@ -980,6 +980,7 @@ export default function App() {
     }
   }
 
+  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications") {
     if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
@@ -1380,9 +1381,9 @@ export default function App() {
           <div className="notification-list">{notifications.length ? notifications.map((item) => <article className={"notification-item " + (item.read ? "is-read" : "")} key={item.id}><div className="notification-item-top"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div><strong>{item.title}</strong><p>{item.body}</p><details><summary>Inspect trigger payload</summary><pre>{item.details}</pre></details></article>) : <p className="notification-empty">No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</p>}</div>
         </section>}
       </header>
-      {authPromptOpen && !firebaseUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !authBusy) setAuthPromptOpen(false); }}>
+      {authPromptOpen && !firebaseUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
-          <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={() => setAuthPromptOpen(false)}>×</button>
+          <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-brand" aria-hidden="true">Q</div>
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
           <h2 id="qoin-auth-title">Welcome to Qoin</h2>
