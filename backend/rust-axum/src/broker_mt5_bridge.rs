@@ -157,12 +157,12 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         let result: Value = self.request(
             owner_uid, &order.account_id, reqwest::Method::POST, "margin", Some(body), false
         ).await?.ok_or_else(|| ContractError::Broker("MT5 margin result missing".into()))?;
-        result.get("margin").and_then(Value::as_str)
-            .or_else(|| result.get("margin").and_then(Value::as_f64).map(|_| ""))
-            .and_then(|raw| if raw.is_empty() { result.get("margin").and_then(Value::as_f64).map(|v| v.to_string()) } else { Some(raw.to_owned()) }.as_deref())
-            .ok_or_else(|| ContractError::Broker("MT5 bridge returned no margin amount".into()))?
-            .parse::<Decimal>()
-            .map_err(|_| ContractError::Broker("MT5 bridge returned invalid margin decimal".into()))
+        let raw = result.get("margin").and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| result.get("margin").and_then(Value::as_f64).map(|value| value.to_string()))
+            .ok_or_else(|| ContractError::Broker("MT5 bridge returned no margin amount".into()))?;
+        raw.parse::<Decimal>()
+            .map_err(|_| ContractError::Broker("MT5 bridge returned invalid margin decimal".into()))?
     }
 
     async fn submit_order(
