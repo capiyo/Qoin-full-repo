@@ -1614,3 +1614,5 @@ a { color: inherit; }
 .qoin-mechanics-screen .qoin-mechanics-canvas{flex:0 0 55vh;min-height:360px}
 .qoin-mechanics-screen .qoin-mechanics-decision-strip{flex:0 0 auto}
 @media(max-width:650px){.qoin-demo-collection{padding:13px}.qoin-demo-instrument-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-demo-instrument{padding:9px}.qoin-demo-instrument>footer{flex-direction:column;gap:3px}.qoin-mechanics-screen .qoin-mechanics-canvas{flex-basis:48vh;min-height:280px}.demo-mechanics-chats{max-height:none}.demo-mechanics-chats .demo-chat-list{grid-template-columns:minmax(0,1fr)}}
+
+.qoin-demo-profile-label{margin:0 0 10px;color:#25D9E8;font-size:8px;font-weight:850;letter-spacing:.1em}
