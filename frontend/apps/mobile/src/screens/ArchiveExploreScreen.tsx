@@ -1,4 +1,5 @@
 import { MultiHorizonPanel } from "../components/MultiHorizonPanel";
+import { DEMO_ARCHIVE, DEMO_EXPLORE, DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import { InvestmentPlanPanel } from "../components/InvestmentPlanPanel";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -621,6 +622,34 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 }
 
 
+
+function DemoInstrumentCollection({ title, items }: { title: string; items: typeof DEMO_ARCHIVE }) {
+  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor:"#101B14",borderWidth:1,borderColor:"#244B33",gap:9}}>
+    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><View style={{flex:1,gap:3}}><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800",letterSpacing:1}}>SAMPLE DATASET</Text><Text style={{color:"#EDF5EF",fontSize:16,fontWeight:"800"}}>{title}</Text><Text style={{color:"#9AADA0",fontSize:9}}>Structured instrument examples · no live prices</Text></View><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>{items.length} ITEMS</Text></View>
+    {items.map((item,index)=><View key={item.id} style={{padding:10,borderRadius:10,backgroundColor:"#14231B",gap:5}}>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={{color:"#EDF5EF",fontSize:12,fontWeight:"800"}}>{item.symbol} · {item.name}</Text><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text></View>
+      <Text style={{color:"#9AADA0",fontSize:9}}>{item.assetClass.toUpperCase()} · {item.category} · {item.venue}</Text>
+      <Text style={{color:"#B4C5B8",fontSize:9,lineHeight:14}}>{item.thesis}</Text>
+      <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={{color:"#9AADA0",fontSize:8}}>{item.horizon} horizon</Text><Text style={{color:item.risk==="Elevated"?"#D9BD84":item.risk==="Moderate"?"#B4C5B8":"#9DE4B0",fontSize:8,fontWeight:"800"}}>{item.risk} risk</Text></View>
+    </View>)}
+    <Text style={{color:"#819789",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+  </View>;
+}
+
+function DemoMechanicsChatLibrary() {
+  const [expanded,setExpanded]=useState<string|null>(null);
+  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor:"#101B14",borderWidth:1,borderColor:"#244B33",gap:8}}>
+    <Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
+    <Text style={{color:"#EDF5EF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
+    <Text style={{color:"#9AADA0",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
+    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:10,backgroundColor:"#14231B",overflow:"hidden"}}>
+      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color:"#EDF5EF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color:"#9AADA0",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color:"#9DE4B0",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
+      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:8,backgroundColor:"#101B14"}}><Text style={{color:"#9DE4B0",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color:"#B4C5B8",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:8,backgroundColor:"#1B3827"}}><Text style={{color:"#9DE4B0",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color:"#EDF5EF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color:"#B4C5B8",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color:"#819789",fontSize:8}}>{chat.method}</Text></View>:null}
+    </View>)}
+    <Text style={{color:"#819789",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+  </View>;
+}
+
 export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibilityChange }: Props) {
   const lastScrollYRef = useRef(0);
   const downScrollDistanceRef = useRef(0);
@@ -1211,6 +1240,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           </View>;
         }) : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode==="Archive"&&!firebaseUser?"Your private research space":"Nothing here yet."}</Text><Text style={styles.emptyCopy}>{mode==="Archive"&&!firebaseUser?"Your saved instruments and research are kept private to your account. Explore remains open while your collection stays private.":mode==="Archive"?"Explore instruments and save the ones you want to follow.":"Try another name or market."}</Text></View>}
 
+        <DemoInstrumentCollection title={mode === "Archive" ? "Sample archive" : "Explore examples"} items={mode === "Archive" ? DEMO_ARCHIVE : DEMO_EXPLORE} />
+
         {mode === "Explore" ? <View style={styles.newsSection}>
           <Text style={styles.kicker}>GLOBAL FINANCIAL INTELLIGENCE</Text><Text style={styles.newsTitle}>News & macro events</Text>
           <Text style={styles.noteCopy}>Provider-attributed headlines with publication timestamps and original links.</Text>
@@ -1251,6 +1282,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.accountAvatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</View><View style={{ flex: 1 }}><Text style={styles.accountName}>{firebaseUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{firebaseUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>FIREBASE USER ID</Text><Text selectable style={styles.profileUid}>{firebaseUser?.uid || ""}</Text>
+          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:12,borderWidth:1,borderColor:"#244B33",backgroundColor:"#101B14",gap:9}}>
+            <Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color:"#EDF5EF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color:"#9AADA0",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
+            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor:"#14231B"}}><Text style={{color:"#9DE4B0",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color:"#9AADA0",fontSize:7}}>{item.label}</Text></View>)}</View>
+            <Text style={{color:"#EDF5EF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color:"#B4C5B8",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
+            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#244B33",gap:2}}><Text style={{color:"#9DE4B0",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color:"#EDF5EF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color:"#9AADA0",fontSize:8}}>{item.detail}</Text></View>)}
+            <Text style={{color:"#819789",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+          </View>
           <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor:"#244B33",backgroundColor:"#101B14",gap:8}}>
             <Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
             <Text style={{color:"#EDF5EF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
@@ -1483,6 +1521,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 </View>) : null}
               </View>
             </View>}
+            <DemoMechanicsChatLibrary />
           </ScrollView>
           <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable><Pressable style={styles.saveAction} onPress={() => toggle(selected.symbol)}><Text style={styles.saveActionText}>{selected.archived ? "Remove from archive" : "Add to archive"}</Text></Pressable></View>
         </View></SafeAreaView> : null}
