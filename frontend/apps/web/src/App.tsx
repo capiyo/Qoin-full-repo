@@ -567,10 +567,11 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
   }
 
   const brokers = [
-    { name: "Interactive Brokers", short: "IBKR" },
-    { name: "Alpaca", short: "ALPACA" },
-    { name: "Pepperstone", short: "PEPPERSTONE" },
-    { name: "OANDA", short: "OANDA" },
+    { name: "HFM", short: "HFM", status: "MT5 bridge · setup required" },
+    { name: "XM", short: "XM", status: "MT5 bridge · setup required" },
+    { name: "Exness", short: "EXNESS", status: "Market data API · execution disabled" },
+    { name: "FXPesa", short: "FXPESA", status: "MT5 bridge · setup required" },
+    { name: "FXTM", short: "FXTM", status: "MT5 bridge · setup required" },
   ];
 
   return <article className="instrument-card qoin-instrument-card archive-swipe-card">
@@ -590,8 +591,8 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
             </button>
           </div>
           <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
-            <div className="archive-broker-heading"><strong>Broker directory</strong><span>MOCK · NOT CONNECTED</span></div>
-            <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>Adapter pending</span></div>)}</div>
+            <div className="archive-broker-heading"><strong>Broker connectors</strong><span>SETUP REQUIRED</span></div>
+            <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>{broker.status}</span></div>)}</div>
           </section>
           {onDiscuss ? <button type="button" className="explore-comment-preview archive-comment-preview" onClick={onDiscuss}>
             {social?.comments?.length ? <><span className="explore-comment-author">{social.comments[social.comments.length - 1].author}</span><span className="explore-comment-body">{social.comments[social.comments.length - 1].body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
@@ -626,18 +627,23 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
   { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Qoin adapter pending.", selectable:true },
   { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
+  { id:"hfm", name:"HFM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
+  { id:"xm", name:"XM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
+  { id:"exness", name:"Exness", category:"Forex broker", status:"native_market_data_available", detail:"Native signed API for account data, candles and live ticks; order execution disabled.", selectable:true },
+  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
+  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
 ] as const;
 
 export function BrokerCollectionPanel() {
-  const [directory,setDirectory]=useState<Array<{id:string;name:string;category:string;status:string;detail:string;selectable:boolean}>>([...BROKER_DIRECTORY_PREVIEW]);
+  const [directory,setDirectory]=useState<Array<{id:string;name:string;category:string;status:string;detail:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...BROKER_DIRECTORY_PREVIEW]);
   const [selected,setSelected]=useState<string[]>([]);
-  const [capital,setCapital]=useState("100");
-  const [currency,setCurrency]=useState("USD");
+  const [capital,setCapital]=useState("200");
+  const [currency,setCurrency]=useState("KES");
   const [ready,setReady]=useState(false);
   const [readiness,setReadiness]=useState<{selected_count:number;execution_ready_count:number;connected_account_count:number;configured_environment_provider_count?:number;can_submit:boolean;dispatch_enabled:boolean;message:string;blockers:string[]}|null>(null);
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
     try {
       const raw=window.localStorage.getItem("qoin:broker-routing-preferences");
       if(raw){const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string"&&BROKER_DIRECTORY_PREVIEW.some((broker)=>broker.id===id&&broker.selectable)).slice(0,20));}
@@ -662,6 +668,8 @@ export function BrokerCollectionPanel() {
     <div className="broker-directory-grid">{directory.map((broker)=><article className="broker-directory-card" key={broker.id}>
       <div className="broker-directory-top"><span className="broker-logo-mark">{broker.name.split(" ").map((part)=>part[0]).join("").slice(0,3)}</span><span className={"broker-status "+broker.status}>{broker.status.replaceAll("_"," ")}</span></div>
       <h3>{broker.name}</h3><p className="broker-market-label">{broker.category}</p><p className="broker-detail">{broker.detail}</p>
+      {broker.minimumDeposit?<small className="broker-detail">Published minimum: {broker.minimumDeposit}</small>:null}
+      {broker.fundingStatus?<small className="broker-detail">KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</small>:null}
       <div className="broker-card-footer"><span>{broker.selectable?"Preference can be selected":"Not execution eligible"}</span>
         {broker.selectable?<button type="button" className={selected.includes(broker.id)?"broker-select selected":"broker-select"} aria-pressed={selected.includes(broker.id)} onClick={()=>toggle(broker.id)}>{selected.includes(broker.id)?"Selected":"Select"}</button>:<span aria-label="Unavailable for execution">—</span>}
       </div>
