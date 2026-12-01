@@ -1628,6 +1628,13 @@ mod adaptive_walk_forward_harness {
             },
             "configuration_trials": configuration_trials,
             "walk_forward": walk_forward,
+            "episode_comparison": {
+                "carry_over_from_train_validation": summary(&carry_over_result),
+                "fresh_reset": summary(&fresh_reset_result),
+                "informed_prior_preserving_weights": summary(&informed_prior_result),
+                "test_weight_updates_enabled": false,
+                "parameters_frozen_before_test": true,
+            },
             "baselines": {
                 "v1_seven_force": summary(&v1),
                 "one_variable_order_flow": summary(&ofi),
@@ -1642,9 +1649,9 @@ mod adaptive_walk_forward_harness {
             "real_money_execution": "disabled",
             "results_are_research_only": true,
             "residual_limitations": [
-                "Each held-out fold starts a fresh adaptive episode; carry-over and informed-prior state comparisons remain separate experiments.",
+                "The harness runs one venue/symbol per invocation; repeat it for every instrument under evaluation.",
                 "The replay simulator's 1.5x and 2.0x cost scenarios are cost-only estimates; fills are not recomputed under stressed liquidity.",
-                "Sharpe and Sortino require an equity time series and remain null in this harness summary."
+                "Sharpe and Sortino require a mark-to-market equity time series and remain null in this harness summary."
             ]
         });
         let rendered = serde_json::to_string_pretty(&report).expect("serialize readiness report");
