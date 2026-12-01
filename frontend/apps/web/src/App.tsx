@@ -544,7 +544,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, discussionCount, social, onLike, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest?: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; social?: ExploreSocialState; onLike?: () => void; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
+function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, social, onLike, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest?: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [face, setFace] = useState<"live" | "news">("live");
@@ -1443,7 +1443,7 @@ export default function App() {
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
                     const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
-                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={demo?.category || "Listed equity"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
+                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={demo?.category || "Listed equity"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
                   })}
               </div>
             </section>
