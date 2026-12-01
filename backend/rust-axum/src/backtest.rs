@@ -199,6 +199,10 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
 
     let trade_fresh = state.last_trade_ts_ms
         .is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000);
+    if event.venue == "binance_usdm"
+        && state.last_book_ts_ms.is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000) {
+        vector.set_value(MarketFeature::LiquidityImbalance, Some(state.liquidity_imbalance.clamp(-1.0, 1.0)), 1.0).ok()?;
+    }
     if trade_fresh {
         vector.set_value(MarketFeature::OrderFlowImbalance, Some(state.ofi.clamp(-1.0, 1.0)), 1.0).ok()?;
         vector.set_value(
