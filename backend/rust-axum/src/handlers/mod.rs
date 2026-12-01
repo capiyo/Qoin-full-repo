@@ -3565,7 +3565,25 @@ pub(crate) async fn spawn_exness_stream(
             }
         };
         if instruments.is_empty() { continue; }
-        for instrument_chunk in instruments.chunks(100) {
+        let max_connections = match client.get_limits().await {
+            Ok(limits) => limits.get("websocket")
+                .and_then(|value| value.get("global_account_limits"))
+                .and_then(|value| value.get("max_active_connections"))
+                .and_then(serde_json::Value::as_u64)
+                .map(|value| value.max(1).min(10) as usize)
+                .unwrap_or(1),
+            Err(error) => {
+                tracing::warn!(account_id=%account_id,error=%error,"Exness WebSocket limits unavailable; using one connection");
+                1
+            }
+        };
+        let chunk_size = (instruments.len() + max_connections - 1) / max_connections;
+        if chunk_size > 100 {
+            tracing::warn!(account_id=%account_id,instruments=instruments.len(),max_connections,
+                "Exness instrument set exceeds the safe per-connection subscription size");
+            continue;
+        }
+        for instrument_chunk in instruments.chunks(chunk_size.max(1)) {
             let stream_symbols = instrument_chunk.to_vec();
             let stream_client_base = client.clone();
             let stream_endpoint = endpoint.clone();
