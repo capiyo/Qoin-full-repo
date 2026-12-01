@@ -7,6 +7,7 @@
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -72,8 +73,12 @@ fn b64url(bytes: &[u8]) -> String {
 
 fn parse_signing_key(raw: &str) -> Result<SigningKey, String> {
     let compact = raw.trim();
+    if compact.starts_with("-----BEGIN PRIVATE KEY-----") {
+        return SigningKey::from_pkcs8_pem(compact)
+            .map_err(|_| "Exness PKCS#8 Ed25519 private key is invalid".to_string());
+    }
     if compact.len() != 128 || !compact.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Exness private signing key must be the 128-character hex key supplied by Key Management".into());
+        return Err("Exness private key must be the 128-character hex key from Key Management or an unencrypted PKCS#8 PEM Ed25519 key".into());
     }
     let mut bytes = [0u8; 64];
     for (index, chunk) in compact.as_bytes().chunks_exact(2).enumerate() {
