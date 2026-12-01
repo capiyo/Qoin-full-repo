@@ -1649,3 +1649,36 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-explore-stocks-heading p:not(.eyebrow){max-width:245px;font-size:10px}
  .explore-stock-card-meta{margin-left:0}
 }
+
+
+/* Archive instrument cards: swipe between the live market face and attributed news face. */
+.archive-swipe-card{gap:11px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.archive-card-face-switch{display:flex;align-items:center;gap:6px;min-width:0;padding:0 0 9px;border-bottom:1px solid #244B33}
+.archive-card-face-switch>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:29px;padding:6px 10px;border:1px solid #294735;border-radius:999px;background:#101B14;color:#91A797;font-size:9px;font-weight:800;letter-spacing:.04em;cursor:pointer}
+.archive-card-face-switch>button.active{border-color:#477653;background:#1C3525;color:#9DE4B0}
+.archive-face-live-dot{width:6px;height:6px;border-radius:50%;background:#55D98B;box-shadow:0 0 8px #55D98B88}
+.archive-face-news-count{min-width:15px;padding:2px 4px;border-radius:999px;background:#203A29;color:#B8D9C0;font-size:8px;text-align:center}
+.archive-card-swipe-hint{margin-left:auto;color:#708B78;font-size:8px;letter-spacing:.08em;white-space:nowrap}
+.archive-card-news-face{display:flex;min-width:0;min-height:124px;flex-direction:column;gap:9px}
+.archive-card-news-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.archive-card-news-heading>div{display:flex;min-width:0;flex-direction:column;gap:3px}
+.archive-card-news-heading small{color:#82A78D;font-size:8px;font-weight:800;letter-spacing:.12em}
+.archive-card-news-heading strong{overflow:hidden;color:#EDF5EF;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.archive-card-news-heading>span{flex:0 0 auto;color:#789482;font-size:8px;font-weight:800}
+.archive-card-news-list{display:flex;flex-direction:column;gap:6px}
+.archive-card-news-item{display:flex;align-items:flex-start;gap:9px;min-width:0;padding:8px;border:1px solid #244B33;border-radius:10px;background:#101B14;color:inherit;text-decoration:none;transition:border-color .15s,background .15s}
+.archive-card-news-item:hover{border-color:#477653;background:#17291F}
+.archive-card-news-item>img{width:54px;height:48px;flex:0 0 54px;border-radius:7px;object-fit:cover}
+.archive-card-news-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:4px}
+.archive-card-news-copy strong{display:-webkit-box;overflow:hidden;color:#E7F2E9;font-size:10px;line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.archive-card-news-copy small{color:#8DA695;font-size:8px}
+.archive-card-news-copy>span{display:-webkit-box;overflow:hidden;color:#A8BBAE;font-size:9px;line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.archive-card-news-open{flex:0 0 auto;color:#9DE4B0;font-size:13px}
+.archive-card-news-empty{display:grid;min-height:72px;place-items:center;padding:12px;border:1px dashed #294735;border-radius:10px;color:#8FA596;font-size:10px;text-align:center}
+@media(max-width:650px){
+  .archive-card-face-switch{padding-bottom:7px}
+  .archive-card-face-switch>button{min-height:28px;padding:5px 9px;font-size:8px}
+  .archive-card-news-face{min-height:116px}
+  .archive-card-news-item{padding:7px}
+  .archive-card-news-item>img{width:48px;height:44px;flex-basis:48px}
+}
