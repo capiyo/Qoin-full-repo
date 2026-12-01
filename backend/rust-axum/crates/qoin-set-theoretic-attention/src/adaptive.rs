@@ -26,6 +26,7 @@ pub const DEFAULT_DRIFT_GUARD: f64 = 0.25;
 /// permission to synthesize a missing value.
 pub const QUALIFIED_FEATURES: [MarketFeature; 12] = [
     MarketFeature::OrderFlowImbalance,
+    MarketFeature::LiquidityImbalance,
     MarketFeature::RealizedVolatility,
     MarketFeature::Correlation,
     MarketFeature::Covariance,
