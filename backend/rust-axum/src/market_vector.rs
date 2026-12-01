@@ -274,6 +274,26 @@ mod tests {
         let (event, state, signal) = book_event("binance_usdm", 1_700_000_000_000);
         let vector = build_market_vector(&event, &state, &signal, event.ts_ms, &[]).unwrap();
         assert_eq!(vector.value(MarketFeature::LiquidityImbalance), Some(0.6));
+        for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
+            MarketFeature::LiquidationPressure, MarketFeature::Basis] {
+            assert_eq!(vector.coordinates[&feature].status, FeatureAvailability::Missing);
+        }
+
+        let mut derivative_state = state.clone();
+        derivative_state.funding_rate = Some(0.0);
+        derivative_state.open_interest = Some(1_000.0);
+        derivative_state.open_interest_change = 0.0;
+        derivative_state.liquidation_events = 1;
+        derivative_state.liquidation_pressure = 0.0;
+        derivative_state.basis_bps = Some(0.0);
+        let derivative_vector = build_market_vector(
+            &event, &derivative_state, &signal, event.ts_ms, &[],
+        ).unwrap();
+        for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
+            MarketFeature::LiquidationPressure, MarketFeature::Basis] {
+            assert_eq!(derivative_vector.coordinates[&feature].status, FeatureAvailability::Observed);
+            assert_eq!(derivative_vector.value(feature), Some(0.0));
+        }
 
         let mut stale_state = state.clone();
         stale_state.last_book_ts_ms = Some(event.ts_ms - 60_001);
@@ -299,6 +319,10 @@ mod tests {
             coinbase.coordinates[&MarketFeature::LiquidityImbalance].status,
             FeatureAvailability::NotApplicable,
         );
+        for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
+            MarketFeature::LiquidationPressure, MarketFeature::Basis] {
+            assert_eq!(coinbase.coordinates[&feature].status, FeatureAvailability::NotApplicable);
+        }
     }
 
     #[test]
