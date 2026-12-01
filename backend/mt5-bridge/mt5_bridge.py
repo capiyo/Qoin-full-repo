@@ -140,6 +140,9 @@ def snapshot(broker_id: str, account_id: str):
     positions = terminal.positions_get()
     if positions is None:
         raise RuntimeError("MT5 positions query failed")
+    pending_orders = terminal.orders_get()
+    if pending_orders is None:
+        raise RuntimeError("MT5 pending orders query failed")
     gross = Decimal("0")
     unrealized = Decimal("0")
     for position in positions:
@@ -151,6 +154,16 @@ def snapshot(broker_id: str, account_id: str):
             gross += abs(Decimal(str(position.volume)) * midpoint *
                          Decimal(str(info.trade_contract_size)) * quote_to_account)
         unrealized += Decimal(str(position.profit)) + Decimal(str(position.swap))
+    # Include pending order exposure in gross exposure so queued entries cannot
+    # bypass Qoin's portfolio leverage cap.
+    for order in pending_orders:
+        info = terminal.symbol_info(order.symbol)
+        volume = getattr(order, "volume_current", 0) or getattr(order, "volume_initial", 0)
+        price = getattr(order, "price_open", 0)
+        if info and volume and price:
+            quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
+            gross += abs(Decimal(str(volume)) * Decimal(str(price)) *
+                         Decimal(str(info.trade_contract_size)) * quote_to_account)
     start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     deals = terminal.history_deals_get(start_of_day, datetime.now(timezone.utc)) or []
     realized = Decimal("0")
@@ -439,7 +452,7 @@ def order_status(broker_id: str, account_id: str, ticket: str):
     if history:
         for order in history:
             if str(order.ticket) == str(ticket):
-                status = "filled" if order.state == terminal.ORDER_STATE_FILLED else "cancelled" if order.state == terminal.ORDER_STATE_CANCELED else "rejected"
+                status = "filled" if order.state == terminal.ORDER_STATE_FILLED else "cancelled" if order.state in (terminal.ORDER_STATE_CANCELED, terminal.ORDER_STATE_EXPIRED) else "partially_filled" if order.state == terminal.ORDER_STATE_PARTIAL else "rejected"
                 return _receipt(broker_id, account_id, client_id, ticket, status, order.state)
     raise LookupError("broker order not found in active or retained history")
 
