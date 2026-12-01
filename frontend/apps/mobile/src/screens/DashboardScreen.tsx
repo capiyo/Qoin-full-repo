@@ -52,10 +52,9 @@ export function DashboardScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           <Text style={styles.symbol}>{active}</Text>
-          <Text style={styles.price}>${fmt(q.price)}</Text>
+          <Text style={styles.price}>{q.price > 0 ? "$" + fmt(q.price) : "—"}</Text>
           <Text style={{ color: up ? colors.bullish : colors.bearish, fontWeight: "600", marginBottom: 8 }}>
-            {up ? "+" : ""}
-            {q.changePct24h.toFixed(2)}% (24h)
+            {q.price > 0 ? (up ? "+" : "") + q.changePct24h.toFixed(2) + "% (24h)" : "Waiting for live trade data"}
           </Text>
           <CandleChart candles={candlesBySymbol[active]} width={320} height={200} />
         </View>
