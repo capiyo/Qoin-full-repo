@@ -1256,6 +1256,7 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
     let adaptive_v2 = match market_vector.as_ref() {
         Some(vector) if market_vector_persisted => {
             match adaptive_learning::update_adaptive_state(
+                &s.adaptive_memory,
                 &s.events,
                 &s.market_vectors,
                 &s.relationship_ledger,
