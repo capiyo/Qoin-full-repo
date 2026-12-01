@@ -52,7 +52,15 @@ impl Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Unsupported("MT5 bridge bearer token is not configured".into()))?;
         let base_url = credentials.base_url()
             .ok_or_else(|| ContractError::Unsupported("MT5 bridge HTTPS URL is not configured".into()))?;
-        Ok((token.to_owned(), base_url.trim_end_matches('/').to_owned()))
+        let parsed = url::Url::parse(base_url)
+            .map_err(|_| ContractError::Broker("MT5 bridge URL is invalid".into()))?;
+        if parsed.scheme() != "https" || parsed.host_str().is_none()
+            || !parsed.username().is_empty() || parsed.password().is_some()
+            || !matches!(parsed.path(), "" | "/") || parsed.query().is_some() || parsed.fragment().is_some()
+        {
+            return Err(ContractError::Broker("MT5 bridge URL must be a clean HTTPS origin".into()));
+        }
+        Ok((token.to_owned(), parsed.origin().ascii_serialization()))
     }
 
     async fn request<T: DeserializeOwned>(
@@ -374,6 +382,33 @@ pub(crate) async fn get_mt5_candles(
         Err(error) => {
             tracing::warn!(broker_id,error=%error,"MT5 historical candle request failed");
             (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"MT5 historical candle request failed"})))
+        }
+    }
+}
+
+
+pub(crate) async fn get_mt5_connection(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<Mt5InstrumentQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(broker_id) = supported_mt5_id(&query.broker_id) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"unsupported MT5 bridge provider"})));
+    };
+    let owner_uid = match authorize_mt5_account(&state, &headers, broker_id, &query.account_id).await {
+        Ok(uid) => uid,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
+    match adapter.account_snapshot(&owner_uid, &query.account_id).await {
+        Ok(snapshot) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":broker_id,"connected":snapshot.account_healthy,
+            "account_id":query.account_id,"account":snapshot,
+            "execution_enabled":false
+        }))),
+        Err(error) => {
+            tracing::warn!(broker_id,error=%error,"MT5 account connection check failed");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"MT5 bridge account connection failed"})))
         }
     }
 }
