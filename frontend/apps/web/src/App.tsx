@@ -2,13 +2,13 @@ import { DemoArchiveCollection, DemoMechanicsChats, DemoProfileSummary } from ".
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import TradingChart from "./components/TradingChart";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
 import type { QoinDemoInstrument } from "@qoin/core";
 import { DEMO_EXPLORE } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, getQoinNews, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences, type QoinNewsItem } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -545,30 +545,71 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, discussionCount, sector }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading" }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [chartOpen, setChartOpen] = useState(false);
-  return <article className={"instrument-card qoin-instrument-card" + (chartOpen ? " has-inline-chart" : "")}>
-    <div className="card-main-row">
-      <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
-        <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
-        <span className="asset-copy">
-          <strong>{item.name}</strong>
-          <small>{item.symbol} <i>·</i> {item.market}</small>
-        </span>
-        <span className="instrument-list-value">
-          <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
-          <small>{action ? action.toUpperCase() : "MARKET"}</small>
-        </span>
-        <span className="open-arrow" aria-hidden="true">›</span>
-      </button>
-      <button className="archive-chart-toggle" type="button" aria-expanded={chartOpen} aria-label={chartOpen ? "Hide price chart" : "Show price chart"} onClick={() => setChartOpen(value => !value)}>
-        <span aria-hidden="true">⌁</span><small>{chartOpen ? "Hide chart" : "Chart"}</small>
-      </button>
+  const [face, setFace] = useState<"live" | "news">("live");
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(false);
+  const relatedSymbols = new Set([item.symbol, item.engineSymbol, item.symbol.replace(/[^A-Z0-9]/gi, "")].map(value => value.toUpperCase()));
+  const matchingNews = newsItems.filter(news => (news.related || "").split(/[,;\\s]+/).map(value => value.trim().toUpperCase()).some(value => relatedSymbols.has(value))).slice(0, 4);
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    swipeStartRef.current = { x: event.clientX, y: event.clientY };
+  };
+  const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
+    suppressClickRef.current = true;
+    setFace(deltaX < 0 ? "news" : "live");
+    window.setTimeout(() => { suppressClickRef.current = false; }, 450);
+  };
+  const formattedNewsDate = (timestamp: number) => timestamp > 0
+    ? new Date(timestamp).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "Recent";
+  return <article className={"instrument-card qoin-instrument-card archive-swipe-card" + (chartOpen ? " has-inline-chart" : "")}
+    onPointerDown={handlePointerDown}
+    onPointerUp={handlePointerUp}
+    onPointerCancel={() => { swipeStartRef.current = null; }}
+    onClickCapture={(event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } }}>
+    <div className="archive-card-face-switch" role="group" aria-label={item.name + " card views"}>
+      <button type="button" className={face === "live" ? "active" : ""} aria-pressed={face === "live"} onClick={() => setFace("live")}><span className="archive-face-live-dot" />Live trading</button>
+      <button type="button" className={face === "news" ? "active" : ""} aria-pressed={face === "news"} onClick={() => setFace("news")}>News <span className="archive-face-news-count">{matchingNews.length || "—"}</span></button>
+      <span className="archive-card-swipe-hint" aria-hidden="true">‹ swipe ›</span>
     </div>
+    {face === "live" ? <>
+      <div className="card-main-row">
+        <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
+          <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+          <span className="asset-copy">
+            <strong>{item.name}</strong>
+            <small>{item.symbol} <i>·</i> {item.market}</small>
+          </span>
+          <span className="instrument-list-value">
+            <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
+            <small>{action ? action.toUpperCase() : "MARKET"}</small>
+          </span>
+          <span className="open-arrow" aria-hidden="true">›</span>
+        </button>
+        <button className="archive-chart-toggle" type="button" aria-expanded={chartOpen} aria-label={chartOpen ? "Hide price chart" : "Show price chart"} onClick={() => setChartOpen(value => !value)}>
+          <span aria-hidden="true">⌁</span><small>{chartOpen ? "Hide chart" : "Chart"}</small>
+        </button>
+      </div>
+      {chartOpen ? <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : null}
+    </> : <section className="archive-card-news-face" aria-label={item.name + " related news"}>
+      <div className="archive-card-news-heading"><div><small>INSTRUMENT NEWS</small><strong>{item.name} · {item.symbol}</strong></div><span>{matchingNews.length} STORIES</span></div>
+      {matchingNews.length ? <div className="archive-card-news-list">{matchingNews.map(news => <a className="archive-card-news-item" href={news.url} target="_blank" rel="noopener noreferrer" key={String(news.id)}>
+        {news.image ? <img src={news.image} alt="" loading="lazy" /> : null}
+        <span className="archive-card-news-copy"><strong>{news.headline}</strong><small>{news.source || "News source"} · {formattedNewsDate(news.published_at_ms)}</small>{news.summary ? <span>{news.summary}</span> : null}</span>
+        <span className="archive-card-news-open" aria-hidden="true">↗</span>
+      </a>)}</div> : <div className="archive-card-news-empty">{newsStatus === "loading" ? "Loading attributed headlines…" : newsStatus === "unavailable" ? "The news provider is unavailable right now." : "No recent headlines are tagged to this instrument."}</div>}
+    </section>}
     {sector || onDiscuss ? <div className="explore-stock-card-meta"><span>{sector || "Listed equity"} · USD</span>{onDiscuss ? <button type="button" onClick={onDiscuss}>Discuss <span>{discussionCount ?? 0}</span></button> : null}</div> : null}
-    {chartOpen ? <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : null}
   </article>;
 }
 
@@ -848,9 +889,26 @@ export default function App() {
   const [setLedgerStatus, setSetLedgerStatus] = useState("Waiting for instrument selection…");
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
+  const [marketNews, setMarketNews] = useState<QoinNewsItem[]>([]);
+  const [marketNewsStatus, setMarketNewsStatus] = useState("loading");
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
+  useEffect(() => {
+    let active = true;
+    const loadNews = () => {
+      void getQoinNews("general").then((response) => {
+        if (!active) return;
+        setMarketNews(Array.isArray(response.items) ? response.items : []);
+        setMarketNewsStatus(response.status === "ok" || response.status === "success" ? "ready" : response.items?.length ? "ready" : "unavailable");
+      }).catch(() => {
+        if (active) setMarketNewsStatus("unavailable");
+      });
+    };
+    loadNews();
+    const timer = window.setInterval(loadNews, 5 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
@@ -1369,7 +1427,7 @@ export default function App() {
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />)}</div> : null}
               <DemoArchiveCollection onOpen={openDemoInstrument} />
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
@@ -1382,7 +1440,7 @@ export default function App() {
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
                     const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
-                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
+                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} />;
                   })}
                 </div>
               </div>
@@ -1405,7 +1463,7 @@ export default function App() {
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
           <div className="desktop-archive-list">
-            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
