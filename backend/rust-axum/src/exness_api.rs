@@ -302,24 +302,24 @@ impl ExnessApiClient {
         if count.is_some_and(|value| value.abs() > candle_limit) {
             return Err(format!("requested candle count exceeds the account limit of {candle_limit}"));
         }
+        let from_time = chrono::DateTime::parse_from_rfc3339(from)
+            .map_err(|_| "from must be an RFC3339 timestamp with timezone")?;
+        let now_seconds = chrono::Utc::now().timestamp();
+        if let Some(max_age_days) = candle_method_limits.and_then(|value| value.get("history_age_days")).and_then(Value::as_i64) {
+            if now_seconds.saturating_sub(from_time.timestamp()) > max_age_days.saturating_mul(86_400) {
+                return Err(format!("requested candle history is older than the account limit of {max_age_days} days"));
+            }
+        }
         if let Some(to_value) = to {
-            let from_time = chrono::DateTime::parse_from_rfc3339(from)
-                .map_err(|_| "from must be an RFC3339 timestamp with timezone")?;
             let to_time = chrono::DateTime::parse_from_rfc3339(to_value)
                 .map_err(|_| "to must be an RFC3339 timestamp with timezone")?;
             if to_time <= from_time {
                 return Err("candle from timestamp must be earlier than to".into());
             }
             let range_seconds = to_time.timestamp() - from_time.timestamp();
-            let now_seconds = chrono::Utc::now().timestamp();
             if let Some(max_days) = candle_method_limits.and_then(|value| value.get("history_range_days")).and_then(Value::as_i64) {
                 if range_seconds > max_days.saturating_mul(86_400) {
                     return Err(format!("requested candle range exceeds the account history range limit of {max_days} days"));
-                }
-            }
-            if let Some(max_age_days) = candle_method_limits.and_then(|value| value.get("history_age_days")).and_then(Value::as_i64) {
-                if now_seconds.saturating_sub(from_time.timestamp()) > max_age_days.saturating_mul(86_400) {
-                    return Err(format!("requested candle history is older than the account limit of {max_age_days} days"));
                 }
             }
             let interval_seconds = match timeframe {
