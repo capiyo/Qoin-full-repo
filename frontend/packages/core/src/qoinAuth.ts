@@ -5,16 +5,17 @@ const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __Q
 declare const process: { env?: { EXPO_PUBLIC_QOIN_API_URL?: string } };
 let sessionToken: string | null = null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
-function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || "";return base.replace(/\/$/,"")+"/api/v1"+path;}
+function isBrowser(){return typeof document!=="undefined";}
+function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || (isBrowser()?"":"http://127.0.0.1:8080");return base.replace(/\/$/,"")+"/api/v1"+path;}
 function storage():AuthStorage|null { return runtime.__QOIN_AUTH_STORAGE || null; }
 async function persistToken(token:string|null){
   sessionToken=token;
-  if(typeof window!=="undefined"){if(token)window.localStorage.setItem(TOKEN_KEY,token);else window.localStorage.removeItem(TOKEN_KEY);return;}
+  if(isBrowser()){if(token)window.localStorage.setItem(TOKEN_KEY,token);else window.localStorage.removeItem(TOKEN_KEY);return;}
   const native=storage();if(native){if(token)await native.setItem(TOKEN_KEY,token);else await native.removeItem(TOKEN_KEY);}
 }
-function notify(user:QoinUser|null){listeners.forEach(listener=>listener(user));if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
+function notify(user:QoinUser|null){listeners.forEach(listener=>listener(user));if(isBrowser())window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
 export function setQoinAuthStorage(value:AuthStorage){runtime.__QOIN_AUTH_STORAGE=value;}
-export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(typeof window!=="undefined"){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
+export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(isBrowser()){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
 async function authRequest<T>(path:string,body:unknown):Promise<T>{
   const response=await fetch(endpoint(path),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
@@ -34,7 +35,7 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   const read=async()=>{
     let token=sessionToken;
     try{
-      if(!token&&typeof window!=="undefined")token=window.localStorage.getItem(TOKEN_KEY);
+      if(!token&&isBrowser())token=window.localStorage.getItem(TOKEN_KEY);
       if(!token&&storage())token=await storage()!.getItem(TOKEN_KEY);
       sessionToken=token;
       if(!token){callback(null);return;}
@@ -47,8 +48,8 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   };
   void read();
   const onStorage=()=>{sessionToken=null;void read();};
-  if(typeof window!=="undefined")window.addEventListener("storage",onStorage);
-  return()=>{listeners.delete(callback);if(typeof window!=="undefined")window.removeEventListener("storage",onStorage);};
+  if(isBrowser())window.addEventListener("storage",onStorage);
+  return()=>{listeners.delete(callback);if(isBrowser())window.removeEventListener("storage",onStorage);};
 }
 
 async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
