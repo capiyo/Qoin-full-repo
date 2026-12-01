@@ -1,4 +1,4 @@
-import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -1325,9 +1325,9 @@ export default function App() {
         </section>
       </main>) : <main className="qoin-home-lists" aria-label="Qoin collections">
           {tab === "Archive" ? <section className="qoin-list-view" aria-label="Archive">
-            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">Your Archive is empty.</p>}<DemoArchiveCollection />
           </section> : <section className="qoin-list-view" aria-label="Explore">
-            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}
+            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}<DemoExploreCollection />
           </section>}
         </main>}
         <aside className="desktop-funspot-profile" aria-label="Profile">
