@@ -2,6 +2,7 @@
 use jsonwebtoken::{decode, DecodingKey, Validation, Algorithm};
 use serde::Deserialize;
 use sha2::{Digest,Sha256};
+use sha2::{Digest,Sha256};
 
 #[derive(Debug, Deserialize)]
 struct Claims { sub: String, email: String, exp: usize, iat: usize }
