@@ -105,3 +105,22 @@ The web Mechanics screen receives the authoritative state already maintained by 
 Historical replay remains an independent immutable dataset path. Binance aggregate-trade backfill writes `historical_only=true` rows for backtests without rewriting live rolling state. Historical order-book L2 snapshots are not provided by the current free exchange endpoint/backfill path; live top-20 depth is not silently reused as historical depth. Funding/open-interest historical backfill remains a separate extension and must be labelled unavailable until its own source is ingested.
 
 Other broker market data remains conditional on actual entitlement and connection: Exness is account-scoped tick data; HFM, XM, FXPesa and FXTM use the configured MT5 bridge quote surface. The current bridge quote endpoint supplies bid/ask, not native full depth or trade volume, so those fields remain unavailable for these venues until the bridge contract and broker terminal expose them. No broker API is inferred from a catalogue entry.
+
+
+## Broker historical tick backfill
+
+HFM, XM, FXPesa and FXTM use the provider-neutral Windows MT5 bridge. The bridge now exposes native market depth where the broker symbol supports MarketBook and historical ticks from MT5 `copy_ticks_range`. Live MT5 polling adds the sum of the top 20 bid/ask book levels to the same normalized book event as the quote. A broker that does not expose MarketBook remains quote-only; the adapter does not synthesize depth.
+
+Historical ticks can be imported through the operator-only gateway endpoint:
+
+```http
+POST /api/v1/market-data/backfill/mt5-ticks
+X-Qoin-Ledger-Maintenance-Token: <configured maintenance token>
+Content-Type: application/json
+
+{"broker_id":"hfm","account_id":"123456789","symbol":"EURUSD","from_ts_ms":1764547200000,"to_ts_ms":1764633600000,"limit":5000}
+```
+
+The request is limited to one configured account, one symbol, seven days and 5,000 rows per call. It writes immutable `historical_only=true` events, idempotently keyed by provider tick attributes. Split larger periods into smaller requests. MT5 tick `volume_real` / `volume` is broker-reported and may be tick volume rather than centralized traded quantity. Historical tick quotes do not recreate historical L2 depth.
+
+Backtests default to `historical_only=true`, so live streaming observations are not mixed into historical backtests. Set `historical_only=false` only when deliberately testing the captured live event log. The same option is exposed through the shared API client.
