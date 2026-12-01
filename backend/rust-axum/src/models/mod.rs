@@ -178,6 +178,7 @@ pub(crate) struct BacktestQuery {
     pub(crate) market_impact_bps: Option<f64>,
     pub(crate) algorithm_id: Option<String>,
     pub(crate) algorithm_version: Option<String>,
+    pub(crate) historical_only: Option<bool>,
 }
 
 #[derive(Deserialize)]
