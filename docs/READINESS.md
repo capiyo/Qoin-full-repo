@@ -44,6 +44,7 @@ No evaluation results are recorded in this template. Every result field is inten
 | No-trade | | | | | | | | |
 | Buy-and-hold | | | | | | | | |
 | One-variable order-flow rule | | | | | | | | |
+| Simple linear OFI/liquidity baseline | | | | | | | | |
 | V1 seven-force engine | | | | | | | | |
 | V2 shadow, learned influence 0% | | | | | | | | |
 | V2 candidate, learned influence 20% | | | | | | | | |
