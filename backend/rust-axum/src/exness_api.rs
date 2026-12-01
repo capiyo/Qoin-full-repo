@@ -10,7 +10,6 @@ use ed25519_dalek::{Signer, SigningKey};
 use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
@@ -30,17 +29,6 @@ struct SignedPayload<'a> {
     method: &'a str,
     path: &'a str,
     body_hash: &'a str,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ExnessCandle {
-    pub time: String,
-    pub open: f64,
-    pub high: f64,
-    pub low: f64,
-    pub close: f64,
-    #[serde(default)]
-    pub volume: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
