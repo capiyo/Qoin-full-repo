@@ -188,7 +188,7 @@ pub(super) fn build_market_vector(
             }
         }
     };
-    if event.venue == "binance_usdm"
+    if state.liquidity_available
         && state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
         set(MarketFeature::LiquidityConcentration, "liquidity_imbalance");
     }
