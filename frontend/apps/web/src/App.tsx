@@ -1535,7 +1535,7 @@ export default function App() {
           <DemoMechanicsChats />
         </div>
         <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
-      </section></main> : null : null}
+      </section></main> : null}
 
       {commentsTarget?<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
