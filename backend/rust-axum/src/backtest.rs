@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::rc::Rc;
 #[cfg(test)]
 use crate::edge_strategy::EdgeStrategy;
 use qoin_vector_engine::{decide as decide_vector, EngineConfig, ForceObservation};
@@ -91,6 +93,8 @@ pub struct ReplayResult {
     pub fills: Vec<ReplayFill>, pub last_decision: Option<ReplayDecision>,
     pub unfilled_pending_order: Option<ReplayPendingOrder>,
     pub execution_stress_scenarios: Vec<ExecutionStressScenario>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adaptive_v2_state: Option<AdaptiveModelState>,
     pub assumptions: Vec<String>,
 }
 fn funding_cashflow(position: f64, mark_price: f64, funding_rate: f64) -> f64 {
@@ -249,7 +253,30 @@ pub fn replay_with_adaptive_v2(
     events: Vec<ReplayEvent>,
     engine_config: &EngineConfig,
     strategy_version: &str,
+    adaptive_config: AdaptiveConfig,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    replay_with_adaptive_v2_from_state(
+        events, engine_config, strategy_version, adaptive_config, None, false,
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
+}
+
+/// Continue from a chronologically earlier adaptive state, or reset only the
+/// relationship warm-up while retaining its learned coefficients (informed prior).
+pub fn replay_with_adaptive_v2_from_state(
+    events: Vec<ReplayEvent>,
+    engine_config: &EngineConfig,
+    strategy_version: &str,
     mut adaptive_config: AdaptiveConfig,
+    initial_state: Option<AdaptiveModelState>,
+    informed_prior: bool,
     initial_capital: f64,
     fee_bps: f64,
     slippage_bps: f64,
@@ -261,8 +288,10 @@ pub fn replay_with_adaptive_v2(
     adaptive_config.risk_checks_passed = true;
     adaptive_config.validate().map_err(|error| error.to_string())?;
     let outcome_events = events.clone();
-    let mut adaptive_state: Option<AdaptiveModelState> = None;
-    replay_with_decider(
+    let state_holder = Rc::new(RefCell::new(initial_state));
+    let state_capture = state_holder.clone();
+    let mut reset_prior_pending = informed_prior;
+    let mut result = replay_with_decider(
         events,
         "qoin-adaptive-relationships-v2".into(),
         strategy_version.into(),
@@ -283,11 +312,18 @@ pub fn replay_with_adaptive_v2(
             live.strategy_version = strategy_version.to_owned();
 
             if let Some(vector) = adaptive_replay_vector(state, event) {
-                let mut model = match adaptive_state.take() {
-                    Some(existing) => existing,
+                let existing = state_capture.borrow_mut().take();
+                let mut model = match existing {
+                    Some(prior) if reset_prior_pending => {
+                        reset_prior_pending = false;
+                        AdaptiveModelState::informed_prior(&prior, &vector, &adaptive_config)
+                            .map_err(|error| error.to_string())?
+                    }
+                    Some(prior) => prior,
                     None => AdaptiveModelState::new(&vector, &adaptive_config)
                         .map_err(|error| error.to_string())?,
                 };
+                model.config = adaptive_config.clone();
                 if model.last_vector_id != vector.vector_id {
                     model.observe(&vector, &adaptive_config).map_err(|error| error.to_string())?;
                 }
@@ -336,7 +372,7 @@ pub fn replay_with_adaptive_v2(
                     adaptive.composition.mode, adaptive.warmup.phase,
                     adaptive.learned_state_version, adaptive.composition.candidate_composed_score,
                 );
-                adaptive_state = Some(model);
+                *state_capture.borrow_mut() = Some(model);
                 Ok(ReplayDecision {
                     action,
                     reason,
@@ -348,8 +384,8 @@ pub fn replay_with_adaptive_v2(
                 })
             } else {
                 Ok(ReplayDecision {
-                    action: live.action,
-                    reason: live.rationale,
+                    action: live.action.clone(),
+                    reason: live.rationale.clone(),
                     score: Some(live.score),
                     alignment: Some(live.alignment),
                     angle_radians: Some(live.angle_radians),
@@ -360,10 +396,9 @@ pub fn replay_with_adaptive_v2(
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    ).map(|mut result| {
-        result.algorithm_version = "adaptive-relationships-v2".into();
-        result
-    })
+    )?;
+    result.adaptive_v2_state = state_holder.borrow_mut().take();
+    Ok(result)
 }
 
 /// Simple one-variable order-flow baseline for adaptive walk-forward comparisons.
@@ -853,6 +888,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         max_drawdown_pct:max_dd*100.0,fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
+        adaptive_v2_state: None,
         assumptions:vec!["Historical replay uses only persisted raw events; it does not download missing history.".into(),
         "Events are sorted by event timestamp then event ID; each decision sees only the current and prior events.".into(),
         "A decision is submitted immediately at its signal event in this model, then can only fill on a strictly later executable trade or book event; the observation that generated the decision is never reused as its fill.".into(),
