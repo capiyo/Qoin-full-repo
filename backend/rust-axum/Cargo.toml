@@ -9,7 +9,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal
 serde = { version = "1", features = ["derive"] }
 async-trait = "0.1"
 base64 = "0.22"
-ed25519-dalek = "2"
+ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 rust_decimal = { version = "1", features = ["serde"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
