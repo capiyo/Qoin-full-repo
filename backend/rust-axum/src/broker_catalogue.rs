@@ -25,11 +25,11 @@ pub fn catalogue() -> Value {
         ("ic_markets","IC Markets","forex_broker","forex_cfds","cTrader Open API / platform integration","adapter_scaffolded",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
-        ("hfm","HFM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; no public retail REST API verified","mt5_bridge_available",true),
-        ("xm","XM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; partner API is not trading API","mt5_bridge_available",true),
+        ("hfm","HFM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct public retail REST API not verified","mt5_bridge_available",true),
+        ("xm","XM","forex_broker","forex_cfds","MT5 terminal Python bridge; partner API is not trading API","mt5_bridge_available",true),
         ("exness","Exness","forex_broker","forex_cfds","Native REST + WebSocket Trader API; signed read-only account, candles and ticks","native_market_data_available",true),
-        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; public trading API unverified","mt5_bridge_available",true),
-        ("fxtm","FXTM","forex_broker","forex_cfds","MT4/MT5 integration path; direct API access to confirm","mt5_bridge_available",true),
+        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT5 terminal Python bridge; public trading API unverified","mt5_bridge_available",true),
+        ("fxtm","FXTM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct API access to confirm","mt5_bridge_available",true),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
