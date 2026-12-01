@@ -1472,8 +1472,8 @@ const styles = StyleSheet.create({
   notificationBody: { color: "#9AADA0", fontSize: 9, lineHeight: 14, marginTop: 4 },
   notificationPayload: { color: "#9AADA0", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
-  content: { paddingHorizontal: 17, paddingTop: 102, paddingBottom: 100 },
-  topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 60, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#101B14" },
+  content: { paddingHorizontal: 17, paddingTop: 48, paddingBottom: 88 },
+  topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0E1612" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "#101B14" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
@@ -1643,5 +1643,13 @@ const styles = StyleSheet.create({
   marketVectorSummary: { backgroundColor: "#14231B", borderColor: "#244B33", borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 12 },
   marketVectorTitle: { color: "#EDF5EF", fontSize: 12, fontWeight: "800", letterSpacing: 0.3 },
   marketVectorValue: { color: "#EDF5EF", fontSize: 13, fontWeight: "700", marginTop: 5 },
-  marketVectorMeta: { color: "#9AADA0", fontSize: 11, marginTop: 4 },
+  marketVectorMeta: { color: "#9AADA0", fontSize: 11, marginTop: 4 },,
+
+  instrumentList: { width: "100%", gap: 0 },
+  instrumentListRow: { flexDirection: "row", alignItems: "center", minHeight: 54, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF1F" },
+  instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 10 },
+  instrumentListCopy: { flex: 1, minWidth: 0, gap: 3 },
+  instrumentListValue: { minWidth: 76, alignItems: "flex-end", gap: 3 },
+  listAdd: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginLeft: 8 },
+  
 });
