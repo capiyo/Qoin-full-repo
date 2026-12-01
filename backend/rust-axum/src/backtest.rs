@@ -1458,7 +1458,7 @@ mod adaptive_walk_forward_harness {
             let test = events[train_end..test_end].to_vec();
             if training.is_empty() || validation.is_empty() || test.is_empty() { continue; }
 
-            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value, Option<AdaptiveModelState>)> = None;
+            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value, AdaptiveModelState)> = None;
             for learning_rate in [0.001, 0.005, 0.01] {
                 for min_batch in [16usize, 32usize] {
                     for horizon in [300_000_i64, 900_000_i64] {
@@ -1471,8 +1471,10 @@ mod adaptive_walk_forward_harness {
                             fees, slippage, latency, participation, impact)
                             .expect("historical training replay");
                         configuration_trials += 1;
+                        let training_state = training_result.adaptive_v2_state.clone()
+                            .expect("training replay must return adaptive state");
                         let validation_result = run_adaptive_with_state(
-                            validation.clone(), config.clone(), training_result.adaptive_v2_state.clone(),
+                            validation.clone(), config.clone(), Some(training_state),
                             false, true, &engine, fees, slippage, latency, participation, impact,
                         ).expect("chronological validation replay");
                         configuration_trials += 1;
@@ -1481,7 +1483,8 @@ mod adaptive_walk_forward_harness {
                         let validation_summary = summary(&validation_result);
                         if best.as_ref().is_none_or(|(best_score, _, _, _, _)| score > *best_score) {
                             best = Some((score, config, training_summary, validation_summary,
-                                validation_result.adaptive_v2_state.clone()));
+                                validation_result.adaptive_v2_state.clone()
+                                    .expect("validation replay must return adaptive state")));
                         }
                     }
                 }
