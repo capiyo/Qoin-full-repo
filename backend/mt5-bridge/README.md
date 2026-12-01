@@ -83,3 +83,8 @@ For an HFM test account, the bridge host must have `QOIN_MT5_ACCOUNT_MAP={"hfm":
 - `QOIN_BROKER_HFM_BASE_URL`: the bridge's public HTTPS origin
 
 Repeat with `XM`, `FXPESA`, or `FXTM` and their corresponding `QOIN_BROKER_<ID>_...` settings. The MT5 terminal must be logged into that exact broker account. The current Qoin environment supports one bridge URL/token per provider, so run one isolated bridge service per provider/account. Do not expose the bridge over plain HTTP to the public internet.
+
+
+## Market data and backtesting
+
+The bridge exposes top-20 market depth when the connected broker/instrument supports MT5 MarketBook. A broker may return `supported=false`; Qoin then keeps the actual bid/ask quote and leaves depth metrics unavailable. Historical tick reads are bounded to seven days and 5,000 rows per call. Use the Qoin operator endpoint `POST /api/v1/market-data/backfill/mt5-ticks` with the Qoin ledger maintenance token to import the selected broker/account/symbol range into the isolated historical event collection. Larger ranges must be split. The returned provider volume is not guaranteed to be centralized traded volume.
