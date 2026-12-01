@@ -1441,6 +1441,7 @@ mod adaptive_walk_forward_harness {
         let engine = EngineConfig::default();
         let block_size = events.len() / 5;
         let mut configuration_trials = 0usize;
+        let mut replay_runs = 0usize;
         let mut walk_forward = Vec::new();
         let mut final_test_events = Vec::new();
         let mut final_training_events = Vec::new();
@@ -1470,13 +1471,14 @@ mod adaptive_walk_forward_harness {
                         let training_result = run_adaptive(training.clone(), config.clone(), &engine,
                             fees, slippage, latency, participation, impact)
                             .expect("historical training replay");
-                        configuration_trials += 1;
+                        replay_runs += 1;
                         let training_state = training_result.adaptive_v2_state.clone()
                             .expect("training replay must return adaptive state");
                         let validation_result = run_adaptive_with_state(
                             validation.clone(), config.clone(), Some(training_state),
                             false, true, &engine, fees, slippage, latency, participation, impact,
                         ).expect("chronological validation replay");
+                        replay_runs += 1;
                         configuration_trials += 1;
                         let score = validation_result.net_return_pct;
                         let training_summary = summary(&training_result);
@@ -1495,7 +1497,7 @@ mod adaptive_walk_forward_harness {
                 test.clone(), selected.clone(), selected_state.clone(), false, false,
                 &engine, fees, slippage, latency, participation, impact,
             ).expect("held-out carry-over adaptive replay");
-            configuration_trials += 1;
+            replay_runs += 1;
             walk_forward.push(serde_json::json!({
                 "fold": fold - 1,
                 "training_events": training.len(),
@@ -1527,27 +1529,31 @@ mod adaptive_walk_forward_harness {
             final_test_events.clone(), final_selected_config.clone(), None, false, false,
             &engine, fees, slippage, latency, participation, impact,
         ).expect("fresh-reset OOS replay");
-        configuration_trials += 1;
+        replay_runs += 1;
         let informed_prior_result = run_adaptive_with_state(
             final_test_events.clone(), final_selected_config.clone(), Some(trained_state.clone()), true, false,
             &engine, fees, slippage, latency, participation, impact,
         ).expect("informed-prior OOS replay");
-        configuration_trials += 1;
+        replay_runs += 1;
         let v1 = replay_with_vector_engine(final_test_events.clone(), &engine, "qoin-vector-v1",
             10_000.0, fees, slippage, latency, participation, impact).expect("V1 baseline replay");
         configuration_trials += 1;
+        replay_runs += 1;
         let ofi = replay_with_order_flow_baseline(final_test_events.clone(),
             10_000.0, fees, slippage, latency, participation, impact, 0.20)
             .expect("one-variable order-flow baseline replay");
         configuration_trials += 1;
+        replay_runs += 1;
         let buy_hold = replay_buy_and_hold(final_test_events.clone(),
             10_000.0, fees, slippage, latency, participation, impact)
             .expect("buy-and-hold baseline replay");
         configuration_trials += 1;
+        replay_runs += 1;
         let no_trade = replay_no_trade(final_test_events.clone(),
             10_000.0, fees, slippage, latency, participation, impact)
             .expect("no-trade baseline replay");
         configuration_trials += 1;
+        replay_runs += 1;
         let linear = replay_with_linear_baseline(final_test_events.clone(),
             10_000.0, fees, slippage, latency, participation, impact, 0.20)
             .expect("simple linear baseline replay");
@@ -1563,6 +1569,7 @@ mod adaptive_walk_forward_harness {
             &engine, fees, slippage, latency, participation, impact,
         ).expect("zero learned-weight ablation");
         configuration_trials += 1;
+        replay_runs += 1;
         ablations.insert("learned_weight_0_percent".into(), summary(&zero_result));
 
         let mut twenty_learned = final_selected_config.clone();
@@ -1574,6 +1581,7 @@ mod adaptive_walk_forward_harness {
             &engine, fees, slippage, latency, participation, impact,
         ).expect("20 percent learned-weight ablation");
         configuration_trials += 1;
+        replay_runs += 1;
         ablations.insert("learned_weight_20_percent".into(), summary(&twenty_result));
 
         let mut no_interactions = final_selected_config.clone();
@@ -1590,7 +1598,8 @@ mod adaptive_walk_forward_harness {
             no_interaction_validation.adaptive_v2_state.clone(), false, false,
             &engine, fees, slippage, latency, participation, impact,
         ).expect("no-interactions OOS test");
-        configuration_trials += 3;
+        configuration_trials += 1;
+        replay_runs += 3;
         ablations.insert("no_interactions".into(), serde_json::json!({
             "training": summary(&no_interaction_training),
             "validation": summary(&no_interaction_validation),
@@ -1612,7 +1621,8 @@ mod adaptive_walk_forward_harness {
                 final_test_events.clone(), config, validation_result.adaptive_v2_state.clone(),
                 false, false, &engine, fees, slippage, latency, participation, impact,
             ).unwrap_or_else(|error| panic!("test remove-{} ablation failed: {error}", feature.as_str()));
-            configuration_trials += 3;
+            configuration_trials += 1;
+            replay_runs += 3;
             variable_ablations.insert(feature.as_str().into(), serde_json::json!({
                 "training": summary(&training_result),
                 "validation": summary(&validation_result),
@@ -1630,6 +1640,7 @@ mod adaptive_walk_forward_harness {
                 "to_ts_ms": events.last().map(|event| event.ts_ms),
             },
             "configuration_trials": configuration_trials,
+            "replay_runs": replay_runs,
             "walk_forward": walk_forward,
             "episode_comparison": {
                 "carry_over_from_train_validation": summary(&carry_over_result),
@@ -1663,5 +1674,6 @@ mod adaptive_walk_forward_harness {
         std::fs::write(&output_path, &rendered).expect("write adaptive evaluation report");
         println!("{rendered}");
         println!("configuration_trials={configuration_trials}");
+        println!("replay_runs={replay_runs}");
     }
 }
