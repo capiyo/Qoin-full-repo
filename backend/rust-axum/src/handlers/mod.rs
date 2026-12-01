@@ -1240,6 +1240,11 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
     let market_vector = market_vector::build_market_vector(&event, &snapshot, &signal, received_at_ms, &peer_states);
     let market_vector_persisted = if let Some(vector) = market_vector.as_ref() {
         let mut document = mongodb::bson::to_document(vector).unwrap_or_default();
+        document.insert("source_event_id", &event.event_id);
+        document.insert("source_event_type", &event.event_type);
+        if let Some(price) = event.price {
+            document.insert("source_event_price", price);
+        }
         document.insert("stored_at", mongodb::bson::DateTime::now());
         match s.market_vectors.insert_one(document, None).await {
             Ok(_) => true,
@@ -1252,9 +1257,10 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
         Some(vector) if market_vector_persisted => {
             match adaptive_learning::update_adaptive_state(
                 &s.events,
+                &s.market_vectors,
                 &s.relationship_ledger,
                 vector,
-                &vector.vector_id,
+                &event.event_id,
                 if event.event_type == "trade" { event.price } else { None },
                 signal.score,
             ).await {
