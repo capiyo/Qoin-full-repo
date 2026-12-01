@@ -1414,6 +1414,10 @@ export default function App() {
     <div className="qoin-shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>Qoin</span></a>
+        <nav className="desktop-header-navigation" aria-label="Primary navigation">
+          <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}>Archive</button>
+          <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}>Explore</button>
+        </nav>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><span aria-hidden="true">☰</span></button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
