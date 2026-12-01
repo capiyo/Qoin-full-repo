@@ -17,6 +17,7 @@ use tokio::sync::{broadcast, Mutex};
 use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
+mod adaptive_learning;
 mod algorithm_catalogue;
 mod algorithm_entitlements;
 mod edge_strategy;
