@@ -1402,3 +1402,46 @@ body{background:#0E1612;color:#EDF5EF}
 .vector-motion-variable.is-observed{border-color:#3B7651!important}
 .qoin-pulse-motion-ring{transform-box:fill-box;transform-origin:center;animation:qoin-pulse-motion 1.8s ease-in-out infinite}
 @keyframes qoin-pulse-motion{0%,100%{opacity:.34;stroke-width:.65}50%{opacity:.95;stroke-width:1.35}}
+
+
+/* Funspot homepage parity: compact AppHeader and clean collection lists. */
+.qoin-shell{width:100%;max-width:none;margin:0 auto;padding:0 18px 88px;background:#0e1612;color:#edf4ee}
+.topbar{height:48px;min-height:48px;justify-content:flex-start;gap:16px;padding:0;border:0;background:#0e1612}
+.brand{gap:9px;color:#edf4ee;font-family:"DM Sans",sans-serif;font-size:16px;font-weight:800;letter-spacing:-.2px}
+.brand-mark{width:30px;height:30px;border-radius:50%;background:#14231b;color:#9de4b0;font-size:17px}
+.desktop-header-navigation{display:flex;align-items:center;gap:16px;margin:0 0 0 10px}
+.desktop-header-nav-item{display:block;width:auto;height:auto;padding:0;border:0;border-radius:0;background:transparent;color:#9aada0;font-size:12px;font-weight:500;line-height:1}
+.desktop-header-nav-item:hover,.desktop-header-nav-item.active{background:transparent;color:#9de4b0}
+.topbar-right{margin-left:auto;gap:0}
+.avatar{width:32px;height:32px;flex:0 0 32px;margin:0;border:1.5px solid #244b33;background:#14231b;color:#9de4b0}
+.mobile-header-menu{display:none!important}
+.workspace.qoin-workspace{display:block;min-height:calc(100vh - 48px);padding:0;margin:0}
+.desktop-profile-sidebar{display:none!important}
+.qoin-home-lists{width:100%;max-width:760px;min-height:calc(100vh - 48px);margin:0 auto;padding:0}
+.qoin-list-view{width:100%;padding:0;margin:0}
+.instrument-list{display:flex;flex-direction:column;width:100%;gap:0}
+.instrument-card.qoin-instrument-card{display:block;min-width:0;margin:0;padding:11px 0;border:0;border-bottom:1px solid #ffffff12;border-radius:0;background:transparent;box-shadow:none;overflow:visible;touch-action:auto}
+.instrument-card.qoin-instrument-card:hover{transform:none;border-color:#ffffff20;box-shadow:none}
+.instrument-card .card-main{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:0;border:0;background:transparent;text-align:left}
+.instrument-card .asset-mark{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:50%;font-size:12px;font-weight:800}
+.instrument-card .asset-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;margin:0}
+.instrument-card .asset-copy strong{overflow:hidden;color:#edf4ee;font-size:12px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.instrument-card .asset-copy small{color:#9aada0;font-size:10px;line-height:1.3}
+.instrument-list-value{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;gap:3px;min-width:82px}
+.instrument-list-value strong{color:#edf4ee;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.instrument-list-value small{color:#9de4b0;font-size:8px;font-weight:800;letter-spacing:.06em}
+.instrument-card .open-arrow{margin-left:5px;color:#819789;font-size:20px;line-height:1}
+.qoin-list-empty{margin:0;padding:22px 0;color:#9aada0;font-size:11px;line-height:1.5}
+.floating-navigation{border:1px solid #244b33;background:rgba(20,35,27,.96);box-shadow:0 8px 24px #0005}
+.floating-nav-item{color:#9aada0}
+.floating-nav-item.active{background:#1b3827;color:#9de4b0}
+@media(max-width:800px){
+  .qoin-shell{padding:0 17px 84px}
+  .desktop-header-navigation{display:none}
+  .topbar{height:48px;min-height:48px}
+  .qoin-home-lists{min-height:calc(100vh - 48px)}
+  .floating-navigation{display:flex}
+}
+@media(min-width:801px){
+  .floating-navigation{display:none}
+}
