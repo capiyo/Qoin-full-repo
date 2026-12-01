@@ -190,7 +190,7 @@ pub(crate) async fn evaluate_multi_horizon_inputs(Json(inputs): Json<Vec<Horizon
 }
 
 pub(crate) async fn get_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let cycles = s.active_cycles.lock().await;
     let snapshot = cycles.get(&owner_uid).map(|cycle| cycle.snapshot());
     match snapshot {
@@ -199,7 +199,7 @@ pub(crate) async fn get_operating_cycle(State(s): State<AppState>, headers: Head
     }
 }
 pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers: HeaderMap, Json(config): Json<CycleConfig>) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let snapshot = match cycle.configure(config) {
@@ -213,7 +213,7 @@ pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     if cycle.snapshot().active {
@@ -254,7 +254,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let snapshot = cycle.stop();
@@ -277,7 +277,7 @@ pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: Hea
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let sessions = s.active_paper_sessions.lock().await;
     match sessions.get(&owner_uid) {
         Some(session) => (StatusCode::OK, Json(serde_json::to_value(session.snapshot()).unwrap_or_default())),
@@ -285,7 +285,7 @@ pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: Header
     }
 }
 pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut filter = doc! {"owner_uid":&owner_uid};
     if let Some(cycle_id) = query.cycle_id { filter.insert("cycle_id", cycle_id); }
     if let Some(symbol) = query.symbol { filter.insert("symbol", symbol); }
@@ -313,7 +313,7 @@ pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQu
     (StatusCode::OK, Json(serde_json::json!({"decisions":decisions,"trades":trades})))
 }
 pub(crate) async fn get_paper_session_runs(Query(query): Query<PaperRunsQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let mut cursor = match s.paper_session_runs.find(doc! {"owner_uid":&owner_uid}, Some(FindOptions::builder().sort(doc! {"archived_at":-1}).limit(limit).build())).await {
         Ok(cursor) => cursor,
@@ -330,7 +330,7 @@ pub(crate) async fn get_paper_session_runs(Query(query): Query<PaperRunsQuery>, 
 
 
 pub(crate) async fn get_investment_plan(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     match s.investment_plans.find_one(doc! {"owner_uid":&owner_uid}, None).await {
         Ok(Some(mut document)) => {
             document.remove("_id"); document.remove("owner_uid");
@@ -344,7 +344,7 @@ pub(crate) async fn get_investment_plan(State(s): State<AppState>, headers: Head
     }
 }
 pub(crate) async fn put_investment_plan(State(s): State<AppState>, headers: HeaderMap, Json(request): Json<InvestmentPlanRequest>) -> impl IntoResponse {
-    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))) };
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let request = match validate_investment_plan(request) {
         Ok(value) => value,
         Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
@@ -639,7 +639,7 @@ pub(crate) fn public_broker_connection(document: &Document) -> serde_json::Value
 
 pub(crate) async fn get_qoin_me(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -659,7 +659,7 @@ pub(crate) fn default_algorithm_selection(symbol: &str) -> StoredAlgorithmSelect
 }
 pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -690,7 +690,7 @@ pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers:
 }
 pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: HeaderMap, Json(request): Json<AlgorithmSelectionRequest>) -> impl IntoResponse {
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -719,7 +719,7 @@ pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: 
 }
 pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
     let owner_uid=match qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
-        Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let symbol=query.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
     if symbol.is_empty() || symbol.len()>96 { return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid instrument symbol"}))); }
@@ -783,7 +783,7 @@ pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: H
 
 pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -822,7 +822,7 @@ pub(crate) async fn submit_live_order(
     }
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required for order submission"}))),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
@@ -848,7 +848,7 @@ pub(crate) async fn submit_live_order(
     ).await {
         Ok(Some(account)) => account,
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"selected broker account is not provisioned and active for this Firebase user",
+            "error":"selected broker account is not provisioned and active for this Qoin user",
             "dispatch_started":false
         }))),
         Err(error) => {
@@ -958,7 +958,7 @@ pub(crate) async fn reconcile_live_order(
     }
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required for order reconciliation"}))),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order reconciliation"}))),
     };
     let record = match s.orders.find_one(doc!{"client_order_id":&client_order_id, "owner_uid":&owner_uid}, None).await {
         Ok(Some(record)) => record,
