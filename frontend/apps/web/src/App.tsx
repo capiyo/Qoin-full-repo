@@ -426,37 +426,37 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
     const denominator = Math.min(set.measure.counting_measure, other.measure.counting_measure);
     return { count, intensity: denominator > 0 ? count / denominator : 0 };
   }));
-  return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid #E8EDF4", borderRadius: 16, background: "#FFFFFF", color: "#243750" }}>
+  return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid #244B33", borderRadius: 16, background: "#14231B", color: "#EDF5EF" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <div><strong style={{ fontSize: 14 }}>Version 2 · Set &amp; relation ledger</strong><p style={{ margin: "4px 0 0", color: "#8794A7", fontSize: 10 }}>Finite sets derived from persisted source events; separate from V1 signal calculations.</p></div>
-      <span style={{ color: "#2867DC", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
+      <div><strong style={{ fontSize: 14 }}>Version 2 · Set &amp; relation ledger</strong><p style={{ margin: "4px 0 0", color: "#9AADA0", fontSize: 10 }}>Finite sets derived from persisted source events; separate from V1 signal calculations.</p></div>
+      <span style={{ color: "#9DE4B0", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
     </div>
-    <p aria-live="polite" style={{ margin: 0, color: "#8794A7", fontSize: 9 }}>{status}</p>
-    {!ledger ? <p style={{ margin: 0, color: "#8794A7", fontSize: 11 }}>{status}</p> : <>
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: "#8794A7", fontSize: 10 }}>
-        <span>Universe <strong style={{ color: "#243750" }}>{ledger.universe_count}</strong></span>
-        {ledger.source_event_count != null ? <span>Source events <strong style={{ color: "#243750" }}>{ledger.source_event_count}</strong></span> : null}
-        {ledger.durable_observation_count != null ? <span>Durable observations <strong style={{ color: "#243750" }}>{ledger.durable_observation_count}</strong></span> : null}
-        {ledger.durable_relation_count != null ? <span>Stored relation records <strong style={{ color: "#243750" }}>{ledger.durable_relation_count}</strong></span> : null}
-        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#16845B" : "#B7791F" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
-        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#16845B" : "#B7791F" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
-        <span>Sets <strong style={{ color: "#243750" }}>{ledger.sets.length}</strong></span>
-        <span>Relations <strong style={{ color: "#243750" }}>{ledger.relations.length}</strong></span>
-        <span>Invalid skipped <strong style={{ color: "#243750" }}>{ledger.skipped_invalid_events}</strong></span>
-        <span>Limit <strong style={{ color: "#243750" }}>{ledger.requested_limit}</strong></span>
+    <p aria-live="polite" style={{ margin: 0, color: "#9AADA0", fontSize: 9 }}>{status}</p>
+    {!ledger ? <p style={{ margin: 0, color: "#9AADA0", fontSize: 11 }}>{status}</p> : <>
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: "#9AADA0", fontSize: 10 }}>
+        <span>Universe <strong style={{ color: "#EDF5EF" }}>{ledger.universe_count}</strong></span>
+        {ledger.source_event_count != null ? <span>Source events <strong style={{ color: "#EDF5EF" }}>{ledger.source_event_count}</strong></span> : null}
+        {ledger.durable_observation_count != null ? <span>Durable observations <strong style={{ color: "#EDF5EF" }}>{ledger.durable_observation_count}</strong></span> : null}
+        {ledger.durable_relation_count != null ? <span>Stored relation records <strong style={{ color: "#EDF5EF" }}>{ledger.durable_relation_count}</strong></span> : null}
+        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#9DE4B0" : "#D9BD84" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
+        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#9DE4B0" : "#D9BD84" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
+        <span>Sets <strong style={{ color: "#EDF5EF" }}>{ledger.sets.length}</strong></span>
+        <span>Relations <strong style={{ color: "#EDF5EF" }}>{ledger.relations.length}</strong></span>
+        <span>Invalid skipped <strong style={{ color: "#EDF5EF" }}>{ledger.skipped_invalid_events}</strong></span>
+        <span>Limit <strong style={{ color: "#EDF5EF" }}>{ledger.requested_limit}</strong></span>
       </div>
-      {ledger.universe_truncated ? <p style={{ margin: 0, color: "#D99528", fontSize: 9 }}>Universe capped at {ledger.requested_limit} source documents. Measures and relations below apply only to this returned sample.</p> : null}
+      {ledger.universe_truncated ? <p style={{ margin: 0, color: "#D9BD84", fontSize: 9 }}>Universe capped at {ledger.requested_limit} source documents. Measures and relations below apply only to this returned sample.</p> : null}
       {firstSet && secondSet ? <div className="set-relationship-visual" aria-label="Observed membership overlap between the first two backend evidence sets">
         <div className="set-venn-wrap">
           <svg viewBox="0 0 320 150" role="img" aria-label={firstSet.label + " and " + secondSet.label + " observed set intersection"}>
-            <circle cx="119" cy="72" r="54" fill="#3985D6" fillOpacity=".24" stroke="#3985D6" strokeWidth="1.5"/>
-            <circle cx="201" cy="72" r="54" fill="#159B78" fillOpacity=".24" stroke="#159B78" strokeWidth="1.5"/>
-            <text x="88" y="17" textAnchor="middle" fill="#3985D6" fontSize="9" fontWeight="700">{firstSet.label.slice(0,20)}</text>
-            <text x="232" y="17" textAnchor="middle" fill="#159B78" fontSize="9" fontWeight="700">{secondSet.label.slice(0,20)}</text>
+            <circle cx="119" cy="72" r="54" fill="#9DE4B0" fillOpacity=".24" stroke="#9DE4B0" strokeWidth="1.5"/>
+            <circle cx="201" cy="72" r="54" fill="#6F9D7C" fillOpacity=".24" stroke="#6F9D7C" strokeWidth="1.5"/>
+            <text x="88" y="17" textAnchor="middle" fill="#9DE4B0" fontSize="9" fontWeight="700">{firstSet.label.slice(0,20)}</text>
+            <text x="232" y="17" textAnchor="middle" fill="#6F9D7C" fontSize="9" fontWeight="700">{secondSet.label.slice(0,20)}</text>
             <text x="91" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{Math.max(0, firstSet.measure.counting_measure - intersectionCount)}</text>
             <text x="160" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{intersectionCount}</text>
             <text x="229" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{Math.max(0, secondSet.measure.counting_measure - intersectionCount)}</text>
-            <text x="160" y="139" textAnchor="middle" fill="#8794A7" fontSize="8">Exclusive · shared · exclusive</text>
+            <text x="160" y="139" textAnchor="middle" fill="#9AADA0" fontSize="8">Exclusive · shared · exclusive</text>
           </svg>
           <div className="set-union-total"><span>Union cardinality</span><strong>{unionCount}</strong></div>
         </div>
@@ -482,7 +482,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
               <span className="set-overlap-row-label" title={item.label}>{item.label}</span>
               {ledger.sets.map((other,columnIndex) => {
                 const cell=overlapMatrix[rowIndex][columnIndex];
-                return <span key={other.set_id} className="set-overlap-cell" title={item.label+" ∩ "+other.label+" = "+cell.count} style={{backgroundColor: `rgba(40,103,220,${0.06+cell.intensity*0.42})`}}>{cell.count}</span>;
+                return <span key={other.set_id} className="set-overlap-cell" title={item.label+" ∩ "+other.label+" = "+cell.count} style={{backgroundColor: `rgba(157,228,176,${0.06+cell.intensity*0.42})`}}>{cell.count}</span>;
               })}
             </Fragment>)}
           </div>
@@ -494,9 +494,9 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         {ledger.relations.map((item) => <div className="relation-flow-row" key={item.relation_id}>
           <span>{item.source_set.replaceAll("_"," ")}</span>
           <svg viewBox="0 0 100 24" role="img" aria-label={item.edge_count + " observed temporal precedence edges"}>
-            <defs><marker id={"relation-arrow-" + item.relation_id} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="#159B78"/></marker></defs>
-            <circle cx="7" cy="12" r="4" fill="#3985D6"/><line x1="12" y1="12" x2="87" y2="12" stroke="#159B78" strokeWidth={item.edge_count ? "1.5" : ".7"} strokeDasharray={item.edge_count ? "none" : "2 2"} markerEnd={"url(#relation-arrow-" + item.relation_id + ")"} opacity={item.edge_count ? "1" : ".45"}/><circle cx="93" cy="12" r="4" fill="#159B78"/>
-            <text x="50" y="8" textAnchor="middle" fill="#52637A" fontSize="5">{item.edge_count} edges</text>
+            <defs><marker id={"relation-arrow-" + item.relation_id} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="#6F9D7C"/></marker></defs>
+            <circle cx="7" cy="12" r="4" fill="#9DE4B0"/><line x1="12" y1="12" x2="87" y2="12" stroke="#6F9D7C" strokeWidth={item.edge_count ? "1.5" : ".7"} strokeDasharray={item.edge_count ? "none" : "2 2"} markerEnd={"url(#relation-arrow-" + item.relation_id + ")"} opacity={item.edge_count ? "1" : ".45"}/><circle cx="93" cy="12" r="4" fill="#6F9D7C"/>
+            <text x="50" y="8" textAnchor="middle" fill="#B4C5B8" fontSize="5">{item.edge_count} edges</text>
           </svg>
           <span>{item.target_set.replaceAll("_"," ")}</span>
         </div>)}
@@ -504,30 +504,30 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       </section>
       <div style={{ display: "grid", gap: 7 }}>
         <strong style={{ fontSize: 11 }}>Set membership &amp; measure</strong>
-        {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FBFCFE", border: "1px solid #E8EDF4" }}>
+        {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#101B14", border: "1px solid #244B33" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#2867DC" }}>{item.measure.counting_measure} members</strong>
+            <span>{item.label}</span><strong style={{ color: "#9DE4B0" }}>{item.measure.counting_measure} members</strong>
           </summary>
-          <p style={{ margin: "7px 0 4px", color: "#8794A7", fontSize: 9 }}>Counting measure · {item.measure.counting_measure} events · trade-size measure {item.measure.trade_size_measure.toFixed(6)} {item.measure.trade_size_unit} · observed {item.measure.trade_size_observed_count} / missing {item.measure.trade_size_missing_count}</p>
-          <p style={{ margin: 0, color: "#8996A8", fontSize: 8, overflowWrap: "anywhere" }}>Members: {item.member_event_ids.slice(0, 8).join(", ") || "∅"}{item.member_event_ids.length > 8 ? " … +" + (item.member_event_ids.length - 8) + " more" : ""}</p>
+          <p style={{ margin: "7px 0 4px", color: "#9AADA0", fontSize: 9 }}>Counting measure · {item.measure.counting_measure} events · trade-size measure {item.measure.trade_size_measure.toFixed(6)} {item.measure.trade_size_unit} · observed {item.measure.trade_size_observed_count} / missing {item.measure.trade_size_missing_count}</p>
+          <p style={{ margin: 0, color: "#9AADA0", fontSize: 8, overflowWrap: "anywhere" }}>Members: {item.member_event_ids.slice(0, 8).join(", ") || "∅"}{item.member_event_ids.length > 8 ? " … +" + (item.member_event_ids.length - 8) + " more" : ""}</p>
         </details>)}
       </div>
       <div style={{ display: "grid", gap: 7 }}>
         <strong style={{ fontSize: 11 }}>Temporal relations</strong>
-        {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FBFCFE", border: "1px solid #E8EDF4" }}>
+        {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#101B14", border: "1px solid #244B33" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#2867DC" }}>{item.edge_count} edges</strong>
+            <span>{item.label}</span><strong style={{ color: "#9DE4B0" }}>{item.edge_count} edges</strong>
           </summary>
-          <p style={{ margin: "7px 0 4px", color: "#8794A7", fontSize: 9 }}>Window {item.window_ms} ms · mean lag {item.mean_lag_ms == null ? "—" : item.mean_lag_ms.toFixed(1) + " ms"}</p>
-          <p style={{ margin: "0 0 6px", color: "#8996A8", fontSize: 8 }}>{item.interpretation}</p>
-          {item.edges.slice(0, 8).map((edge, index) => <p key={item.relation_id + index} style={{ margin: "3px 0", color: "#52637A", fontSize: 8, overflowWrap: "anywhere" }}>{edge.from_event_id} → {edge.to_event_id} · {edge.lag_ms} ms</p>)}
-          {item.edge_count > 8 ? <small style={{ color: "#8996A8" }}>Showing 8 of {item.edge_count} relation edges{item.edges_truncated ? " (sample capped at 100)" : ""}</small> : null}
+          <p style={{ margin: "7px 0 4px", color: "#9AADA0", fontSize: 9 }}>Window {item.window_ms} ms · mean lag {item.mean_lag_ms == null ? "—" : item.mean_lag_ms.toFixed(1) + " ms"}</p>
+          <p style={{ margin: "0 0 6px", color: "#9AADA0", fontSize: 8 }}>{item.interpretation}</p>
+          {item.edges.slice(0, 8).map((edge, index) => <p key={item.relation_id + index} style={{ margin: "3px 0", color: "#B4C5B8", fontSize: 8, overflowWrap: "anywhere" }}>{edge.from_event_id} → {edge.to_event_id} · {edge.lag_ms} ms</p>)}
+          {item.edge_count > 8 ? <small style={{ color: "#9AADA0" }}>Showing 8 of {item.edge_count} relation edges{item.edges_truncated ? " (sample capped at 100)" : ""}</small> : null}
         </details>)}
       </div>
       <div style={{ display: "grid", gap: 4 }}>
-        {ledger.limitations.map((item) => <p key={item} style={{ margin: 0, color: "#8996A8", fontSize: 8, lineHeight: 1.45 }}>• {item}</p>)}
+        {ledger.limitations.map((item) => <p key={item} style={{ margin: 0, color: "#9AADA0", fontSize: 8, lineHeight: 1.45 }}>• {item}</p>)}
       </div>
-      <small style={{ color: "#8996A8", fontSize: 8 }}>Schema {ledger.schema_version} · {ledger.persistence}</small>
+      <small style={{ color: "#9AADA0", fontSize: 8 }}>Schema {ledger.schema_version} · {ledger.persistence}</small>
     </>}
   </section>;
 }
