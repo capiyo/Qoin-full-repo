@@ -310,7 +310,7 @@
     max-width:none!important;
     box-sizing:border-box!important;
     margin:0!important;
-    padding:0 14px calc(62px + env(safe-area-inset-bottom))!important;
+    padding:0 14px 0!important;
     overflow:hidden!important;
   }
   .qoin-shell .qoin-home-carousel {
@@ -332,7 +332,7 @@
     height:100%!important;
     min-height:0!important;
     box-sizing:border-box!important;
-    padding:12px 0 8px!important;
+    padding:12px 0 calc(68px + env(safe-area-inset-bottom))!important;
     overflow-x:hidden!important;
     overflow-y:auto!important;
     overscroll-behavior-y:contain;
