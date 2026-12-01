@@ -1,4 +1,4 @@
-import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoArchiveCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -1335,7 +1335,7 @@ export default function App() {
           <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
          <DemoProfileSummary />
-        <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);setTab("Archive");}}>Open your Archive</button></section>
+        <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);goToHomeSlide("Archive");}}>Open your Archive</button></section>
         <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Qoin should send. These settings are saved to your account.</p>
           {notificationPreferences ? <div className="account-preference-list">
             {([["market_alerts","Market research updates","Changes affecting instruments in your Archive"],["security_alerts","Security alerts","Important account and access events"],["system_alerts","System updates","Service availability and platform notices"]] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><label className="account-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="checkbox" checked={notificationPreferences[key]} onChange={(event)=>void changeNotificationPreference(key,event.target.checked)} /></label>)}
@@ -1402,8 +1402,8 @@ export default function App() {
 
 
       <nav className="floating-navigation" aria-label="Primary navigation">
-        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
-        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">Explore</span></button>
+        <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
+        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">News</span></button>
       </nav>
 
 
