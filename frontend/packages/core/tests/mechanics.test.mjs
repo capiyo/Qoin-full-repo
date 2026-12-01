@@ -81,6 +81,18 @@ test("interpolation settles at the target frame", () => {
   assert.deepEqual(getMechanicsMotionFrame(state, 280), target);
 });
 
+test("reduced motion snaps an in-flight frame to the supplied target", () => {
+  const first = buildMechanicsFrame(payload(7));
+  const changed = payload(7);
+  changed.feature_trace[0] = { ...changed.feature_trace[0], normalized_value: 0.9, clamped_value: 0.9 };
+  const target = buildMechanicsFrame(changed);
+  const initial = updateMechanicsMotion(createMechanicsMotionState(), first, 0);
+  const moving = updateMechanicsMotion(initial, target, 100);
+  const snapped = updateMechanicsMotion(moving, target, 120, 0);
+  assert.equal(snapped.duration, 0);
+  assert.deepEqual(getMechanicsMotionFrame(snapped, 120), target);
+});
+
 test("stale data freezes an in-flight frame and reconnect resumes from that frame", () => {
   const first = buildMechanicsFrame(payload(7));
   const changed = payload(7);

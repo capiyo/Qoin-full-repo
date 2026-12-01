@@ -240,7 +240,13 @@ export function updateMechanicsMotion(
   duration = QOIN_MECHANICS_MOTION_DURATION_MS,
 ): MechanicsMotionState {
   const signature = JSON.stringify(frame);
-  if (state.stale || signature === state.signature) return state;
+  if (state.stale) return state;
+  if (signature === state.signature) {
+    if (duration === 0 && state.duration > 0 && state.to) {
+      return { ...state, from: state.to, duration: 0, startedAt: now };
+    }
+    return state;
+  }
   const current = state.to && state.from
     ? getMechanicsMotionFrame(state, now)
     : null;

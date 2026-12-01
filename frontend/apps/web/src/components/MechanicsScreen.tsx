@@ -58,16 +58,17 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
 }
 export default function MechanicsScreen({decision,streamStatus}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
-  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
-    const now=performance.now(),reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now=performance.now();
     if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);paint(el,getMechanicsMotionFrame(motion.current,now),selection.selectedId);return;}
-    motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reduced?0:undefined);
+    motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reducedMotion?0:undefined);
     const draw=()=>{const t=performance.now();paint(el,getMechanicsMotionFrame(motion.current,t),selection.selectedId);if(mechanicsMotionIsActive(motion.current,t))raf.current=requestAnimationFrame(draw);else raf.current=null;};
     draw();return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
-  },[frame,stale,selection.selectedId]);
+  },[frame,stale,selection.selectedId,reducedMotion]);
+  useEffect(()=>{const query=window.matchMedia("(prefers-reduced-motion: reduce)");const change=()=>setReducedMotion(query.matches);change();query.addEventListener("change",change);return()=>query.removeEventListener("change",change);},[]);
   useEffect(()=>{const el=canvas.current;if(!el)return;const resize=()=>paint(el,getMechanicsMotionFrame(motion.current,performance.now()),selection.selectedId);window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);},[selection.selectedId]);
   const selectAt=(event:MouseEvent<HTMLCanvasElement>)=>{const r=event.currentTarget.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,y=(event.clientY-r.top)/r.height;
     const name=findMechanicsVectorAtPoint(frame,{x,y});
