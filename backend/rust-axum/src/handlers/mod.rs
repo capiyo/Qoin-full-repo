@@ -3668,6 +3668,7 @@ pub(crate) async fn spawn_exness_stream(
                             }
                         }
                         let outcome = stream_task.await;
+                        stream_client_base.invalidate_access_point().await;
                         match outcome {
                             Ok(Ok(())) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
                             Ok(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
