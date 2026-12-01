@@ -1,0 +1,285 @@
+//! Deterministic four-provider mock registry for broker-neutral adapter development.
+//!
+//! This module is deliberately separate from the production registry. It uses
+//! synthetic account, quote, margin and order data and must never be registered
+//! in a live execution deployment.
+
+use crate::broker_contract::{
+    AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
+    BrokerOrderReceipt, BrokerQuote, BrokerRegistry, ContractError, InstrumentSpec,
+    NormalizedOrder, QuantityUnit,
+};
+use async_trait::async_trait;
+use rust_decimal::Decimal;
+use std::{collections::HashMap, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+
+#[derive(Clone)]
+struct MockProviderConfig {
+    id: &'static str,
+    venue: &'static str,
+    symbol: &'static str,
+    asset_class: AssetClass,
+    base_currency: Option<&'static str>,
+    quote_currency: &'static str,
+    quantity_unit: QuantityUnit,
+    contract_multiplier: &'static str,
+    tick_size: &'static str,
+    quantity_step: &'static str,
+    minimum_quantity: &'static str,
+    price: &'static str,
+}
+
+struct MockOrder {
+    owner_uid: String,
+    receipt: BrokerOrderReceipt,
+}
+
+struct MockProvider {
+    config: MockProviderConfig,
+    orders: Mutex<HashMap<String, MockOrder>>,
+}
+
+impl MockProvider {
+    fn new(config: MockProviderConfig) -> Self {
+        Self { config, orders: Mutex::new(HashMap::new()) }
+    }
+
+    fn decimal(value: &str) -> Result<Decimal, ContractError> {
+        value.parse::<Decimal>()
+            .map_err(|_| ContractError::Broker("invalid static mock decimal fixture".into()))
+    }
+
+    fn timestamp_ms() -> Result<i64, ContractError> {
+        let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| ContractError::Broker("system clock is before Unix epoch".into()))?;
+        i64::try_from(elapsed.as_millis())
+            .map_err(|_| ContractError::Broker("mock timestamp overflow".into()))
+    }
+
+    fn validate_identity(&self, owner_uid: &str, account_id: &str) -> Result<(), ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("mock owner and account IDs are required".into()));
+        }
+        Ok(())
+    }
+
+    fn receipt_for<'a>(orders: &'a HashMap<String, MockOrder>, broker_order_id: &str, owner_uid: &str, account_id: &str) -> Result<&'a MockOrder, ContractError> {
+        orders.values().find(|entry| {
+            entry.owner_uid == owner_uid
+                && entry.receipt.account_id == account_id
+                && entry.receipt.broker_order_id == broker_order_id
+        }).ok_or_else(|| ContractError::Unsupported("mock order was not found for this owner and account".into()))
+    }
+}
+
+#[async_trait]
+impl BrokerAdapter for MockProvider {
+    fn broker_id(&self) -> &'static str { self.config.id }
+
+    async fn capabilities(&self, owner_uid: &str, account_id: &str, _instrument_id: &str) -> Result<BrokerCapabilities, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        Ok(BrokerCapabilities {
+            market_orders: true,
+            limit_orders: true,
+            stop_orders: true,
+            stop_limit_orders: true,
+            native_protective_orders: true,
+            amend_orders: false,
+            cancel_orders: true,
+            fractional_quantity: matches!(self.config.quantity_unit, QuantityUnit::BaseUnits | QuantityUnit::Units),
+            streaming_execution_reports: false,
+        })
+    }
+
+    async fn account_snapshot(&self, owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        Ok(BrokerAccountSnapshot {
+            broker_id: self.config.id.into(),
+            account_id: account_id.into(),
+            account_currency: self.config.quote_currency.into(),
+            account_healthy: true,
+            trading_enabled: true,
+            equity: Self::decimal("100000")?,
+            available_margin: Self::decimal("80000")?,
+            gross_exposure: Decimal::ZERO,
+            daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0,
+            observed_at_ms: Self::timestamp_ms()?,
+        })
+    }
+
+    async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        let spec = InstrumentSpec {
+            instrument_id: instrument_id.into(),
+            broker_id: self.config.id.into(),
+            venue_id: self.config.venue.into(),
+            broker_symbol: self.config.symbol.into(),
+            asset_class: self.config.asset_class,
+            base_currency: self.config.base_currency.map(str::to_owned),
+            quote_currency: self.config.quote_currency.into(),
+            settlement_currency: self.config.quote_currency.into(),
+            quantity_unit: self.config.quantity_unit,
+            contract_multiplier: Self::decimal(self.config.contract_multiplier)?,
+            tick_size: Self::decimal(self.config.tick_size)?,
+            quantity_step: Self::decimal(self.config.quantity_step)?,
+            minimum_quantity: Self::decimal(self.config.minimum_quantity)?,
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: Self::timestamp_ms()?,
+        };
+        spec.validate()?;
+        Ok(spec)
+    }
+
+    async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        let mid = Self::decimal(self.config.price)?;
+        let spread = if self.config.asset_class == AssetClass::Forex {
+            Self::decimal("0.00002")?
+        } else {
+            Self::decimal("0.02")?
+        };
+        Ok(BrokerQuote {
+            broker_id: self.config.id.into(),
+            account_id: account_id.into(),
+            instrument_id: instrument_id.into(),
+            bid: mid.checked_sub(spread).ok_or_else(|| ContractError::Broker("mock bid arithmetic failed".into()))?,
+            ask: mid.checked_add(spread).ok_or_else(|| ContractError::Broker("mock ask arithmetic failed".into()))?,
+            observed_at_ms: Self::timestamp_ms()?,
+        })
+    }
+
+    async fn required_margin_account_currency(&self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal) -> Result<Decimal, ContractError> {
+        self.validate_identity(owner_uid, &order.account_id)?;
+        if reference_price <= Decimal::ZERO || order.quantity <= Decimal::ZERO {
+            return Err(ContractError::InvalidOrder("mock margin inputs must be positive".into()));
+        }
+        let multiplier = Self::decimal(self.config.contract_multiplier)?;
+        order.quantity.checked_mul(reference_price)
+            .and_then(|value| value.checked_mul(multiplier))
+            .and_then(|value| value.checked_mul(Decimal::new(1, 1)))
+            .ok_or_else(|| ContractError::InvalidOrder("mock margin arithmetic overflow".into()))
+    }
+
+    async fn submit_order(&self, owner_uid: &str, order: NormalizedOrder, protective_stop_price: Option<Decimal>) -> Result<BrokerOrderReceipt, ContractError> {
+        self.validate_identity(owner_uid, &order.account_id)?;
+        if !order.reduce_only && protective_stop_price.is_none() {
+            return Err(ContractError::Unsupported("mock opening orders require an attached protective stop".into()));
+        }
+        let mut orders = self.orders.lock()
+            .map_err(|_| ContractError::Broker("mock order store lock is poisoned".into()))?;
+        if let Some(existing) = orders.get(&order.client_order_id) {
+            if existing.owner_uid == owner_uid && existing.receipt.account_id == order.account_id {
+                return Ok(existing.receipt.clone());
+            }
+            return Err(ContractError::Broker("mock client order ID is already owned by another account".into()));
+        }
+        let receipt = BrokerOrderReceipt {
+            broker_id: self.config.id.into(),
+            account_id: order.account_id,
+            client_order_id: order.client_order_id.clone(),
+            broker_order_id: format!("{}-mock-{}", self.config.id, order.client_order_id),
+            status: "accepted".into(),
+            accepted_at_ms: Self::timestamp_ms()?,
+            raw_status: Some("SIMULATED_ACCEPTED".into()),
+        };
+        orders.insert(order.client_order_id, MockOrder { owner_uid: owner_uid.into(), receipt: receipt.clone() });
+        Ok(receipt)
+    }
+
+    async fn find_order_by_client_order_id(&self, owner_uid: &str, account_id: &str, client_order_id: &str) -> Result<Option<BrokerOrderReceipt>, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        let orders = self.orders.lock()
+            .map_err(|_| ContractError::Broker("mock order store lock is poisoned".into()))?;
+        Ok(orders.get(client_order_id)
+            .filter(|entry| entry.owner_uid == owner_uid && entry.receipt.account_id == account_id)
+            .map(|entry| entry.receipt.clone()))
+    }
+
+    async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        let orders = self.orders.lock()
+            .map_err(|_| ContractError::Broker("mock order store lock is poisoned".into()))?;
+        Ok(Self::receipt_for(&orders, broker_order_id, owner_uid, account_id)?.receipt.clone())
+    }
+
+    async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError> {
+        self.validate_identity(owner_uid, account_id)?;
+        let mut orders = self.orders.lock()
+            .map_err(|_| ContractError::Broker("mock order store lock is poisoned".into()))?;
+        let entry = orders.values_mut().find(|entry| {
+            entry.owner_uid == owner_uid
+                && entry.receipt.account_id == account_id
+                && entry.receipt.broker_order_id == broker_order_id
+        }).ok_or_else(|| ContractError::Unsupported("mock order was not found for this owner and account".into()))?;
+        entry.receipt.status = "cancelled".into();
+        entry.receipt.raw_status = Some("SIMULATED_CANCELLED".into());
+        Ok(entry.receipt.clone())
+    }
+}
+
+/// Four synthetic providers exercise different adapter conventions while
+/// sharing exactly the same normalized Qoin contract. Never use for live orders.
+pub fn mock_registry() -> Result<BrokerRegistry, ContractError> {
+    let registry = BrokerRegistry::default();
+    let providers = [
+        MockProviderConfig {
+            id: "interactive_brokers_mock", venue: "NASDAQ", symbol: "AAPL",
+            asset_class: AssetClass::Equity, base_currency: Some("USD"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::Shares, contract_multiplier: "1",
+            tick_size: "0.01", quantity_step: "1", minimum_quantity: "1", price: "190",
+        },
+        MockProviderConfig {
+            id: "alpaca_mock", venue: "NASDAQ", symbol: "AAPL",
+            asset_class: AssetClass::Equity, base_currency: Some("USD"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::Shares, contract_multiplier: "1",
+            tick_size: "0.01", quantity_step: "0.001", minimum_quantity: "0.001", price: "190",
+        },
+        MockProviderConfig {
+            id: "pepperstone_mock", venue: "OTC_FX", symbol: "EURUSD",
+            asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::Lots, contract_multiplier: "100000",
+            tick_size: "0.00001", quantity_step: "0.01", minimum_quantity: "0.01", price: "1.08",
+        },
+        MockProviderConfig {
+            id: "oanda_mock", venue: "OANDA_FX", symbol: "EUR_USD",
+            asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::BaseUnits, contract_multiplier: "1",
+            tick_size: "0.00001", quantity_step: "1", minimum_quantity: "1", price: "1.08",
+        },
+    ];
+    for config in providers {
+        registry.register(Arc::new(MockProvider::new(config)))?;
+    }
+    Ok(registry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mock_registry_exposes_four_distinct_providers_and_never_changes_live_registry() {
+        let registry = mock_registry().expect("mock registry");
+        assert_eq!(registry.configured_brokers().expect("mock provider IDs"), vec![
+            "alpaca_mock", "interactive_brokers_mock", "oanda_mock", "pepperstone_mock",
+        ]);
+        assert!(BrokerRegistry::default().configured_brokers().expect("live registry").is_empty());
+    }
+
+    #[tokio::test]
+    async fn mock_providers_return_normalized_instruments_and_fresh_quotes() {
+        let registry = mock_registry().expect("mock registry");
+        for id in ["interactive_brokers_mock", "alpaca_mock", "pepperstone_mock", "oanda_mock"] {
+            let adapter = registry.resolve(id).expect("mock adapter");
+            let spec = adapter.instrument_spec("test-owner", "demo-account", "QOIN:DEMO").await.expect("mock spec");
+            let quote = adapter.latest_quote("test-owner", "demo-account", "QOIN:DEMO").await.expect("mock quote");
+            assert_eq!(spec.broker_id, id);
+            assert_eq!(quote.broker_id, id);
+            assert!(quote.ask >= quote.bid);
+            spec.validate().expect("valid normalized spec");
+        }
+    }
+}
