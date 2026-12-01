@@ -6,7 +6,7 @@ use crate::broker_contract::{
 use crate::broker_env::BrokerEnvironment;
 use async_trait::async_trait;
 use rust_decimal::Decimal;
-use serde::de::DeserializeOwned;
+use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
