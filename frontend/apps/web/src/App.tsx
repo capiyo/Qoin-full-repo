@@ -39,6 +39,18 @@ function loadCardModes(): Record<string, InstrumentMode> {
 type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
 
 const QOIN_FEATURE_SHORT_NAMES = ["OFI", "LQTY", "VOL", "FUND", "OIΔ", "LIQ", "BASIS"] as const;
+const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
+  order_flow_imbalance: "Whether recent trades show more aggressive buying or selling.",
+  liquidity_imbalance: "Whether more visible orders are waiting on the buy side or sell side.",
+  volatility: "How widely the instrument's price has been moving.",
+  funding_pressure: "The recurring funding payment that can influence leveraged positions.",
+  open_interest_change: "Whether the number of outstanding derivatives contracts is rising or falling.",
+  liquidation_pressure: "Forced position closures observed in the market data.",
+  basis: "The price difference between related spot and derivatives markets.",
+};
+function explainQoinFeature(name: string): string {
+  return QOIN_FEATURE_EXPLANATIONS[name] || name.replaceAll("_", " ");
+}
 
 type NativeMotionPoint = { id: number; x: number; y: number; vx: number; vy: number };
 
@@ -131,15 +143,17 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
 }
 
 function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
-  const labels = ["OFI", "LIQ", "VOL", "FUND", "OI Δ", "LIQ", "BASIS"];
-  const rawValues = QOIN_FEATURE_NAMES.map((name) => decision?.features?.[name] ?? 0);
-  const values = rawValues.map((value) => Math.max(-1, Math.min(1, value / 3)));
+  const labels = QOIN_FEATURE_SHORT_NAMES;
+  const rawValues = QOIN_FEATURE_NAMES.map((name) => decision?.features?.[name]);
+  const values = rawValues.map((value) => value == null ? null : Math.max(-1, Math.min(1, value / 3)));
   const coordinates = values.map((value, index) => {
+    if (value == null) return null;
     const angle = (-Math.PI / 2) + index * (Math.PI * 2 / labels.length);
     const radius = 18 + value * 14;
     return [50 + Math.cos(angle) * radius, 50 + Math.sin(angle) * radius] as const;
   });
-  const polygon = coordinates.map((point) => point.join(",")).join(" ");
+  const completeProfile = coordinates.every((point) => point !== null);
+  const polygon = coordinates.filter((point): point is readonly [number, number] => point !== null).map((point) => point.join(",")).join(" ");
   return <section className="feature-space-panel">
     <div className="attention-heading"><strong>Seven-force feature space</strong><span>Normalized engine inputs · not a learned embedding</span></div>
     <svg viewBox="0 0 100 100" role="img" aria-label="Seven-force normalized feature profile">
@@ -151,10 +165,11 @@ function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
         const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
         return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="#e5ebf4" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#7f8da1" fontSize="4.5">{label}</text></g>;
       })}
-      {decision && <><polygon points={polygon} fill="#3475e8" fillOpacity=".16" stroke="#2867DC" strokeWidth="1.2" />{coordinates.map(([x,y],i) => <circle key={labels[i]} cx={x} cy={y} r="1.8" fill="#2867DC" />)}</>}
-      {!decision && <text x="50" y="52" textAnchor="middle" fill="#94a3b8" fontSize="5">NO FEATURE VECTOR</text>}
+      {completeProfile && <><polygon points={polygon} fill="#3475e8" fillOpacity=".16" stroke="#2867DC" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#2867DC" /> : null)}</>}
+      {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#94a3b8" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
     </svg>
-    <div className="feature-space-values">{labels.map((label,index) => <span key={label}>{label} <strong>{rawValues[index].toFixed(3)}</strong></span>)}</div>
+    <div className="feature-space-values">{labels.map((label,index) => <span key={label} title={explainQoinFeature(QOIN_FEATURE_NAMES[index])}>{label} <strong>{rawValues[index]?.toFixed(3) ?? "—"}</strong></span>)}</div>
+    <p className="disclaimer">OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</p>
   </section>;
 }
 
@@ -211,7 +226,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
       <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>Research only · no order submitted</small></div>
       <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
       <div className="decision-insight-columns">
-        <div><h4>What influenced it?</h4>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{item.name.replaceAll("_", " ")}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>Observed value {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
+        <div><h4>What pushed the assessment?</h4><p className="decision-insight-caveat">These are recorded contributions from the engine, not independent predictions. Positive and negative values show the direction of each input contribution.</p>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
         <div><h4>What could limit it?</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : <p>No unavailable inputs were flagged in the returned coverage record.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
       </div>
       <p className="decision-insight-caveat">These are the engine's recorded observations and gates, not proof of future direction or a personal recommendation. Check source freshness, missing inputs and the full decision trace before taking any action.</p>
