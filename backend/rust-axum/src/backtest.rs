@@ -237,11 +237,16 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
             vector.set_value(MarketFeature::LiquidationPressure, Some((state.liquidation_pressure / 10.0).clamp(-1.0, 1.0)), 1.0).ok()?;
         }
         let basis_fresh = state.history.iter().rev().find(|item| item.event_type == "mark_price")
-            .is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 60_000);
+            .is_some_and(|item| item.ts_ms <= event.ts_ms && event.ts_ms - item.ts_ms <= 60_000);
         if basis_fresh {
             if let Some(value) = state.basis_bps {
                 vector.set_value(MarketFeature::Basis, Some((value / 25.0).clamp(-1.0, 1.0)), 1.0).ok()?;
             }
+        }
+    } else if matches!(event.venue.as_str(), "coinbase" | "kraken") {
+        for feature in [MarketFeature::LiquidityImbalance, MarketFeature::FundingPressure,
+            MarketFeature::OpenInterestChange, MarketFeature::LiquidationPressure, MarketFeature::Basis] {
+            vector.set_not_applicable(feature).ok()?;
         }
     }
     vector.validate().ok().map(|_| vector)
