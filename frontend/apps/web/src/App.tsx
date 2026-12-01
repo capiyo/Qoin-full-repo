@@ -1,4 +1,5 @@
 import { MultiHorizonPanel } from "./components/MultiHorizonPanel";
+import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { InvestmentPlanPanel } from "./components/InvestmentPlanPanel";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -1464,6 +1465,7 @@ export default function App() {
           </div>
           <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
+        <DemoProfileSummary />
         <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Saved instruments and account-specific research selections are associated with your authenticated Qoin account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);setTab("Archive");}}>Open your Archive</button></section>
         <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Qoin should send. These settings are saved to your account.</p>
           {notificationPreferences ? <div className="account-preference-list">
@@ -1500,6 +1502,7 @@ export default function App() {
                           </div>
                         </aside>
                       </div> : <div className="empty-state"><strong>{firebaseUser ? "Your archive is clear." : "Your private research collection."}</strong><p>{firebaseUser ? "Explore instruments and add the ones you want to follow." : "Explore markets freely. Save an instrument when you want to keep it in your private collection."}</p><button className="primary-button" onClick={() => setTab("Explore")}>Explore instruments</button></div>}
+                      <DemoArchiveCollection />
                     </section>
           </section>
           <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
@@ -1577,6 +1580,7 @@ export default function App() {
                         </div>
                       </aside>
                       </div>
+                      <DemoExploreCollection />
                     </section>
           </section>
         </main>}
@@ -1759,6 +1763,7 @@ export default function App() {
               {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
             </section>
           </div>}
+          <DemoMechanicsChats />
         </div>
         <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
       </section></main>}
