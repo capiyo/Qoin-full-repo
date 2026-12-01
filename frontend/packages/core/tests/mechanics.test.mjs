@@ -81,13 +81,25 @@ test("interpolation settles at the target frame", () => {
   assert.deepEqual(getMechanicsMotionFrame(state, 280), target);
 });
 
-test("stale data freezes and reconnect resumes without changing the payload", () => {
-  const frame = buildMechanicsFrame(payload(7));
-  const state = updateMechanicsMotion(createMechanicsMotionState(), frame, 0);
-  const stale = markMechanicsStale(state, 50);
+test("stale data freezes an in-flight frame and reconnect resumes from that frame", () => {
+  const first = buildMechanicsFrame(payload(7));
+  const changed = payload(7);
+  changed.feature_trace[0] = { ...changed.feature_trace[0], normalized_value: 0.8, clamped_value: 0.8, directional_contribution: 0.8 };
+  const second = buildMechanicsFrame(changed);
+  const initial = updateMechanicsMotion(createMechanicsMotionState(), first, 0);
+  const moving = updateMechanicsMotion(initial, second, 100);
+  const frozen = getMechanicsMotionFrame(moving, 150);
+  const stale = markMechanicsStale(moving, 150);
   assert.equal(stale.stale, true);
-  assert.deepEqual(getMechanicsMotionFrame(stale, 1000), frame);
-  assert.equal(resumeMechanicsMotion(stale).stale, false);
+  assert.deepEqual(getMechanicsMotionFrame(stale, 1000), frozen);
+  const resumed = resumeMechanicsMotion(stale);
+  assert.equal(resumed.stale, false);
+  const latest = payload(7);
+  latest.feature_trace[1] = { ...latest.feature_trace[1], normalized_value: 0.95, clamped_value: 0.95, directional_contribution: 0.95 };
+  const nextFrame = buildMechanicsFrame(latest);
+  const live = updateMechanicsMotion(resumed, nextFrame, 200);
+  assert.equal(live.stale, false);
+  assert.deepEqual(getMechanicsMotionFrame(live, 380), nextFrame);
 });
 
 test("vector hit testing is shared and selects the nearest payload position", () => {
