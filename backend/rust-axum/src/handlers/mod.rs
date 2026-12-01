@@ -1765,7 +1765,7 @@ pub(crate) async fn backfill_mt5_ticks(
         if let (Some(bid),Some(ask))=(bid,ask) {
             if bid>0.0 && ask>=bid {
                 normalized.push(MarketEvent{
-                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:book",broker_id,symbol,ts_ms,flags,bid,ask,last.unwrap_or(0.0),volume.unwrap_or(0.0)),
+                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:{}:book",broker_id,symbol,ts_ms,flags,bid,ask,last.unwrap_or(0.0),volume.unwrap_or(0.0)),
                     venue:venue.clone(),symbol:engine_symbol.clone(),event_type:"book".into(),ts_ms,
                     price:None,size:None,side:None,bid:Some(bid),ask:Some(ask),bid_size:None,ask_size:None,
                     funding_rate:None,open_interest:None,liquidation_side:None,
@@ -1775,7 +1775,7 @@ pub(crate) async fn backfill_mt5_ticks(
         if let (Some(price),Some(size))=(last,volume) {
             if price>0.0 && size>0.0 {
                 normalized.push(MarketEvent{
-                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:trade",broker_id,symbol,ts_ms,flags,bid.unwrap_or(0.0),ask.unwrap_or(0.0),price,size),
+                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:{}:trade",broker_id,symbol,ts_ms,flags,bid.unwrap_or(0.0),ask.unwrap_or(0.0),price,size),
                     venue:venue.clone(),symbol:engine_symbol.clone(),event_type:"trade".into(),ts_ms,
                     price:Some(price),size:Some(size),side:side.clone(),bid:None,ask:None,bid_size:None,ask_size:None,
                     funding_rate:None,open_interest:None,liquidation_side:None,
