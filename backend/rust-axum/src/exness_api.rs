@@ -570,13 +570,6 @@ pub(crate) async fn get_connection(
             return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness instrument discovery failed"})));
         }
     };
-    let snapshot = match client.get_snapshot().await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::info!(error=%error, "Exness trading snapshot unavailable; connection is read-only or trading-disabled");
-            Value::Null
-        }
-    };
     let limits = match client.get_limits().await {
         Ok(value) => value,
         Err(error) => {
@@ -585,7 +578,6 @@ pub(crate) async fn get_connection(
         }
     };
     let settings = account.get("settings").cloned().unwrap_or(Value::Null);
-    let open_positions = snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
     (StatusCode::OK, Json(serde_json::json!({
         "broker_id":"exness",
         "connected":true,
@@ -594,8 +586,8 @@ pub(crate) async fn get_connection(
         "account_currency":settings.get("currency").cloned().unwrap_or(Value::Null),
         "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
         "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
+        "account_details":account,
         "api_limits":limits,
-        "open_positions":open_positions,
         "instrument_count":instruments.len(),
         "instruments":instruments,
         "execution_enabled":false,
