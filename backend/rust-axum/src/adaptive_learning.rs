@@ -36,6 +36,10 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
         "QOIN_ADAPTIVE_WARMUP_ONCE_PER_INSTRUMENT",
         config.warmup_once_per_instrument,
     )?;
+    config.minimum_stable_observations = env_i64(
+        "QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS",
+        config.minimum_stable_observations as i64,
+    )?.try_into().map_err(|_| "QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS must be positive".to_owned())?;
     config.label_horizon_ms = env_i64("QOIN_ADAPTIVE_LABEL_HORIZON_MS", config.label_horizon_ms)?;
     config.live_weight = env_f64("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
     config.learned_weight = env_f64("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
@@ -144,7 +148,7 @@ pub(super) async fn update_adaptive_state(
 
     // A newly initialized/re-warmed state already contains this first vector.
     // A resumed state advances strictly to the next event-time frame.
-    if state.last_event_time_ms < vector.event_time_cutoff_ms {
+    if state.last_vector_id != vector.vector_id {
         state.observe(vector, &config).map_err(|error| error.to_string())?;
     }
     attach_matured_labels(events, &mut state, vector.event_time_cutoff_ms, &config).await?;
