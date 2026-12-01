@@ -127,7 +127,7 @@ def snapshot(broker_id: str, account_id: str):
     return {
         "broker_id": broker_id, "account_id": str(account_id),
         "account_currency": account.currency,
-        "account_healthy": bool(account.connected),
+        "account_healthy": bool(terminal.terminal_info() and terminal.terminal_info().connected),
         "trading_enabled": bool(account.trade_allowed and account.trade_expert),
         "equity": decimal_text(account.equity),
         "available_margin": decimal_text(max(0.0, account.margin_free)),
@@ -352,30 +352,49 @@ def order_by_client_id(broker_id: str, account_id: str, client_id: str):
     raise RuntimeError("submission outcome remains unknown; no automatic retry is permitted")
 
 
+def _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
+    connection = db()
+    row = connection.execute(
+        "SELECT client_order_id FROM broker_order_keys WHERE broker_id=? AND account_id=? AND ticket=?",
+        (broker_id, str(account_id), str(ticket)),
+    ).fetchone()
+    connection.close()
+    if not row:
+        raise LookupError("order ticket was not created through this Qoin bridge")
+    return row[0]
+
+
 def order_status(broker_id: str, account_id: str, ticket: str):
+    client_id = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, _ = account_for(broker_id, account_id)
     active = terminal.orders_get(ticket=int(ticket))
     if active:
         order = active[0]
-        return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
-                "status":"accepted","raw_status":str(order.state),"accepted_at_ms":now_ms()}
+        return _receipt(broker_id, account_id, client_id, ticket, "accepted", order.state)
     history = terminal.history_orders_get(datetime.now(timezone.utc)-timedelta(days=90), datetime.now(timezone.utc))
     if history:
         for order in history:
             if str(order.ticket) == str(ticket):
                 status = "filled" if order.state == terminal.ORDER_STATE_FILLED else "cancelled" if order.state == terminal.ORDER_STATE_CANCELED else "rejected"
-                return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
-                        "status":status,"raw_status":str(order.state),"accepted_at_ms":now_ms()}
+                return _receipt(broker_id, account_id, client_id, ticket, status, order.state)
     raise LookupError("broker order not found in active or retained history")
 
 
 def cancel_order(broker_id: str, account_id: str, ticket: str):
+    client_id = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, _ = account_for(broker_id, account_id)
     result = terminal.order_send({"action":terminal.TRADE_ACTION_REMOVE,"order":int(ticket)})
     if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
         raise RuntimeError("MT5 cancellation was not confirmed")
-    return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
-            "status":"cancelled","raw_status":str(result.retcode),"accepted_at_ms":now_ms()}
+    receipt = _receipt(broker_id, account_id, client_id, ticket, "cancelled", result.retcode)
+    connection = db()
+    connection.execute(
+        "UPDATE broker_order_keys SET state='cancelled',receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+        (json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+    )
+    connection.commit()
+    connection.close()
+    return receipt
 
 
 def candles(broker_id: str, account_id: str, symbol: str, timeframe: str, start_ms: int, end_ms: int):
