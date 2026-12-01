@@ -3566,7 +3566,7 @@ pub(crate) async fn spawn_exness_stream(
         };
         if instruments.is_empty() { continue; }
         let max_connections = match client.get_limits().await {
-            Ok(limits) => limits.get("websocket")
+            Ok(limits) => limits.get("limits").and_then(|value| value.get("websocket"))
                 .and_then(|value| value.get("global_account_limits"))
                 .and_then(|value| value.get("max_active_connections"))
                 .and_then(serde_json::Value::as_u64)
