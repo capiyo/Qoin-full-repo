@@ -1,4 +1,25 @@
-import { DEMO_MECHANICS_CHATS, DEMO_PROFILE } from "@qoin/core";
+import { DEMO_ARCHIVE, DEMO_CONTENT_NOTICE, DEMO_EXPLORE, DEMO_MECHANICS_CHATS, DEMO_PROFILE } from "@qoin/core";
+
+function DemoInstrumentCollection({ title, items }: { title: string; items: typeof DEMO_ARCHIVE }) {
+  return <section className="qoin-demo-collection" aria-label={title}>
+    <header><div><p className="eyebrow">SAMPLE DATA · 20 INSTRUMENTS</p><h2>{title}</h2></div><span>DEMO ONLY</span></header>
+    <p className="qoin-demo-notice">{DEMO_CONTENT_NOTICE}</p>
+    <div className="qoin-demo-instrument-grid">{items.map((item) => <article className="qoin-demo-instrument" key={item.id}>
+      <div className="qoin-demo-instrument-top"><span>{item.assetClass.toUpperCase()}</span><small>{item.risk} risk</small></div>
+      <h3>{item.name}</h3><strong>{item.symbol}</strong>
+      <p>{item.thesis}</p>
+      <footer><span>{item.venue}</span><span>{item.horizon}</span></footer>
+    </article>)}</div>
+  </section>;
+}
+
+export function DemoArchiveCollection() {
+  return <DemoInstrumentCollection title="Archive sample collection" items={DEMO_ARCHIVE} />;
+}
+
+export function DemoExploreCollection() {
+  return <DemoInstrumentCollection title="Explore sample collection" items={DEMO_EXPLORE} />;
+}
 
 export function DemoMechanicsChats() {
   return <section className="demo-mechanics-chats">
