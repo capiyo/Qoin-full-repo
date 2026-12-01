@@ -362,11 +362,12 @@
       ],
       "markets": [
         "forex",
-        "commodities",
-        "stocks"
+        "metals",
+        "energies",
+        "crypto"
       ],
       "instrument_types": [
-        "CFDs: verify per symbol"
+        "Exness API-supported instruments only; stocks and indices unsupported"
       ],
       "api": [
         "Official Exness Trader REST API",
@@ -385,9 +386,10 @@
         "licence status",
         "API",
         "instrument list",
-        "fees"
+        "fees",
+        "confirm API-supported instrument category and exact symbol"
       ],
-      "notes": "Native API documented; requires eligible fully verified Exness trading account, API key scopes, account ID, private signing key and dynamic access-point discovery. Confirm exact Kenya contracting entity.",
+      "notes": "Native signed REST/WebSocket Trader API for eligible Exness Terminal accounts. Current API does not support stock or index instruments; standard MT4/MT5 accounts cannot connect to this API.",
       "published_minimum_deposit": "$10 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target"
     },
