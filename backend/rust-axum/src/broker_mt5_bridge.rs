@@ -412,3 +412,24 @@ pub(crate) async fn get_mt5_connection(
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_qoin_instrument_ids_resolve_to_mt5_symbols() {
+        assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EURUSD").unwrap(), "EURUSD");
+        assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("EURUSD.a").unwrap(), "EURUSD.a");
+        assert!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EUR/USD").is_err());
+        assert!(Mt5BridgeAdapter::symbol_from_instrument_id("").is_err());
+    }
+
+    #[test]
+    fn mt5_routes_only_accept_valid_symbol_and_operation_segments() {
+        assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD.a", "quote").is_ok());
+        assert!(Mt5BridgeAdapter::symbol_suffix("../account", "quote").is_err());
+        assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD", "../orders").is_err());
+    }
+}
