@@ -420,6 +420,8 @@ impl AdaptiveModelState {
             || self.variable_weights.values().chain(self.shadow_weights.values())
                 .any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
             || self.snapshots.is_empty() || self.snapshots.len() > 2
+            || self.snapshots.last().is_some_and(|snapshot|
+                snapshot.version == self.version && snapshot.shadow_weights != self.shadow_weights)
             || self.snapshots.iter().any(|snapshot| {
                 snapshot.schema_version != ADAPTIVE_SCHEMA_VERSION
                     || snapshot.version > self.version
@@ -1117,6 +1119,11 @@ mod tests {
         let mut prior = AdaptiveModelState::new(&first, &config).unwrap();
         prior.shadow_weights.insert(MarketFeature::OrderFlowImbalance, 0.35);
         prior.version = 3;
+        prior.snapshots[0].version = 3;
+        prior.snapshots[0].shadow_weights = prior.shadow_weights.clone();
+        prior.snapshots[0].checksum = snapshot_checksum(
+            3, prior.snapshots[0].created_at_ms, prior.config_fingerprint, &prior.shadow_weights,
+        );
         let next = vector(2_000, &[
             (MarketFeature::OrderFlowImbalance, 0.3),
             (MarketFeature::RealizedVolatility, 0.25),
