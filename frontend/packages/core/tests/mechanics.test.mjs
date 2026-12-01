@@ -65,6 +65,28 @@ test("wire filtering uses the named cutoff and retains directed payload entries"
   assert.ok(frame.wires.every((wire) => wire.from !== wire.to && Math.abs(wire.weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF));
 });
 
+test("adaptive lagged relationships render only the explicitly supplied direction and weight", () => {
+  const input = {
+    ...payload(2),
+    adaptive_v2: {
+      matrix: [{
+        source: "variable_0",
+        target: "variable_1",
+        source_leads_target_lagged_association_mean: 0.72,
+        target_leads_source_lagged_association_mean: -0.41,
+      }],
+    },
+  };
+  const frame = buildMechanicsFrame(input);
+  assert.ok(frame.wires.some((wire) => wire.from === "variable_0" && wire.to === "variable_1" && wire.weight === 0.72));
+  assert.ok(frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === -0.41));
+
+  input.adaptive_v2.matrix[0].weight = 0.63;
+  const aggregate = buildMechanicsFrame(input);
+  assert.ok(aggregate.wires.some((wire) => wire.from === "variable_0" && wire.to === "variable_1" && wire.weight === 0.63));
+  assert.ok(!aggregate.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0"));
+});
+
 test("motion changes only when the frame changes", () => {
   const first = buildMechanicsFrame(payload(7));
   const state = updateMechanicsMotion(createMechanicsMotionState(), first, 100);
