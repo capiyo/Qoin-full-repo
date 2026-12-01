@@ -5,6 +5,7 @@ import { initializeQoinFirebase } from "@qoin/core";
 import "./styles.css";
 import "./funspot-parity.css";
 import "./qoin-clean-home.css";
+import "./qoin-funspot-surfaces.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
