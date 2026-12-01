@@ -493,6 +493,9 @@
   margin:0 0 0 42px!important; color:#a8b9ad!important;
   font-size:10px!important; line-height:1.55!important;
 }
+.qoin-shell .archive-comment-preview {
+  width:100%!important; margin:9px 0 0!important;
+}
 .qoin-shell .explore-comment-preview {
   display:flex!important; min-width:0!important; flex-direction:column!important;
   align-items:flex-start!important; gap:3px!important; margin-left:42px!important;
