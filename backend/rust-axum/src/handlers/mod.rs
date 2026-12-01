@@ -1265,7 +1265,16 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
                 signal.score,
             ).await {
                 Ok(value) => {
-                    let mut payload = serde_json::to_value(value).ok()?;
+                    let mut payload = match serde_json::to_value(value) {
+                        Ok(payload) => payload,
+                        Err(error) => {
+                            tracing::warn!(error=%error, "adaptive V2 payload serialization failed");
+                            return (StatusCode::OK, Json(serde_json::json!({
+                                "status":"accepted",
+                                "adaptive_v2":{"status":"shadow_unavailable","mode":"shadow"}
+                            })));
+                        }
+                    };
                     let candidate_score = payload["composition"]["candidate_composed_score"]
                         .as_f64().unwrap_or(signal.score);
                     let gates_passed = signal.diagnostics.spread_within_limit
