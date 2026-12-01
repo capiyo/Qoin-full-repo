@@ -1170,6 +1170,40 @@ mod vector_engine_replay_tests {
     }
 
     #[test]
+    fn adaptive_shadow_replay_does_not_change_v1_decisions_when_disabled() {
+        let events = vec![
+            ReplayEvent {
+                event_id: "book-1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "book".into(), ts_ms: 1_700_000_000_000, price: None, size: None, side: None,
+                bid: Some(99.99), ask: Some(100.01), bid_size: Some(5.0), ask_size: Some(5.0),
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+            ReplayEvent {
+                event_id: "trade-1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 1_700_000_000_001, price: Some(100.0), size: Some(1.0),
+                side: Some("buy".into()), bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+            ReplayEvent {
+                event_id: "trade-2".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 1_700_000_000_002, price: Some(100.1), size: Some(1.0),
+                side: Some("buy".into()), bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+        ];
+        let engine = EngineConfig::default();
+        let v1 = replay_with_vector_engine(events.clone(), &engine, "v1", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
+        let v2 = replay_with_adaptive_v2(events, &engine, "v2-shadow", AdaptiveConfig::default(),
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
+        let v1_last = v1.last_decision.unwrap();
+        let v2_last = v2.last_decision.unwrap();
+        assert_eq!(v1_last.action, v2_last.action);
+        assert_eq!(v1_last.score, v2_last.score);
+        assert_eq!(v1_last.alignment, v2_last.alignment);
+        assert_eq!(v1_last.angle_radians, v2_last.angle_radians);
+    }
+
+    #[test]
     fn historical_replay_uses_the_same_vector_engine_and_rejects_stale_quotes() {
         let events = vec![
             ReplayEvent {
