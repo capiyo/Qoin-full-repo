@@ -3490,7 +3490,7 @@ pub(crate) async fn spawn_mt5_stream(
             let stream_account_id = account_id.clone();
             let stream_broker_id = broker_id;
             tokio::spawn(async move {
-                let mut available_symbols = std::collections::HashSet::<String>::new();
+                let mut available_symbols = std::collections::HashMap::<String, String>::new();
                 let mut selected_symbols = Vec::<String>::new();
                 let mut last_discovery = None::<tokio::time::Instant>;
                 let mut discovery_backoff = 5_u64;
@@ -3501,9 +3501,9 @@ pub(crate) async fn spawn_mt5_stream(
                     if refresh {
                         match adapter.list_symbols("qoin-market-data-worker", &stream_account_id).await {
                             Ok(values) => {
-                                available_symbols = values.into_iter().map(|value| value.to_ascii_uppercase()).collect();
+                                available_symbols = values.into_iter().map(|value| (value.to_ascii_uppercase(), value)).collect();
                                 selected_symbols = stream_symbols.iter()
-                                    .filter(|symbol| available_symbols.contains(*symbol)).cloned().collect();
+                                    .filter_map(|symbol| available_symbols.get(symbol).cloned()).collect();
                                 last_discovery = Some(tokio::time::Instant::now());
                                 discovery_backoff = 5;
                                 if selected_symbols.is_empty() {
@@ -3523,10 +3523,10 @@ pub(crate) async fn spawn_mt5_stream(
                             }
                         }
                     }
-                    quote_failures = 0;
                     for symbol in &selected_symbols {
                         match adapter.latest_quote("qoin-market-data-worker", &stream_account_id, symbol).await {
                             Ok(quote) => {
+                                quote_failures = 0;
                                 let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
                                 let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
                                 let midpoint = (bid + ask) / 2.0;
