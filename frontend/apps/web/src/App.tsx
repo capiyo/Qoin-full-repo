@@ -1069,9 +1069,6 @@ export default function App() {
     }
     setSelected(null);
   }
-  function selectCardMode(item: Instrument, mode: InstrumentMode) {
-    rememberCardMode(item.symbol, mode);
-  }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
     if(!firebaseUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
