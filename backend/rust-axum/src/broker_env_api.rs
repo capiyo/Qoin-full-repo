@@ -63,7 +63,7 @@ pub(super) async fn get_broker_readiness(
         "Environment credentials do not prove broker authentication, account permissions, or subaccount ownership.".to_string(),
         "Live dispatch remains disabled until provider conformance, account mapping, and per-user risk controls pass.".to_string(),
     ];
-    if s.firebase_verifier.is_none() {
+    if s.identity_verifier.is_none() {
         blockers.push("QOIN_AUTH_SECRET is not configured; server-side Qoin session identity verification is unavailable.".into());
     }
     if configured.is_empty() {
