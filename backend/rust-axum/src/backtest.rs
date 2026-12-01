@@ -198,9 +198,9 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
     ).ok()?;
 
     let trade_fresh = state.last_trade_ts_ms
-        .is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000);
+        .is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000);
     if event.venue == "binance_usdm"
-        && state.last_book_ts_ms.is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000) {
+        && state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
         vector.set_value(MarketFeature::LiquidityImbalance, Some(state.liquidity_imbalance.clamp(-1.0, 1.0)), 1.0).ok()?;
     }
     if trade_fresh {
@@ -215,7 +215,7 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
     if event.venue == "binance_usdm" {
         let funding_fresh = state.history.iter().rev().find(|item|
             matches!(item.event_type.as_str(), "funding" | "mark_price") && item.funding_rate.is_some()
-        ).is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 8 * 60 * 60 * 1_000);
+        ).is_some_and(|item| item.ts_ms <= event.ts_ms && event.ts_ms - item.ts_ms <= 8 * 60 * 60 * 1_000);
         if funding_fresh {
             if let Some(value) = state.funding_rate {
                 vector.set_value(MarketFeature::FundingPressure, Some((value * 100.0).clamp(-1.0, 1.0)), 1.0).ok()?;
@@ -223,12 +223,12 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
         }
         let oi_fresh = state.history.iter().rev().find(|item|
             item.event_type == "open_interest" && item.open_interest.is_some()
-        ).is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 5 * 60_000);
+        ).is_some_and(|item| item.ts_ms <= event.ts_ms && event.ts_ms - item.ts_ms <= 5 * 60_000);
         if oi_fresh && state.open_interest.is_some() {
             vector.set_value(MarketFeature::OpenInterestChange, Some((state.open_interest_change * 100.0).clamp(-1.0, 1.0)), 1.0).ok()?;
         }
         let liquidation_fresh = state.history.iter().rev().find(|item| item.event_type == "liquidation")
-            .is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 60_000);
+            .is_some_and(|item| item.ts_ms <= event.ts_ms && event.ts_ms - item.ts_ms <= 60_000);
         if liquidation_fresh && state.liquidation_events > 0 {
             vector.set_value(MarketFeature::LiquidationPressure, Some((state.liquidation_pressure / 10.0).clamp(-1.0, 1.0)), 1.0).ok()?;
         }
