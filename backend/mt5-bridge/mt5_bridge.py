@@ -235,6 +235,13 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     volume = float(order.get("quantity", 0))
     if price <= 0 or volume <= 0:
         raise ValueError("positive reference price and quantity are required")
+    step = Decimal(str(info.volume_step))
+    minimum = Decimal(str(info.volume_min))
+    quantity = Decimal(str(order.get("quantity")))
+    if quantity < minimum or quantity > Decimal(str(info.volume_max)) or ((quantity - minimum) / step) != ((quantity - minimum) / step).to_integral_value():
+        raise ValueError("quantity is outside broker volume limits or step")
+    if order_type_name == "stop_limit":
+        raise ValueError("MT5 stop-limit is not mapped by this bridge yet")
     margin = terminal.order_calc_margin(order_type, symbol, volume, price)
     if margin is None or margin < 0:
         raise RuntimeError("MT5 could not calculate required margin")
