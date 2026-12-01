@@ -1264,7 +1264,30 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
                 if event.event_type == "trade" { event.price } else { None },
                 signal.score,
             ).await {
-                Ok(value) => serde_json::to_value(value).ok(),
+                Ok(value) => {
+                    let mut payload = serde_json::to_value(value).ok()?;
+                    let candidate_score = payload["composition"]["candidate_composed_score"]
+                        .as_f64().unwrap_or(signal.score);
+                    let gates_passed = signal.diagnostics.spread_within_limit
+                        && signal.diagnostics.spread_fresh
+                        && signal.diagnostics.alignment_passed
+                        && signal.diagnostics.angle_passed;
+                    let candidate_decision = if !gates_passed { "WAIT" }
+                        else if candidate_score >= s.signal_config.signal_threshold { "BUY" }
+                        else if candidate_score <= -s.signal_config.signal_threshold { "SELL" }
+                        else { "WAIT" };
+                    let influence_enabled = payload["composition"]["learned_influence_enabled"]
+                        .as_bool().unwrap_or(false);
+                    let active_decision = if influence_enabled { candidate_decision } else { "WAIT" };
+                    if let Some(object) = payload.as_object_mut() {
+                        object.insert("candidate_decision".into(), serde_json::json!(candidate_decision));
+                        object.insert("active_decision".into(), serde_json::json!(active_decision));
+                        object.insert("decision_threshold".into(), serde_json::json!(s.signal_config.signal_threshold));
+                        object.insert("decision_gates_passed".into(), serde_json::json!(gates_passed));
+                        object.insert("orders_authorized".into(), serde_json::json!(false));
+                    }
+                    Some(payload)
+                },
                 Err(error) => {
                     tracing::warn!(error=%error, venue=%event.venue, symbol=%event.symbol,
                         "adaptive V2 shadow update unavailable; V1 decision remains authoritative");
