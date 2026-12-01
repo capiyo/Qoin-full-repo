@@ -551,19 +551,19 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   if (!archiveFeatures) {
     const comments = social?.comments || [];
     const latestComment = comments[comments.length - 1];
-    return <article className="instrument-card qoin-instrument-card explore-compact-card explore-social-card">
-      <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name}`}>
+    return <article className="instrument-card qoin-instrument-card explore-compact-card explore-social-card" onClick={onOpen} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(); } }}>
+      <button className="card-main" type="button" onClick={(event) => { event.stopPropagation(); onOpen(); }} aria-label={`Open ${item.name}`}>
         <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
         <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {sector || "Listed equity"}</small></span>
         <span className="open-arrow" aria-hidden="true">›</span>
       </button>
       {item.description ? <p className="explore-social-description">{item.description}</p> : null}
-      {onDiscuss ? <button type="button" className="explore-comment-preview" onClick={onDiscuss}>
+      {onDiscuss ? <button type="button" className="explore-comment-preview" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>
         {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
       </button> : null}
       <div className="explore-social-actions">
-        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={onLike}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button> : null}
-        {onDiscuss ? <button type="button" className="explore-social-comment" onClick={onDiscuss}>Comment <span>{comments.length}</span></button> : null}
+        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button> : null}
+        {onDiscuss ? <button type="button" className="explore-social-comment" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>Comment <span>{comments.length}</span></button> : null}
       </div>
     </article>;
   }
