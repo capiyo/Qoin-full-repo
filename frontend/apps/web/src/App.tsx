@@ -885,26 +885,9 @@ export default function App() {
   const [setLedgerStatus, setSetLedgerStatus] = useState("Waiting for instrument selection…");
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
-  const [marketNews, setMarketNews] = useState<QoinNewsItem[]>([]);
-  const [marketNewsStatus, setMarketNewsStatus] = useState("loading");
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
-  useEffect(() => {
-    let active = true;
-    const loadNews = () => {
-      void getQoinNews("general").then((response) => {
-        if (!active) return;
-        setMarketNews(Array.isArray(response.items) ? response.items : []);
-        setMarketNewsStatus(response.status === "ok" || response.status === "success" ? "ready" : response.items?.length ? "ready" : "unavailable");
-      }).catch(() => {
-        if (active) setMarketNewsStatus("unavailable");
-      });
-    };
-    loadNews();
-    const timer = window.setInterval(loadNews, 5 * 60 * 1000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
