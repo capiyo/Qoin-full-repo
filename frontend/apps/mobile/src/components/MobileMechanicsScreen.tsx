@@ -89,7 +89,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
       {[
-        ["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],["Spread",fmt(marketState?.spread_bps,2)+" bps"],
+        ["Source",marketState?.venue??"—"],["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],["Spread",fmt(marketState?.spread_bps,2)+" bps"],
         ["Bid depth",fmt(marketState?.bid_depth_size,3)],["Ask depth",fmt(marketState?.ask_depth_size,3)],["Depth imbalance",fmt(marketState?.liquidity_imbalance,3)],
         ["Base volume",fmt(marketState?.total_trade_size,3)],["Quote volume",fmt(marketState?.total_trade_quote_volume,2)],
         ["Signed flow",fmt(marketState?.signed_quote_flow,2)],["Trades",marketState?.trade_count?.toLocaleString()??"—"],
