@@ -150,6 +150,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
     </View>
     <Text style={styles.attentionTitle}>Vector space · seven engine dimensions</Text>
     <Text style={styles.attentionCaption}>Fixed 2D projection of the actual R⁷ feature state · decision output is a separate space</Text>
+    <Text style={styles.disclaimer}>Pulse describes how actively new market events are arriving. Attend describes how the engine weights the seven inputs before combining them. The connecting lines are recorded attention weights, not proof of cause.</Text>
     <View style={{padding:11,borderRadius:12,backgroundColor:"#F5F8FC",gap:8}}>
       <Text style={{color:"#7DD6A5",fontSize:9,fontWeight:"800"}}>LIVE PROVIDER INPUT · {lastEvent?.venue || "WAITING"}</Text>
       <Text style={{color:"#EAF1FF",fontSize:11,fontWeight:"700"}}>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"} · {lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleTimeString() : "timestamp unavailable"}</Text>
@@ -1243,8 +1244,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <Text style={{ color: "#EDF5EF", fontSize: 15, fontWeight: "800" }}>Stored engine assessment · {vector?.action?.toUpperCase() || "WAITING"}</Text>
               <Text style={{ color: "#B4C5B8", fontSize: 11, lineHeight: 17 }}>{vector?.reason || vectorError || "No persisted decision explanation is available yet. Qoin will not invent one."}</Text>
               <Text style={{ color: "#EDF5EF", fontSize: 11, fontWeight: "800", marginTop: 3 }}>Observed feature contributions</Text>
-              {vector?.feature_trace?.length ? vector.feature_trace.slice(0, 5).map((feature) => <View key={feature.name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: "#244B33" }}>
-                <Text style={{ color: "#B4C5B8", fontSize: 10, flex: 1 }}>{feature.name.replaceAll("_", " ")}</Text><Text style={{ color: "#9DE4B0", fontSize: 10 }}>{feature.directional_contribution?.toFixed(4) ?? "Not reported"}</Text>
+              {vector?.feature_trace?.length ? vector.feature_trace.slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0, 5).map((feature) => <View key={feature.name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: "#244B33" }}>
+                <View style={{ flex: 1, gap: 2 }}><Text style={{ color: "#B4C5B8", fontSize: 10 }}>{explainQoinFeature(feature.name)}</Text><Text style={{ color: "#819789", fontSize: 8 }}>{feature.name.replaceAll("_", " ")} · observed {feature.raw_value.toFixed(4)}</Text></View><Text style={{ color: "#9DE4B0", fontSize: 10 }}>{feature.directional_contribution?.toFixed(4) ?? "Not reported"}</Text>
               </View>) : <Text style={{ color: "#9AADA0", fontSize: 10 }}>Feature-level contribution data is unavailable.</Text>}
               <Text style={{ color: "#EDF5EF", fontSize: 11, fontWeight: "800", marginTop: 3 }}>Data availability</Text>
               {vector?.data_coverage ? Object.entries(vector.data_coverage).filter(([, available]) => typeof available === "boolean").map(([name, available]) => <View key={name} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
