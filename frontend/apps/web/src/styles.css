@@ -1892,3 +1892,20 @@ body{background:#0E1612;color:#EDF5EF}
     height: 16px !important;
   }
 }
+
+
+/* Instrument card actions: Live and Backtesting are explicit, equal-weight choices. */
+.archive-card-face-switch>.archive-card-backtest-button{
+  border-color:#477653;
+  background:#1B3827;
+  color:#9DE4B0;
+}
+.archive-card-face-switch>.archive-card-backtest-button:hover{
+  border-color:#6A9A73;
+  background:#244B33;
+}
+@media(max-width:650px){
+  .archive-card-face-switch{gap:5px}
+  .archive-card-face-switch>button{padding:5px 8px;font-size:8px}
+  .archive-card-swipe-hint{font-size:7px}
+}
