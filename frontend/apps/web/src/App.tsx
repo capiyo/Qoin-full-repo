@@ -2,7 +2,7 @@ import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import TradingChart from "./components/TradingChart";
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
 import { DEMO_EXPLORE } from "@qoin/core";
