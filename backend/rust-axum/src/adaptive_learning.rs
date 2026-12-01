@@ -41,6 +41,10 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
         "QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS",
         config.minimum_stable_observations as i64,
     )?.try_into().map_err(|_| "QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS must be positive".to_owned())?;
+    config.stability_tolerance = env_f64(
+        "QOIN_ADAPTIVE_STABILITY_TOLERANCE",
+        config.stability_tolerance,
+    )?;
     config.label_horizon_ms = env_i64("QOIN_ADAPTIVE_LABEL_HORIZON_MS", config.label_horizon_ms)?;
     config.live_weight = env_f64("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
     config.learned_weight = env_f64("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
