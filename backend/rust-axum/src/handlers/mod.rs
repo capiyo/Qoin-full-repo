@@ -3781,7 +3781,7 @@ pub(crate) async fn spawn_mt5_stream(
                                     venue: stream_broker_id.into(),
                                     symbol: format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase()),
                                     event_type: "book".into(),
-                                    ts_ms: quote.observed_at_ms.max(depth_ts),
+                                    ts_ms: quote.observed_at_ms,
                                     price: Some(midpoint), size: None, side: None,
                                     bid: Some(bid), ask: Some(ask),
                                     bid_size: bid_depth, ask_size: ask_depth, funding_rate: None,
