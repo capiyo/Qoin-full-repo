@@ -412,11 +412,11 @@ const MOBILE_BROKER_DIRECTORY = [
   {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
   {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
   {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Qoin adapter pending",selectable:true},
-  {id:"hfm",name:"HFM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
-  {id:"xm",name:"XM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
-  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true},
-  {id:"fxpesa",name:"FXPesa",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
-  {id:"fxtm",name:"FXTM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
+  {id:"hfm",name:"HFM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed",fundingStatus:"payment_minimum_unconfirmed"},
+  {id:"xm",name:"XM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$5 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true,minimumDeposit:"$10 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"fxpesa",name:"FXPesa",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"Around $10 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"fxtm",name:"FXTM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$30 (published estimate)",fundingStatus:"above_kes_200_target"},
 ] as const;
 
 function MobileBrokerCollectionPanel() {
