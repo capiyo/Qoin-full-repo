@@ -470,10 +470,6 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/notifications/record");
     }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/notifications/register-token", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/notifications/register-token");
-    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/notifications/mark-read", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/notifications/mark-read");
