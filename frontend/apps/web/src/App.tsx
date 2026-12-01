@@ -1523,6 +1523,7 @@ export default function App() {
             <section className="content-section">
               <DemoExploreCollection
                 social={exploreSocial}
+                liveCommodities={instruments.filter((item) => item.market.toLowerCase() === "commodities").map((item) => ({ id: `registry-${item.symbol}`, symbol: item.symbol, name: item.name, assetClass: "commodity" as const, venue: item.venue, quote: item.quoteCurrency || "—", category: "Other commodities", thesis: item.description || "Listed commodity from the connected instrument registry.", risk: "Moderate" as const, horizon: "Swing" as const }))}
                 news={news.map((item) => ({
                   id: `provider-news-${String(item.id)}`,
                   source: item.source,
@@ -1732,8 +1733,8 @@ export default function App() {
       {commentsTarget?<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
         <header className="qoin-comments-header"><div><p className="eyebrow">{commentsTarget.symbol}</p><h2 id="qoin-comments-title">Comments · {commentsTarget.name}</h2></div><button type="button" className="qoin-comments-close" aria-label="Close comments" onClick={()=>setCommentsTarget(null)}>×</button></header>
-        <div className="qoin-comments-list">{(exploreSocial[commentsTarget.id]?.comments||[]).length?(exploreSocial[commentsTarget.id]?.comments||[]).map(c=><article className="qoin-comment" key={c.id}><div><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time></div><p>{c.body}</p></article>):<div className="qoin-comments-empty"><strong>No comments yet</strong><p>Start the discussion about this instrument.</p></div>}</div>
-        <form className="qoin-comment-composer" onSubmit={e=>{e.preventDefault();submitExploreComment()}}><textarea value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Share a research observation…" rows={3} maxLength={1200}/><button type="submit" className="primary-button" disabled={!commentDraft.trim()}>Post comment</button></form>
+        <div className="qoin-comments-list">{(exploreSocial[commentsTarget.id]?.comments||[]).length?(exploreSocial[commentsTarget.id]?.comments||[]).map(c=><article className="qoin-comment" key={c.id}><div><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time></div><p>{c.body}</p></article>):<div className="qoin-comments-empty"><strong>No comments yet</strong><p>Be the first to join this discussion.</p></div>}</div>
+        <form className="qoin-comment-composer" onSubmit={e=>{e.preventDefault();submitExploreComment()}}><textarea value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Join the discussion…" rows={3} maxLength={1200}/><button type="submit" className="primary-button" disabled={!commentDraft.trim()}>Post comment</button></form>
        </section></div>:null}
     </div>
   );
