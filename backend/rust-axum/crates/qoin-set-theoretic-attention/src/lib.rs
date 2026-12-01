@@ -1,11 +1,11 @@
-pub mod adaptive;
-pub use adaptive::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState, AdaptiveSnapshot, CompositionBreakdown, RelationshipCell, WarmupPhase, WarmupState, QUALIFIED_FEATURES, LIVE_WEIGHT, LEARNED_WEIGHT};
-
 //! Version 2 research primitives: permutation-invariant set embeddings,
 //! set algebra, deterministic set attention, and append-only relationship events.
 //!
 //! This crate is deliberately isolated from the Version 1 vector engine. It does
 //! not generate orders, mutate the active strategy, or claim predictive edge.
+
+pub mod adaptive;
+pub use adaptive::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState, AdaptiveSnapshot, CompositionBreakdown, RelationshipCell, WarmupPhase, WarmupState, QUALIFIED_FEATURES, LIVE_WEIGHT, LEARNED_WEIGHT};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
