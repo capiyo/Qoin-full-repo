@@ -1482,7 +1482,7 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main>) : <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
+      </main>) : <main className={"home-columns qoin-home-columns " + (tab === "Mechanics" ? "mechanics-mode" : "")} aria-label="Qoin workspace">
           <section className={`home-column archive-column ${tab === "Archive" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Archive">
             <section className="content-section">
                       {archived.length ? <div className="archive-workspace">
