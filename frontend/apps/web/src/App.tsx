@@ -318,6 +318,7 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
   const output = decision?.decision_vector;
   return <section className="vector-space-mechanics" aria-label="Seven-force vector space and output">
     <div className="attention-heading"><strong>Vector space · seven engine dimensions</strong><span>2D projection of the actual R⁷ feature state</span></div>
+    <p className="disclaimer"><strong>Pulse</strong> describes how actively new market events are arriving. <strong>Attend</strong> describes how the engine weights the seven inputs before combining them. The connecting lines are recorded attention weights, not proof that one variable caused another.</p>
     <div className="live-mechanics-readout" aria-live="polite">
       <div><span>Live input · {lastEvent?.venue || "waiting for provider"}</span><strong>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"}</strong></div>
       <div><span>Last price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
