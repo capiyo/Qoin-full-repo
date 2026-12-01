@@ -116,23 +116,63 @@ All manual checks are **NOT RUN**.
 
 ## Commit-by-commit verification ledger
 
-Every entry below remains **NOT RUN**. Run the commands listed for each affected package after reviewing the corresponding commit.
+Every command in this ledger is **NOT RUN**. Run the exact commands for each commit after reviewing it. Lint commands are listed for completeness but are NOT CONFIGURED in the current web/mobile packages.
 
-| Commit | Files/concern | Required commands |
-|---|---|---|
-| `71c5ed17` | Core Mechanics model, types, selection/motion and initial tests | `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`; `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs` |
-| `3a7a0fda` | Deterministic payload-derived grid layout | Same two `@qoin/core` commands above |
-| `7795809a` | Web/Tauri Canvas screen and styles | Web typecheck, web lint command (NOT CONFIGURED), web build, shared core test command, desktop `pnpm --filter @qoin/desktop tauri:build` |
-| `e8560a4c` | Web component import cleanup | Same web/Tauri commands as `7795809a` |
-| `de73d0cd` | React Native SVG screen and floating navigation | Mobile typecheck, mobile lint command (NOT CONFIGURED), mobile Expo export, shared core test command |
-| `bdbb4c56` | Remove duplicated web/mobile mechanics calculations | Web typecheck/build, mobile typecheck/Expo export, desktop Tauri build, shared core test command; lint remains NOT CONFIGURED |
-| `e24fbdfb` | Golden layout and initial-render test coverage | Both `@qoin/core` typecheck and test commands |
-| `a780cf26` | Correct static source-guard test expressions | Both `@qoin/core` typecheck and test commands |
-| `9098654e` | Additive V2 variable names and relationship rendering support | Both `@qoin/core` typecheck and test commands |
-| `4d8ae8dc` | Centralize motion pacing decisions in `@qoin/core` and consume them on web/mobile | Core typecheck/tests; web and mobile typechecks/builds; desktop Tauri build |
-| `5f6490d7` | Remove dangling references to retired web/mobile renderers and market-vector reads | Web/mobile typechecks and builds; desktop Tauri build; shared core tests |
-| `62fbdc34` | Remove obsolete market-vector state from the instrument route | Web/mobile typechecks and builds; desktop Tauri build; shared core tests |
-| `96a2ea77` | Add UI decisions and verification documentation | Documentation-only; no code verification required |
+- `71c5ed17` — core Mechanics model, types, selection/motion and initial tests:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `3a7a0fda` — deterministic payload-derived grid layout: the same two `@qoin/core` commands above.
+- `7795809a` — web/Tauri Canvas screen:
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web exec eslint src --max-warnings 0` (NOT CONFIGURED)
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+  - `pnpm --filter @qoin/desktop tauri:build`
+- `e8560a4c` — web component import correction: run the same five commands listed for `7795809a`.
+- `de73d0cd` — React Native SVG screen and floating navigation:
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec eslint src --max-warnings 0` (NOT CONFIGURED)
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `bdbb4c56` — remove duplicated legacy mechanics calculations:
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web exec eslint src --max-warnings 0` (NOT CONFIGURED)
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec eslint src --max-warnings 0` (NOT CONFIGURED)
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/desktop tauri:build`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `e24fbdfb` — layout golden test and initial-render guards:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `a780cf26` — correct static source-guard test expressions: run the same two `@qoin/core` commands listed for `e24fbdfb`.
+- `9098654e` — additive V2 variable names and relationship rendering support: run the same two `@qoin/core` commands listed for `e24fbdfb`.
+- `96a2ea77` — add UI decisions and initial verification documentation: documentation-only; no code verification command.
+- `4d8ae8dc` — centralize motion pacing decisions in core and consume them on web/mobile:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/desktop tauri:build`
+- `5f6490d7` — remove dangling references to retired renderers and market-vector reads:
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/desktop tauri:build`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `62fbdc34` — remove obsolete market-vector state from instrument routes: run the same six commands listed for `5f6490d7`.
+- `0a45ad48` — extend this verification ledger: documentation-only; no code verification command.
+- `6ea5dfb9` — scale labels for larger payloads:
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/desktop tauri:build`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
 ## Verification record
 
