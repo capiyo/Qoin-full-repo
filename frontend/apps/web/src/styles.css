@@ -1737,3 +1737,16 @@ body{background:#0E1612;color:#EDF5EF}
   .qoin-shell>.floating-navigation .floating-nav-item::before,
   .qoin-shell>.floating-navigation .floating-nav-item::after{display:none!important;content:none!important}
 }
+
+
+/* Keep the two floating tabs visually neutral; the page content shows the current section. */
+.qoin-shell>.floating-navigation .floating-nav-item,
+.qoin-shell>.floating-navigation .floating-nav-item.active,
+.qoin-shell>.floating-navigation .floating-nav-item:hover,
+.qoin-shell>.floating-navigation .floating-nav-item:active {
+  background: transparent !important;
+  color: #9AADA0 !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+  transition: none;
+}
