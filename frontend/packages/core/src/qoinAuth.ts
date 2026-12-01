@@ -51,9 +51,11 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   return()=>{listeners.delete(callback);if(typeof window!=="undefined")window.removeEventListener("storage",onStorage);};
 }
 export async function uploadQoinAvatar(_file:Blob):Promise<string>{throw new Error("Profile image storage will be available after the Qoin account-media endpoint is added.");}
-async function getPreference(key:string):Promise<string[]>{try{const raw=typeof window!=="undefined"?window.localStorage.getItem(key):await storage()?.getItem(key);const parsed=JSON.parse(raw||"[]");return Array.isArray(parsed)?parsed.filter((x):x is string=>typeof x==="string"):[];}catch{return [];}}
-async function setPreference(key:string,value:string[]){const raw=JSON.stringify([...new Set(value)]);if(typeof window!=="undefined")window.localStorage.setItem(key,raw);else await storage()?.setItem(key,raw);}
-export async function getQoinArchivedSymbols():Promise<string[]>{return getPreference("qoin:archived-symbols");}
-export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{await setPreference("qoin:archived-symbols",symbols);}
-export async function getQoinBrokerSelections():Promise<string[]>{return getPreference("qoin:broker-selections");}
-export async function saveQoinBrokerSelections(selections:string[]):Promise<void>{await setPreference("qoin:broker-selections",selections);}
+async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
+ const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+getQoinSessionToken(),"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Qoin preferences.");return data as T;
+}
+export async function getQoinArchivedSymbols():Promise<string[]>{const data=await preferenceRequest<{archived_symbols?:unknown[]}>("GET");return Array.isArray(data.archived_symbols)?data.archived_symbols.filter((x):x is string=>typeof x==="string"):[];}
+export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{await preferenceRequest("PUT",{archived_symbols:[...new Set(symbols)].slice(0,500)});}
+export async function getQoinBrokerSelections():Promise<string[]>{const data=await preferenceRequest<{broker_selections?:unknown[]}>("GET");return Array.isArray(data.broker_selections)?data.broker_selections.filter((x):x is string=>typeof x==="string"):[];}
+export async function saveQoinBrokerSelections(selections:string[]):Promise<void>{await preferenceRequest("PUT",{broker_selections:[...new Set(selections)].slice(0,20)});}
