@@ -107,7 +107,6 @@ impl AdaptiveConfig {
             .chain(self.drift_guard.to_bits().to_le_bytes())
         { feed(byte); }
         feed(u8::from(self.enable_interactions));
-        feed(u8::from(self.offline_training_mode));
         let mut excluded = self.excluded_features.clone();
         excluded.sort();
         excluded.dedup();
@@ -832,6 +831,37 @@ impl AdaptiveModelState {
 
     /// A persisted state is resumable only when schema, chronology and configured
     /// gap are valid. The caller must re-warm on any error.
+    /// Preserve offline-fitted coefficients while rebuilding relationship
+    /// history and the warm-up clock from a fresh first test frame.
+    pub fn informed_prior(
+        prior: &Self,
+        first_test_vector: &MarketVector,
+        config: &AdaptiveConfig,
+    ) -> Result<Self, AdaptiveError> {
+        config.validate()?;
+        prior.validate()?;
+        if prior.venue != first_test_vector.venue || prior.symbol != first_test_vector.symbol
+            || prior.config_fingerprint != config.model_fingerprint()
+            || prior.last_event_time_ms > first_test_vector.event_time_cutoff_ms
+            || prior.last_available_at_ms > first_test_vector.available_at_ms
+        {
+            return Err(AdaptiveError::InvalidState);
+        }
+        let mut fresh = Self::new(first_test_vector, config)?;
+        for feature in &fresh.variables {
+            if let Some(weight) = prior.shadow_weights.get(feature) {
+                fresh.shadow_weights.insert(*feature, *weight);
+            }
+        }
+        fresh.version = prior.version;
+        fresh.snapshots = prior.snapshots.clone();
+        fresh.snapshot_at_ms = 0;
+        fresh.persisted_version = 0;
+        fresh.persisted_warmup_phase = WarmupPhase::CollectOnly;
+        fresh.validate()?;
+        Ok(fresh)
+    }
+
     pub fn can_resume(&self, now_ms: i64, config: &AdaptiveConfig) -> bool {
         self.validate().is_ok() && now_ms >= self.last_available_at_ms
             && now_ms.saturating_sub(self.last_available_at_ms) <= config.resume_gap_ms
@@ -1066,6 +1096,28 @@ mod tests {
         state.rollback_last_good().unwrap();
         assert_eq!(state.version, 0);
         assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
+    }
+
+    #[test]
+    fn informed_prior_keeps_offline_weights_but_resets_warmup_and_relationships() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let mut prior = AdaptiveModelState::new(&first, &config).unwrap();
+        prior.shadow_weights.insert(MarketFeature::OrderFlowImbalance, 0.35);
+        prior.version = 3;
+        let next = vector(2_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.3),
+            (MarketFeature::RealizedVolatility, 0.25),
+        ]);
+        let informed = AdaptiveModelState::informed_prior(&prior, &next, &config).unwrap();
+        assert_eq!(informed.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.35);
+        assert_eq!(informed.version, 3);
+        assert!(informed.relationships.is_empty());
+        assert_eq!(informed.warmup.start_time_ms, next.event_time_cutoff_ms);
+        assert_eq!(informed.warmup.phase, WarmupPhase::CollectOnly);
     }
 
     #[test]
