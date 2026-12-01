@@ -1,11 +1,11 @@
 # Qoin broker provider scope and implementation status
 
-Updated: 2026-11-26  
+Updated: 2026-12-01  
 Source of truth: `backend/rust-axum/src/broker_catalogue.rs`, `broker_adapter_skeleton.rs`, `broker_contract.rs`, `broker_env.rs`, and `backend/config/brokers.json` (selection-policy reference).
 
 ## Selected provider scope
 
-The selected integration scope is deliberately balanced across ten crypto venues and ten FX/CFD brokers. All twenty are scaffolds/catalogue entries only; none is currently execution-ready.
+The original integration scope comprised ten crypto venues and ten FX/CFD brokers. The 2026-12-01 Kenya-first extension adds five more FX/CFD providers (25 total); all remain catalogue entries and fail-closed scaffolds, with none currently execution-ready.
 
 | # | Provider | Market group | Current adapter status |
 |---:|---|---|---|
