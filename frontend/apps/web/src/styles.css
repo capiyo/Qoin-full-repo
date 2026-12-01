@@ -1682,3 +1682,58 @@ body{background:#0E1612;color:#EDF5EF}
   .archive-card-news-item{padding:7px}
   .archive-card-news-item>img{width:48px;height:44px;flex-basis:48px}
 }
+
+
+/* Qoin mobile navigation follows Funspot's icon-only floating pill: two round touch targets. */
+@media(max-width:650px){
+  .qoin-shell>.floating-navigation{
+    display:flex!important;
+    align-items:center;
+    justify-content:center;
+    gap:5px;
+    width:auto;
+    height:auto;
+    padding:5px;
+    border:1px solid #244B33;
+    border-radius:999px;
+    background:rgba(20,35,27,.97);
+    box-shadow:0 10px 28px #0007;
+    backdrop-filter:blur(14px);
+  }
+  .qoin-shell>.floating-navigation .floating-nav-item{
+    display:grid!important;
+    width:44px!important;
+    min-width:44px!important;
+    height:44px!important;
+    min-height:44px!important;
+    flex:0 0 44px;
+    place-items:center;
+    padding:0!important;
+    border:0!important;
+    border-radius:50%!important;
+    background:transparent!important;
+    color:#9AADA0;
+    font-size:0!important;
+    line-height:0;
+    box-shadow:none!important;
+    outline-offset:3px;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .qoin-shell>.floating-navigation .floating-nav-item.active{
+    border-radius:50%!important;
+    background:#1B3827!important;
+    color:#9DE4B0!important;
+  }
+  .qoin-shell>.floating-navigation .floating-nav-icon{
+    display:block!important;
+    width:19px!important;
+    height:19px!important;
+    margin:0;
+    overflow:visible;
+    font-size:0!important;
+    line-height:0;
+  }
+  .qoin-shell>.floating-navigation .floating-nav-label{display:none!important}
+  .qoin-shell>.floating-navigation .floating-nav-item::before,
+  .qoin-shell>.floating-navigation .floating-nav-item::after{display:none!important;content:none!important}
+}
