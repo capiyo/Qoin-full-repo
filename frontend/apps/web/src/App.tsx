@@ -27,8 +27,8 @@ type Instrument = {
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
-type ExploreSocialState = { liked:boolean; comments:ExploreComment[] };
-function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
+type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
+function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
 const EXPLORE_STOCK_COLORS = ["#9DE4B0", "#79A8D8", "#C6A5E8", "#D9A85F", "#7CB6A6", "#D18E8E"];
 const NYSE_EXPLORE_SYMBOLS = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "ORCL", "TSM", "SAP"]);
@@ -544,7 +544,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
+function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, discussionCount, social, onLike, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest?: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; social?: ExploreSocialState; onLike?: () => void; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [face, setFace] = useState<"live" | "news">("live");
@@ -573,14 +573,22 @@ function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, dis
     : "Recent";
 
   if (!archiveFeatures) {
-    return <article className="instrument-card qoin-instrument-card explore-compact-card">
+    const comments = social?.comments || [];
+    const latestComment = comments[comments.length - 1];
+    return <article className="instrument-card qoin-instrument-card explore-compact-card explore-social-card">
       <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name}`}>
         <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
-        <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol}</small></span>
-        {price != null ? <span className="instrument-list-value"><strong>{price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong></span> : null}
+        <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {sector || "Listed equity"}</small></span>
         <span className="open-arrow" aria-hidden="true">›</span>
       </button>
-      {sector || onDiscuss ? <div className="explore-stock-card-meta"><span>{sector || "Listed equity"}</span>{onDiscuss ? <button type="button" onClick={onDiscuss}>Discuss <span>{discussionCount ?? 0}</span></button> : null}</div> : null}
+      {item.description ? <p className="explore-social-description">{item.description}</p> : null}
+      {onDiscuss ? <button type="button" className="explore-comment-preview" onClick={onDiscuss}>
+        {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
+      </button> : null}
+      <div className="explore-social-actions">
+        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={onLike}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button> : null}
+        {onDiscuss ? <button type="button" className="explore-social-comment" onClick={onDiscuss}>Comment <span>{comments.length}</span></button> : null}
+      </div>
     </article>;
   }
 
@@ -1335,7 +1343,8 @@ export default function App() {
   const decisionStrategy = strategy;
 
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
-  function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:firebaseUser?.displayName||firebaseUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
+  function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:firebaseUser?.displayName||firebaseUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
+  function toggleExploreLike(id:string){setExploreSocial(current=>{const previous=current[id]||{liked:false,likes:0,comments:[]};const liked=!previous.liked;return {...current,[id]:{...previous,liked,likes:Math.max(0,previous.likes+(liked?1:-1))}}})}
 
   function toggleArchive(symbol: string) {
     const target = instruments.find((item) => item.symbol === symbol);
@@ -1434,7 +1443,7 @@ export default function App() {
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
                     const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
-                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
+                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={demo?.category || "Listed equity"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
                   })}
               </div>
             </section>
