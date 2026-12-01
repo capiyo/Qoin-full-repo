@@ -4,7 +4,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -473,7 +473,16 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
   const [result,setResult]=useState<QoinBacktestResult|null>(null);
+  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
+  const [coverageError,setCoverageError]=useState("");
   const [status,setStatus]=useState("");
+  useEffect(()=>{
+    let active=true;
+    setCoverage(null);setCoverageError("");
+    getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);})
+      .catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical data coverage unavailable");});
+    return()=>{active=false;};
+  },[symbol,venue]);
   const [busy,setBusy]=useState(false);
   const run=async()=>{
     setBusy(true);setStatus("");setResult(null);
@@ -490,14 +499,18 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if(!Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1) throw new Error("Maximum liquidity participation must be greater than 0 and no more than 1.");
       if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
       const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
-        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000});
+        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:true});
       setResult(output);setStatus("Replay completed from persisted events.");
     } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
     finally {setBusy(false);}
   };
   return <section className="backtest-panel">
     <div className="attention-heading"><strong>Historical event replay</strong><span>{algorithmName} · paper simulation</span></div>
-    <p className="disclaimer">Replays only raw observations already stored in Qoin. It does not download missing history. Empty dates use the full stored range for this instrument.</p>
+    <p className="disclaimer">Replays imported historical-only provider observations. Live streaming observations are excluded, and missing history is not fabricated.</p>
+    <div className="backtest-data-coverage" role="status">
+      <strong>Historical data coverage</strong>
+      {coverage ? coverage.historical_event_count > 0 ? <span>{coverage.historical_event_count.toLocaleString()} events · {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "Start unknown"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "End unknown"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>No historical events imported for this instrument and venue yet. Import Binance aggregate trades / funding / open interest or MT5 historical ticks using the operator backfill endpoints.</span> : <span>{coverageError || "Checking stored historical data…"}</span>}
+    </div>
     <div className="backtest-controls">
       <label>From <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} /></label>
       <label>To <input type="datetime-local" value={to} onChange={e=>setTo(e.target.value)} /></label>
@@ -507,7 +520,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <label>Latency (ms) <input type="number" min="0" max="60000" step="1" value={latency} onChange={e=>setLatency(e.target.value)} /></label>
       <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
       <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
-      <button onClick={run} disabled={busy}>{busy?"Replaying…":"Run replay"}</button>
+      <button onClick={run} disabled={busy || coverage?.historical_event_count === 0}>{busy?"Replaying…":"Run replay"}</button>
     </div>
     {status && <p className="disclaimer" role="status">{status}</p>}
     {result && <>
