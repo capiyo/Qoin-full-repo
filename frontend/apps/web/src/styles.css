@@ -1494,3 +1494,21 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-news-card{cursor:pointer;transition:border-color .16s,background .16s}
 .qoin-news-card:hover,.qoin-news-card:focus-visible{border-color:#5D966A;outline:none;background:#17291F}
 @media(min-width:651px){.qoin-home-carousel{height:calc(100dvh - 76px)}}
+
+/* Real, exchange-backed price charts are shared by registered and demo instruments. */
+.qoin-trading-chart-panel{display:flex;flex:0 0 285px;min-height:0;flex-direction:column;overflow:hidden;border:1px solid #244B33;border-radius:15px;background:#0E1612;color:#EDF5EF}
+.qoin-trading-chart-heading{display:flex;min-height:39px;align-items:center;justify-content:space-between;gap:12px;padding:7px 12px;border-bottom:1px solid #20372A;background:#14231B}
+.qoin-trading-chart-heading>div{display:flex;align-items:baseline;gap:10px;min-width:0}
+.qoin-trading-chart-heading strong{font-size:11px;font-weight:800}
+.qoin-trading-chart-heading span{overflow:hidden;color:#9AADA0;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.qoin-trading-chart-heading>small{flex-shrink:0;color:#9DE4B0;font-size:8px;font-weight:800;letter-spacing:.06em}
+.qoin-trading-chart-frame{position:relative;flex:1;min-height:0;background:#0E1612}
+.qoin-trading-chart-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.instrument-page .qoin-trading-chart-panel{height:390px;margin:0 0 20px;flex:none}
+@media(max-width:650px){
+ .qoin-mechanics-screen{gap:8px;padding:10px 10px calc(92px + env(safe-area-inset-bottom))}
+ .qoin-trading-chart-panel{flex-basis:245px;border-radius:12px}
+ .qoin-trading-chart-heading{min-height:34px;padding:6px 9px}
+ .qoin-trading-chart-heading>small{font-size:7px}
+ .instrument-page .qoin-trading-chart-panel{height:310px;margin-bottom:14px}
+}
