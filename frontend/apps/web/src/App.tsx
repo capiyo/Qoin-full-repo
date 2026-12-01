@@ -766,15 +766,12 @@ export default function App() {
   }
   function syncHomeSlide() {
     const track = homeCarouselRef.current;
-    if (track) {
-      const nextTab = track.scrollLeft >= track.clientWidth * 0.5 ? "Explore" : "Archive";
-      setTab((current) => {
-        if (current !== nextTab) {
-          setHomeChromeVisible(true);
-          homeScrollStateRef.current = new WeakMap();
-        }
-        return nextTab;
-      });
+    if (!track) return;
+    const nextTab = track.scrollLeft >= track.clientWidth * 0.5 ? "Explore" : "Archive";
+    if (tab !== nextTab) {
+      setTab(nextTab);
+      setHomeChromeVisible(true);
+      homeScrollStateRef.current = new WeakMap();
     }
   }
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
