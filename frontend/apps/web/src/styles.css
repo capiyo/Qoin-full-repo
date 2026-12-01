@@ -983,3 +983,9 @@ body{background:#0E1612;color:#EDF5EF}
 .instrument-page .decision-output-readout span{color:#9AADA0}
 .instrument-page .decision-output-readout strong{color:#EDF5EF}
 .instrument-page .relation-flow-row>span{color:#D7E5DA}
+
+
+/* Minimal navigation: the floating dock is the only primary tab navigation. */
+.topbar-page-context,.desktop-header-navigation{display:none!important}
+.qoin-shell>.floating-navigation{display:flex!important}
+@media(min-width:651px){.qoin-shell>.floating-navigation{display:flex!important}}
