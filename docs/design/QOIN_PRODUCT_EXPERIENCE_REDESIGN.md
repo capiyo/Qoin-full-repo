@@ -1,6 +1,6 @@
 # Qoin product-experience redesign
 
-**Status:** visual proposal and interactive static mockup created; production implementation follows this information architecture.  
+**Status:** page-by-page visual proposal and interactive static mockup created; production UI implementation is committed on `master`, with automated verification pending.  
 **Target branch:** `master`  
 **Mockup:** [Interactive page-by-page preview](./qoin-product-experience-preview.html)
 
@@ -221,6 +221,7 @@ The current `master` implementation extends the initial pass:
 - Instrument-specific research approach cards show the published method description, declared risk profile, validation state and required inputs. Choosing a personal default remains an authenticated action.
 - Instrument cards on web and native lead with the selected research approach, its plain-language purpose, the stored assessment (when available), recorded top feature contributions and reported spread/freshness gates. Technical magnitude and vector coordinates are moved behind expandable detail on web.
 - Web authentication copy is contextual to the protected action (saving/removing an Archive item, selecting a personal default, profile, notifications or avatar). The modal remains the only place where the Google sign-in button is rendered.
+- Dismissing the Google dialog cancels the pending protected action; successful authentication resumes it. Guest menus do not expose private Notifications navigation. Profile preferences use the existing account-backed notification-preferences API.
 - Missing attention weights and missing contribution inputs render as unavailable rather than being silently converted to zero.
 - Native protected-action alerts now explain the specific action that requires a Google account; guest Archive remains an explanation-only empty state.
 - The page-by-page preview covers Explore, Archive, instrument overview, mechanics, Backtest, Live, decision insight, profile, notifications and the explicit sign-in state. It remains a static interaction study, not a live data client.
