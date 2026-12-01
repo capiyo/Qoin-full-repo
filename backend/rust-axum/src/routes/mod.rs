@@ -260,6 +260,15 @@ pub(crate) async fn run(){
         tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
         tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
     } else { tracing::info!("Binance public market stream disabled by configuration"); }
+    // Exness account-specific ticks use the native signed Trader API. Opt in only
+    // after API credentials, account allowlist and gateway DNS host are configured.
+    if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
+        let adapter_addr = internal_addr.clone();
+        let environment = broker_environment.clone();
+        tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
+    } else {
+        tracing::info!("Exness account-scoped market stream disabled by configuration");
+    }
     // Public read-only market data is enabled by default; set the flag to false to opt out.
     let kraken_enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
     if kraken_enabled {
