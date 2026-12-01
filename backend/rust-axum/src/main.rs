@@ -30,6 +30,7 @@ mod broker_adapter_skeleton;
 mod broker_mock;
 mod broker_catalogue;
 mod firebase_identity;
+mod qoin_auth;
 mod broker_env;
 mod broker_env_api;
 mod broker_allocation;
