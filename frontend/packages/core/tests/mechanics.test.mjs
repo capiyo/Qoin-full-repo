@@ -83,7 +83,7 @@ test("first-load state renders no modal or onboarding surface", () => {
     new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url),
   ]) {
     const source = readFileSync(path, "utf8");
-    assert.match(source, /selection\\.modalOpen\\s*\\?\\s*<(Details|DetailSheet)/);
-    assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\\b/i);
+    assert.match(source, /selection\.modalOpen\s*\?\s*<(Details|DetailSheet)/);
+    assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\b/i);
   }
 });
