@@ -4063,6 +4063,34 @@ mod market_stream_tests {
         crossed.ask = Some(100.0);
         assert!(validate_event(&crossed).is_err());
     }
+
+    #[test]
+    fn live_state_tracks_aggregated_depth_and_quote_volume() {
+        let mut state=SymbolState::default();
+        let trade=MarketEvent{
+            event_id:"trade-1".into(),venue:"binance_usdm".into(),symbol:"BTCUSDT".into(),
+            event_type:"trade".into(),ts_ms:1_700_000_000_000,price:Some(100.0),size:Some(2.0),
+            side:Some("buy".into()),bid:None,ask:None,bid_size:None,ask_size:None,
+            funding_rate:None,open_interest:None,liquidation_side:None,
+        };
+        apply(&mut state,&trade);
+        assert_eq!(state.total_trade_quote_volume,200.0);
+        assert_eq!(state.signed_quote_flow,200.0);
+        assert_eq!(state.trade_count,1);
+        let book=MarketEvent{
+            event_id:"depth-1".into(),venue:"binance_usdm".into(),symbol:"BTCUSDT".into(),
+            event_type:"book".into(),ts_ms:1_700_000_000_100,price:None,size:None,side:None,
+            bid:Some(99.0),ask:Some(101.0),bid_size:Some(12.0),ask_size:Some(8.0),
+            funding_rate:None,open_interest:None,liquidation_side:None,
+        };
+        apply(&mut state,&book);
+        assert_eq!(state.best_bid,Some(99.0));
+        assert_eq!(state.best_ask,Some(101.0));
+        assert_eq!(state.bid_depth_size,Some(12.0));
+        assert_eq!(state.ask_depth_size,Some(8.0));
+        assert!((state.liquidity_imbalance-0.2).abs()<1.0e-12);
+    }
+
 }
 
 
