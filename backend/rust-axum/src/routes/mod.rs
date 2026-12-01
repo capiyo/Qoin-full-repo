@@ -237,6 +237,7 @@ pub(crate) async fn run(){
         .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
         .route("/internal/market-data/backfill/mt5-ticks",post(backfill_mt5_ticks))
         .route("/internal/market-data/backfill/binance-derivatives",post(backfill_binance_derivatives))
+        .route("/internal/market-data/coverage",get(get_market_data_coverage))
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
         .route("/internal/backtest",get(run_backtest)).route("/internal/instruments",get(get_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
