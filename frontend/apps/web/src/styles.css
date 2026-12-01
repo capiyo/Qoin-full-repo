@@ -1750,3 +1750,32 @@ body{background:#0E1612;color:#EDF5EF}
   -webkit-tap-highlight-color: transparent;
   transition: none;
 }
+
+
+/* Suppress transient pointer/touch feedback on the floating dock, but keep keyboard focus visible. */
+.qoin-shell > .floating-navigation > .floating-nav-item,
+.qoin-shell > .floating-navigation > .floating-nav-item:hover,
+.qoin-shell > .floating-navigation > .floating-nav-item:active,
+.qoin-shell > .floating-navigation > .floating-nav-item:focus:not(:focus-visible),
+.qoin-shell > .floating-navigation > .floating-nav-item.active,
+.qoin-shell > .floating-navigation > .floating-nav-item.active:hover,
+.qoin-shell > .floating-navigation > .floating-nav-item.active:active,
+.qoin-shell > .floating-navigation > .floating-nav-item.active:focus:not(:focus-visible) {
+  background: transparent !important;
+  background-image: none !important;
+  color: #9AADA0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  filter: none !important;
+  transform: none !important;
+  animation: none !important;
+  transition: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.qoin-shell > .floating-navigation > .floating-nav-item:focus-visible {
+  outline: 2px solid #9DE4B0 !important;
+  outline-offset: 3px;
+}
