@@ -693,7 +693,7 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
         <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtest</button>
       </div>
       <label className="qoin-algorithm-picker"><span>ALGORITHM</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
-        {algorithms.filter((algorithm)=>algorithm.status==="active").map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.algorithm_id==="qoin-measure-ledger-v2"?"V2 · Measure + Ledger":"V1 · Vector"}</option>)}
+        {algorithms.filter((algorithm)=>algorithm.status==="active" && (algorithm.algorithm_id==="qoin-vector-baseline" || algorithm.algorithm_id==="qoin-measure-ledger-v2")).map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.algorithm_id==="qoin-measure-ledger-v2"?"V2 · Measure + Ledger":"V1 · Vector"}</option>)}
       </select></label>
       <button type="button" className="qoin-mechanics-action" onClick={onOpen}>Inspect mechanics <span aria-hidden="true">↗</span></button>
       {action&&<button className="text-action" onClick={action.onClick}>{action.label}</button>}
