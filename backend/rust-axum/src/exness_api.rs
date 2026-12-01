@@ -83,7 +83,7 @@ fn parse_signing_key(raw: &str) -> Result<SigningKey, String> {
     let mut seed = [0u8; 32];
     seed.copy_from_slice(&bytes[..32]);
     let key = SigningKey::from_bytes(&seed);
-    if key.verifying_key().to_bytes() != bytes[32..] {
+    if key.verifying_key().to_bytes().as_slice() != &bytes[32..] {
         return Err("Exness private signing key public half does not match its seed".into());
     }
     Ok(key)
@@ -92,7 +92,18 @@ fn parse_signing_key(raw: &str) -> Result<SigningKey, String> {
 fn validate_origin(raw: &str, label: &str) -> Result<String, String> {
     let parsed = url::Url::parse(raw.trim())
         .map_err(|_| format!("{label} must be an absolute HTTPS origin"))?;
-    if parsed.scheme() != "https" || parsed.host_str().is_none()
+    let host = parsed.host_str().ok_or_else(|| format!("{label} must include a host"))?;
+    let host_lower = host.to_ascii_lowercase();
+    let private_ip = host.parse::<std::net::IpAddr>().ok().is_some_and(|ip| match ip {
+        std::net::IpAddr::V4(value) => value.is_private() || value.is_loopback() || value.is_link_local()
+            || value.is_unspecified() || value.is_broadcast() || value.is_multicast(),
+        std::net::IpAddr::V6(value) => value.is_loopback() || value.is_unspecified() || value.is_unique_local()
+            || value.is_unicast_link_local() || value.is_multicast(),
+    });
+    if parsed.scheme() != "https" || private_ip || host_lower == "localhost"
+        || host_lower.ends_with(".localhost") || host_lower.ends_with(".local")
+        || host_lower.ends_with(".internal") || host_lower.ends_with(".test")
+        || host_lower.ends_with(".invalid") || host_lower.ends_with(".example")
         || !parsed.username().is_empty() || parsed.password().is_some()
         || !matches!(parsed.path(), "" | "/") || parsed.query().is_some() || parsed.fragment().is_some()
     {
@@ -263,7 +274,7 @@ impl ExnessApiClient {
         if to.is_some() == count.is_some() {
             return Err("specify exactly one of to or count".into());
         }
-        if count.is_some_and(|value| value == 0 || value.abs() > 1000) {
+        if count.is_some_and(|value| value == 0 || !(-1000..=1000).contains(&value)) {
             return Err("candle count must be between -1000 and 1000, excluding zero".into());
         }
         let mut query = url::form_urlencoded::Serializer::new(String::new());
