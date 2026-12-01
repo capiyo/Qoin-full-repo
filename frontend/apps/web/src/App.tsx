@@ -627,11 +627,11 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
   { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Qoin adapter pending.", selectable:true },
   { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
-  { id:"hfm", name:"HFM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
-  { id:"xm", name:"XM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
-  { id:"exness", name:"Exness", category:"Forex broker", status:"native_market_data_available", detail:"Native signed API for account data, candles and live ticks; order execution disabled.", selectable:true },
-  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
-  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true },
+  { id:"hfm", name:"HFM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed", fundingStatus:"payment_minimum_unconfirmed" },
+  { id:"xm", name:"XM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"$5 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"exness", name:"Exness", category:"Forex broker", status:"native_market_data_available", detail:"Native signed API for account data, candles and live ticks; order execution disabled.", selectable:true, minimumDeposit:"$10 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"Around $10 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"$30 (published estimate)", fundingStatus:"above_kes_200_target" },
 ] as const;
 
 export function BrokerCollectionPanel() {
