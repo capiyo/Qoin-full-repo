@@ -242,6 +242,12 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/v1/signal");
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/auth/request-code", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req, std::move(cb), "/auth/request-code"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/auth/verify-code", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req, std::move(cb), "/auth/verify-code"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/auth/me", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyGet(req, std::move(cb), "/auth/me"); }, {drogon::Get});
     drogon::app().registerHandler("/health", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyGet(req, std::move(cb), "/health"); }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/state", [](const drogon::HttpRequestPtr& req,
