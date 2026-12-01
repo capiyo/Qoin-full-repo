@@ -827,12 +827,12 @@ export default function App() {
             void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
           }
         }).catch((error) => {
-          if (requestGeneration === generation) setAuthError(error instanceof Error ? error.message : "Could not load your archive.");
+          if (requestGeneration === generation) setAuthError("Your Archive could not be synchronized. Please try again.");
         });
       });
     } catch {
       setFirebaseUser(null);
-      setAuthError("Firebase is not configured. Add the VITE_FIREBASE_* values before signing in.");
+      setAuthError("");
       return undefined;
     }
   }, []);
@@ -961,8 +961,8 @@ export default function App() {
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       setAuthError(code === "auth/unauthorized-domain"
-        ? "This domain is not authorized for Google sign-in. Add qoiny.netlify.app to Firebase Authentication → Settings → Authorized domains."
-        : error instanceof Error ? error.message : "Google sign-in failed. Please try again.");
+        ? "Google sign-in is not enabled for this app domain. Please contact support."
+        : "Google sign-in is temporarily unavailable. Please try again.");
     } finally {
       setAuthBusy(false);
     }
@@ -1042,7 +1042,7 @@ export default function App() {
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length],
       })));
-    }).catch((error: unknown) => { if (active) setRegistryError(error instanceof Error ? error.message : "Instrument registry unavailable. No local instruments are substituted."); });
+    }).catch((error: unknown) => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -1100,7 +1100,7 @@ export default function App() {
         setVectorError(result.reason || "No persisted engine vector exists for this instrument yet.");
       }
     }).catch((error: unknown) => {
-      if (current) setVectorError(error instanceof Error ? error.message : "Engine vector is unavailable.");
+      if (current) setVectorError("Research data is temporarily unavailable. Please try again.");
     }).finally(() => {
       if (current) setVectorLoading(false);
     });
@@ -1259,7 +1259,7 @@ export default function App() {
         setInstruments((items) => items.map((item) => ({ ...item, archived: previousSymbols.includes(item.symbol) })));
         setSelected((current) => current?.symbol === symbol ? { ...current, archived: target.archived } : current);
       }
-      setAuthError(error instanceof Error ? error.message : "Could not save your archive.");
+      setAuthError("Your Archive could not be saved. Please try again.");
     });
   }
 
