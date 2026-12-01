@@ -1,6 +1,4 @@
-import { MultiHorizonPanel } from "./components/MultiHorizonPanel";
 import { ArchiveMarketNews, DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
-import { InvestmentPlanPanel } from "./components/InvestmentPlanPanel";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
@@ -730,7 +728,7 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
 ] as const;
 
-function BrokerCollectionPanel() {
+export function BrokerCollectionPanel() {
   const [directory,setDirectory]=useState<Array<{id:string;name:string;category:string;status:string;detail:string;selectable:boolean}>>([...BROKER_DIRECTORY_PREVIEW]);
   const [selected,setSelected]=useState<string[]>([]);
   const [capital,setCapital]=useState("100");
@@ -777,7 +775,7 @@ function BrokerCollectionPanel() {
   </section>;
 }
 
-function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
+export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
   const [observation, setObservation] = useState("5");
   const [evaluation, setEvaluation] = useState("60");
   const [session, setSession] = useState("480");
@@ -926,11 +924,6 @@ export default function App() {
   const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
-  const [query, setQuery] = useState("");
-  const [market, setMarket] = useState("All");
-  const [venueFilter, setVenueFilter] = useState("All exchanges");
-  const [quoteCurrencyFilter, setQuoteCurrencyFilter] = useState("All quote currencies");
-  const [health, setHealth] = useState<QoinHealth | null>(null);
   const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
@@ -956,9 +949,7 @@ export default function App() {
   const [archiveForexNews, setArchiveForexNews] = useState<QoinNewsItem[]>([]);
   const [archiveForexNewsStatus, setArchiveForexNewsStatus] = useState("loading");
   const [newsStatus, setNewsStatus] = useState("loading");
-  const [newsCategory, setNewsCategory] = useState("general");
-  const [macroEvents, setMacroEvents] = useState<QoinMacroEvent[]>([]);
-  const [calendarStatus, setCalendarStatus] = useState("loading");
+  const [newsCategory] = useState("general");
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
@@ -1184,7 +1175,7 @@ export default function App() {
     }
   }
 
-  useEffect(() => { getQoinHealth().then(setHealth).catch(() => setHealth(null)); getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
+  useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
   useEffect(() => {
     let active=true;
@@ -1253,18 +1244,6 @@ export default function App() {
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { active = false; clearInterval(timer); };
   }, [newsCategory]);
-
-  useEffect(() => {
-    let active = true;
-    const load = () => getQoinCalendar().then((result) => {
-      if (!active) return;
-      setMacroEvents(result.items);
-      setCalendarStatus(result.status === "ok" ? "connected" : result.message || result.status);
-    }).catch((error: unknown) => { if (active) setCalendarStatus(error instanceof Error ? error.message : "Calendar provider unavailable"); });
-    load();
-    const timer = setInterval(load, 15 * 60 * 1000);
-    return () => { active = false; clearInterval(timer); };
-  }, []);
 
   useEffect(() => {
     if(selected) setMechanicsTab(selectedAlgorithmId==="qoin-measure-ledger-v2"?"sets":"vector");
@@ -1414,9 +1393,6 @@ export default function App() {
 
   const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
   const decisionStrategy = strategy;
-  const availableVenues = useMemo(() => [...new Set(instruments.map((item) => item.venue).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [instruments]);
-  const availableQuoteCurrencies = useMemo(() => [...new Set(instruments.map((item) => item.quoteCurrency).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [instruments]);
-  const discovered = useMemo(() => instruments.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quote currencies" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [instruments, market, venueFilter, quoteCurrencyFilter, query]);
 
   function toggleExploreLike(id:string){setExploreSocial(current=>({...current,[id]:{liked:!current[id]?.liked,comments:current[id]?.comments||[]}}))}
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
@@ -1538,11 +1514,14 @@ export default function App() {
                           </div>
                         </aside>
                       </div> : <div className="empty-state"><strong>No instruments saved yet.</strong><p>Browse the market and save instruments you want to follow.</p><button className="primary-button" onClick={() => setTab("Explore")}>Browse markets</button></div>}
+                      <ArchiveMarketNews news={archiveForexNews} status={archiveForexNewsStatus} />
                       <DemoArchiveCollection />
                     </section>
           </section>
           <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
             <section className="content-section">
+              {registryError ? <p className="provider-empty" role="status">{registryError}</p> : null}
+              <p className="explore-provider-status" role="status">{newsStatus === "connected" ? "Live provider headlines connected" : newsStatus === "loading" ? "Checking live market headlines…" : newsStatus}</p>
               <DemoExploreCollection
                 social={exploreSocial}
                 liveEquities={instruments.filter((item) => item.market.toLowerCase() === "equity" || item.market.toLowerCase() === "equities" || item.market.toLowerCase() === "stocks").map((item) => ({ id: `registry-${item.symbol}`, symbol: item.symbol, name: item.name, assetClass: "equity" as const, venue: item.venue, quote: item.quoteCurrency || "—", category: "Other equities", thesis: item.description || "Listed company from the connected instrument registry.", risk: "Moderate" as const, horizon: "Long-term" as const }))}
