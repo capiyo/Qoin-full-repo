@@ -50,7 +50,6 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   if(typeof window!=="undefined")window.addEventListener("storage",onStorage);
   return()=>{listeners.delete(callback);if(typeof window!=="undefined")window.removeEventListener("storage",onStorage);};
 }
-export async function uploadQoinAvatar(_file:Blob):Promise<string>{throw new Error("Profile image storage will be available after the Qoin account-media endpoint is added.");}
 async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
  const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+getQoinSessionToken(),"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Qoin preferences.");return data as T;
