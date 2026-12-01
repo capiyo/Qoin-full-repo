@@ -1,11 +1,10 @@
-import { DemoArchiveCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
-import type { QoinDemoInstrument } from "@qoin/core";
 import { DEMO_EXPLORE } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, getQoinNews, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences, type QoinNewsItem } from "@qoin/core";
@@ -598,7 +597,7 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, discussionC
     onPointerCancel={() => { swipeStartRef.current = null; }}
     onClickCapture={(event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } }}>
     <div className="archive-card-face-switch" role="group" aria-label={item.name + " card views"}>
-      <button type="button" className="archive-card-live-action" onClick={onOpen}><span className="archive-face-live-dot" />Live</button>
+      <button type="button" className="archive-card-live-action active" onClick={onOpen}><span className="archive-face-live-dot" />Live</button>
       <button type="button" className="archive-card-backtest-button" onClick={onBacktest}>Backtesting</button>
       <button type="button" className={face === "news" ? "active" : ""} aria-pressed={face === "news"} onClick={() => setFace(value => value === "news" ? "live" : "news")}>News <span className="archive-face-news-count">{matchingNews.length || "—"}</span></button>
       <span className="archive-card-swipe-hint" aria-hidden="true">‹ swipe ›</span>
@@ -1072,23 +1071,7 @@ export default function App() {
     setMechanicsTab("vector");
     navigateToInstrument(item, cardModeBySymbol[item.symbol] || "live");
   }
-  function openDemoInstrument(item: QoinDemoInstrument) {
-    const market = item.assetClass === "fx" ? "forex" : item.assetClass;
-    openInstrument({
-      symbol: item.symbol,
-      name: item.name,
-      market: market as Instrument["market"],
-      engineSymbol: item.symbol.replace("/", "-").toUpperCase(),
-      description: item.thesis,
-      venue: item.venue,
-      engineVenue: item.venue,
-      provider: "demo",
-      providerStatus: "Sample data",
-      quoteCurrency: item.quote,
-      archived: false,
-      color: "#244B33",
-    });
-  }
+
   function switchInstrumentMode(item: Instrument, mode: InstrumentMode) {
     rememberCardMode(item.symbol, mode);
     const path = instrumentRoute(item, mode);
@@ -1445,12 +1428,11 @@ export default function App() {
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />)}</div> : null}
-              <DemoArchiveCollection onOpen={openDemoInstrument} />
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="qoin-explore-stocks">
                 <header className="qoin-explore-stocks-heading">
-                  <div><p className="eyebrow">EXPLORE MARKETS</p><h2>Stocks to explore</h2><p>Browse listed companies, open their mechanics, or expand a market chart.</p></div>
+                  <div><p className="eyebrow">EXPLORE</p><h2>Stocks to explore</h2><p>Browse instruments and discover companies.</p></div>
                   <span>{exploreStocks.length} STOCKS</span>
                 </header>
                 <div className="instrument-list">
