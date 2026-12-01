@@ -38,6 +38,21 @@ test("render model supports 7, 20 and 40 payload variables without a fixed count
   }
 });
 
+test("additive adaptive variables extend V1 names without shifting V1 attention coordinates", () => {
+  const input = {
+    ...payload(7),
+    adaptive_v2: {
+      mode: "shadow",
+      variable_weights: { extra_depth: 0.35, extra_volume: 0.22 },
+      matrix: [{ source: "extra_depth", target: "variable_1", contemporaneous_association_mean: 0.72 }],
+    },
+  };
+  const frame = buildMechanicsFrame(input);
+  assert.equal(frame.vectors.length, 9);
+  assert.deepEqual(frame.vectors.slice(0, 7).map((vector) => vector.name), input.feature_names);
+  assert.ok(frame.wires.some((wire) => wire.from === "extra_depth" && wire.to === "variable_1" && wire.weight === 0.72));
+});
+
 test("wire filtering uses the named cutoff and retains directed payload entries", () => {
   const frame = buildMechanicsFrame(payload(7));
   assert.ok(frame.wires.length > 0);

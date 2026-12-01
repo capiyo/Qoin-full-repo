@@ -65,23 +65,17 @@ type MechanicsDecision = QoinVectorDecision & {
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const unique = (values: string[]) => [...new Set(values.filter((value) => typeof value === "string" && value.length > 0))];
 
-function stableHash(value: string): number {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 function payloadNames(decision: MechanicsDecision): string[] {
   const traceNames = decision.feature_trace?.map((item) => item.name) ?? [];
   const matrixNames = (decision.adaptive_v2?.matrix ?? []).flatMap((item) => [item.source ?? "", item.target ?? ""]);
-  const names = decision.feature_names?.length
-    ? decision.feature_names
-    : unique([...traceNames, ...Object.keys(decision.adaptive_v2?.variable_weights ?? {}), ...matrixNames,
-      ...Object.keys(decision.features ?? {}), ...Object.keys(decision.raw_inputs ?? {})]).sort();
-  return unique(names);
+  return unique([
+    ...(decision.feature_names ?? []),
+    ...traceNames,
+    ...Object.keys(decision.features ?? {}),
+    ...Object.keys(decision.raw_inputs ?? {}),
+    ...Object.keys(decision.adaptive_v2?.variable_weights ?? {}),
+    ...matrixNames,
+  ]);
 }
 
 function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
