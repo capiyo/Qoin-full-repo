@@ -683,3 +683,13 @@
   .qoin-shell .archive-chart-stage .qoin-trading-chart-panel { height: 246px !important; min-height: 246px !important; }
   .qoin-shell .archive-chart-placeholder { min-height: 246px !important; }
 }
+
+/* Allow horizontal gestures to bubble through the Archive card so the chart
+   face can be swiped back to Live on touch devices. */
+.qoin-shell .instrument-card.qoin-instrument-card.archive-swipe-card {
+  touch-action: pan-x pan-y !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  touch-action: pan-x pan-y !important;
+  overscroll-behavior-x: contain !important;
+}
