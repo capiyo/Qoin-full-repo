@@ -343,7 +343,7 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
                 return json.loads(receipt_json)
             found = _find_by_comment(terminal, stored_comment)
             if found:
-                receipt = _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
+                receipt = _receipt(broker_id, account_id, client_id, found.ticket, order_state_name(terminal, found), found.state)
                 connection.execute(
                     "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
                     (str(found.ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
@@ -441,6 +441,18 @@ def _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
     return row[0]
 
 
+def order_state_name(terminal, order):
+    if order.state == terminal.ORDER_STATE_FILLED:
+        return "filled"
+    if order.state in (terminal.ORDER_STATE_CANCELED, terminal.ORDER_STATE_EXPIRED):
+        return "cancelled"
+    if order.state == terminal.ORDER_STATE_PARTIAL:
+        return "partially_filled"
+    if order.state == terminal.ORDER_STATE_REJECTED:
+        return "rejected"
+    return "accepted"
+
+
 def order_status(broker_id: str, account_id: str, ticket: str):
     client_id = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, _ = account_for(broker_id, account_id)
@@ -472,7 +484,7 @@ def cancel_order(broker_id: str, account_id: str, ticket: str):
     result = terminal.order_send({"action":terminal.TRADE_ACTION_REMOVE,"order":int(ticket)})
     if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
         raise RuntimeError("MT5 cancellation was not confirmed")
-    receipt = _receipt(broker_id, account_id, client_id, ticket, "cancelled", result.retcode)
+    receipt = _receipt(broker_id, account_id, client_id, ticket, "cancel_requested", result.retcode)
     connection = db()
     connection.execute(
         "UPDATE broker_order_keys SET state='cancelled',receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
