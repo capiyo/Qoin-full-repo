@@ -59,6 +59,8 @@ services:
         value: 0.0.0.0
       - key: QOIN_DROGON_PORT
         value: "10000"
+      - key: QOIN_CORS_ORIGINS
+        sync: false
 
   - type: web
     name: qoin-web
