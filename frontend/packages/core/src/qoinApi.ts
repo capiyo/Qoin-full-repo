@@ -266,8 +266,10 @@ export type QoinNewsItem = {
 export type QoinNewsResponse = { source: string; status: string; items: QoinNewsItem[]; message?: string };
 export type QoinBrokerDirectoryItem = {
   id: string; name: string; provider_kind: "forex_broker" | "exchange"; asset_classes: string; api: string; documentation_url: string;
-  execution_status: "adapter_pending";
+  execution_status: string;
   selectable: boolean; execution_ready: boolean; note: string;
+  published_minimum_deposit?: string;
+  kes_200_funding_status?: "payment_minimum_unconfirmed" | "above_kes_200_target" | "not_verified" | string;
 };
 export type QoinBrokerCatalogue = {
   version: number; count: number; max_selected: number; execution_enabled: boolean; market_balance?: { crypto: number; forex: number };
