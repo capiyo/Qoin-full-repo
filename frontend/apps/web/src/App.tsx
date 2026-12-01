@@ -732,7 +732,17 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
 
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("Explore");
+  const [tab, setTab] = useState<Tab>("Archive");
+  const homeCarouselRef = useRef<HTMLDivElement>(null);
+  function goToHomeSlide(nextTab: Tab) {
+    setTab(nextTab);
+    const track = homeCarouselRef.current;
+    if (track) track.scrollTo({ left: nextTab === "Archive" ? 0 : track.clientWidth, behavior: "smooth" });
+  }
+  function syncHomeSlide() {
+    const track = homeCarouselRef.current;
+    if (track) setTab(track.scrollLeft >= track.clientWidth * 0.5 ? "Explore" : "Archive");
+  }
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -1286,15 +1296,15 @@ export default function App() {
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>Qoin</span></a>
         <nav className="desktop-header-navigation" aria-label="Primary navigation">
-          <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}>Archive</button>
-          <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}>Explore</button>
+          <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
+          <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
         </nav>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><span aria-hidden="true">☰</span></button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Google" : "Not signed in"}</small></div>
-          <button onClick={() => { setAccountOpen(false); setAccountPage(null); setTab("Archive"); closeInstrument(); }}>Archive</button>
-          <button onClick={() => { setAccountOpen(false); setAccountPage(null); setTab("Explore"); closeInstrument(); }}>Explore</button>
+          <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
+          <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
           {firebaseUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
@@ -1341,12 +1351,27 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main>) : <main className="qoin-home-lists" aria-label="Qoin collections">
-          {tab === "Archive" ? <section className="qoin-list-view" aria-label="Archive">
-            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}<DemoArchiveCollection onOpen={openDemoInstrument} />
-          </section> : <section className="qoin-list-view" aria-label="Explore">
-            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}<DemoExploreCollection onOpen={openDemoInstrument} />
-          </section>}
+      </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
+          <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
+            <section className="qoin-home-slide qoin-list-view" aria-label="Archive">
+              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}
+              <DemoArchiveCollection onOpen={openDemoInstrument} />
+            </section>
+            <section className="qoin-home-slide qoin-news-slide" aria-label="News">
+              <div className="qoin-news-feed">
+                {news.length ? news.map((item) => {
+                  const id = String(item.id);
+                  return <article className="qoin-news-card" key={id}>
+                    {item.image ? <img className="qoin-news-image" src={item.image} alt="" loading="lazy" /> : null}
+                    <div className="qoin-news-meta"><span>{item.source}</span><time>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Latest"}</time></div>
+                    <h2>{item.headline}</h2>
+                    <p>{item.summary}</p>
+                    <button type="button" className="qoin-news-discuss" onClick={() => openExploreComments(id, item.category || "NEWS", item.headline)}>Open discussion <span>{exploreSocial[id]?.comments.length || 0}</span></button>
+                  </article>;
+                }) : <div className="qoin-news-empty"><strong>News</strong><p>News stories will appear here when available.</p></div>}
+              </div>
+            </section>
+          </div>
         </main>}
         <aside className="desktop-funspot-profile" aria-label="Profile">
           <div className="desktop-funspot-profile-top">
