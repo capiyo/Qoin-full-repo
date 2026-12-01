@@ -580,7 +580,7 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
     <div className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { if (event.currentTarget.scrollLeft >= event.currentTarget.clientWidth * 0.45) setShowArchiveChart(true); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
-          <div className="archive-card-face-heading"><strong>Live</strong></div>
+          <div className="archive-card-face-heading"><strong>Live</strong><span>{algorithmName} · {algorithmVersion}</span></div>
           <div className="card-main-row">
             <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
               <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
