@@ -591,7 +591,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
               <span className="open-arrow" aria-hidden="true">›</span>
             </button>
           </div>
-          <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div>
           <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
             <div className="archive-broker-heading"><strong>Broker directory</strong><span>MOCK · NOT CONNECTED</span></div>
             <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>Adapter pending</span></div>)}</div>
@@ -602,7 +601,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting view"}>
           <div className="archive-card-face-heading"><strong>Backtesting</strong></div>
-          <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} mode="backtest" /></div>
           <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
         </section>
       </div>
