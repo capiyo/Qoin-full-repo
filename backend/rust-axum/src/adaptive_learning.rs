@@ -5,7 +5,7 @@
 
 use super::*;
 use qoin_market_space::MarketVector;
-use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveDecision, AdaptiveModelState};
+use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
 
 fn env_i64(name: &str, default: i64) -> Result<i64, String> {
     match env::var(name) {
@@ -106,12 +106,20 @@ async fn attach_matured_labels(
             continue;
         };
         let realized_return_bps = ((future_price / sample.reference_price) - 1.0) * 10_000.0;
-        state.label_outcome(
+        match state.label_outcome(
             &sample.decision_id,
             future.ts_ms,
             realized_return_bps,
             config,
-        ).map_err(|error| error.to_string())?;
+        ) {
+            Ok(_) => {}
+            Err(AdaptiveError::InvalidState) => {
+                // Drift guard rejected the whole batch. Restore the last good
+                // shadow snapshot and keep V1 ingestion independent.
+                state.rollback_last_good().map_err(|error| error.to_string())?;
+            }
+            Err(error) => return Err(error.to_string()),
+        }
     }
     Ok(())
 }
@@ -126,8 +134,10 @@ pub(super) async fn update_adaptive_state(
 ) -> Result<AdaptiveDecision, String> {
     let config = adaptive_config()?;
     let mut state = if config.warmup_once_per_instrument {
-        latest_resumable_state(ledger, vector, &config).await?
-            .unwrap_or(AdaptiveModelState::new(vector, &config).map_err(|error| error.to_string())?)
+        match latest_resumable_state(ledger, vector, &config).await? {
+            Some(resumed) => resumed,
+            None => AdaptiveModelState::new(vector, &config).map_err(|error| error.to_string())?,
+        }
     } else {
         AdaptiveModelState::new(vector, &config).map_err(|error| error.to_string())?
     };
