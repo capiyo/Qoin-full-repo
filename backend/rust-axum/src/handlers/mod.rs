@@ -1767,9 +1767,6 @@ pub(crate) async fn backfill_binance_derivatives(
     let mut inserted=0usize;
     let mut duplicates=0usize;
     let mut invalid=0usize;
-    let mut inserted=0usize;
-    let mut duplicates=0usize;
-    let mut invalid=0usize;
     for row in &funding_rows {
         let Some(ts_ms)=timestamp(row.get("fundingTime")).filter(|v|*v>=request.from_ts_ms&&*v<=request.to_ts_ms) else {invalid+=1;continue;};
         let Some(rate)=stream_number(row.get("fundingRate")) else {invalid+=1;continue;};
