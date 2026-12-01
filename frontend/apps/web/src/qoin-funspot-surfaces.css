@@ -725,3 +725,95 @@ html, body, #root,
 .qoin-shell .explore-social-card > .explore-social-actions {
   margin-bottom: 0 !important;
 }
+
+
+/* Google-only authentication: keep the sign-in prompt on Qoin's canvas. */
+.qoin-shell .auth-overlay {
+  background: rgba(5, 11, 7, .88) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.qoin-shell .auth-overlay .auth-dialog.qoin-google-auth {
+  position: relative;
+  width: min(410px, 100%);
+  padding: 30px 24px 24px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  background: #0E1612 !important;
+  box-shadow: none !important;
+  color: #EDF4EE !important;
+}
+.qoin-google-auth .qoin-auth-brand {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin: 0 0 25px;
+  color: #9DE4B0;
+  font: 800 30px/1 Manrope, sans-serif;
+  letter-spacing: -.08em;
+}
+.qoin-google-auth .eyebrow {
+  margin: 0 0 10px;
+  color: #9DE4B0 !important;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+.qoin-google-auth h2 {
+  color: #EDF4EE !important;
+}
+.qoin-google-auth .auth-gate-copy {
+  margin: 12px 0 24px !important;
+  color: #9AADA0 !important;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button {
+  min-height: 48px;
+  border: 0 !important;
+  border-radius: 7px;
+  background: #EDF4EE !important;
+  color: #14231B !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button:hover {
+  background: #DCE9DE !important;
+}
+.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+.qoin-google-auth .auth-gate-error {
+  margin: 13px 0 0;
+  color: #F19A9F !important;
+}
+.qoin-google-auth .auth-gate-footnote {
+  margin: 18px 0 0;
+  color: #718579 !important;
+  font-size: 10px;
+  text-align: center;
+}
+.qoin-shell .auth-overlay .qoin-google-auth .qoin-auth-dismiss {
+  position: absolute;
+  top: 7px;
+  right: 0;
+  margin: 0;
+  padding: 7px;
+  color: #9AADA0 !important;
+  font-size: 23px;
+}
+.qoin-shell .auth-overlay .qoin-google-auth .qoin-auth-dismiss:hover {
+  background: transparent !important;
+  color: #EDF4EE !important;
+}
+@media (max-width: 480px) {
+  .qoin-shell .auth-overlay {
+    padding: 20px;
+  }
+  .qoin-shell .auth-overlay .auth-dialog.qoin-google-auth {
+    padding: 28px 8px 20px;
+  }
+}
