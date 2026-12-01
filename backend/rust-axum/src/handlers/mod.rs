@@ -2467,7 +2467,7 @@ pub(crate) async fn spawn_coinbase_stream(axum_addr: String, products: Vec<Strin
             Err(error) => tracing::warn!(error=%error,retry_seconds=backoff,"Coinbase stream connection failed"),
         }
         tokio::time::sleep(Duration::from_secs(backoff)).await;
-        backoff = (backoff * 2).min(30);
+        backoff = (backoff * 2).min(60);
     }
 }
 
@@ -3565,16 +3565,35 @@ pub(crate) async fn spawn_exness_stream(
             }
         };
         if instruments.is_empty() { continue; }
-        let max_connections = match client.get_limits().await {
-            Ok(limits) => limits.get("limits").and_then(|value| value.get("websocket"))
-                .and_then(|value| value.get("global_account_limits"))
-                .and_then(|value| value.get("max_active_connections"))
-                .and_then(serde_json::Value::as_u64)
-                .map(|value| value.max(1).min(10) as usize)
-                .unwrap_or(1),
+        let (max_connections, min_reconnect_seconds) = match client.get_limits().await {
+            Ok(limits) => {
+                let websocket = limits.get("limits").and_then(|value| value.get("websocket"));
+                let max_connections = websocket.and_then(|value| value.get("global_account_limits"))
+                    .and_then(|value| value.get("max_active_connections"))
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|value| value.max(1).min(10) as usize).unwrap_or(1);
+                let connection_rate = websocket.and_then(|value| value.get("connection_rate"));
+                let connection_wait = connection_rate.and_then(|value| {
+                    let limit = value.get("limit")?.as_f64()?;
+                    let window = value.get("window_seconds")?.as_f64()?;
+                    (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
+                }).unwrap_or(1);
+                let tick_endpoint = websocket.and_then(|value| value.get("endpoints"))
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|items| items.iter().find(|item| item.get("path").and_then(serde_json::Value::as_str)
+                        .is_some_and(|path| path.ends_with("/ws/ticks"))));
+                let subscription_wait = tick_endpoint.and_then(|endpoint| endpoint.get("subscription_operation_rate"))
+                    .and_then(|value| value.get("ticks"))
+                    .and_then(|value| {
+                        let limit = value.get("limit")?.as_f64()?;
+                        let window = value.get("window_seconds")?.as_f64()?;
+                        (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
+                    }).unwrap_or(1);
+                (max_connections, connection_wait.max(subscription_wait).clamp(1, 60))
+            }
             Err(error) => {
                 tracing::warn!(account_id=%account_id,error=%error,"Exness WebSocket limits unavailable; using one connection");
-                1
+                (1, 1)
             }
         };
         let needed_connections = (instruments.len() + 99) / 100;
@@ -3592,7 +3611,7 @@ pub(crate) async fn spawn_exness_stream(
             let stream_http = http.clone();
             let stream_account_id = account_id.clone();
             tokio::spawn(async move {
-            let mut backoff = 1_u64;
+            let mut backoff = min_reconnect_seconds;
             loop {
                 let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
                 let stream_client = stream_client_base.clone();
