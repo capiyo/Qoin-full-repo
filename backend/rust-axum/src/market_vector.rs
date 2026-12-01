@@ -198,9 +198,6 @@ pub(super) fn build_market_vector(
         set(MarketFeature::OrderFlowImbalance, "order_flow_imbalance");
         set(MarketFeature::RealizedVolatility, "volatility");
     }
-    if fresh_book {
-        set(MarketFeature::LiquidityConcentration, "liquidity_imbalance");
-    }
     if state.funding_rate.is_some() && event.venue == "binance_usdm" {
         set(MarketFeature::FundingPressure, "funding_pressure");
     }
