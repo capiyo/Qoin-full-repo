@@ -3620,8 +3620,7 @@ pub(crate) async fn spawn_exness_stream(
                     stream_client.stream_ticks_once(&stream_symbols, sender).await
                 });
                 while let Some(tick) = receiver.recv().await {
-                    let Some(ts_ms) = chrono::DateTime::parse_from_rfc3339(&tick.timestamp).ok()
-                        .map(|value| value.timestamp_millis()) else { continue; };
+                    let ts_ms = tick.observed_at_ms;
                     let midpoint = (tick.bid + tick.ask) / 2.0;
                     let event = MarketEvent {
                         event_id: format!("exness_tick:{}:{}:{}:{}", tick.instrument, ts_ms, tick.bid, tick.ask),
