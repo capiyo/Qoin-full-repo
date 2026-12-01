@@ -39,6 +39,7 @@ The initial qualified set is deliberately limited to coordinates the current pro
 | Coordinate | Definition | Scaling / clamp | Provider qualification |
 |---|---|---|---|
 | `OrderFlowImbalance` | Signed aggressor trade flow imbalance | V1 state feature, clamped to [-1, 1] | Binance, Coinbase, Kraken when recent trade flow exists |
+| `LiquidityImbalance` | Signed top-of-book bid/ask liquidity imbalance | V1 state feature, clamped to [-1, 1]; observed only while Binance book data is fresh (≤60s) | Binance USD-M only |
 | `RealizedVolatility` | EWMA absolute-return volatility feature | V1 volatility feature (`ewma_abs_return / 0.01`), clamped to [-1, 1] | Binance, Coinbase, Kraken when a trade price exists |
 | `Correlation` | Same-venue, same-quote completed-minute return correlation | Pearson correlation, clamped to [-1, 1] | All three when an eligible peer and at least 12 aligned minute returns exist |
 | `Covariance` | Same-venue, same-quote completed-minute return covariance | `tanh(mean_covariance × 1,000,000)`, [-1, 1] | Same conditional peer requirement |
@@ -51,7 +52,7 @@ The initial qualified set is deliberately limited to coordinates the current pro
 | `LiquidationPressure` | Signed liquidation pressure | `liquidation_pressure / 10`, clamped to [-1, 1] | Binance USD-M only |
 | `Basis` | Futures/mark basis pressure | `basis_bps / 25`, clamped to [-1, 1] | Binance USD-M only |
 
-This is at most 12 coordinates, not a target of 20. The producer's current implementation does not populate the other 41 coordinates. In particular, although Binance supplies book data, the current market-vector producer does not emit `SpreadBps` or `OrderBookDepth` as market-vector coordinates; those are not qualified for this adaptive model yet. Coinbase and Kraken are trades-only in the stated provider integration, so funding, open interest, liquidation, basis, and book-derived coordinates are not qualified there. Cross-asset coordinates are conditional on same-venue/same-quote peers and sufficient completed-minute history; otherwise they remain missing.
+This is at most 13 coordinates, not a target of 20. The producer's current implementation does not populate the other 41 coordinates. In particular, although Binance supplies book data, the current market-vector producer does not emit `SpreadBps` or `OrderBookDepth` as market-vector coordinates; those are not qualified for this adaptive model yet. Coinbase and Kraken are trades-only in the stated provider integration, so funding, open interest, liquidation, basis, and book-derived coordinates are not qualified there. Cross-asset coordinates are conditional on same-venue/same-quote peers and sufficient completed-minute history; otherwise they remain missing.
 
 All adaptive calculations consume the existing normalized [-1, 1] coordinate and its quality. No new rescaling, zero-imputation, or synthetic feature generation is permitted in the initial implementation.
 
