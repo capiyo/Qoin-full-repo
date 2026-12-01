@@ -1512,3 +1512,13 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-trading-chart-heading>small{font-size:7px}
  .instrument-page .qoin-trading-chart-panel{height:310px;margin-bottom:14px}
 }
+
+
+/* Mobile homepage fills the viewport; the floating nav overlays instead of reserving a blank footer. */
+@media(max-width:650px){
+  .qoin-shell:not(.qoin-mechanics-active){min-height:100dvh;padding-bottom:0}
+  .workspace.qoin-workspace:not(.research-route-active){min-height:calc(100dvh - 48px)}
+  .qoin-home-lists{height:calc(100dvh - 48px);min-height:calc(100dvh - 48px)}
+  .qoin-home-carousel{height:100%;min-height:0}
+  .qoin-home-slide{height:100%;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+}
