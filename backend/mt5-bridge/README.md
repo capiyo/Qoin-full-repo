@@ -60,6 +60,8 @@ Account and symbol paths are scoped and validated.
 - `GET /v1/accounts/{account_id}/symbols`
 - `GET /v1/accounts/{account_id}/instruments/{symbol}/spec`
 - `GET /v1/accounts/{account_id}/instruments/{symbol}/quote`
+- `GET /v1/accounts/{account_id}/instruments/{symbol}/depth` (native MT5 MarketBook top 20; may be unsupported per broker/instrument)
+- `GET /v1/accounts/{account_id}/instruments/{symbol}/ticks?from_ms=...&to_ms=...&limit=5000` (historical ticks; maximum seven-day range and 5,000 rows per request)
 - `GET /v1/accounts/{account_id}/instruments/{symbol}/candles?timeframe=M1&from_ms=...&to_ms=...`
 - `POST /v1/accounts/{account_id}/margin`
 - `POST /v1/accounts/{account_id}/orders`
