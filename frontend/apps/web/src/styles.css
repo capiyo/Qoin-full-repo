@@ -1090,3 +1090,10 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-shell>.floating-navigation .floating-nav-item{gap:4px;padding:0 9px}
  .qoin-shell>.floating-navigation .floating-nav-label{font-size:8px}
 }
+
+/* Mechanics stays in the app header; the floating dock is intentionally two items only. */
+.qoin-shell>.topbar>.header-mechanics-link{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin-left:auto;padding:0 13px;border:1px solid #31543C;border-radius:999px;background:transparent;color:#B4C5B8;font-size:10px;font-weight:700}
+.qoin-shell>.topbar>.header-mechanics-link:hover,.qoin-shell>.topbar>.header-mechanics-link.active{border-color:#9DE4B0;background:#1B3827;color:#9DE4B0}
+.qoin-shell>.topbar>.topbar-right{margin-left:0}
+@media(min-width:651px){.qoin-shell>.topbar>.header-mechanics-link{margin-left:auto}.qoin-shell>.topbar>.topbar-right{margin-left:0}}
+@media(max-width:650px){.qoin-shell>.topbar>.header-mechanics-link{min-height:31px;padding:0 10px;font-size:9px}}
