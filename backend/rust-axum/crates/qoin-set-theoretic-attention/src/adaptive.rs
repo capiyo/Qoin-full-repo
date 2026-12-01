@@ -422,6 +422,9 @@ impl AdaptiveModelState {
             || self.snapshots.is_empty() || self.snapshots.len() > 2
             || self.snapshots.iter().any(|snapshot| {
                 snapshot.schema_version != ADAPTIVE_SCHEMA_VERSION
+                    || snapshot.version > self.version
+                    || snapshot.created_at_ms > self.last_available_at_ms
+                    || snapshot.config.validate().is_err()
                     || snapshot.config_fingerprint != self.config_fingerprint
                     || snapshot.config.model_fingerprint() != self.config_fingerprint
                     || snapshot.checksum != snapshot_checksum(
@@ -436,6 +439,8 @@ impl AdaptiveModelState {
                     || sample.realized_return_bps.is_some() || sample.evaluated_at_ms.is_some()
                     || sample.feature_snapshot.values().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
             })
+            || self.labeled_batch.iter().filter_map(|sample| sample.outcome_event_id.as_deref())
+                .collect::<std::collections::BTreeSet<_>>().len() != self.labeled_batch.len()
             || self.labeled_batch.iter().any(|sample| {
                 sample.realized_return_bps.is_none() || sample.evaluated_at_ms.is_none()
                     || sample.outcome_event_id.as_deref().is_none_or(str::is_empty)
