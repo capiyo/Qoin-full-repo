@@ -1,6 +1,6 @@
 # Qoin Mechanics UI verification
 
-<badge>NOT RUN</badge>
+**Status: NOT RUN**
 
 All commands below are instructions for the maintainer. None has been executed by this implementation session. No build, typecheck, lint, install or test result is claimed.
 
@@ -129,6 +129,10 @@ Every entry below remains **NOT RUN**. Run the commands listed for each affected
 | `e24fbdfb` | Golden layout and initial-render test coverage | Both `@qoin/core` typecheck and test commands |
 | `a780cf26` | Correct static source-guard test expressions | Both `@qoin/core` typecheck and test commands |
 | `9098654e` | Additive V2 variable names and relationship rendering support | Both `@qoin/core` typecheck and test commands |
+| `4d8ae8dc` | Centralize motion pacing decisions in `@qoin/core` and consume them on web/mobile | Core typecheck/tests; web and mobile typechecks/builds; desktop Tauri build |
+| `5f6490d7` | Remove dangling references to retired web/mobile renderers and market-vector reads | Web/mobile typechecks and builds; desktop Tauri build; shared core tests |
+| `62fbdc34` | Remove obsolete market-vector state from the instrument route | Web/mobile typechecks and builds; desktop Tauri build; shared core tests |
+| `96a2ea77` | Add UI decisions and verification documentation | Documentation-only; no code verification required |
 
 ## Verification record
 
