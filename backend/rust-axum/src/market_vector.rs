@@ -168,7 +168,7 @@ pub(super) fn build_market_vector(
     ] {
         vector.set_not_applicable(feature);
     }
-    if event.venue != "binance_usdm" {
+    if matches!(event.venue.as_str(), "coinbase" | "kraken") {
         for feature in [
             MarketFeature::LiquidityImbalance,
             MarketFeature::FundingPressure,
