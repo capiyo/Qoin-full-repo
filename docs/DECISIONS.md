@@ -38,18 +38,18 @@ The initial qualified set is deliberately limited to coordinates the current pro
 
 | Coordinate | Definition | Scaling / clamp | Provider qualification |
 |---|---|---|---|
-| `OrderFlowImbalance` | Signed aggressor trade flow imbalance | Existing V1-derived value, clamped to [-1, 1] | Binance, Coinbase, Kraken when trade flow exists |
-| `RealizedVolatility` | EWMA absolute-return volatility feature | Existing V1-derived value, clamped to [-1, 1] | Binance, Coinbase, Kraken when return history exists |
-| `Correlation` | Same-venue, same-quote completed-minute return correlation | Pearson correlation, [-1, 1] | All three when at least one eligible peer and sufficient aligned history exist |
-| `Covariance` | Same-venue, same-quote completed-minute return covariance | Existing producer maps scaled covariance through tanh, [-1, 1] | Same conditional peer requirement |
-| `Beta` | Same-venue, same-quote return beta | Existing producer maps beta through tanh, [-1, 1] | Same conditional peer requirement |
-| `CorrelationBreakdown` | Absolute difference between early- and late-window correlations | Existing producer scales/clamps to [0, 1] | Same conditional peer requirement |
-| `RelativeStrength` | Difference in mean completed-minute returns | Existing producer scales through tanh, [-1, 1] | Same conditional peer requirement |
-| `RegimeCorrelationStress` | Mean absolute peer correlation | Mean absolute correlation, [0, 1] | Same conditional peer requirement |
-| `FundingPressure` | Funding-rate pressure | Existing V1-derived value, clamped to [-1, 1] | Binance USD-M only |
-| `OpenInterestChange` | Relative open-interest change | Existing V1-derived value, clamped to [-1, 1] | Binance USD-M only |
-| `LiquidationPressure` | Signed liquidation pressure | Existing V1-derived value, clamped to [-1, 1] | Binance USD-M only |
-| `Basis` | Futures/mark basis pressure | Existing V1-derived value, clamped to [-1, 1] | Binance USD-M only |
+| `OrderFlowImbalance` | Signed aggressor trade flow imbalance | V1 state feature, clamped to [-1, 1] | Binance, Coinbase, Kraken when recent trade flow exists |
+| `RealizedVolatility` | EWMA absolute-return volatility feature | V1 volatility feature (`ewma_abs_return / 0.01`), clamped to [-1, 1] | Binance, Coinbase, Kraken when a trade price exists |
+| `Correlation` | Same-venue, same-quote completed-minute return correlation | Pearson correlation, clamped to [-1, 1] | All three when an eligible peer and at least 12 aligned minute returns exist |
+| `Covariance` | Same-venue, same-quote completed-minute return covariance | `tanh(mean_covariance × 1,000,000)`, [-1, 1] | Same conditional peer requirement |
+| `Beta` | Same-venue, same-quote return beta | `tanh(mean_beta)`, [-1, 1] | Same conditional peer requirement |
+| `CorrelationBreakdown` | Absolute difference between early- and late-window correlations | `abs(late - early) / 2`, [0, 1] | Same conditional peer requirement |
+| `RelativeStrength` | Difference in mean completed-minute returns | `tanh(mean_return_difference × 100)`, [-1, 1] | Same conditional peer requirement |
+| `RegimeCorrelationStress` | Mean absolute peer correlation | Mean absolute Pearson correlation, [0, 1] | Same conditional peer requirement |
+| `FundingPressure` | Funding-rate pressure | `funding_rate × 100`, clamped to [-1, 1] | Binance USD-M only |
+| `OpenInterestChange` | Relative open-interest change | `relative_open_interest_change × 100`, clamped to [-1, 1] | Binance USD-M only |
+| `LiquidationPressure` | Signed liquidation pressure | `liquidation_pressure / 10`, clamped to [-1, 1] | Binance USD-M only |
+| `Basis` | Futures/mark basis pressure | `basis_bps / 25`, clamped to [-1, 1] | Binance USD-M only |
 
 This is at most 12 coordinates, not a target of 20. The producer's current implementation does not populate the other 41 coordinates. In particular, although Binance supplies book data, the current market-vector producer does not emit `SpreadBps` or `OrderBookDepth` as market-vector coordinates; those are not qualified for this adaptive model yet. Coinbase and Kraken are trades-only in the stated provider integration, so funding, open interest, liquidation, basis, and book-derived coordinates are not qualified there. Cross-asset coordinates are conditional on same-venue/same-quote peers and sufficient completed-minute history; otherwise they remain missing.
 
@@ -70,11 +70,11 @@ Online ingestion may collect timestamped evidence and matured labels into a non-
 
 - The adaptive model is a separate V2 component; V1 remains the only active decision baseline by default.
 - Maximum qualified variables are the 12 coordinates listed above, selected dynamically from observed coordinates; no padding to 20.
-- Warm-up is per instrument and defaults to once per instrument. The 60-minute duration and re-warm gap are configuration values. Stages are collect (0–15m), establish (15–30m), learn interactions in shadow (30–45m), and refine/check stability (45–60m). Trading remains disabled until warm-up, validation, and independent risk checks all pass.
+- Warm-up is per venue/instrument and defaults to once per instrument. The 60-minute duration, re-warm gap, and minimum stable-frame count (default 30) are configuration values. Stages are collect (0–15m), establish (15–30m), learn interactions in shadow (30–45m), and refine/check stability (45–60m). A stable frame requires the directed relationship product to change by no more than 0.05; when there are no pairs, observed variable values are compared. Trading remains disabled until warm-up, stability, validation, and independent risk checks all pass.
 - Persist state and immutable versioned snapshots in MongoDB. Resume after restart. Re-warm only if state is absent, invalid/corrupt, or older than the configured maximum resume gap.
 - Decision composition defaults are named values `LIVE_WEIGHT = 0.80` and `LEARNED_WEIGHT = 0.20`; they must sum to 1. Both components use the same documented [-1, 1] scale. This split applies to the decision component, not to attention normalization.
 - `enable_learned_influence` defaults to false. The learned component is computed and recorded in shadow mode but cannot affect the effective decision until offline walk-forward evaluation passes and the flag is explicitly enabled.
-- Labels use only future observations after a configured horizon. A label is ineligible until its horizon has elapsed. No current or future data may enter the feature snapshot for an earlier decision timestamp.
-- Learning proposals are batched, bounded, decayed, guarded against drift, versioned, and rollback-capable. A single completed trade cannot update model weights.
+- Labels use only future trade observations after a configured horizon. A label is ineligible until its horizon has elapsed. Each pending outcome stores its decision-time feature snapshot and reference price; no current or future data may enter that snapshot.
+- Learning proposals are batched (minimum 16 matured labels by default), bounded (learning rate at most 0.01), decayed, guarded against drift, versioned, checksummed, and rollback-capable. A single completed trade cannot update model weights. The full model configuration and a stable fingerprint are stored with state/snapshots.
 - Output additions are optional V2 fields. Existing V1 fields and semantics remain unchanged. Scores are not probabilities; no probability is exposed without calibration against realized out-of-sample outcomes.
 - Real-money execution remains disabled. No broker, order, authentication, or risk-policy code is part of this extension.
