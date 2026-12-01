@@ -91,3 +91,22 @@ A provider may only move from scaffold to registered after all of the following 
 10. The adapter is registered only after its capability report is truthful and all safety tests pass.
 
 Until that gate passes, the adapter must remain unregistered and all order paths must reject it.
+
+
+## Kenya-first broker integrations (2026-12-01)
+
+The following providers are included in the same neutral Rust `BrokerAdapter` contract and fail-closed adapter directory:
+
+| Provider ID | Provider | Integration route | Current state |
+|---|---|---|---|
+| `hfm` | HFM | MT4/MT5 Expert Advisor bridge; direct retail REST API not verified | Scaffold only |
+| `xm` | XM | MT4/MT5 Expert Advisor bridge; XM partner API is affiliate-only, not order execution | Scaffold only |
+| `exness` | Exness | Official Trader REST + WebSocket API with Ed25519 request signing | Scaffold only; native API implementation required |
+| `fxpesa` | FXPesa / EGM Securities | MT4/MT5 Expert Advisor bridge; public trading API not verified | Scaffold only |
+| `fxtm` | FXTM | MT4/MT5 integration route; direct API availability must be confirmed for the contracting entity | Scaffold only |
+
+Official integration references: Exness Trader API [getting started](https://www.exness-api.com/trading/get-started), [authentication and host setup](https://www.exness-api.com/documentation/create-api-key), FXPesa [platforms](https://www.fxpesa.com/ke-en/platforms/), HFM [platform comparison](https://www.hfm.com/int/en/platforms/trading-platforms-comparison), and XM [platforms](https://www.xm.com/platforms).
+
+**Neutral adapter policy:** all five providers use the same Qoin `BrokerAdapter` surface. Provider-specific signing, session/terminal transport, symbol mapping, lot sizing, margin, attached stop semantics and idempotency remain inside each adapter. The four MT4/MT5 candidates require a separately authenticated bridge agent/EA and explicit broker/account approval; a platform login or partner API must never be mistaken for a trading API. Exness requires its own Ed25519 signing and account access-point discovery flow; the generic HMAC-style API key/secret configuration is not sufficient to claim Exness connectivity.
+
+All five remain unregistered and `execution_ready=false`. No live orders are enabled by this catalogue addition.
