@@ -113,6 +113,7 @@ async fn attach_matured_labels(
         match state.label_outcome(
             &sample.decision_id,
             future.ts_ms,
+            &future.event_id,
             realized_return_bps,
             config,
         ) {
