@@ -2554,7 +2554,8 @@ pub(crate) async fn get_market_data_coverage(
     loop {
         match cursor.try_next().await {
             Ok(Some(document))=>{
-                if let (Ok(kind),Ok(value))=(document.get_str("_id"),document.get_i64("count")) {
+                let count=document.get_i64("count").ok().or_else(||document.get_i32("count").ok().map(i64::from));
+                if let (Ok(kind),Some(value))=(document.get_str("_id"),count) {
                     event_type_counts.insert(kind.to_owned(),value);
                 }
             }
@@ -2592,8 +2593,13 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
     if !(1..=50_000).contains(&limit) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"limit must be between 1 and 50000"})));
     }
-    let mut filter = doc! {"symbol": &symbol, "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms},
-        "historical_only": q.historical_only.unwrap_or(true)};
+    let mut filter = doc! {"symbol": &symbol, "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms}};
+    if q.historical_only.unwrap_or(true) {
+        filter.insert("historical_only",true);
+    } else {
+        // Live event documents omit historical_only; $ne:true includes those rows.
+        filter.insert("historical_only",doc!{"$ne":true});
+    }
     if let Some(venue) = q.venue.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
         filter.insert("venue", venue);
     }
