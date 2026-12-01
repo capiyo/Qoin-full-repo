@@ -398,9 +398,7 @@ export function getQoinNotificationPreferences(): Promise<QoinNotificationPrefer
 export function updateQoinNotificationPreferences(preferences: QoinNotificationPreferences): Promise<{ success: boolean }> {
   return authenticatedQoinRequest("/api/v1/notifications/preferences", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(preferences) });
 }
-export function registerQoinPushToken(fcmToken: string, platform: "web" | "android" | "ios"): Promise<{ success: boolean }> {
-  return authenticatedQoinRequest("/api/v1/notifications/register-token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fcm_token: fcmToken, platform }) });
-}
+
 
 /** Returns the backend user record associated with the verified Qoin account. */
 export function getQoinMe(): Promise<{ uid: string; status: string; created_at?: string | null }> {
