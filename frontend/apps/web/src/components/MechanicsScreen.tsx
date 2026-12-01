@@ -9,7 +9,7 @@ import type { QoinVectorDecision } from "@qoin/core";
 import { DemoMechanicsChats } from "./DemoContent";
 import TradingChart from "./TradingChart";
 
-type Props = { decision: QoinVectorDecision | null; streamStatus: string; symbol: string; market: string; name: string; };
+type Props = { decision: QoinVectorDecision | null; streamStatus: string; symbol: string; market: string; name: string; onBack: () => void; };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 
 function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
@@ -58,7 +58,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
     </>}
   </section></div>;
 }
-export default function MechanicsScreen({decision,streamStatus,symbol,market,name}:Props){
+export default function MechanicsScreen({decision,streamStatus,symbol,market,name,onBack}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartVisible,setChartVisible]=useState(true);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
@@ -79,9 +79,12 @@ export default function MechanicsScreen({decision,streamStatus,symbol,market,nam
   const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
   const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
   return <main className="qoin-mechanics-screen" aria-label="Instrument mechanics">
-    <div className="qoin-mechanics-chart-toolbar">
+    <div className="qoin-mechanics-topbar">
+      <button type="button" className="qoin-mechanics-back" onClick={onBack} aria-label="Back to instruments">←</button>
+      <div className="qoin-mechanics-chart-toolbar">
       <span>MARKET PRICE</span>
       <button type="button" aria-expanded={chartVisible} onClick={()=>setChartVisible(value=>!value)}>{chartVisible ? "Hide chart" : "Show chart"}</button>
+      </div>
     </div>
     {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
     <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
