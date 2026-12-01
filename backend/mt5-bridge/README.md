@@ -13,8 +13,8 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
 - Set `QOIN_MT5_ACCOUNT_MAP` to a JSON mapping of broker IDs to explicitly allowed
   MT5 login IDs, e.g. `{"hfm":["123456"],"xm":["234567"]}`.
 - The active terminal login must match the requested account ID on every request.
-- Run one bridge process/terminal per account. MT5's Python API uses the active
-  terminal session; it cannot safely multiplex unrelated terminal logins.
+- Run one bridge process/terminal per account. Set `QOIN_MT5_TERMINAL_PATH` when more than one terminal is installed. MT5's Python API uses the active terminal session; it cannot safely multiplex unrelated terminal logins.
+- Keep the SQLite idempotency database on persistent local storage; losing it destroys the bridge's client-order reconciliation journal.
 - The bridge stores an idempotency journal in SQLite. If a process crashes after
   order submission but before recording the broker response, it reconciles by a
   deterministic broker comment and refuses to submit the same client ID again.
@@ -30,6 +30,7 @@ py -m pip install --upgrade pip
 py -m pip install -r requirements.txt
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
+$env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
 py mt5_bridge.py
 ```
 
@@ -54,7 +55,7 @@ mapped to that provider on the bridge host.
 Every request uses `Authorization: Bearer <token>` and `X-Qoin-Broker-ID`.
 Account and symbol paths are scoped and validated.
 
-- `GET /health`
+- `GET /health` (authenticated; reports terminal connection and active account ID)
 - `GET /v1/accounts/{account_id}/snapshot`
 - `GET /v1/accounts/{account_id}/symbols`
 - `GET /v1/accounts/{account_id}/instruments/{symbol}/spec`
