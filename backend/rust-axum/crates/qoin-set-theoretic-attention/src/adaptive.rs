@@ -8,7 +8,7 @@ use qoin_market_space::{FeatureAvailability, MarketFeature, MarketVector};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
-pub const ADAPTIVE_SCHEMA_VERSION: u16 = 2;
+pub const ADAPTIVE_SCHEMA_VERSION: u16 = 3;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
