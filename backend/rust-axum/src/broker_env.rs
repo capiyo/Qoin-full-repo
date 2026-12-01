@@ -160,7 +160,7 @@ impl BrokerEnvironment {
     }
 
     pub fn account_authorized(&self, broker_id: &str, account_id: &str) -> bool {
-        self.credentials(broker_id).is_some_and(|credentials| credentials.account_ids.iter().any(|configured| configured == account_id.trim()))
+        self.credentials(broker_id).is_some_and(|credentials| credentials.account_ids.iter().any(|configured| configured.as_str() == account_id.trim()))
     }
 
     pub fn configured_provider_ids(&self) -> Vec<String> {
