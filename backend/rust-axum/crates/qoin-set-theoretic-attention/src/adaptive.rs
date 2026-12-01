@@ -744,7 +744,7 @@ mod tests {
     use qoin_market_space::MarketVector;
 
     fn vector(ts: i64, values: &[(MarketFeature, f64)]) -> MarketVector {
-        let mut vector = MarketVector::new("mv", "coinbase", "BTC-USD", "event", ts, ts).unwrap();
+        let mut vector = MarketVector::new(format!("mv-{ts}"), "coinbase", "BTC-USD", "event", ts, ts).unwrap();
         for (feature, value) in values {
             vector.set_value(*feature, Some(*value), 1.0).unwrap();
         }
