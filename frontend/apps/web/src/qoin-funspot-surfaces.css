@@ -335,3 +335,68 @@ html, body, #root,
     max-height: none !important;
   }
 }
+
+
+/* Explore cleanup: remove the legacy blue rail and the 42px content indent.
+   Keep one flush feed column, with every social row aligned to the card edge. */
+.qoin-shell .qoin-home-slide.qoin-explore-slide,
+.qoin-shell .qoin-home-slide.qoin-explore-slide > .instrument-list,
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card {
+  border-left: 0 !important;
+  border-right: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide::before,
+.qoin-shell .qoin-home-slide.qoin-explore-slide::after,
+.qoin-shell .qoin-home-slide.qoin-explore-slide > .instrument-list::before,
+.qoin-shell .qoin-home-slide.qoin-explore-slide > .instrument-list::after {
+  display: none !important;
+  content: none !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide {
+  margin: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide > .instrument-list {
+  display: flex !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 14px 0 !important;
+  border-top: 0 !important;
+  border-bottom: 1px solid rgba(157,228,176,.10) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-description,
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-preview,
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-actions {
+  width: 100% !important;
+  margin: 8px 0 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  text-align: left !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-preview {
+  display: block !important;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-actions {
+  display: flex !important;
+  gap: 20px !important;
+  padding-top: 2px !important;
+}
