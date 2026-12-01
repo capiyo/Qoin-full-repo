@@ -3511,7 +3511,7 @@ pub(crate) async fn spawn_mt5_stream(
                                 let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
                                 let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
                                 let event = MarketEvent {
-                                    event_id: format!("mt5_quote:{}:{}:{}:{}", broker, symbol, quote.observed_at_ms, bid),
+                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}", broker, symbol, quote.observed_at_ms, bid, ask),
                                     venue: broker.into(),
                                     symbol: format!("{}_{}", symbol, broker.to_ascii_uppercase()),
                                     event_type: "book".into(),
