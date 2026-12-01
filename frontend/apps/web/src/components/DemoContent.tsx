@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DEMO_ARCHIVE, DEMO_EXPLORE, DEMO_EXPLORE_NEWS, DEMO_MECHANICS_CHATS, DEMO_PROFILE, type DemoExploreNews, type QoinDemoInstrument } from "@qoin/core";
+import { DEMO_ARCHIVE, DEMO_EXPLORE, DEMO_EXPLORE_NEWS, DEMO_MECHANICS_CHATS, DEMO_PROFILE, type DemoExploreNews, type QoinDemoInstrument, type QoinNewsItem } from "@qoin/core";
 
 function DemoInstrumentGrid({ items }: { items: QoinDemoInstrument[] }) {
   return <div className="demo-instrument-grid">
@@ -8,6 +8,37 @@ function DemoInstrumentGrid({ items }: { items: QoinDemoInstrument[] }) {
       <p>{item.thesis}</p>
     </article>)}
   </div>;
+}
+
+
+export function ArchiveMarketNews({ news, status }: { news: QoinNewsItem[]; status: string }) {
+  const [channel, setChannel] = useState<"USD" | "EUR">("USD");
+  const [opened, setOpened] = useState<QoinNewsItem | null>(null);
+  const terms: Record<"USD" | "EUR", string[]> = {
+    USD: ["usd", "dollar", "dxy", "federal reserve", "fed", "treasury", "us rates", "united states"],
+    EUR: ["eur", "euro", "european central bank", "ecb", "eurozone", "euro area", "frankfurt"],
+  };
+  const matches = news.filter((item) => {
+    const haystack = [item.headline, item.summary, item.related, item.category].filter(Boolean).join(" ").toLowerCase();
+    return terms[channel].some((term) => haystack.includes(term));
+  });
+  const visible = matches.length ? matches : news;
+  return <section className="archive-market-news" aria-label="Currency market news">
+    <div className="archive-news-heading"><div><span className="archive-news-eyebrow">MARKET CHANNELS</span><h2>Latest market news</h2><p>Switch currency channels to follow the latest provider-reported developments.</p></div><span className={"archive-news-status " + (status === "connected" ? "is-live" : "")}>{status === "connected" ? "PROVIDER CONNECTED" : status.toUpperCase()}</span></div>
+    <div className="archive-news-channels" role="tablist" aria-label="Currency news channels">
+      {(["USD", "EUR"] as const).map((code) => <button key={code} type="button" role="tab" aria-selected={channel === code} className={channel === code ? "active" : ""} onClick={() => setChannel(code)}><strong>{code}</strong><span>{code === "USD" ? "US dollar" : "Euro"}</span></button>)}
+    </div>
+    {visible.length ? <div className="archive-news-list">{visible.slice(0, 8).map((item) => <button type="button" className="archive-news-item" key={String(item.id)} onClick={() => setOpened(item)}>
+      <span className="archive-news-item-meta"><span>{item.source || "Market source"}</span><time>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Time unavailable"}</time></span>
+      <strong>{item.headline}</strong><span className="archive-news-summary">{item.summary || "Open the full provider commentary for details."}</span><span className="archive-news-open">Open full commentary ↗</span>
+    </button>)}</div> : <div className="archive-news-empty">{status === "loading" ? "Loading the latest currency-market news…" : "No provider headlines are available for this channel yet. Qoin will not invent market news."}</div>}
+    {opened ? <div className="archive-commentary-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpened(null); }}><article className="archive-commentary" role="dialog" aria-modal="true" aria-label="Full market commentary">
+      <header><div><span className="archive-news-eyebrow">{channel} MARKET COMMENTARY</span><span className="archive-commentary-source">{opened.source} · {opened.published_at_ms ? new Date(opened.published_at_ms).toLocaleString() : "Publication time unavailable"}</span></div><button type="button" aria-label="Close commentary" onClick={() => setOpened(null)}>×</button></header>
+      <h2>{opened.headline}</h2><p className="archive-commentary-body">{opened.summary || "The provider did not supply an expanded summary for this headline."}</p>
+      <div className="archive-commentary-note">This displays the source's published report. It is not a Qoin-generated forecast or trading signal.</div>
+      {opened.url ? <a className="archive-commentary-source-link" href={opened.url} target="_blank" rel="noreferrer">Read original report ↗</a> : null}
+    </article></div> : null}
+  </section>;
 }
 
 export function DemoArchiveCollection() {
