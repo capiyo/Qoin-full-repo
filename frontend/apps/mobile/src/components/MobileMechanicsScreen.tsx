@@ -20,7 +20,7 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 }
 function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
-  const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6)));
+  
   return <View style={{height,position:"relative",backgroundColor:"#0E1612",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
       {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#20372A" strokeWidth=".8"/>)}
@@ -67,7 +67,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
   </View>;
 }
 export default function MobileMechanicsScreen({decision,streamStatus,mode,onNavigateTab}:Props){
-  const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
