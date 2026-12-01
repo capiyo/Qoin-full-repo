@@ -555,6 +555,8 @@ def historical_ticks(broker_id: str, account_id: str, symbol: str,
             "volume": float(row["volume"]),
             "volume_real": float(row["volume_real"]),
             "flags": int(row["flags"]),
+            "side": "buy" if int(row["flags"]) & int(getattr(terminal, "TICK_FLAG_BUY", 0)) else
+                    "sell" if int(row["flags"]) & int(getattr(terminal, "TICK_FLAG_SELL", 0)) else None,
         })
     return {"symbol": symbol, "from_ms": start_ms, "to_ms": end_ms, "count": len(ticks), "ticks": ticks}
 
