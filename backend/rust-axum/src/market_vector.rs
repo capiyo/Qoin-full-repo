@@ -170,6 +170,7 @@ pub(super) fn build_market_vector(
     }
     if event.venue != "binance_usdm" {
         for feature in [
+            MarketFeature::LiquidityImbalance,
             MarketFeature::FundingPressure,
             MarketFeature::OpenInterestChange,
             MarketFeature::LiquidationPressure,
@@ -187,6 +188,10 @@ pub(super) fn build_market_vector(
             }
         }
     };
+    if event.venue == "binance_usdm"
+        && state.last_book_ts_ms.is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000) {
+        set(MarketFeature::LiquidityImbalance, "liquidity_imbalance");
+    }
     if state.last_trade_ts_ms.is_some() {
         set(MarketFeature::OrderFlowImbalance, "order_flow_imbalance");
         set(MarketFeature::RealizedVolatility, "volatility");
