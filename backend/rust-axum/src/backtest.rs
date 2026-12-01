@@ -1429,6 +1429,9 @@ mod adaptive_walk_forward_harness {
         events.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
             .then_with(|| left.event_id.cmp(&right.event_id)));
         assert!(events.len() >= 5, "dataset must contain at least five chronological blocks");
+        let instrument = (events[0].venue.clone(), events[0].symbol.clone());
+        assert!(events.iter().all(|event| event.venue == instrument.0 && event.symbol == instrument.1),
+            "run the adaptive evaluation once per venue/symbol instrument");
 
         let fees = std::env::var("QOIN_REPLAY_FEE_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0);
         let slippage = std::env::var("QOIN_REPLAY_SLIPPAGE_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(4.0);
@@ -1515,6 +1518,18 @@ mod adaptive_walk_forward_harness {
         }
 
         assert!(!final_test_events.is_empty(), "no non-empty out-of-sample fold");
+        let carry_over_result = final_test_result.expect("final carry-over OOS replay");
+        let trained_state = final_selected_state.clone().expect("final validation must return adaptive state");
+        let fresh_reset_result = run_adaptive_with_state(
+            final_test_events.clone(), final_selected_config.clone(), None, false, false,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("fresh-reset OOS replay");
+        configuration_trials += 1;
+        let informed_prior_result = run_adaptive_with_state(
+            final_test_events.clone(), final_selected_config.clone(), Some(trained_state.clone()), true, false,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("informed-prior OOS replay");
+        configuration_trials += 1;
         let v1 = replay_with_vector_engine(final_test_events.clone(), &engine, "qoin-vector-v1",
             10_000.0, fees, slippage, latency, participation, impact).expect("V1 baseline replay");
         configuration_trials += 1;
@@ -1540,8 +1555,10 @@ mod adaptive_walk_forward_harness {
         zero_learned.live_weight = 1.0;
         zero_learned.learned_weight = 0.0;
         zero_learned.enable_learned_influence = true;
-        let zero_result = run_adaptive(final_test_events.clone(), zero_learned, &engine,
-            fees, slippage, latency, participation, impact).expect("zero learned-weight ablation");
+        let zero_result = run_adaptive_with_state(
+            final_test_events.clone(), zero_learned, Some(trained_state.clone()), false, false,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("zero learned-weight ablation");
         configuration_trials += 1;
         ablations.insert("learned_weight_0_percent".into(), summary(&zero_result));
 
@@ -1549,8 +1566,10 @@ mod adaptive_walk_forward_harness {
         twenty_learned.live_weight = 0.80;
         twenty_learned.learned_weight = 0.20;
         twenty_learned.enable_learned_influence = true;
-        let twenty_result = run_adaptive(final_test_events.clone(), twenty_learned, &engine,
-            fees, slippage, latency, participation, impact).expect("20 percent learned-weight ablation");
+        let twenty_result = run_adaptive_with_state(
+            final_test_events.clone(), twenty_learned, Some(trained_state.clone()), false, false,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("20 percent learned-weight ablation");
         configuration_trials += 1;
         ablations.insert("learned_weight_20_percent".into(), summary(&twenty_result));
 
