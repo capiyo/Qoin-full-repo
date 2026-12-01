@@ -293,15 +293,15 @@ mod tests {
             instrument_id: "QOIN:EURUSD".into(),
             side: crate::broker_contract::OrderSide::Buy,
             order_type: crate::broker_contract::OrderType::Market,
-            quantity: Self::decimal("0.01").expect("quantity"),
+            quantity: MockProvider::decimal("0.01").expect("quantity"),
             limit_price: None,
             stop_price: None,
             time_in_force: Some("GTC".into()),
             reduce_only: false,
         };
-        let first = adapter.submit_order("test-owner", order.clone(), Some(Self::decimal("1.07").expect("stop")))
+        let first = adapter.submit_order("test-owner", order.clone(), Some(MockProvider::decimal("1.07").expect("stop")))
             .await.expect("simulated submit");
-        let repeated = adapter.submit_order("test-owner", order, Some(Self::decimal("1.07").expect("stop")))
+        let repeated = adapter.submit_order("test-owner", order, Some(MockProvider::decimal("1.07").expect("stop")))
             .await.expect("idempotent simulated submit");
         assert_eq!(first, repeated);
         let found = crate::broker_contract::lookup_order_by_client_order_id(
