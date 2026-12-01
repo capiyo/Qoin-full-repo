@@ -230,6 +230,10 @@ impl ExnessApiClient {
         serde_json::from_slice(&bytes).map_err(|_| "Exness API returned invalid JSON".into())
     }
 
+    pub async fn invalidate_access_point(&self) {
+        self.access_points.lock().await.remove(&self.account_id);
+    }
+
     async fn resolve_access_point(&self) -> Result<String, String> {
         if let Some(found) = self.access_points.lock().await.get(&self.account_id).cloned() {
             return Ok(found);
