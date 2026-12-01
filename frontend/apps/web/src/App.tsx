@@ -1594,7 +1594,15 @@ export default function App() {
                         </div>
                       </aside>
                       </div>
-                      <DemoExploreCollection social={exploreSocial} onLike={toggleExploreLike} onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)} />
+                      <DemoExploreCollection
+                        social={exploreSocial}
+                        algorithms={catalogue?.algorithms || []}
+                        onLike={toggleExploreLike}
+                        onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)}
+                        onOpenInstrument={(symbol)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)openInstrument(match);}}
+                        onSelectMode={(symbol,mode)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)switchInstrumentMode(match,mode);}}
+                        onSelectAlgorithm={(symbol,algorithmId)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)void selectCardAlgorithm(match,algorithmId);}}
+                      />
                     </section>
           </section>
           <section className="home-column mechanics-column desktop-mechanics-column" aria-label="Mechanics">
