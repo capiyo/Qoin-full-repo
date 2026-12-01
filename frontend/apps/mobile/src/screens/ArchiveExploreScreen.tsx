@@ -1117,6 +1117,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           const ledgerStatus=cardLedgerStatus[item.symbol]||"idle";
           const setPage=(next:0|1)=>{setAlgorithmBySymbol((current)=>({...current,[item.symbol]:next}));if(next===1)loadCardLedger(item);};
           const sourceTime=decision?.input_event?.event_ts_ms;
+          const activeAlgorithmId=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
+          const activeAlgorithm=catalogue?.algorithms.find((entry)=>entry.algorithm_id===activeAlgorithmId&&entry.status==="active");
+          const contributors=(decision?.feature_trace||[]).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,3);
           return <View key={item.symbol} style={styles.card}>
             <View onTouchStart={(event)=>{cardTouchStart.current[item.symbol]=event.nativeEvent.pageX;}} onTouchEnd={(event)=>{const start=cardTouchStart.current[item.symbol],end=event.nativeEvent.pageX;if(start!=null&&Math.abs(end-start)>38)setPage(end<start?1:0);delete cardTouchStart.current[item.symbol];}}>
               <Pressable onPress={()=>openInstrument(item)} style={styles.cardMain}>
@@ -1130,10 +1133,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Text style={styles.cardMetaChip}>PRICE · {live?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8})??"—"}</Text>
               </View>
               {page===0?<View style={[styles.cardPager,{flexDirection:"column",alignItems:"stretch",gap:8}]}>
-                <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><Text style={styles.cardKicker}>VECTOR RESEARCH</Text><Text style={styles.cardPagerStatus}>{decision?.action?.toUpperCase()||"AWAITING DATA"}</Text></View>
-                <View style={{flexDirection:"row",alignItems:"baseline",gap:8}}><Text style={styles.cardPagerValue}>{decision?.action?.toUpperCase()||"WAITING"}</Text><Text style={styles.cardMetaLabel}>STORED ENGINE ASSESSMENT · NOT AN ORDER</Text></View>
-                <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><Text style={styles.cardMetaLabel}>MAGNITUDE · VECTOR [UP, DOWN]</Text><Text style={styles.cardMetaValue}>{decision?.magnitude?.toFixed(4)??"—"} · {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</Text></View>
-                <Text style={styles.cardReasonText}>{decision?.reason||"No persisted vector decision is available. No preview values are substituted."}</Text>
+                <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><Text style={styles.cardKicker}>RESEARCH APPROACH</Text><Text style={styles.cardPagerStatus}>{decision?.action?.toUpperCase()||"WAITING FOR DATA"}</Text></View>
+                <Text style={{color:"#EDF5EF",fontSize:15,fontWeight:"800"}}>{activeAlgorithm?.display_name||"Vector research"}</Text>
+                <Text style={styles.cardReasonText}>{activeAlgorithm?.description||"A plain-language description of this research approach is not currently available."}</Text>
+                <View style={{flexDirection:"row",alignItems:"baseline",gap:8}}><Text style={styles.cardPagerValue}>{decision?.action?.toUpperCase()||"NOT YET ASSESSED"}</Text><Text style={styles.cardMetaLabel}>{decision?"STORED RESEARCH ASSESSMENT · NOT AN ORDER":"NO STORED ASSESSMENT"}</Text></View>
+                <Text style={styles.cardReasonText}>{decision?.reason||"The engine has not returned an explanation for this state. Missing data is not a trading direction."}</Text>
+                <Text style={styles.cardMetaLabel}>WHAT IS INFLUENCING THIS?</Text>
+                {contributors.length?contributors.map((feature)=><View key={feature.name} style={{flexDirection:"row",justifyContent:"space-between",gap:8,paddingVertical:4,borderTopWidth:1,borderTopColor:"#244B33"}}><Text style={{flex:1,color:"#B4C5B8",fontSize:9}}>{explainQoinFeature(feature.name)}</Text><Text style={styles.cardMetaValue}>{feature.directional_contribution?.toFixed(4)??"—"}</Text></View>):<Text style={styles.cardMetaLabel}>Feature-level contributions are not available in this decision.</Text>}
                 <Text style={styles.cardMetaLabel}>RISK CHECKS · SPREAD {spreadGate==null?"NOT REPORTED":spreadGate?"WITHIN LIMIT":"OUTSIDE LIMIT"} · QUOTE {quoteFresh==null?"NOT REPORTED":quoteFresh?"FRESH":"STALE"}</Text>
                 <Pressable onPress={()=>setExpandedFeatureCardBySymbol((current)=>({...current,[item.symbol]:!current[item.symbol]}))} style={{paddingVertical:8,borderTopWidth:1,borderTopColor:"#244B33"}}><Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>{expandedFeatureCardBySymbol[item.symbol]?"Hide":"Inspect"} seven technical inputs</Text></Pressable>
                 {expandedFeatureCardBySymbol[item.symbol]?<View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"#182A20"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{explainQoinFeature(name)}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>:null}
@@ -1151,10 +1157,10 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
             <View style={{flexDirection:"row",alignItems:"center",gap:8,marginTop:9,marginLeft:48,flexWrap:"wrap"}}>
               <View accessibilityRole="tablist" accessibilityLabel={item.name+" research mode"} style={{flexDirection:"row",alignItems:"center",gap:3,padding:3,borderRadius:999,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
-                {(["live","backtest"] as const).map((nextMode)=><Pressable key={nextMode} accessibilityRole="tab" accessibilityState={{selected:(viewModeBySymbol[item.symbol]||"live")===nextMode}} onPress={()=>setViewModeBySymbol((current)=>({...current,[item.symbol]:nextMode}))} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:999,backgroundColor:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#9DE4B0":"transparent"}}><Text style={{color:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#102016":"#9AADA0",fontSize:9,fontWeight:"800"}}>{nextMode==="live"?"Live":"Backtesting"}</Text></Pressable>)}
+                {(["live","backtest"] as const).map((nextMode)=><Pressable key={nextMode} accessibilityRole="tab" accessibilityState={{selected:(viewModeBySymbol[item.symbol]||"live")===nextMode}} onPress={()=>setViewModeBySymbol((current)=>({...current,[item.symbol]:nextMode}))} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:999,backgroundColor:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#9DE4B0":"transparent"}}><Text style={{color:(viewModeBySymbol[item.symbol]||"live")===nextMode?"#102016":"#9AADA0",fontSize:9,fontWeight:"800"}}>{nextMode==="live"?"Live":"Backtest"}</Text></Pressable>)}
               </View>
               <Pressable onPress={()=>setAlgorithmPickerSymbol(item.symbol)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
-                <Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>ALGORITHM · {catalogue?.algorithms.find((entry)=>entry.algorithm_id===(selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline"))?.display_name || "Qoin Vector Baseline"} ▾</Text>
+                <Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>APPROACH · {activeAlgorithm?.display_name || "Vector research"} ▾</Text>
               </Pressable>
               <Modal visible={algorithmPickerSymbol===item.symbol} transparent animationType="fade" onRequestClose={()=>setAlgorithmPickerSymbol(null)}>
                 <Pressable onPress={()=>setAlgorithmPickerSymbol(null)} style={{flex:1,justifyContent:"center",padding:24,backgroundColor:"#050B07D9"}}>
@@ -1168,6 +1174,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   </View>
                 </Pressable>
               </Modal>
+              <Pressable onPress={()=>openInstrument(item)} style={{paddingVertical:8,paddingHorizontal:11,borderRadius:10,borderWidth:1,borderColor:"#477653",backgroundColor:"#1B3827"}}><Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800"}}>Inspect mechanics ↗</Text></Pressable>
               {mode==="Explore"?<Pressable onPress={()=>toggle(item.symbol)} style={styles.addButton}><Text style={styles.addText}>＋ Add to archive</Text></Pressable>:null}
             </View>
           </View>;
