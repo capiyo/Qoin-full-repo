@@ -87,11 +87,15 @@ function payloadNames(decision: MechanicsDecision): string[] {
 function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   const ordered = [...names].sort((a, b) => a.localeCompare(b));
   const result = new Map<string, MechanicsPoint>();
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const columns = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
+  const rows = Math.max(1, Math.ceil(ordered.length / columns));
   ordered.forEach((name, index) => {
-    const radius = 0.08 + 0.34 * Math.sqrt((index + 0.5) / Math.max(ordered.length, 1));
-    const angle = index * goldenAngle + (stableHash(name) / 0xffffffff) * 0.35;
-    result.set(name, { x: 0.5 + Math.cos(angle) * radius, y: 0.5 + Math.sin(angle) * radius });
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    result.set(name, {
+      x: 0.08 + ((column + 0.5) / columns) * 0.84,
+      y: 0.08 + ((row + 0.5) / rows) * 0.84,
+    });
   });
   return result;
 }
@@ -110,14 +114,19 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const traces = new Map((decision.feature_trace ?? []).map((item) => [item.name, item]));
   const vectors = names.map((name, index): MechanicsVector => {
     const trace = traces.get(name);
-    const raw = finite(trace?.raw_value) ? trace.raw_value
-      : finite(decision.features?.[name]) ? decision.features[name]
-      : finite(decision.raw_inputs?.[name]) ? decision.raw_inputs[name] : null;
-    const normalized = finite(trace?.normalized_value) ? trace.normalized_value
-      : finite(trace?.clamped_value) ? trace.clamped_value
-      : finite(decision.attended_features?.[index]) ? decision.attended_features[index] : null;
-    const clamped = finite(trace?.clamped_value) ? trace.clamped_value : null;
-    const contribution = finite(trace?.directional_contribution) ? trace.directional_contribution : null;
+    const traceRaw = trace?.raw_value;
+    const featureRaw = decision.features?.[name];
+    const inputRaw = decision.raw_inputs?.[name];
+    const traceNormalized = trace?.normalized_value;
+    const traceClamped = trace?.clamped_value;
+    const attendedValue = decision.attended_features?.[index];
+    const traceContribution = trace?.directional_contribution;
+    const raw = finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
+    const normalized = finite(traceNormalized) ? traceNormalized
+      : finite(traceClamped) ? traceClamped
+      : finite(attendedValue) ? attendedValue : null;
+    const clamped = finite(traceClamped) ? traceClamped : null;
+    const contribution = finite(traceContribution) ? traceContribution : null;
     const magnitude = normalized == null ? (contribution == null ? null : Math.abs(contribution)) : Math.abs(normalized);
     const suppliedPosition = decision.variable_positions?.[name] ?? decision.adaptive_v2?.variable_positions?.[name];
     const origin = validPosition(suppliedPosition) ? suppliedPosition : fallbackPositions.get(name)!;
@@ -128,13 +137,15 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     const direction = signedValue == null ? null : (signedValue < 0 ? baseDirection + Math.PI : baseDirection);
     const length = magnitude == null ? 0 : magnitude * 0.18;
     const end = direction == null ? origin : { x: origin.x + Math.cos(direction) * length, y: origin.y + Math.sin(direction) * length };
-    const weight = finite(decision.adaptive_v2?.variable_weights?.[name]) ? decision.adaptive_v2.variable_weights[name]
-      : finite(trace?.directional_weight) ? trace.directional_weight : null;
+    const adaptiveWeight = decision.adaptive_v2?.variable_weights?.[name];
+    const traceWeight = trace?.directional_weight;
+    const weight = finite(adaptiveWeight) ? adaptiveWeight : finite(traceWeight) ? traceWeight : null;
+    const traceScale = trace?.scale;
+    const traceSpacing = (trace as (typeof trace & { spacing?: number }) | undefined)?.spacing;
     return {
       name, rawValue: raw, normalizedValue: normalized, clampedValue: clamped,
-      scale: finite(trace?.scale) ? trace.scale : null, direction, magnitude, weight,
-      spacing: finite((trace as (typeof trace & { spacing?: number }) | undefined)?.spacing)
-        ? (trace as (typeof trace & { spacing?: number })).spacing! : null,
+      scale: finite(traceScale) ? traceScale : null, direction, magnitude, weight,
+      spacing: finite(traceSpacing) ? traceSpacing : null,
       origin, end,
     };
   });
