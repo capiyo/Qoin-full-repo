@@ -22,7 +22,7 @@ export function ArchiveMarketNews({ news, status }: { news: QoinNewsItem[]; stat
     const haystack = [item.headline, item.summary, item.related, item.category].filter(Boolean).join(" ").toLowerCase();
     return terms[channel].some((term) => haystack.includes(term));
   });
-  const visible = matches.length ? matches : news;
+  const visible = matches;
   return <section className="archive-market-news" aria-label="Currency market news">
     <div className="archive-news-heading"><div><span className="archive-news-eyebrow">MARKET CHANNELS</span><h2>Latest market news</h2><p>Switch currency channels to follow the latest provider-reported developments.</p></div><span className={"archive-news-status " + (status === "connected" ? "is-live" : "")}>{status === "connected" ? "PROVIDER CONNECTED" : status.toUpperCase()}</span></div>
     <div className="archive-news-channels" role="tablist" aria-label="Currency news channels">
@@ -31,11 +31,11 @@ export function ArchiveMarketNews({ news, status }: { news: QoinNewsItem[]; stat
     {visible.length ? <div className="archive-news-list">{visible.slice(0, 8).map((item) => <button type="button" className="archive-news-item" key={String(item.id)} onClick={() => setOpened(item)}>
       <span className="archive-news-item-meta"><span>{item.source || "Market source"}</span><time>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Time unavailable"}</time></span>
       <strong>{item.headline}</strong><span className="archive-news-summary">{item.summary || "Open the full provider commentary for details."}</span><span className="archive-news-open">Open full commentary ↗</span>
-    </button>)}</div> : <div className="archive-news-empty">{status === "loading" ? "Loading the latest currency-market news…" : "No provider headlines are available for this channel yet. Qoin will not invent market news."}</div>}
+    </button>)}</div> : <div className="archive-news-empty">{status === "loading" ? "Loading the latest currency-market news…" : "No provider headlines tagged for this currency are available yet. Qoin will not relabel unrelated stories as currency-specific news."}</div>}
     {opened ? <div className="archive-commentary-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpened(null); }}><article className="archive-commentary" role="dialog" aria-modal="true" aria-label="Full market commentary">
       <header><div><span className="archive-news-eyebrow">{channel} MARKET COMMENTARY</span><span className="archive-commentary-source">{opened.source} · {opened.published_at_ms ? new Date(opened.published_at_ms).toLocaleString() : "Publication time unavailable"}</span></div><button type="button" aria-label="Close commentary" onClick={() => setOpened(null)}>×</button></header>
       <h2>{opened.headline}</h2><p className="archive-commentary-body">{opened.summary || "The provider did not supply an expanded summary for this headline."}</p>
-      <div className="archive-commentary-note">This displays the source's published report. It is not a Qoin-generated forecast or trading signal.</div>
+      <div className="archive-commentary-note">This view shows the complete commentary summary returned by the news provider. Use the source link for the full original article. It is not a Qoin-generated forecast or trading signal.</div>
       {opened.url ? <a className="archive-commentary-source-link" href={opened.url} target="_blank" rel="noreferrer">Read original report ↗</a> : null}
     </article></div> : null}
   </section>;
