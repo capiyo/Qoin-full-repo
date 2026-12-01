@@ -14,16 +14,19 @@ export function DemoArchiveCollection() {
   return <DemoInstrumentGrid items={DEMO_ARCHIVE} />;
 }
 
-export function DemoExploreCollection({ social, news, onLike, onComments }: {
+export function DemoExploreCollection({ social, news, liveCommodities = [], onLike, onComments }: {
   social: Record<string, { liked: boolean; comments: Array<{ id: string; author: string; body: string; createdAt: number }> }>;
   news?: DemoExploreNews[];
+  liveCommodities?: QoinDemoInstrument[];
   onLike: (id: string) => void;
   onComments: (id: string, symbol: string, name: string) => void;
 }) {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
-  const categories = ["All", "Energy", "Precious metals", "Industrial metals", "Agriculture", "Soft commodities", "Battery materials", "Energy materials", "Forest products"];
-  const commodities = DEMO_EXPLORE.filter((item) => (category === "All" || item.category === category) && (search === "" || `${item.name} ${item.symbol} ${item.category}`.toLowerCase().includes(search.toLowerCase())));
+  const categories = ["All", "Energy", "Precious metals", "Industrial metals", "Agriculture", "Soft commodities", "Battery materials", "Energy materials", "Forest products", "Other commodities"];
+  const knownSymbols = new Set(DEMO_EXPLORE.map((item) => item.symbol.toUpperCase()));
+  const allCommodities = [...DEMO_EXPLORE, ...liveCommodities.filter((item) => !knownSymbols.has(item.symbol.toUpperCase()))];
+  const commodities = allCommodities.filter((item) => (category === "All" || item.category === category) && (search === "" || `${item.name} ${item.symbol} ${item.category}`.toLowerCase().includes(search.toLowerCase())));
   const headlines = news?.length ? news : DEMO_EXPLORE_NEWS;
   return <div className="explore-discovery">
     <section className="explore-discovery-heading">
