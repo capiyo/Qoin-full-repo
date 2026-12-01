@@ -968,3 +968,18 @@ body{background:#0E1612;color:#EDF5EF}
 .pressure-blade-row small{color:#819789;font-size:8px;line-height:1.4}
 .pressure-blade-row>b{color:#9DE4B0;font-size:11px;font-variant-numeric:tabular-nums}
 @media(max-width:650px){.vector-state-insights{grid-template-columns:1fr}}
+
+
+.instrument-page .set-cardinality-map,.instrument-page .set-overlap-map,.instrument-page .relation-flow-map,.instrument-page .decision-output-visual{border-color:#244B33;background:#14231B}
+.instrument-page .set-cardinality-axis,.instrument-page .set-cardinality-row>span,.instrument-page .set-venn-note{color:#9AADA0}
+.instrument-page .set-cardinality-track{background:#244B33}
+.instrument-page .set-cardinality-track i{background:#9DE4B0}
+.instrument-page .set-cardinality-row>strong{color:#EDF5EF}
+.instrument-page .set-overlap-corner,.instrument-page .set-overlap-heading{background:#1B3827;color:#B4C5B8}
+.instrument-page .set-overlap-row-label{color:#D7E5DA}
+.instrument-page .set-overlap-cell{background:#1B3827;color:#EDF5EF}
+.instrument-page .decision-output-layout>svg{border-color:#244B33;background:#101B14}
+.instrument-page .decision-output-readout>div{background:#101B14}
+.instrument-page .decision-output-readout span{color:#9AADA0}
+.instrument-page .decision-output-readout strong{color:#EDF5EF}
+.instrument-page .relation-flow-row>span{color:#D7E5DA}
