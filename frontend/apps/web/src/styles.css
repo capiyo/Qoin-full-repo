@@ -1457,3 +1457,36 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-mechanics-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.qoin-mechanics-detail-grid span,.qoin-mechanics-detail-row{display:flex;justify-content:space-between;gap:12px;color:#9AADA0;font-size:10px}.qoin-mechanics-detail-grid b,.qoin-mechanics-detail-row b{color:#EDF5EF;font-variant-numeric:tabular-nums;text-align:right}.qoin-mechanics-detail-row{padding:8px 0;border-bottom:1px solid #244B33}.qoin-mechanics-sheet p{color:#9AADA0;font-size:10px;line-height:1.5}
 @media(max-width:650px){.qoin-mechanics-screen{padding:12px 10px 90px}.qoin-mechanics-canvas{border-radius:12px}.qoin-mechanics-decision-strip{justify-content:flex-start;gap:8px!important;padding:11px!important}.qoin-mechanics-decision-strip span{font-size:9px}.qoin-mechanics-sheet{padding-right:16px;padding-left:16px}}
 @media(prefers-reduced-motion:reduce){.qoin-mechanics-decision-strip{transition:none}}
+
+
+/* Archive and News are adjacent full-width cards, navigated by horizontal swipe. */
+.qoin-home-lists{width:100%;max-width:none;min-height:calc(100dvh - 64px);margin:0;padding:0;overflow:hidden}
+.qoin-home-carousel{display:flex;width:100%;height:calc(100dvh - 64px);min-height:480px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.qoin-home-carousel::-webkit-scrollbar{display:none}
+.qoin-home-slide{flex:0 0 100%;width:100%;min-width:100%;height:100%;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-align:start;scroll-snap-stop:always;padding:18px clamp(16px,3vw,36px) 36px}
+.qoin-home-slide>.instrument-list,.qoin-home-slide>.qoin-demo-collection{width:100%;max-width:920px;margin-right:auto;margin-left:auto}
+.qoin-news-slide{background:#0E1612}
+.qoin-news-feed{display:flex;width:100%;max-width:920px;flex-direction:column;gap:13px;margin:0 auto}
+.qoin-news-card{overflow:hidden;border:1px solid #244B33;border-radius:17px;background:#14231B;color:#EDF5EF}
+.qoin-news-image{display:block;width:100%;max-height:300px;object-fit:cover}
+.qoin-news-meta{display:flex;justify-content:space-between;gap:12px;padding:15px 17px 0;color:#9DE4B0;font-size:9px;font-weight:700;letter-spacing:.06em}
+.qoin-news-meta time{color:#819789;font-weight:500;letter-spacing:0}
+.qoin-news-card h2{margin:10px 17px 0;color:#EDF5EF;font:750 clamp(17px,2vw,23px)/1.25 Manrope,sans-serif;letter-spacing:-.025em}
+.qoin-news-card>p{margin:9px 17px 0;color:#B4C5B8;font-size:12px;line-height:1.65}
+.qoin-news-discuss{display:flex;align-items:center;gap:9px;margin:15px 17px 17px;padding:8px 11px;border:1px solid #315A3D;border-radius:9px;background:#1B3827;color:#9DE4B0;font-size:10px;font-weight:700}
+.qoin-news-discuss span{display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:20px;background:#244B33;color:#EDF5EF;font-size:9px}
+.qoin-news-empty{display:grid;min-height:260px;align-content:center;justify-items:center;border:1px dashed #315A3D;border-radius:16px;color:#EDF5EF;text-align:center}
+.qoin-news-empty p{color:#9AADA0;font-size:11px}
+@media(max-width:650px){
+ .qoin-home-lists{min-height:calc(100dvh - 64px)}
+ .qoin-home-carousel{height:calc(100dvh - 64px);min-height:0}
+ .qoin-home-slide{padding:12px 12px calc(20px + env(safe-area-inset-bottom))}
+ .qoin-home-slide>.instrument-list,.qoin-home-slide>.qoin-demo-collection{max-width:none}
+ .qoin-news-feed{gap:10px}
+ .qoin-news-card{border-radius:14px}
+ .qoin-news-image{max-height:230px}
+ .qoin-news-meta{padding:13px 13px 0}
+ .qoin-news-card h2{margin:9px 13px 0;font-size:18px}
+ .qoin-news-card>p{margin:8px 13px 0;font-size:11px}
+ .qoin-news-discuss{margin:13px}
+}
