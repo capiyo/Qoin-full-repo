@@ -408,6 +408,9 @@ pub fn replay_with_linear_baseline(
     market_impact_bps: f64,
     threshold: f64,
 ) -> Result<ReplayResult, String> {
+    if !threshold.is_finite() || threshold <= 0.0 || threshold > 1.0 {
+        return Err("linear baseline threshold must be in (0, 1]".into());
+    }
     replay_with_decider(
         events, "linear-baseline".into(), "linear-ofi-liquidity-v1".into(),
         move |_symbol, state, event| {
