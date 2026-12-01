@@ -912,6 +912,23 @@ mod tests {
     }
 
     #[test]
+    fn seven_observed_variables_produce_a_directed_pair_matrix() {
+        let features = &QUALIFIED_FEATURES[..7];
+        let first_values = features.iter().enumerate()
+            .map(|(index, feature)| (*feature, (index as f64 + 1.0) / 10.0))
+            .collect::<Vec<_>>();
+        let first = vector(1_000, &first_values);
+        let mut state = AdaptiveModelState::new(&first, &AdaptiveConfig::default()).unwrap();
+        assert_eq!(state.variables.len(), 7);
+        let second_values = features.iter().enumerate()
+            .map(|(index, feature)| (*feature, (index as f64 + 1.0) / 12.0))
+            .collect::<Vec<_>>();
+        let second = vector(2_000, &second_values);
+        state.observe(&second, &AdaptiveConfig::default()).unwrap();
+        assert_eq!(state.relationships.len(), 7 * 6);
+    }
+
+    #[test]
     fn all_schema_coordinates_are_filtered_to_real_qualified_variables() {
         let mut v = MarketVector::new("all", "binance_usdm", "BTCUSDT", "event", 1_000, 1_000).unwrap();
         for feature in MarketFeature::ALL {
