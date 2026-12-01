@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use crate::edge_strategy::EdgeStrategy;
 use qoin_vector_engine::{decide as decide_vector, EngineConfig, ForceObservation};
+use qoin_market_space::{MarketFeature, MarketVector};
+use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReplayEvent {
@@ -181,6 +184,234 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
                 score: Some(signal.score), alignment: Some(signal.alignment),
                 angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace), measure_trace: None })
         }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
+}
+
+
+/// Construct the same qualified adaptive coordinates from replay-visible state.
+/// Single-instrument replay cannot synthesize cross-asset coordinates.
+fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<MarketVector> {
+    let identity = format!("{}|{}|{}|{}", event.venue, event.symbol, event.ts_ms, event.event_id);
+    let digest = Sha256::digest(identity.as_bytes());
+    let vector_id = format!("replay-{}", hex::encode(&digest[..12]));
+    let mut vector = MarketVector::new(
+        vector_id, &event.venue, &event.symbol, "event-replay", event.ts_ms, event.ts_ms,
+    ).ok()?;
+
+    let trade_fresh = state.last_trade_ts_ms
+        .is_some_and(|timestamp| event.ts_ms.saturating_sub(timestamp) <= 60_000);
+    if trade_fresh {
+        vector.set_value(MarketFeature::OrderFlowImbalance, Some(state.ofi.clamp(-1.0, 1.0)), 1.0).ok()?;
+        vector.set_value(
+            MarketFeature::RealizedVolatility,
+            Some((state.ewma_abs_return / 0.01).clamp(-1.0, 1.0)),
+            1.0,
+        ).ok()?;
+    }
+
+    if event.venue == "binance_usdm" {
+        let funding_fresh = state.history.iter().rev().find(|item|
+            matches!(item.event_type.as_str(), "funding" | "mark_price") && item.funding_rate.is_some()
+        ).is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 8 * 60 * 60 * 1_000);
+        if funding_fresh {
+            if let Some(value) = state.funding_rate {
+                vector.set_value(MarketFeature::FundingPressure, Some((value * 100.0).clamp(-1.0, 1.0)), 1.0).ok()?;
+            }
+        }
+        let oi_fresh = state.history.iter().rev().find(|item|
+            item.event_type == "open_interest" && item.open_interest.is_some()
+        ).is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 5 * 60_000);
+        if oi_fresh && state.open_interest.is_some() {
+            vector.set_value(MarketFeature::OpenInterestChange, Some((state.open_interest_change * 100.0).clamp(-1.0, 1.0)), 1.0).ok()?;
+        }
+        let liquidation_fresh = state.history.iter().rev().find(|item| item.event_type == "liquidation")
+            .is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 60_000);
+        if liquidation_fresh && state.liquidation_events > 0 {
+            vector.set_value(MarketFeature::LiquidationPressure, Some((state.liquidation_pressure / 10.0).clamp(-1.0, 1.0)), 1.0).ok()?;
+        }
+        let basis_fresh = state.history.iter().rev().find(|item| item.event_type == "mark_price")
+            .is_some_and(|item| event.ts_ms.saturating_sub(item.ts_ms) <= 60_000);
+        if basis_fresh {
+            if let Some(value) = state.basis_bps {
+                vector.set_value(MarketFeature::Basis, Some((value / 25.0).clamp(-1.0, 1.0)), 1.0).ok()?;
+            }
+        }
+    }
+    vector.validate().ok().map(|_| vector)
+}
+
+/// Research-only adaptive V2 replay. The shared execution simulator still
+/// applies fees, latency, liquidity caps, partial fills, funding and impact.
+pub fn replay_with_adaptive_v2(
+    events: Vec<ReplayEvent>,
+    engine_config: &EngineConfig,
+    strategy_version: &str,
+    mut adaptive_config: AdaptiveConfig,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    adaptive_config.validation_passed = true;
+    adaptive_config.risk_checks_passed = true;
+    adaptive_config.validate().map_err(|error| error.to_string())?;
+    let outcome_events = events.clone();
+    let mut adaptive_state: Option<AdaptiveModelState> = None;
+    replay_with_decider(
+        events,
+        "qoin-adaptive-relationships-v2".into(),
+        strategy_version.into(),
+        move |_symbol, state, event| {
+            let observation = ForceObservation {
+                ofi: state.ofi,
+                liquidity: state.liquidity_imbalance,
+                volatility: state.ewma_abs_return / 0.01,
+                funding: state.funding_rate.unwrap_or(0.0) * 100.0,
+                open_interest_change: state.open_interest_change * 100.0,
+                liquidation_pressure: state.liquidation_pressure / 10.0,
+                basis: state.basis_bps.map(|basis| basis / 25.0).unwrap_or(0.0),
+                spread_bps: state.spread_bps,
+                spread_age_ms: state.last_book_ts_ms.map(|book_ts| event.ts_ms.saturating_sub(book_ts)),
+            };
+            let mut live = decide_vector(observation, engine_config, false)
+                .map_err(|error| error.to_string())?;
+            live.strategy_version = strategy_version.to_owned();
+
+            if let Some(vector) = adaptive_replay_vector(state, event) {
+                let mut model = match adaptive_state.take() {
+                    Some(existing) => existing,
+                    None => AdaptiveModelState::new(&vector, &adaptive_config)
+                        .map_err(|error| error.to_string())?,
+                };
+                if model.last_vector_id != vector.vector_id {
+                    model.observe(&vector, &adaptive_config).map_err(|error| error.to_string())?;
+                }
+
+                // Only label a decision once a future trade at or beyond its
+                // horizon is already inside the replay's current event-time.
+                for pending in model.pending_outcomes.clone() {
+                    let earliest = pending.decision_ts_ms.saturating_add(pending.horizon_ms);
+                    if earliest > event.ts_ms { continue; }
+                    let future = outcome_events.iter()
+                        .filter(|candidate| candidate.event_type == "trade"
+                            && candidate.ts_ms >= earliest && candidate.ts_ms <= event.ts_ms
+                            && candidate.price.is_some_and(|price| price.is_finite() && price > 0.0))
+                        .min_by(|left, right| left.ts_ms.cmp(&right.ts_ms).then_with(|| left.event_id.cmp(&right.event_id)));
+                    if let Some(future) = future {
+                        let future_price = future.price.unwrap_or(pending.reference_price);
+                        let realized = (future_price / pending.reference_price - 1.0) * 10_000.0;
+                        match model.label_outcome(&pending.decision_id, future.ts_ms, realized, &adaptive_config) {
+                            Ok(_) => {}
+                            Err(qoin_set_theoretic_attention::AdaptiveError::InvalidState) => {
+                                model.rollback_last_good().map_err(|error| error.to_string())?;
+                            }
+                            Err(error) => return Err(error.to_string()),
+                        }
+                    }
+                }
+                if event.event_type == "trade" {
+                    if let Some(price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                        model.record_decision(&event.event_id, event.ts_ms, price, &adaptive_config)
+                            .map_err(|error| error.to_string())?;
+                    }
+                }
+                let adaptive = model.decision(live.score, &adaptive_config)
+                    .map_err(|error| error.to_string())?;
+                let mut action = live.action.clone();
+                if adaptive.composition.learned_influence_enabled {
+                    let gates = live.diagnostics.spread_within_limit && live.diagnostics.spread_fresh
+                        && live.diagnostics.alignment_passed && live.diagnostics.angle_passed;
+                    action = if !gates { "wait".into() }
+                        else if adaptive.composition.effective_score >= engine_config.signal_threshold { "buy".into() }
+                        else if adaptive.composition.effective_score <= -engine_config.signal_threshold { "sell".into() }
+                        else { "wait".into() };
+                }
+                let reason = format!(
+                    "V2 research replay mode={} warmup={:?} state_version={} candidate_score={:.6}",
+                    adaptive.composition.mode, adaptive.warmup.phase,
+                    adaptive.learned_state_version, adaptive.composition.candidate_composed_score,
+                );
+                adaptive_state = Some(model);
+                Ok(ReplayDecision {
+                    action,
+                    reason,
+                    score: Some(adaptive.composition.effective_score),
+                    alignment: Some(live.alignment),
+                    angle_radians: Some(live.angle_radians),
+                    feature_trace: Some(live.feature_trace),
+                    measure_trace: None,
+                })
+            } else {
+                Ok(ReplayDecision {
+                    action: live.action,
+                    reason: live.rationale,
+                    score: Some(live.score),
+                    alignment: Some(live.alignment),
+                    angle_radians: Some(live.angle_radians),
+                    feature_trace: Some(live.feature_trace),
+                    measure_trace: None,
+                })
+            }
+        },
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    ).map(|mut result| {
+        result.algorithm_version = "adaptive-relationships-v2".into();
+        result
+    })
+}
+
+/// Simple one-variable order-flow baseline for adaptive walk-forward comparisons.
+pub fn replay_with_order_flow_baseline(
+    events: Vec<ReplayEvent>,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+    threshold: f64,
+) -> Result<ReplayResult, String> {
+    if !threshold.is_finite() || threshold <= 0.0 || threshold > 1.0 {
+        return Err("order-flow baseline threshold must be in (0, 1]".into());
+    }
+    replay_with_decider(
+        events, "order-flow-one-variable".into(), "ofi-threshold-v1".into(),
+        move |_symbol, state, _event| {
+            let action = if state.ofi >= threshold { "buy" }
+                else if state.ofi <= -threshold { "sell" } else { "wait" };
+            Ok(ReplayDecision {
+                action: action.into(), reason: "single-variable order-flow threshold baseline".into(),
+                score: Some(state.ofi), alignment: None, angle_radians: None,
+                feature_trace: None, measure_trace: None,
+            })
+        },
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
+}
+
+/// Buy-and-hold baseline: submit one long entry at the first eligible signal.
+pub fn replay_buy_and_hold(
+    events: Vec<ReplayEvent>,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    replay_with_decider(
+        events, "buy-and-hold".into(), "buy-and-hold-v1".into(),
+        |_symbol, _state, _event| Ok(ReplayDecision {
+            action: "buy".into(), reason: "buy-and-hold baseline".into(),
+            score: None, alignment: None, angle_radians: None,
+            feature_trace: None, measure_trace: None,
+        }),
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
 }
 
 fn measure_ledger_v2_decision(state:&ReplayState,event:&ReplayEvent)->Result<ReplayDecision,String>{
