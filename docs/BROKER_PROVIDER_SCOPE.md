@@ -130,7 +130,7 @@ Qoin now contains a native Exness API client implementing the documented Ed25519
 
 The Exness stream worker is opt-in via `QOIN_EXNESS_STREAM_ENABLED=true`. It discovers the account's instruments and ingests bid/ask book events with venue `exness` and Qoin symbol suffix `_EXNESS`. It reconnects with bounded exponential backoff. Candle history is returned separately as historical-only data; it does not rewrite live state.
 
-Required server-side settings: `QOIN_BROKER_EXNESS_API_KEY`, `QOIN_BROKER_EXNESS_API_SECRET` (128-character hex private key from Exness Key Management), `QOIN_BROKER_EXNESS_ACCOUNT_IDS`, and `QOIN_BROKER_EXNESS_BASE_URL` (Gateway host copied from the Exness Key Management DNS widget, not a guessed static host). Exness access is restricted to fully verified eligible API accounts. Qoin does not place Exness orders yet.
+Required server-side settings: `QOIN_BROKER_EXNESS_API_KEY`, `QOIN_BROKER_EXNESS_API_SECRET` (Exness-generated 128-character hex private key or unencrypted PKCS#8 PEM for a self-generated Ed25519 key), `QOIN_BROKER_EXNESS_ACCOUNT_IDS`, and `QOIN_BROKER_EXNESS_BASE_URL` (Gateway host copied from the Exness Key Management DNS widget, not a guessed static host). Exness access is restricted to fully verified eligible API accounts. Qoin does not place Exness orders yet.
 
 ### MT5 bridge adapters
 
