@@ -517,3 +517,31 @@ pub(crate) async fn get_candles(
         }
     }
 }
+
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ExnessInstrumentQuery {
+    account_id: String,
+    instrument: String,
+}
+
+pub(crate) async fn get_instrument_conditions(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<ExnessInstrumentQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let client = match authorized_client(&state, &headers, &query.account_id).await {
+        Ok(client) => client,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    match client.get_instrument_conditions(&query.instrument).await {
+        Ok(conditions) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":"exness","account_id":query.account_id,
+            "instrument":query.instrument,"conditions":conditions
+        }))),
+        Err(error) => {
+            tracing::warn!(error=%error, "Exness instrument condition lookup failed");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness instrument condition lookup failed"})))
+        }
+    }
+}
