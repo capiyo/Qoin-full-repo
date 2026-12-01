@@ -231,6 +231,7 @@ pub struct PendingOutcome {
     pub feature_snapshot: BTreeMap<MarketFeature, f64>,
     pub realized_return_bps: Option<f64>,
     pub evaluated_at_ms: Option<i64>,
+    pub outcome_event_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -421,6 +422,7 @@ impl AdaptiveModelState {
             })
             || self.labeled_batch.iter().any(|sample| {
                 sample.realized_return_bps.is_none() || sample.evaluated_at_ms.is_none()
+                    || sample.outcome_event_id.as_deref().is_none_or(str::is_empty)
                     || sample.evaluated_at_ms.is_some_and(|ts| ts < sample.decision_ts_ms.saturating_add(sample.horizon_ms)
                         || ts > self.last_available_at_ms)
             })
@@ -641,6 +643,7 @@ impl AdaptiveModelState {
             feature_snapshot,
             realized_return_bps: None,
             evaluated_at_ms: None,
+            outcome_event_id: None,
         });
         Ok(())
     }
@@ -651,6 +654,7 @@ impl AdaptiveModelState {
         &mut self,
         decision_id: &str,
         evaluated_at_ms: i64,
+        outcome_event_id: &str,
         realized_return_bps: f64,
         config: &AdaptiveConfig,
     ) -> Result<bool, AdaptiveError> {
@@ -658,21 +662,26 @@ impl AdaptiveModelState {
         if config.model_fingerprint() != self.config_fingerprint {
             return Err(AdaptiveError::InvalidConfig);
         }
-        let pending = self.pending_outcomes.iter_mut()
-            .find(|item| item.decision_id == decision_id)
+        let index = self.pending_outcomes.iter()
+            .position(|item| item.decision_id == decision_id)
             .ok_or(AdaptiveError::UnknownDecision)?;
-        if !realized_return_bps.is_finite()
+        let pending = &self.pending_outcomes[index];
+        if outcome_event_id.trim().is_empty()
+            || !realized_return_bps.is_finite()
             || evaluated_at_ms < pending.decision_ts_ms.saturating_add(pending.horizon_ms)
             || evaluated_at_ms > self.last_available_at_ms
         {
             return Err(AdaptiveError::PrematureOutcome);
         }
-        pending.realized_return_bps = Some(realized_return_bps.clamp(-10_000.0, 10_000.0));
-        pending.evaluated_at_ms = Some(evaluated_at_ms);
-        let labeled = self.pending_outcomes.remove(
-            self.pending_outcomes.iter().position(|item| item.decision_id == decision_id)
-                .ok_or(AdaptiveError::UnknownDecision)?
-        );
+        let mut labeled = self.pending_outcomes.remove(index);
+        // One future trade can label many overlapping decision snapshots. Count
+        // that trade once only, so a single completed trade cannot trigger a batch.
+        if self.labeled_batch.iter().any(|sample| sample.outcome_event_id.as_deref() == Some(outcome_event_id)) {
+            return Ok(false);
+        }
+        labeled.realized_return_bps = Some(realized_return_bps.clamp(-10_000.0, 10_000.0));
+        labeled.evaluated_at_ms = Some(evaluated_at_ms);
+        labeled.outcome_event_id = Some(outcome_event_id.to_owned());
         self.labeled_batch.push(labeled);
         if self.labeled_batch.len() < config.min_outcome_batch {
             return Ok(false);
@@ -846,11 +855,11 @@ mod tests {
         let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&v, &config).unwrap();
         state.record_decision("d1", 1_000, 100.0, &config).unwrap();
-        assert_eq!(state.label_outcome("d1", 1_000 + config.label_horizon_ms - 1, 12.0, &config),
+        assert_eq!(state.label_outcome("d1", 1_000 + config.label_horizon_ms - 1, "future-1", 12.0, &config),
             Err(AdaptiveError::PrematureOutcome));
         let future = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         state.observe(&future, &config).unwrap();
-        assert!(!state.label_outcome("d1", 1_000 + config.label_horizon_ms, 12.0, &config).unwrap());
+        assert!(!state.label_outcome("d1", 1_000 + config.label_horizon_ms, "future-1", 12.0, &config).unwrap());
         assert_eq!(state.version, 0);
     }
 
@@ -937,13 +946,13 @@ mod tests {
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
         let second = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
         state.observe(&second, &config).unwrap();
-        assert!(!state.label_outcome("one", second.event_time_cutoff_ms, 100.0, &config).unwrap());
+        assert!(!state.label_outcome("one", second.event_time_cutoff_ms, "future-one", 100.0, &config).unwrap());
         assert_eq!(state.version, 0);
 
         state.record_decision("two", second.event_time_cutoff_ms, 100.0, &config).unwrap();
         let third = vector(1_000 + 2 * config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
         state.observe(&third, &config).unwrap();
-        assert!(state.label_outcome("two", third.event_time_cutoff_ms, 100.0, &config).unwrap());
+        assert!(state.label_outcome("two", third.event_time_cutoff_ms, "future-two", 100.0, &config).unwrap());
         assert_eq!(state.version, 1);
         assert!(state.shadow_weights[&MarketFeature::OrderFlowImbalance] > 0.0);
     }
