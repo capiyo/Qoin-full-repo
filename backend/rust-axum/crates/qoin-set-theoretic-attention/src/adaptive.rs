@@ -61,6 +61,10 @@ pub struct AdaptiveConfig {
     pub drift_guard: f64,
     pub validation_passed: bool,
     pub risk_checks_passed: bool,
+    /// Enables parameter fitting only inside the offline walk-forward harness.
+    /// Persisted/live configurations default to false.
+    #[serde(default)]
+    pub offline_training_mode: bool,
 }
 
 impl Default for AdaptiveConfig {
@@ -84,6 +88,7 @@ impl Default for AdaptiveConfig {
             drift_guard: DEFAULT_DRIFT_GUARD,
             validation_passed: false,
             risk_checks_passed: false,
+            offline_training_mode: false,
         }
     }
 }
@@ -927,6 +932,18 @@ mod tests {
     }
 
     #[test]
+    fn offline_training_mode_defaults_off_and_old_configs_remain_readable() {
+        let config = AdaptiveConfig::default();
+        assert!(!config.offline_training_mode);
+
+        let mut encoded = serde_json::to_value(&config).unwrap();
+        encoded.as_object_mut().unwrap().remove("offline_training_mode");
+        let restored: AdaptiveConfig = serde_json::from_value(encoded).unwrap();
+        assert!(!restored.offline_training_mode);
+        assert_eq!(config.model_fingerprint(), restored.model_fingerprint());
+    }
+
+    #[test]
     fn composition_and_execution_mode_do_not_change_model_identity() {
         let base = AdaptiveConfig::default();
         let mut ablation = base.clone();
@@ -1030,6 +1047,7 @@ mod tests {
     #[test]
     fn shadow_weights_update_only_after_a_complete_delayed_batch() {
         let mut config = AdaptiveConfig::default();
+        config.offline_training_mode = true;
         config.min_outcome_batch = 2;
         config.drift_guard = 1.0;
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
@@ -1089,6 +1107,7 @@ mod tests {
     #[test]
     fn drift_guard_restores_the_last_good_snapshot() {
         let mut config = AdaptiveConfig::default();
+        config.offline_training_mode = true;
         config.min_outcome_batch = 2;
         config.drift_guard = 0.00001;
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
@@ -1132,7 +1151,7 @@ mod tests {
         assert_eq!(informed.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.35);
         assert_eq!(informed.version, 3);
         assert!(informed.relationships.is_empty());
-        assert_eq!(informed.warmup.start_time_ms, next.event_time_cutoff_ms);
+        assert_eq!(informed.warmup.started_at_ms, next.event_time_cutoff_ms);
         assert_eq!(informed.warmup.phase, WarmupPhase::CollectOnly);
     }
 

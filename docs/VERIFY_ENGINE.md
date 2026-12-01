@@ -36,6 +36,29 @@ The implementation report groups commits by changed package/file. Apply the exac
 
 The same command set is intentionally repeated for each commit in a group: changes were committed in small units, but the Rust packages are the compilation boundary. Do not mark an individual commit green based only on a later aggregate build.
 
+## Commit-specific verification record
+
+### `fix(attention): make offline fitting an explicit opt-in mode`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: both Rust packages format, lint, build, and test successfully; the default remains shadow-only, older serialized configs deserialize with offline fitting disabled, offline batch tests explicitly opt in, and the warm-up field-name regression is corrected.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
