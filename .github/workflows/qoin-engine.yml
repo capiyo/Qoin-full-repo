@@ -18,6 +18,8 @@ jobs:
         env:
           PYTHONPATH: backend
         run: python -m unittest discover -s backend/tests -v
+      - name: Compile the MT5 bridge Python module
+        run: python -m py_compile backend/mt5-bridge/mt5_bridge.py
       - name: Validate event schema JSON
         run: python -c "import json; json.load(open('shared/contracts/market-event.schema.json'))"
 
