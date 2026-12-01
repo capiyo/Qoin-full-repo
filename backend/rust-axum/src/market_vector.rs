@@ -280,6 +280,17 @@ mod tests {
         let stale = build_market_vector(&event, &stale_state, &signal, event.ts_ms, &[]).unwrap();
         assert_eq!(stale.value(MarketFeature::LiquidityImbalance), None);
 
+        let mut future_state = state.clone();
+        future_state.last_book_ts_ms = Some(event.ts_ms + 1);
+        let future_book = build_market_vector(&event, &future_state, &signal, event.ts_ms, &[]).unwrap();
+        assert_eq!(future_book.value(MarketFeature::LiquidityImbalance), None);
+
+        let mut stale_trade_state = state.clone();
+        stale_trade_state.last_trade_ts_ms = Some(event.ts_ms - 60_001);
+        let stale_trade = build_market_vector(&event, &stale_trade_state, &signal, event.ts_ms, &[]).unwrap();
+        assert_eq!(stale_trade.value(MarketFeature::OrderFlowImbalance), None);
+        assert_eq!(stale_trade.value(MarketFeature::RealizedVolatility), None);
+
         let (coinbase_event, coinbase_state, coinbase_signal) = book_event("coinbase", 1_700_000_000_000);
         let coinbase = build_market_vector(
             &coinbase_event, &coinbase_state, &coinbase_signal, coinbase_event.ts_ms, &[],
