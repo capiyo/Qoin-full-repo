@@ -3456,6 +3456,82 @@ pub(crate) async fn submit_market_event(client: &reqwest::Client, endpoint: &str
             error=%error,"provider observation could not reach engine ingestion"),
     }
 }
+
+
+/// Exness account-scoped tick ingestion. Each account resolves its own access point,
+/// discovers its available instruments, and reconnects with bounded backoff.
+pub(crate) async fn spawn_exness_stream(
+    axum_addr: String,
+    environment: Arc<crate::broker_env::BrokerEnvironment>,
+) {
+    let Some(credentials) = environment.credentials("exness") else {
+        tracing::info!("Exness live tick stream enabled but no Exness credentials are configured");
+        return;
+    };
+    let account_ids = credentials.account_ids().to_vec();
+    if account_ids.is_empty() { return; }
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let http = reqwest::Client::new();
+    for account_id in account_ids {
+        let client = match crate::exness_api::ExnessApiClient::from_credentials(
+            credentials, &account_id, http.clone()
+        ) {
+            Ok(client) => client,
+            Err(error) => {
+                tracing::warn!(account_id=%account_id,error=%error,"Exness stream credentials rejected");
+                continue;
+            }
+        };
+        let instruments = match client.get_instruments().await {
+            Ok(values) => values,
+            Err(error) => {
+                tracing::warn!(account_id=%account_id,error=%error,"Exness stream instrument discovery failed");
+                continue;
+            }
+        };
+        if instruments.is_empty() { continue; }
+        let client = client.clone();
+        let endpoint = endpoint.clone();
+        tokio::spawn(async move {
+            let mut backoff = 1_u64;
+            loop {
+                let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
+                let stream_client = client.clone();
+                let stream_symbols = instruments.clone();
+                let stream_task = tokio::spawn(async move {
+                    stream_client.stream_ticks_once(&stream_symbols, sender).await
+                });
+                while let Some(tick) = receiver.recv().await {
+                    let Some(ts_ms) = chrono::DateTime::parse_from_rfc3339(&tick.timestamp).ok()
+                        .map(|value| value.timestamp_millis()) else { continue; };
+                    let midpoint = (tick.bid + tick.ask) / 2.0;
+                    let event = MarketEvent {
+                        event_id: format!("exness_tick:{}:{}:{}:{}", tick.instrument, ts_ms, tick.bid, tick.ask),
+                        venue: "exness".into(),
+                        symbol: format!("{}_EXNESS", tick.instrument.to_ascii_uppercase()),
+                        event_type: "book".into(), ts_ms,
+                        price: Some(midpoint), size: None, side: None,
+                        bid: Some(tick.bid), ask: Some(tick.ask),
+                        bid_size: None, ask_size: None, funding_rate: None,
+                        open_interest: None, liquidation_side: None,
+                    };
+                    if validate_event(&event).is_ok() {
+                        submit_market_event(&http, &endpoint, &event, "exness").await;
+                    }
+                }
+                let outcome = stream_task.await;
+                match outcome {
+                    Ok(Ok(())) => tracing::info!(account_id=%account_id,"Exness tick stream ended"),
+                    Ok(Err(error)) => tracing::warn!(account_id=%account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
+                    Err(error) => tracing::warn!(account_id=%account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                }
+                tokio::time::sleep(Duration::from_secs(backoff)).await;
+                backoff = (backoff * 2).min(30);
+            }
+        });
+    }
+}
+
 pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>) {
     if symbols.is_empty(){return;}
     let streams=symbols.iter().flat_map(|symbol|{
