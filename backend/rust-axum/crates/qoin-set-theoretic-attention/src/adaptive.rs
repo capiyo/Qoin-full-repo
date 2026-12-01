@@ -402,15 +402,50 @@ impl AdaptiveModelState {
             || self.variables.windows(2).any(|pair| pair[0] >= pair[1])
             || self.variable_weights.values().chain(self.shadow_weights.values())
                 .any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
+            || self.snapshots.is_empty() || self.snapshots.len() > 2
+            || self.snapshots.iter().any(|snapshot| {
+                snapshot.schema_version != ADAPTIVE_SCHEMA_VERSION
+                    || snapshot.config_fingerprint != self.config_fingerprint
+                    || snapshot.config.model_fingerprint() != self.config_fingerprint
+                    || snapshot.checksum != snapshot_checksum(
+                        snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights
+                    )
+                    || snapshot.shadow_weights.values().any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
+            })
+            || self.pending_outcomes.iter().any(|sample| {
+                sample.decision_id.is_empty() || sample.decision_ts_ms <= 0
+                    || sample.decision_ts_ms > self.last_event_time_ms || sample.horizon_ms <= 0
+                    || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
+                    || sample.realized_return_bps.is_some() || sample.evaluated_at_ms.is_some()
+                    || sample.feature_snapshot.values().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+            })
+            || self.labeled_batch.iter().any(|sample| {
+                sample.realized_return_bps.is_none() || sample.evaluated_at_ms.is_none()
+                    || sample.evaluated_at_ms.is_some_and(|ts| ts < sample.decision_ts_ms.saturating_add(sample.horizon_ms)
+                        || ts > self.last_available_at_ms)
+            })
             || self.relationships.iter().any(|cell| {
-                cell.observations == 0 || cell.last_event_time_ms <= 0
+                cell.source == cell.target || !self.variables.contains(&cell.source) || !self.variables.contains(&cell.target)
+                    || cell.observations == 0 || cell.last_event_time_ms <= 0
+                    || cell.last_event_time_ms > self.last_event_time_ms
+                    || cell.last_available_at_ms > self.last_available_at_ms
+                    || cell.samples.len() > MAX_RELATIONSHIP_SAMPLES
                     || !cell.contemporaneous_product_mean.is_finite()
                     || !cell.source_leads_target_product_mean.is_finite()
                     || !cell.target_leads_source_product_mean.is_finite()
+                    || !cell.last_contemporaneous_product.is_finite()
+                    || [cell.low_volatility_product_mean, cell.high_volatility_product_mean,
+                        cell.low_volume_product_mean, cell.high_volume_product_mean]
+                        .into_iter().flatten().any(|value| !value.is_finite())
                     || cell.samples.windows(2).any(|pair| pair[0].available_at_ms > pair[1].available_at_ms)
                     || cell.samples.iter().any(|sample| sample.available_at_ms < sample.source_event_time_ms
                         || sample.available_at_ms < sample.target_event_time_ms
-                        || !sample.source_value.is_finite() || !sample.target_value.is_finite())
+                        || sample.source_lag_event_time_ms.is_some_and(|ts| ts > sample.source_event_time_ms)
+                        || sample.target_lag_event_time_ms.is_some_and(|ts| ts > sample.target_event_time_ms)
+                        || !sample.source_value.is_finite() || !(-1.0..=1.0).contains(&sample.source_value)
+                        || !sample.target_value.is_finite() || !(-1.0..=1.0).contains(&sample.target_value)
+                        || sample.volatility_context.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+                        || sample.volume_context.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)))
             })
         {
             return Err(AdaptiveError::InvalidState);
@@ -934,6 +969,22 @@ mod tests {
         state.rollback_last_good().unwrap();
         assert_eq!(state.version, 0);
         assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
+    }
+
+    #[test]
+    fn persisted_state_round_trips_with_config_and_recovery_cursor() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let state = AdaptiveModelState::new(&first, &config).unwrap();
+        let encoded = serde_json::to_vec(&state).unwrap();
+        let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(state, restored);
+        assert!(restored.can_resume(1_001, &config));
+        assert_eq!(restored.last_vector_id, first.vector_id);
+        assert_eq!(restored.config.model_fingerprint(), restored.config_fingerprint);
     }
 
     #[test]
