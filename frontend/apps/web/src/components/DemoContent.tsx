@@ -1,9 +1,7 @@
-import { DEMO_ARCHIVE, DEMO_CONTENT_NOTICE, DEMO_EXPLORE, DEMO_MECHANICS_CHATS, DEMO_PROFILE } from "@qoin/core";
+import { DEMO_ARCHIVE, DEMO_EXPLORE, DEMO_MECHANICS_CHATS, DEMO_PROFILE } from "@qoin/core";
 
 function DemoInstrumentCollection({ title, items, onOpen }: { title: string; items: typeof DEMO_ARCHIVE; onOpen: (item: typeof DEMO_ARCHIVE[number]) => void }) {
   return <section className="qoin-demo-collection" aria-label={title}>
-    <header><div><p className="eyebrow">SAMPLE DATA · 20 INSTRUMENTS</p><h2>{title}</h2></div><span>DEMO ONLY</span></header>
-    <p className="qoin-demo-notice">{DEMO_CONTENT_NOTICE}</p>
     <div className="qoin-demo-instrument-grid">{items.map((item) => <article className="qoin-demo-instrument" key={item.id} role="button" tabIndex={0} aria-label={`Open ${item.name} mechanics`} onClick={() => onOpen(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item); } }}>
       <div className="qoin-demo-instrument-top"><span>{item.assetClass.toUpperCase()}</span><small>{item.risk} risk</small></div>
       <h3>{item.name}</h3><strong>{item.symbol}</strong>
