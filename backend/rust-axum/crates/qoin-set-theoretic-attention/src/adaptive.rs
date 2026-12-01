@@ -513,11 +513,17 @@ impl AdaptiveModelState {
         }
 
         let volatility = values.get(&MarketFeature::RealizedVolatility).copied();
+        let elapsed_warmup_ms = vector.event_time_cutoff_ms.saturating_sub(self.warmup.started_at_ms);
+        // The first 15 minutes collect only. Contemporaneous relationships are
+        // established from minute 15; lead/lag and context-conditioned learning
+        // begin only after minute 30.
+        let relationships_enabled = elapsed_warmup_ms >= 15 * 60 * 1_000;
+        let lagged_context_enabled = elapsed_warmup_ms >= 30 * 60 * 1_000;
         let mut frame_stable = true;
         let mut frame_has_relationship = false;
         let volume_context = vector.value(MarketFeature::VolumeDelta)
             .filter(|value| value.is_finite()).map(|value| value.clamp(-1.0, 1.0));
-        if config.enable_interactions {
+        if config.enable_interactions && relationships_enabled {
         for source in &self.variables {
             let Some(source_value) = values.get(source).copied() else { continue; };
             for target in &self.variables {
@@ -560,16 +566,19 @@ impl AdaptiveModelState {
                 frame_has_relationship = true;
                 cell.last_contemporaneous_product = product;
                 cell.contemporaneous_product_mean = mean_update(cell.contemporaneous_product_mean, product, next_count);
-                if let Some((_, previous_source)) = source_previous {
-                    cell.source_leads_target_product_mean = mean_update(
-                        cell.source_leads_target_product_mean, previous_source * target_value, next_count
-                    );
+                if lagged_context_enabled {
+                    if let Some((_, previous_source)) = source_previous {
+                        cell.source_leads_target_product_mean = mean_update(
+                            cell.source_leads_target_product_mean, previous_source * target_value, next_count
+                        );
+                    }
+                    if let Some((_, previous_target)) = target_previous {
+                        cell.target_leads_source_product_mean = mean_update(
+                            cell.target_leads_source_product_mean, previous_target * source_value, next_count
+                        );
+                    }
                 }
-                if let Some((_, previous_target)) = target_previous {
-                    cell.target_leads_source_product_mean = mean_update(
-                        cell.target_leads_source_product_mean, previous_target * source_value, next_count
-                    );
-                }
+                if lagged_context_enabled {
                 if let Some(vol) = volatility {
                     if vol.abs() >= 0.5 {
                         cell.high_volatility_observations += 1;
@@ -596,6 +605,7 @@ impl AdaptiveModelState {
                         ));
                     }
                 }
+                }
                 if let (Some(low), Some(high)) = (cell.low_volatility_product_mean, cell.high_volatility_product_mean) {
                     cell.reversed_across_volatility_regimes = low.signum() != high.signum()
                         && low.abs() > f64::EPSILON && high.abs() > f64::EPSILON;
@@ -607,13 +617,13 @@ impl AdaptiveModelState {
                 cell.samples.push(RelationshipSample {
                     source_event_time_ms: vector.event_time_cutoff_ms,
                     target_event_time_ms: vector.event_time_cutoff_ms,
-                    source_lag_event_time_ms: source_previous.map(|item| item.0),
-                    target_lag_event_time_ms: target_previous.map(|item| item.0),
+                    source_lag_event_time_ms: lagged_context_enabled.then(|| source_previous.map(|item| item.0)).flatten(),
+                    target_lag_event_time_ms: lagged_context_enabled.then(|| target_previous.map(|item| item.0)).flatten(),
                     available_at_ms: vector.available_at_ms,
                     source_value,
                     target_value,
-                    volatility_context: volatility,
-                    volume_context,
+                    volatility_context: lagged_context_enabled.then_some(volatility).flatten(),
+                    volume_context: lagged_context_enabled.then_some(volume_context).flatten(),
                 });
                 if cell.samples.len() > MAX_RELATIONSHIP_SAMPLES { cell.samples.remove(0); }
                 cell.observations = next_count;
@@ -902,19 +912,67 @@ mod tests {
             (MarketFeature::OrderFlowImbalance, 0.5),
             (MarketFeature::RealizedVolatility, 0.2),
         ]);
-        let second = vector(2_000, &[
+        let establish = vector(16 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.3),
+        ]);
+        let learn = vector(31 * 60_000, &[
             (MarketFeature::OrderFlowImbalance, -0.5),
             (MarketFeature::RealizedVolatility, 0.8),
         ]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
-        state.observe(&second, &config).unwrap();
+        state.observe(&establish, &config).unwrap();
+        state.observe(&learn, &config).unwrap();
         let cell = state.relationships.iter().find(|cell|
             cell.source == MarketFeature::OrderFlowImbalance
                 && cell.target == MarketFeature::RealizedVolatility
         ).unwrap();
-        assert_eq!(cell.last_event_time_ms, 2_000);
+        assert_eq!(cell.last_event_time_ms, 31 * 60_000);
         assert!(cell.high_volatility_product_mean.is_some());
         assert!(cell.source_leads_target_product_mean.is_finite());
+        assert!(cell.samples.last().unwrap().source_lag_event_time_ms.is_some());
+    }
+
+    #[test]
+    fn warmup_collects_before_relationships_and_delays_lagged_learning() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let collecting = vector(14 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let establishing = vector(16 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.3),
+        ]);
+        let learning = vector(31 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.2),
+            (MarketFeature::RealizedVolatility, 0.8),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.observe(&collecting, &config).unwrap();
+        assert!(state.relationships.is_empty());
+
+        state.observe(&establishing, &config).unwrap();
+        let cell = state.relationships.iter().find(|cell|
+            cell.source == MarketFeature::OrderFlowImbalance
+                && cell.target == MarketFeature::RealizedVolatility
+        ).unwrap();
+        assert_eq!(cell.observations, 1);
+        assert_eq!(cell.source_leads_target_product_mean, 0.0);
+        assert!(cell.high_volatility_product_mean.is_none());
+
+        state.observe(&learning, &config).unwrap();
+        let cell = state.relationships.iter().find(|cell|
+            cell.source == MarketFeature::OrderFlowImbalance
+                && cell.target == MarketFeature::RealizedVolatility
+        ).unwrap();
+        assert_eq!(cell.observations, 2);
+        assert!(cell.source_leads_target_product_mean > 0.0);
+        assert!(cell.high_volatility_product_mean.is_some());
     }
 
     #[test]
