@@ -57,7 +57,7 @@ export function DemoExploreCollection({ social, algorithms, onLike, onComments, 
           <label className="demo-explore-algorithm"><span>Algorithm</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event) => { setAlgorithmIds((current) => ({ ...current, [item.id]: event.target.value })); onSelectAlgorithm(item.symbol, event.target.value); }}>
             <option value="qoin-vector-baseline">V1 · Vector</option>
             <option value="qoin-measure-ledger-v2">V2 · Measure + Ledger</option>
-            {availableAlgorithms.filter((algorithm) => algorithm.algorithm_id !== "qoin-vector-baseline" && algorithm.algorithm_id !== "qoin-measure-ledger-v2").map((algorithm) => <option key={algorithm.algorithm_id} value={algorithm.algorithm_id}>{algorithm.name}</option>)}
+            {availableAlgorithms.filter((algorithm) => algorithm.algorithm_id !== "qoin-vector-baseline" && algorithm.algorithm_id !== "qoin-measure-ledger-v2").map((algorithm) => <option key={algorithm.algorithm_id} value={algorithm.algorithm_id}>{algorithm.display_name}</option>)}
           </select></label>
           <div className="demo-explore-mode" role="group" aria-label={`${item.name} research mode`}>
             <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={() => { setModes((current) => ({ ...current, [item.id]: "live" })); onSelectMode(item.symbol, "live"); }}>Live</button>
