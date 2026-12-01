@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion,
@@ -40,7 +41,7 @@ test("render model supports 7, 20 and 40 payload variables without a fixed count
 test("wire filtering uses the named cutoff and retains directed payload entries", () => {
   const frame = buildMechanicsFrame(payload(7));
   assert.ok(frame.wires.length > 0);
-  assert.ok(frame.wires.every((wire) => wire.from !== wire.to && Math.abs(wire.weight) >= 0.18));
+  assert.ok(frame.wires.every((wire) => wire.from !== wire.to && Math.abs(wire.weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF));
 });
 
 test("motion changes only when the frame changes", () => {
@@ -77,4 +78,12 @@ test("first-load state renders no modal or onboarding surface", () => {
   const initial = createMechanicsSelection();
   assert.equal(initial.modalOpen, false);
   assert.equal(initial.selectedId, null);
+  for (const path of [
+    new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url),
+    new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url),
+  ]) {
+    const source = readFileSync(path, "utf8");
+    assert.match(source, /selection\\.modalOpen\\s*\\?\\s*<(Details|DetailSheet)/);
+    assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\\b/i);
+  }
 });
