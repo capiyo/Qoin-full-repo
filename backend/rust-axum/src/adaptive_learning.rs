@@ -136,14 +136,30 @@ pub(super) async fn update_adaptive_state(
     reference_price: Option<f64>,
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
-    let config = adaptive_config()?;
-    let mut state = if config.warmup_once_per_instrument {
-        match latest_resumable_state(ledger, vector, &config).await? {
-            Some(resumed) => resumed,
-            None => AdaptiveModelState::new(vector, &config).map_err(|error| error.to_string())?,
+    let runtime_config = adaptive_config()?;
+    let (mut state, config) = if runtime_config.warmup_once_per_instrument {
+        match latest_resumable_state(ledger, vector, &runtime_config).await? {
+            Some(resumed) => {
+                // Resume with the exact persisted model parameters. Only
+                // operational freshness and promotion gates are runtime values.
+                let mut stored_config = resumed.config.clone();
+                stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
+                stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
+                stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
+                stored_config.validation_passed = runtime_config.validation_passed;
+                stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
+                (resumed, stored_config)
+            }
+            None => (
+                AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
+                runtime_config.clone(),
+            ),
         }
     } else {
-        AdaptiveModelState::new(vector, &config).map_err(|error| error.to_string())?
+        (
+            AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
+            runtime_config.clone(),
+        )
     };
 
     // A newly initialized/re-warmed state already contains this first vector.
