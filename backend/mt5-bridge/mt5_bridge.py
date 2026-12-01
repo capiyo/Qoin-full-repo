@@ -269,7 +269,7 @@ def _find_by_comment(terminal, comment: str):
         for order in active:
             if order.comment == comment:
                 return order
-    history = terminal.history_orders_get(datetime.now(timezone.utc) - timedelta(days=90), datetime.now(timezone.utc))
+    history = terminal.history_orders_get(datetime.now(timezone.utc) - timedelta(days=3650), datetime.now(timezone.utc))
     if history:
         for order in history:
             if order.comment == comment:
