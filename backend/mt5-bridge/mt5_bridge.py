@@ -99,17 +99,37 @@ def symbol_for(terminal, symbol: str):
     return info
 
 
+def _pair_mid(terminal, from_currency: str, to_currency: str):
+    direct = from_currency + to_currency
+    inverse = to_currency + from_currency
+    names = [item.name for item in (terminal.symbols_get() or [])]
+    for pair, reverse in ((direct, False), (inverse, True)):
+        candidates = [name for name in names if name.upper() == pair or
+                      name.upper().startswith(pair + ".") or name.upper().startswith(pair + "_") or
+                      name.upper().startswith(pair + "#")]
+        for symbol in candidates:
+            info = terminal.symbol_info(symbol)
+            if info and not info.visible:
+                terminal.symbol_select(symbol, True)
+            tick = terminal.symbol_info_tick(symbol) if info else None
+            if tick and tick.bid > 0 and tick.ask >= tick.bid:
+                mid = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
+                return Decimal("1") / mid if reverse else mid
+    return None
+
+
 def conversion_rate(terminal, from_currency: str, to_currency: str) -> Decimal:
     if from_currency == to_currency:
         return Decimal("1")
-    direct = from_currency + to_currency
-    inverse = to_currency + from_currency
-    for symbol, reverse in ((direct, False), (inverse, True)):
-        info = terminal.symbol_info(symbol)
-        tick = terminal.symbol_info_tick(symbol) if info else None
-        if tick and tick.bid > 0 and tick.ask >= tick.bid:
-            mid = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
-            return Decimal("1") / mid if reverse else mid
+    direct = _pair_mid(terminal, from_currency, to_currency)
+    if direct is not None:
+        return direct
+    # Common cross-currency accounts can often convert through USD.
+    if from_currency != "USD" and to_currency != "USD":
+        left = _pair_mid(terminal, from_currency, "USD")
+        right = _pair_mid(terminal, "USD", to_currency)
+        if left is not None and right is not None:
+            return left * right
     raise ValueError(f"no live conversion quote for {from_currency}/{to_currency}")
 
 
@@ -157,7 +177,7 @@ def instrument_spec(broker_id: str, account_id: str, symbol: str):
     path = (getattr(info, "path", "") or "").lower()
     if "commodit" in path or "metal" in path or "energy" in path:
         asset_class = "commodity"
-    elif "stock" in path or "equity" in path:
+    elif "crypto" in path or "cryptocurrency" in path:\n        asset_class = "crypto"\n    elif "stock" in path or "equity" in path:
         asset_class = "equity"
     elif "index" in path:
         asset_class = "index"
@@ -319,7 +339,7 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
             "price": price, "sl": float(protective_stop), "deviation": 20,
             "magic": MAGIC, "comment": comment,
             "type_time": terminal.ORDER_TIME_GTC,
-            "type_filling": info.filling_mode,
+            "type_filling": (terminal.ORDER_FILLING_FOK if info.filling_mode & terminal.SYMBOL_FILLING_FOK else terminal.ORDER_FILLING_IOC if info.filling_mode & terminal.SYMBOL_FILLING_IOC else terminal.ORDER_FILLING_RETURN),
         }
         check = terminal.order_check(request)
         if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
