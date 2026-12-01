@@ -128,8 +128,60 @@ async fn attach_matured_labels(
     Ok(())
 }
 
+async fn replay_vectors_after_snapshot(
+    vectors: &Collection<Document>,
+    events: &Collection<Document>,
+    state: &mut AdaptiveModelState,
+    current_vector_id: &str,
+    config: &AdaptiveConfig,
+) -> Result<bool, String> {
+    let filter = doc! {
+        "venue": &state.venue,
+        "symbol": &state.symbol,
+        "event_time_cutoff_ms": { "$gte": state.last_event_time_ms },
+    };
+    let options = FindOptions::builder().sort(doc! { "_id": 1 }).build();
+    let mut cursor = vectors.find(filter, Some(options)).await.map_err(|error| error.to_string())?;
+    let mut found_anchor = false;
+    let mut found_current = false;
+    while let Some(mut document) = cursor.try_next().await.map_err(|error| error.to_string())? {
+        let vector_id = document.get_str("vector_id").unwrap_or_default().to_owned();
+        if !found_anchor {
+            if vector_id == state.last_vector_id { found_anchor = true; }
+            continue;
+        }
+        let source_event_id = document.get_str("source_event_id").ok().map(str::to_owned);
+        let source_event_type = document.get_str("source_event_type").ok().map(str::to_owned);
+        let source_event_price = document.get_f64("source_event_price").ok();
+        for key in ["_id", "stored_at", "source_event_id", "source_event_type", "source_event_price"] {
+            document.remove(key);
+        }
+        let Ok(vector) = mongodb::bson::from_document::<MarketVector>(document) else {
+            return Ok(false);
+        };
+        if state.observe(&vector, config).is_err() {
+            return Ok(false);
+        }
+        attach_matured_labels(events, state, vector.event_time_cutoff_ms, config).await?;
+        if source_event_type.as_deref() == Some("trade") {
+            if let (Some(event_id), Some(price)) = (source_event_id, source_event_price) {
+                if price.is_finite() && price > 0.0 {
+                    state.record_decision(event_id, vector.event_time_cutoff_ms, price, config)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
+        if vector_id == current_vector_id {
+            found_current = true;
+            break;
+        }
+    }
+    Ok(found_anchor && found_current)
+}
+
 pub(super) async fn update_adaptive_state(
     events: &Collection<Document>,
+    vectors: &Collection<Document>,
     ledger: &Collection<Document>,
     vector: &MarketVector,
     decision_id: &str,
@@ -137,41 +189,43 @@ pub(super) async fn update_adaptive_state(
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
     let runtime_config = adaptive_config()?;
-    let (mut state, config) = if runtime_config.warmup_once_per_instrument {
-        match latest_resumable_state(ledger, vector, &runtime_config).await? {
-            Some(resumed) => {
-                // Resume with the exact persisted model parameters. Only
-                // operational freshness and promotion gates are runtime values.
-                let mut stored_config = resumed.config.clone();
-                stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
-                stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
-                stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
-                stored_config.validation_passed = runtime_config.validation_passed;
-                stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
-                (resumed, stored_config)
-            }
-            None => (
+    let resumed = if runtime_config.warmup_once_per_instrument {
+        latest_resumable_state(ledger, vector, &runtime_config).await?
+    } else { None };
+
+    let (mut state, config, did_resume) = if let Some(resumed_state) = resumed {
+        let mut stored_config = resumed_state.config.clone();
+        stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
+        stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
+        stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
+        stored_config.validation_passed = runtime_config.validation_passed;
+        stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
+        let mut resumed_state = resumed_state;
+        let recovered = replay_vectors_after_snapshot(
+            vectors, events, &mut resumed_state, &vector.vector_id, &stored_config,
+        ).await?;
+        if recovered {
+            (resumed_state, stored_config, true)
+        } else {
+            tracing::warn!(venue=%vector.venue,symbol=%vector.symbol,
+                "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh warm-up");
+            (
                 AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
                 runtime_config.clone(),
-            ),
+                false,
+            )
         }
     } else {
         (
             AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
             runtime_config.clone(),
+            false,
         )
     };
 
-    // A newly initialized/re-warmed state already contains this first vector.
-    // A resumed state advances strictly to the next event-time frame.
-    if state.last_vector_id != vector.vector_id {
-        state.observe(vector, &config).map_err(|error| error.to_string())?;
-    }
-    attach_matured_labels(events, &mut state, vector.event_time_cutoff_ms, &config).await?;
-    if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
-        if !state.pending_outcomes.iter().any(|sample| sample.decision_id == decision_id)
-            && !state.labeled_batch.iter().any(|sample| sample.decision_id == decision_id)
-        {
+    if !did_resume {
+        attach_matured_labels(events, &mut state, vector.event_time_cutoff_ms, &config).await?;
+        if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
             state.record_decision(decision_id, vector.event_time_cutoff_ms, price, &config)
                 .map_err(|error| error.to_string())?;
         }
