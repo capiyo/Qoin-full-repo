@@ -1632,3 +1632,20 @@ body{background:#0E1612;color:#EDF5EF}
  .archive-inline-chart .qoin-trading-chart-panel{height:205px;min-height:180px}
  .qoin-mechanics-chart-toolbar{min-height:25px}
 }
+
+/* Explore is a stock discovery feed, with instrument cards matching the Archive visual language. */
+.qoin-explore-slide{background:#0E1612}
+.qoin-explore-stocks{display:flex;width:100%;max-width:920px;flex-direction:column;gap:14px;margin:0 auto}
+.qoin-explore-stocks-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:3px 2px 8px}
+.qoin-explore-stocks-heading h2{margin:4px 0 0;color:#EDF5EF;font:750 clamp(18px,2vw,24px)/1.2 Manrope,sans-serif;letter-spacing:-.03em}
+.qoin-explore-stocks-heading p:not(.eyebrow){margin:6px 0 0;color:#9AADA0;font-size:11px;line-height:1.5}
+.qoin-explore-stocks-heading>span{flex-shrink:0;padding:6px 9px;border:1px solid #244B33;border-radius:20px;color:#9DE4B0;font-size:8px;font-weight:800;letter-spacing:.08em}
+.explore-stock-card-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0 48px;color:#8FA698;font-size:9px}
+.explore-stock-card-meta button{display:flex;align-items:center;gap:7px;padding:5px 8px;border:1px solid #244B33;border-radius:8px;background:#14231B;color:#9DE4B0;font-size:9px;font-weight:700;cursor:pointer}
+.explore-stock-card-meta button span{display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:20px;background:#244B33;color:#EDF5EF;font-size:8px}
+@media(max-width:650px){
+ .qoin-explore-stocks{gap:10px}
+ .qoin-explore-stocks-heading{padding:2px 1px 5px}
+ .qoin-explore-stocks-heading p:not(.eyebrow){max-width:245px;font-size:10px}
+ .explore-stock-card-meta{margin-left:0}
+}
