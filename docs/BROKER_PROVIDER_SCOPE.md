@@ -44,15 +44,14 @@ The directory is a provider-selection catalogue, not proof that an account is el
 - Twenty-five provider IDs are represented by the catalogue/scaffold directory. The four MT5 providers use `broker_mt5_bridge.rs` rather than the fail-closed per-provider skeletons. Exness market data uses `exness_api.rs`; it is intentionally not registered as an execution adapter.
 - `broker_catalogue.rs` lists all twenty-five providers and official documentation links, marks them selectable for connection preference only, and hard-codes `execution_ready=false`.
 - `broker_env.rs` reads optional provider credentials only from deployment environment secrets, zeroizes secret buffers on drop, validates optional HTTPS base URLs, and never returns credentials or account identifiers from public status.
-- `broker_env.rs` provides versioned AES-256-GCM envelopes, authenticated additional data, 96-bit random nonces, key IDs, previous-key decryption during rotation, and tamper/unknown-key rejection tests.
-- User-owned broker connection records are stored with Qoin UID ownership filters. Create, list, rotate and revoke routes never return encrypted credential material. New or rotated connections enter `pending_validation`, with trading disabled and `execution_ready=false`.
+- No per-user broker credential vault or user credential-entry flow is currently implemented. The MT5 bridge and Exness client use operator-provisioned deployment secrets plus an explicit broker-account allowlist. `broker_accounts` records map a Qoin owner to an account reference; they do not contain broker passwords or API secrets.
 
 ## Explicitly not implemented or not verified
 
-- No provider adapter is currently registered in the runtime registry.
-- The twenty provider types are fail-closed scaffolds, not working HTTP/WebSocket adapters.
-- The credential vault currently stores encrypted user credentials, but no provider adapter consumes those per-user credentials yet.
-- Account discovery, account selection, instrument discovery, provider capability negotiation, live quote retrieval, real order submission, cancellation, status polling, execution retrieval and reconciliation are not complete for these twenty providers.
+- The runtime registry is empty by default. Four MT5 adapters register only when their provider bridge URL, bearer token and account allowlist are configured. Exness remains a read-only market-data connector.
+- The remaining provider IDs are fail-closed scaffolds, not working HTTP/WebSocket adapters. HFM, XM, FXPesa and FXTM use the shared MT5 adapter; Exness uses its native data client.
+- Per-user encrypted credential onboarding, rotation and revocation are not implemented. The current connector deployment is operator-configured and supports one bridge URL/token per provider.
+- Account discovery, account selection, instrument discovery, provider capability negotiation, live quote retrieval, real order submission, cancellation, status polling, execution retrieval and reconciliation are not complete for the remaining scaffolded providers.
 - `broker_env.rs` deployment credentials are not a substitute for per-user credential onboarding.
 - The separate operator-provisioned `broker_accounts` collection remains an allowlist for deployment-configured accounts; it is not automatic broker account discovery.
 - Sandbox credentials, production credentials, rate-limit entitlements, fees, minimum sizes, margin rules, legal entity and Kenya account eligibility have not been verified for every provider.
