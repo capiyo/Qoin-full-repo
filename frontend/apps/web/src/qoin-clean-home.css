@@ -619,3 +619,67 @@
   scroll-snap-align:none!important;
 }
 
+
+
+/* The second Archive swipe face is a chart-first surface; load its chart only after it is revealed. */
+.qoin-shell .archive-card-chart-face {
+  min-height: 320px !important;
+  height: 320px !important;
+  justify-content: stretch !important;
+  gap: 8px !important;
+  padding: 0 !important;
+}
+.qoin-shell .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell .archive-chart-stage .qoin-trading-chart-panel {
+  display: flex !important;
+  width: 100% !important;
+  height: 276px !important;
+  min-height: 276px !important;
+  flex: 1 1 auto !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: rgba(16, 27, 20, .42) !important;
+}
+.qoin-shell .archive-chart-stage .qoin-trading-chart-frame {
+  min-height: 220px !important;
+  flex: 1 1 auto !important;
+}
+.qoin-shell .archive-chart-placeholder {
+  display: grid !important;
+  flex: 1 1 auto !important;
+  min-height: 276px !important;
+  place-items: center !important;
+  color: #9AADA0 !important;
+  font-size: 11px !important;
+  letter-spacing: .04em !important;
+}
+.qoin-shell .archive-backtest-button {
+  align-self: flex-end !important;
+  display: inline-flex !important;
+  min-height: 34px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  margin: 0 2px 2px !important;
+  padding: 0 13px !important;
+  border: 1px solid rgba(157, 228, 176, .24) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(110deg, rgba(36, 75, 51, .62), rgba(20, 35, 27, .88)) !important;
+  color: #9DE4B0 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: .04em !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-card-chart-face { min-height: 290px !important; height: 290px !important; }
+  .qoin-shell .archive-chart-stage .qoin-trading-chart-panel { height: 246px !important; min-height: 246px !important; }
+  .qoin-shell .archive-chart-placeholder { min-height: 246px !important; }
+}
