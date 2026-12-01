@@ -36,6 +36,18 @@ test("golden positions are identical for web, mobile and desktop renderers", () 
   assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), buildMechanicsFrame(payload(7)).vectors.map(({ name, origin }) => [name, origin]));
 });
 
+test("web, mobile and Tauri renderers share the core payload-derived position model", () => {
+  const sources = [
+    new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url),
+    new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url),
+  ].map((path) => readFileSync(path, "utf8"));
+  for (const source of sources) {
+    assert.match(source, /buildMechanicsFrame\(decision\)/);
+    assert.match(source, /frame\.vectors/);
+    assert.doesNotMatch(source, /QOIN_FEATURE_NAMES|QOIN_FEATURE_SHORT_NAMES/);
+  }
+});
+
 test("render model supports 7, 20 and 40 payload variables without a fixed count", () => {
   for (const count of [7, 20, 40]) {
     const frame = buildMechanicsFrame(payload(count));
