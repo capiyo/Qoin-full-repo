@@ -125,7 +125,6 @@ Qoin now contains a native Exness API client implementing the documented Ed25519
 
 - `GET /internal/brokers/exness/connection?account_id=...`
 - `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
-- `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
 - `GET /internal/brokers/exness/candles?account_id=...&instrument=...&timeframe=M15&from=...&to=...&price_type=both`
 
 The Exness stream worker is opt-in via `QOIN_EXNESS_STREAM_ENABLED=true`. It discovers the account's instruments and ingests bid/ask book events with venue `exness` and Qoin symbol suffix `_EXNESS`. It reconnects with bounded exponential backoff. Candle history is returned separately as historical-only data; it does not rewrite live state.
