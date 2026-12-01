@@ -323,6 +323,14 @@ mod tests {
             MarketFeature::LiquidationPressure, MarketFeature::Basis] {
             assert_eq!(coinbase.coordinates[&feature].status, FeatureAvailability::NotApplicable);
         }
+        let (kraken_event, kraken_state, kraken_signal) = book_event("kraken", 1_700_000_000_000);
+        let kraken = build_market_vector(
+            &kraken_event, &kraken_state, &kraken_signal, kraken_event.ts_ms, &[],
+        ).unwrap();
+        assert_eq!(
+            kraken.coordinates[&MarketFeature::LiquidityImbalance].status,
+            FeatureAvailability::NotApplicable,
+        );
     }
 
     #[test]
