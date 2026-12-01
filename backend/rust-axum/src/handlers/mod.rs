@@ -422,6 +422,8 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
         let decay = (-std::f64::consts::LN_2 * elapsed_ms / 60_000.0).exp();
         state.signed_flow *= decay;
         state.total_trade_size *= decay;
+        state.total_trade_quote_volume *= decay;
+        state.signed_quote_flow *= decay;
         state.liquidation_pressure *= decay;
         let oi_decay = (-std::f64::consts::LN_2 * elapsed_ms / 300_000.0).exp();
         state.open_interest_change *= oi_decay;
@@ -468,15 +470,22 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
         let mid=(bid+ask)/2.0;
         state.spread_bps=if mid>0.0 {Some((ask-bid)/mid*10_000.0)} else {None};
         state.last_book_ts_ms=Some(event.ts_ms);
+        state.best_bid=Some(bid);
+        state.best_ask=Some(ask);
+        state.bid_depth_size=event.bid_size;
+        state.ask_depth_size=event.ask_size;
         state.liquidity_imbalance = match (event.bid_size,event.ask_size) {
             (Some(bs),Some(as_)) if bs+as_>0.0 => { state.liquidity_available=true; (bs-as_)/(bs+as_) },
             _ => { state.liquidity_available=false; 0.0 },
         };
     }
     match event.event_type.as_str() {
-        "trade" => { let size=event.size.unwrap_or(0.0); match event.side.as_deref() {
-            Some("buy")=>state.signed_flow+=size, Some("sell")=>state.signed_flow-=size, _=>{} }
-            state.total_trade_size+=size; state.event_intensity+=1.0; }
+        "trade" => { let size=event.size.unwrap_or(0.0); let quote_volume=event.price.unwrap_or(0.0)*size;
+            match event.side.as_deref() {
+                Some("buy")=>{state.signed_flow+=size;state.signed_quote_flow+=quote_volume;},
+                Some("sell")=>{state.signed_flow-=size;state.signed_quote_flow-=quote_volume;}, _=>{} }
+            state.total_trade_size+=size; state.total_trade_quote_volume+=quote_volume;
+            state.trade_count=state.trade_count.saturating_add(1); state.event_intensity+=1.0; }
         "liquidation" => { state.liquidation_events+=1; state.event_intensity+=2.0;
             state.last_liquidation_side=event.liquidation_side.clone();
             match event.liquidation_side.as_deref() { Some("long")=>state.liquidation_pressure-=1.0,
@@ -3689,7 +3698,7 @@ pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>
     if symbols.is_empty(){return;}
     let streams=symbols.iter().flat_map(|symbol|{
         let symbol=symbol.to_ascii_lowercase();
-        [format!("{symbol}@trade"),format!("{symbol}@bookTicker"),
+        [format!("{symbol}@trade"),format!("{symbol}@bookTicker"),format!("{symbol}@depth20@100ms"),
          format!("{symbol}@markPrice@1s"),format!("{symbol}@forceOrder")]
     }).collect::<Vec<_>>().join("/");
     let url=format!("wss://fstream.binance.com/stream?streams={streams}");
@@ -3707,10 +3716,36 @@ pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>
                     let envelope:serde_json::Value=match serde_json::from_str(text){Ok(v)=>v,Err(error)=>{tracing::warn!(error=%error,"invalid Binance stream JSON");continue;}};
                     let data=envelope.get("data").unwrap_or(&envelope);
                     let event_name=data.get("e").and_then(|v|v.as_str()).unwrap_or_default();
-                    let symbol=data.get("s").and_then(|v|v.as_str()).unwrap_or_default();
+                    let symbol=data.get("s").and_then(|v|v.as_str())
+                        .or_else(||envelope.get("stream").and_then(|v|v.as_str()).and_then(|stream|stream.split('@').next()))
+                        .unwrap_or_default().to_ascii_uppercase();
                     if symbol.is_empty(){continue;}
-                    let Some(timestamp)=data.get("E").and_then(|v|v.as_i64()) else { continue; };
-                    let event=if event_name=="trade" {
+                    let Some(timestamp)=data.get("E").and_then(|v|v.as_i64())
+                        .or_else(||data.get("T").and_then(|v|v.as_i64())) else { continue; };
+                    let depth_side = |levels: Option<&Vec<serde_json::Value>>| -> Option<(f64,f64)> {
+                        let levels=levels?;
+                        let mut total=0.0_f64;
+                        let mut best=None;
+                        for level in levels {
+                            let pair=level.as_array()?;
+                            let price=stream_number(pair.first())?;
+                            let quantity=stream_number(pair.get(1))?;
+                            if price<=0.0 || quantity<0.0 { return None; }
+                            if best.is_none(){best=Some(price);}
+                            total+=quantity;
+                        }
+                        best.filter(|price|*price>0.0).map(|price|(price,total))
+                    };
+                    let event=if data.get("b").and_then(|v|v.as_array()).is_some()
+                        && data.get("a").and_then(|v|v.as_array()).is_some() {
+                        let Some((bid,bid_depth))=depth_side(data.get("b").and_then(|v|v.as_array())) else {continue;};
+                        let Some((ask,ask_depth))=depth_side(data.get("a").and_then(|v|v.as_array())) else {continue;};
+                        let update_id=data.get("lastUpdateId").map(|v|v.to_string()).unwrap_or_else(||timestamp.to_string());
+                        Some(MarketEvent{event_id:format!("depth20:{update_id}"),venue:"binance_usdm".into(),symbol:symbol.clone(),
+                            event_type:"book".into(),ts_ms:timestamp,price:None,size:None,side:None,
+                            bid:Some(bid),ask:Some(ask),bid_size:Some(bid_depth),ask_size:Some(ask_depth),
+                            funding_rate:None,open_interest:None,liquidation_side:None})
+                    } else if event_name=="trade" {
                         let id=data.get("t").map(|v|v.to_string()).unwrap_or_else(||timestamp.to_string());
                         Some(MarketEvent{event_id:format!("trade:{id}"),venue:"binance_usdm".into(),symbol:symbol.into(),
                             event_type:"trade".into(),ts_ms:timestamp,price:stream_number(data.get("p")),size:stream_number(data.get("q")),
