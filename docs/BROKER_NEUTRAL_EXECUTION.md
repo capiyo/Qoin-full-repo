@@ -109,7 +109,7 @@ The provider selection layer may expose these as connection preferences, but exe
 
 The native Exness client and opt-in tick worker are documented in `BROKER_PROVIDER_SCOPE.md`. Its request signer follows Exness' published Ed25519 EXN-* header protocol and verifies the 128-hex-character generated key's embedded public half before use. It disables HTTP redirects so signed headers cannot be forwarded to a redirected host. Account Access Points are discovered per account and cached in-process. Exness order submission is deliberately unsupported until asynchronous ACK/transaction-event reconciliation and operation recovery are implemented.
 
-HFM, XM, FXPesa and FXTM use a shared authenticated MT5 bridge transport. The Windows bridge owns the MT5 terminal connection and a durable SQLite client-order journal. Rust adapters call a provider-neutral JSON contract. A bridge adapter is registered only when its server-side bearer token, account allowlist and HTTPS base URL are configured. No credentials are stored in the client app. Live routing remains disabled globally.
+HFM, XM, FXPesa and FXTM use a shared authenticated MT5 bridge transport (not an MT4 bridge). The Windows bridge owns the MT5 terminal connection and a durable SQLite client-order journal. Rust adapters call a provider-neutral JSON contract. A bridge adapter is registered only when its server-side bearer token, account allowlist and HTTPS base URL are configured. No credentials are stored in the client app. Live routing remains disabled globally.
 
 
 ## 2026-12-01 connector implementation update
