@@ -1330,6 +1330,10 @@ export default function App() {
   }, [selected?.engineSymbol, liveBySymbol]);
 
   const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
+  void news;
+  void newsStatus;
+  void archiveForexNews;
+  void archiveForexNewsStatus;
   const decisionStrategy = strategy;
 
   function toggleExploreLike(id:string){setExploreSocial(current=>({...current,[id]:{liked:!current[id]?.liked,comments:current[id]?.comments||[]}}))}
@@ -1397,15 +1401,6 @@ export default function App() {
       </header>
       {authError && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
-      <aside className="desktop-profile-sidebar" aria-label="Profile">
-        <button className="desktop-sidebar-profile profile-surface" onClick={() => openAccountPage("profile")} aria-label="Open profile">
-          <span className="desktop-profile-avatar">
-            {(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}
-          </span>
-          <strong>{firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "Q"}</strong>
-        </button>
-      </aside>
-
         {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
         <section className="account-page-card">
