@@ -1397,3 +1397,8 @@ body{background:#0E1612;color:#EDF5EF}
 .archive-commentary-note{padding:12px;border-left:2px solid #70D99D;background:#101B14;color:#9AADA0;font-size:10px;line-height:1.6}
 .archive-commentary-source-link{align-self:flex-start;color:#9DE4B0;font-size:11px;font-weight:750;text-decoration:none}
 @media(max-width:760px){.archive-market-news{margin:14px 0;padding:13px;border-radius:14px}.archive-news-heading{flex-direction:column;gap:6px}.archive-news-list{grid-template-columns:minmax(0,1fr)}.archive-commentary-backdrop{padding:0;background:#0E1612;backdrop-filter:none}.archive-commentary{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:20px 16px}.archive-commentary h2{font-size:20px}}
+
+/* Live vector motion: pulse amplitude and attend coordinates are sourced from engine state. */
+.vector-motion-variable.is-observed{border-color:#3B7651!important}
+.qoin-pulse-motion-ring{transform-box:fill-box;transform-origin:center;animation:qoin-pulse-motion 1.8s ease-in-out infinite}
+@keyframes qoin-pulse-motion{0%,100%{opacity:.34;stroke-width:.65}50%{opacity:.95;stroke-width:1.35}}
