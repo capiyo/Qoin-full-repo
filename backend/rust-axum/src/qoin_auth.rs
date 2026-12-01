@@ -77,3 +77,13 @@ pub(crate) fn verify_session(secret:&str, token:&str)->Result<(String,String),St
     if claims.sub!=user_id(&claims.email) {return Err(StatusCode::UNAUTHORIZED);}
     Ok((claims.sub,claims.email))
 }
+
+pub(crate) async fn me(State(s):State<AppState>, headers:axum::http::HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
+    let authorization=headers.get(axum::http::header::AUTHORIZATION).and_then(|v|v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
+    let token=authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
+    let (id,email)=verify_session(&s.auth_secret,token)?;
+    let users:Collection<Document>=s.database.collection("qoin_users");
+    let user=users.find_one(doc!{"_id":&id,"status":"active"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+    let display_name=user.get_str("display_name").ok().map(str::to_owned).unwrap_or_else(||email.split('@').next().unwrap_or("Qoin user").to_owned());
+    Ok(Json(serde_json::json!({"user":{"id":id,"email":email,"display_name":display_name}})))
+}
