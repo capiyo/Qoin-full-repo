@@ -6,7 +6,7 @@
 
 use qoin_market_space::{FeatureAvailability, MarketFeature, MarketVector};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 pub const ADAPTIVE_SCHEMA_VERSION: u16 = 3;
 pub const LIVE_WEIGHT: f64 = 0.80;
@@ -28,7 +28,7 @@ pub const DEFAULT_DRIFT_GUARD: f64 = 0.25;
 /// permission to synthesize a missing value.
 pub const QUALIFIED_FEATURES: [MarketFeature; 13] = [
     MarketFeature::OrderFlowImbalance,
-    MarketFeature::LiquidityImbalance,
+    MarketFeature::LiquidityConcentration,
     MarketFeature::RealizedVolatility,
     MarketFeature::Correlation,
     MarketFeature::Covariance,
