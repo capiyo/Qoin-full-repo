@@ -10,7 +10,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message};
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
@@ -372,5 +372,133 @@ mod tests {
         assert!(validate_instrument("EURUSD").is_ok());
         assert!(validate_instrument("../evil").is_err());
         assert!(validate_instrument("EURUSD?x=1").is_err());
+    }
+}
+
+
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use mongodb::bson::doc;
+use crate::handlers::{ensure_user_record, qoin_uid_from_headers};
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ExnessAccountQuery {
+    account_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ExnessCandlesQuery {
+    account_id: String,
+    instrument: String,
+    timeframe: String,
+    from: String,
+    to: Option<String>,
+    count: Option<i32>,
+    #[serde(default = "default_price_type")]
+    price_type: String,
+}
+
+fn default_price_type() -> String { "both".into() }
+
+async fn authorized_client(
+    state: &crate::models::AppState,
+    headers: &HeaderMap,
+    account_id: &str,
+) -> Result<ExnessApiClient, (StatusCode, &'static str)> {
+    let owner_uid = qoin_uid_from_headers(state.identity_verifier.as_ref(), headers).await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "valid Qoin sign-in is required"))?;
+    ensure_user_record(&state.users, &owner_uid).await
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "Qoin account is unavailable"))?;
+    let mapped = state.broker_accounts.find_one(
+        doc! {"owner_uid": &owner_uid, "broker_id":"exness", "account_id":account_id, "status":"active"},
+        None
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, "Exness account mapping lookup failed");
+        (StatusCode::SERVICE_UNAVAILABLE, "broker account lookup is unavailable")
+    })?;
+    if mapped.is_none() || !state.broker_environment.account_authorized("exness", account_id) {
+        return Err((StatusCode::FORBIDDEN, "Exness account is not linked to this Qoin user"));
+    }
+    let credentials = state.broker_environment.credentials("exness")
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Exness API credentials are not configured"))?;
+    ExnessApiClient::from_credentials(credentials, account_id, state.http_client.clone())
+        .map_err(|error| {
+            tracing::error!(error=%error, "Exness client configuration rejected");
+            (StatusCode::SERVICE_UNAVAILABLE, "Exness API configuration is incomplete or invalid")
+        })
+}
+
+pub(super) async fn get_connection(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<ExnessAccountQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let client = match authorized_client(&state, &headers, &query.account_id).await {
+        Ok(client) => client,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let account = match client.get_account_details().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::warn!(error=%error, "Exness account connection check failed");
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness account authentication or API access failed"})));
+        }
+    };
+    let instruments = match client.get_instruments().await {
+        Ok(values) => values,
+        Err(error) => {
+            tracing::warn!(error=%error, "Exness instrument discovery failed");
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness instrument discovery failed"})));
+        }
+    };
+    let snapshot = match client.get_snapshot().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::info!(error=%error, "Exness trading snapshot unavailable; connection is read-only or trading-disabled");
+            Value::Null
+        }
+    };
+    let settings = account.get("settings").cloned().unwrap_or(Value::Null);
+    let account_state = snapshot.get("account_state").cloned().unwrap_or(Value::Null);
+    let open_positions = snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+    (StatusCode::OK, Json(serde_json::json!({
+        "broker_id":"exness",
+        "connected":true,
+        "account_id":query.account_id,
+        "account_name":account.get("account_name").cloned().unwrap_or(Value::Null),
+        "account_currency":settings.get("currency").cloned().unwrap_or(Value::Null),
+        "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
+        "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
+        "account_state":account_state,
+        "open_positions":open_positions,
+        "instrument_count":instruments.len(),
+        "instruments":instruments,
+        "execution_enabled":false,
+        "note":"Native signed Exness account and instrument reads are active. Order execution remains disabled."
+    })))
+}
+
+pub(super) async fn get_candles(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<ExnessCandlesQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let client = match authorized_client(&state, &headers, &query.account_id).await {
+        Ok(client) => client,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    match client.get_candles(
+        &query.instrument, &query.timeframe, &query.from,
+        query.to.as_deref(), query.count, &query.price_type
+    ).await {
+        Ok(candles) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":"exness", "account_id":query.account_id,
+            "instrument":query.instrument, "timeframe":query.timeframe,
+            "price_type":query.price_type, "candles":candles,
+            "historical_only":true
+        }))),
+        Err(error) => {
+            tracing::warn!(error=%error, "Exness candle history request failed");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness historical market data request failed"})))
+        }
     }
 }
