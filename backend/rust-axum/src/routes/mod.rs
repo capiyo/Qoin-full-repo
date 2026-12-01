@@ -96,6 +96,9 @@ pub(crate) async fn run(){
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"received_at_ms":-1})
         .build(),None).await.expect("provider live-ingestion freshness index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"ts_ms":-1}).build(),None).await.expect("venue-scoped multi-horizon query index");
+    events.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"historical_only":1,"symbol":1,"venue":1,"ts_ms":1,"event_type":1})
+        .build(),None).await.expect("historical provider replay and chart coverage index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("state lookup index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"stored_at":-1}).build(),None).await.expect("latest state recovery index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
