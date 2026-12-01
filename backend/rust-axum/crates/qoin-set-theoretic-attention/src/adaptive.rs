@@ -121,7 +121,7 @@ impl AdaptiveConfig {
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
-        if self.warmup_ms <= 0 || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
+        if self.warmup_ms < DEFAULT_WARMUP_MS || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.min_outcome_batch > MAX_SHADOW_LABEL_BUFFER
             || self.minimum_stable_observations == 0
             || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
@@ -1120,6 +1120,18 @@ mod tests {
         assert!(!decision.composition.learned_influence_enabled);
         assert_eq!(decision.composition.effective_score, 0.4);
         assert!((config.live_weight + config.learned_weight - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn warmup_configuration_cannot_bypass_the_four_stages() {
+        let mut config = AdaptiveConfig::default();
+        config.warmup_ms = DEFAULT_WARMUP_MS - 1;
+        assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
+
+        config.warmup_ms = DEFAULT_WARMUP_MS;
+        assert!(config.validate().is_ok());
+        config.warmup_ms = DEFAULT_WARMUP_MS + 15 * 60 * 1_000;
+        assert!(config.validate().is_ok());
     }
 
     #[test]
