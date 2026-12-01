@@ -312,20 +312,26 @@ html, body, #root,
     scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
   }
   .qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     height: max-content !important;
     min-height: min-content !important;
     max-height: none !important;
-    align-items: flex-start !important;
-    padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    align-items: stretch !important;
+    padding: 0 0 calc(116px + env(safe-area-inset-bottom)) !important;
+    overflow: visible !important;
   }
   .qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list > .archive-swipe-card {
     height: max-content !important;
     min-height: 0 !important;
     max-height: none !important;
-    align-self: flex-start !important;
-    flex-shrink: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    align-self: stretch !important;
+    flex: 0 0 auto !important;
   }
   .qoin-shell .archive-swipe-card .archive-card-face-viewport,
   .qoin-shell .archive-swipe-card .archive-card-face-track,
