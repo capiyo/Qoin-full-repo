@@ -70,7 +70,6 @@ pub(crate) struct AppState {
     pub(crate) users: Collection<Document>,
     pub(crate) notifications: Collection<Document>,
     pub(crate) market_vectors: Collection<Document>,
-    pub(crate) fcm_tokens: Collection<Document>,
     pub(crate) algorithm_selections: Collection<Document>,
     pub(crate) broker_accounts: Collection<Document>,
     pub(crate) broker_registry: broker_contract::BrokerRegistry,
