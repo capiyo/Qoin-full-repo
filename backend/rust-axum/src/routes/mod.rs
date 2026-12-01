@@ -164,11 +164,20 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
+    let broker_registry = broker_contract::BrokerRegistry::default();
+    for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
+        if let Some(credentials) = broker_environment.credentials(broker_id) {
+            if credentials.api_token().is_some() && credentials.base_url().is_some() {
+                broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, broker_environment.clone())))
+                    .expect("MT5 bridge adapter registration must be unique");
+            }
+        }
+    }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
-        broker_registry: broker_contract::BrokerRegistry::default(),
+        broker_registry,
         broker_environment,
         identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
         memory:Arc::new(RwLock::new(restored_memory)),
