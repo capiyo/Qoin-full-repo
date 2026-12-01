@@ -89,8 +89,7 @@ impl AdaptiveConfig {
         let mut hash = 0xcbf29ce484222325_u64;
         let mut feed = |byte: u8| { hash ^= u64::from(byte); hash = hash.wrapping_mul(0x100000001b3); };
         for byte in self.warmup_ms.to_le_bytes()
-            .into_iter().chain(self.resume_gap_ms.to_le_bytes())
-            .chain(self.label_horizon_ms.to_le_bytes())
+            .into_iter().chain(self.label_horizon_ms.to_le_bytes())
             .chain(self.minimum_stable_observations.to_le_bytes())
             .chain((self.min_outcome_batch as u64).to_le_bytes())
             .chain(self.live_weight.to_bits().to_le_bytes())
@@ -99,7 +98,6 @@ impl AdaptiveConfig {
             .chain(self.weight_decay.to_bits().to_le_bytes())
             .chain(self.drift_guard.to_bits().to_le_bytes())
         { feed(byte); }
-        feed(u8::from(self.warmup_once_per_instrument));
         feed(u8::from(self.enable_interactions));
         let mut excluded = self.excluded_features.clone();
         excluded.sort();
@@ -757,8 +755,7 @@ impl AdaptiveModelState {
     /// A persisted state is resumable only when schema, chronology and configured
     /// gap are valid. The caller must re-warm on any error.
     pub fn can_resume(&self, now_ms: i64, config: &AdaptiveConfig) -> bool {
-        self.validate().is_ok() && self.config_fingerprint == config.model_fingerprint()
-            && now_ms >= self.last_available_at_ms
+        self.validate().is_ok() && now_ms >= self.last_available_at_ms
             && now_ms.saturating_sub(self.last_available_at_ms) <= config.resume_gap_ms
     }
 }
