@@ -216,6 +216,9 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 - `15b46d7d` — document the explicit adaptive lagged wire direction rule: documentation-only; no code verification command.
+- `352c99a2` — guard the shared core layout contract across web, mobile and Tauri renderers:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
 ## Verification record
 
