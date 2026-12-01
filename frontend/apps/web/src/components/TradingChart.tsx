@@ -59,11 +59,24 @@ function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;n
     return()=>{active=false;};
   },[symbol,venue]);
   const candles=history?.items??[];
-  const minPrice=candles.length?Math.min(...candles.map(item=>item.low)):0;
-  const maxPrice=candles.length?Math.max(...candles.map(item=>item.high)):1;
+  const displayCandles=useMemo(()=>{
+    const groupSize=Math.max(1,Math.ceil(candles.length/2500));
+    if(groupSize===1)return candles;
+    const output:QoinHistoricalCandle[]=[];
+    for(let index=0;index<candles.length;index+=groupSize){
+      const group=candles.slice(index,index+groupSize);
+      const first=group[0],last=group[group.length-1];
+      output.push({time:first.time,time_ms:first.time_ms,open:first.open,high:Math.max(...group.map(item=>item.high)),
+        low:Math.min(...group.map(item=>item.low)),close:last.close,
+        volume:group.reduce((sum,item)=>sum+item.volume,0),event_count:group.reduce((sum,item)=>sum+item.event_count,0)});
+    }
+    return output;
+  },[candles]);
+  const minPrice=displayCandles.reduce((value,item)=>Math.min(value,item.low),Number.POSITIVE_INFINITY);
+  const maxPrice=displayCandles.reduce((value,item)=>Math.max(value,item.high),Number.NEGATIVE_INFINITY);
   const priceRange=maxPrice-minPrice||1;
-  const maxVolume=Math.max(1,...candles.map(item=>item.volume));
-  const slot=candles.length?1000/candles.length:0;
+  const maxVolume=displayCandles.reduce((value,item)=>Math.max(value,item.volume),1);
+  const slot=displayCandles.length?1000/displayCandles.length:0;
   const y=(price:number)=>12+(maxPrice-price)/priceRange*210;
   const dateRange=history?.first_event_ts_ms&&history?.last_event_ts_ms
     ? new Date(history.first_event_ts_ms).toLocaleString()+" – "+new Date(history.last_event_ts_ms).toLocaleString()
@@ -94,7 +107,7 @@ function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;n
         </svg>}
     </div>
     <div className="qoin-historical-chart-meta">
-      <span>{history?history.event_count.toLocaleString()+" source events · "+history.bar_count.toLocaleString()+" bars":""}</span>
+      <span>{history?history.event_count.toLocaleString()+" source events · "+history.bar_count.toLocaleString()+" bars"+(displayCandles.length<history.bar_count?" · downsampled for display":""):""}</span>
       <span>{dateRange}{history?.truncated?" · Result capped at 50,000 events":""}</span>
     </div>
     {history?.volume_note?<small className="qoin-historical-chart-note">{history.volume_note}</small>:null}
