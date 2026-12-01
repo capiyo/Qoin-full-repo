@@ -965,6 +965,7 @@ export default function App() {
           pendingArchiveActionRef.current = null;
           archivedSymbolsRef.current = nextSymbols;
           setInstruments((items) => items.map((item) => ({ ...item, archived: nextSymbols.includes(item.symbol) })));
+          setSelected((current) => current ? { ...current, archived: nextSymbols.includes(current.symbol) } : current);
           const pendingInstrument = pendingInstrumentRef.current;
           if (pendingInstrument) {
             pendingInstrumentRef.current = null;
