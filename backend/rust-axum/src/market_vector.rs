@@ -192,22 +192,14 @@ pub(super) fn build_market_vector(
         && state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
         set(MarketFeature::LiquidityConcentration, "liquidity_imbalance");
     }
-    if state.last_trade_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
+    let fresh_trade = state.last_trade_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000);
+    let fresh_book = state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000);
+    if fresh_trade {
         set(MarketFeature::OrderFlowImbalance, "order_flow_imbalance");
         set(MarketFeature::RealizedVolatility, "volatility");
-        let quote_flow_ratio = if state.total_trade_quote_volume > 0.0 {
-            (state.signed_quote_flow / state.total_trade_quote_volume).clamp(-1.0, 1.0)
-        } else { 0.0 };
-        if vector.set_value(MarketFeature::VolumeDelta, Some(quote_flow_ratio), 1.0).is_ok() { observed += 1; }
     }
-    if state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
-        if let (Some(bid_depth),Some(ask_depth))=(state.bid_depth_size,state.ask_depth_size) {
-            let total_depth=bid_depth+ask_depth;
-            if total_depth.is_finite() && total_depth>0.0 {
-                let normalized_depth=(total_depth.ln_1p()/20.0).clamp(0.0,1.0);
-                if vector.set_value(MarketFeature::OrderBookDepth,Some(normalized_depth),1.0).is_ok() { observed+=1; }
-            }
-        }
+    if fresh_book {
+        set(MarketFeature::LiquidityConcentration, "liquidity_imbalance");
     }
     if state.funding_rate.is_some() && event.venue == "binance_usdm" {
         set(MarketFeature::FundingPressure, "funding_pressure");
@@ -220,6 +212,22 @@ pub(super) fn build_market_vector(
     }
     if state.basis_bps.is_some() && event.venue == "binance_usdm" {
         set(MarketFeature::Basis, "basis");
+    }
+    // Release the closure's mutable borrow before writing provider-derived
+    // coordinates that do not originate in the V1 signal feature map.
+    drop(set);
+    if fresh_trade && state.total_trade_quote_volume > 0.0 {
+        let quote_flow_ratio=(state.signed_quote_flow/state.total_trade_quote_volume).clamp(-1.0,1.0);
+        if vector.set_value(MarketFeature::VolumeDelta,Some(quote_flow_ratio),1.0).is_ok(){observed+=1;}
+    }
+    if fresh_book {
+        if let (Some(bid_depth),Some(ask_depth))=(state.bid_depth_size,state.ask_depth_size) {
+            let total_depth=bid_depth+ask_depth;
+            if total_depth.is_finite()&&total_depth>0.0 {
+                let normalized_depth=(total_depth.ln_1p()/20.0).clamp(0.0,1.0);
+                if vector.set_value(MarketFeature::OrderBookDepth,Some(normalized_depth),1.0).is_ok(){observed+=1;}
+            }
+        }
     }
     if let Some((cross_features, quality)) = cross_asset_raw_features(state, peers, cutoff) {
         for (feature, value) in cross_features {
