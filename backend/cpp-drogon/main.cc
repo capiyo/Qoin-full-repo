@@ -7,6 +7,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include <sstream>
 
 
 namespace {
@@ -110,6 +111,20 @@ public:
 };
 
 namespace {
+bool qoinOriginAllowed(const std::string& origin) {
+    if (origin.empty()) return false;
+    const char* configured = std::getenv("QOIN_CORS_ORIGINS");
+    if (!configured || !*configured) return false;
+    std::istringstream entries(configured);
+    std::string candidate;
+    while (std::getline(entries, candidate, ',')) {
+        const auto first = candidate.find_first_not_of(" \\t");
+        if (first == std::string::npos) continue;
+        const auto last = candidate.find_last_not_of(" \\t");
+        if (candidate.substr(first, last - first + 1) == origin) return true;
+    }
+    return false;
+}
 std::string upstream() {
     const char* value = std::getenv("QOIN_AXUM_URL");
     if (value && *value) return std::string(value);
@@ -238,6 +253,37 @@ void proxyPutJson(const drogon::HttpRequestPtr& incoming,
 }
 
 int main() {
+    drogon::app().registerPreRoutingAdvice(
+        [](const drogon::HttpRequestPtr& req, drogon::AdviceCallback&& stop,
+           drogon::AdviceChainCallback&& pass) {
+            if (req->path().rfind("/api/v1/", 0) != 0 || !req->isCorsPreflightRequest()) {
+                pass();
+                return;
+            }
+            const auto origin = req->getHeader("origin");
+            if (!qoinOriginAllowed(origin)) {
+                auto denied = drogon::HttpResponse::newHttpResponse();
+                denied->setStatusCode(drogon::k403Forbidden);
+                stop(denied);
+                return;
+            }
+            auto response = drogon::HttpResponse::newHttpResponse();
+            response->setStatusCode(drogon::k204NoContent);
+            response->addHeader("Access-Control-Allow-Origin", origin);
+            response->addHeader("Vary", "Origin");
+            response->addHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            response->addHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Qoin-Internal-Key");
+            response->addHeader("Access-Control-Max-Age", "600");
+            stop(response);
+        });
+    drogon::app().registerPostHandlingAdvice(
+        [](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& response) {
+            if (req->path().rfind("/api/v1/", 0) != 0) return;
+            const auto origin = req->getHeader("origin");
+            if (!qoinOriginAllowed(origin)) return;
+            response->addHeader("Access-Control-Allow-Origin", origin);
+            response->addHeader("Vary", "Origin");
+        });
     drogon::app().registerHandler("/v1/signal", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/v1/signal");
