@@ -44,7 +44,7 @@ pub(crate) async fn request_code(State(s): State<AppState>, Json(input): Json<Re
     let payload=serde_json::json!({"from":s.auth_email_from,"to":[email],"subject":"Your Qoin verification code","text":format!("Your Qoin verification code is {code}. It expires in 10 minutes. If you did not request this, ignore this email.")});
     let response=s.http_client.post("https://api.resend.com/emails").bearer_auth(&s.auth_email_api_key).json(&payload).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
     if !response.status().is_success() { tracing::error!(status=%response.status(),"Qoin verification email delivery failed"); return Err(StatusCode::BAD_GATEWAY); }
-    codes.update_one(doc!{"email":&email},doc!{"$set":{"code_hash":digest(&s.auth_secret,&format!("{email}:{code}")),"expires_at":expires,"sent_at":DateTime::now(),"attempts":0}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    codes.update_one(doc!{"email":&email},doc!{"$set":{"code_hash":digest(&s.auth_secret,&format!("{email}:{code}")),"expires_at":expires,"sent_at":DateTime::now(),"attempts":0}},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(serde_json::json!({"ok":true,"message":"If the address is eligible, a verification code has been sent."})))
 }
 
