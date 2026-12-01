@@ -170,7 +170,7 @@ pub(super) fn build_market_vector(
     }
     if matches!(event.venue.as_str(), "coinbase" | "kraken") {
         for feature in [
-            MarketFeature::LiquidityImbalance,
+            MarketFeature::LiquidityConcentration,
             MarketFeature::FundingPressure,
             MarketFeature::OpenInterestChange,
             MarketFeature::LiquidationPressure,
@@ -190,7 +190,7 @@ pub(super) fn build_market_vector(
     };
     if event.venue == "binance_usdm"
         && state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
-        set(MarketFeature::LiquidityImbalance, "liquidity_imbalance");
+        set(MarketFeature::LiquidityConcentration, "liquidity_imbalance");
     }
     if state.last_trade_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
         set(MarketFeature::OrderFlowImbalance, "order_flow_imbalance");
@@ -273,7 +273,7 @@ mod tests {
     fn book_imbalance_is_only_observed_for_fresh_binance_book_data() {
         let (event, state, signal) = book_event("binance_usdm", 1_700_000_000_000);
         let vector = build_market_vector(&event, &state, &signal, event.ts_ms, &[]).unwrap();
-        assert_eq!(vector.value(MarketFeature::LiquidityImbalance), Some(0.6));
+        assert_eq!(vector.value(MarketFeature::LiquidityConcentration), Some(0.6));
         for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
             MarketFeature::LiquidationPressure, MarketFeature::Basis] {
             assert_eq!(vector.coordinates[&feature].status, FeatureAvailability::Missing);
@@ -302,12 +302,12 @@ mod tests {
         assert!(build_market_vector(&event, &future_state, &signal, event.ts_ms + 2, &[]).is_none());
 
         let stale = build_market_vector(&event, &stale_state, &signal, event.ts_ms, &[]).unwrap();
-        assert_eq!(stale.value(MarketFeature::LiquidityImbalance), None);
+        assert_eq!(stale.value(MarketFeature::LiquidityConcentration), None);
 
         let mut future_state = state.clone();
         future_state.last_book_ts_ms = Some(event.ts_ms + 1);
         let future_book = build_market_vector(&event, &future_state, &signal, event.ts_ms, &[]).unwrap();
-        assert_eq!(future_book.value(MarketFeature::LiquidityImbalance), None);
+        assert_eq!(future_book.value(MarketFeature::LiquidityConcentration), None);
 
         let mut stale_trade_state = state.clone();
         stale_trade_state.last_trade_ts_ms = Some(event.ts_ms - 60_001);
@@ -320,7 +320,7 @@ mod tests {
             &coinbase_event, &coinbase_state, &coinbase_signal, coinbase_event.ts_ms, &[],
         ).unwrap();
         assert_eq!(
-            coinbase.coordinates[&MarketFeature::LiquidityImbalance].status,
+            coinbase.coordinates[&MarketFeature::LiquidityConcentration].status,
             FeatureAvailability::NotApplicable,
         );
         for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
@@ -332,7 +332,7 @@ mod tests {
             &kraken_event, &kraken_state, &kraken_signal, kraken_event.ts_ms, &[],
         ).unwrap();
         assert_eq!(
-            kraken.coordinates[&MarketFeature::LiquidityImbalance].status,
+            kraken.coordinates[&MarketFeature::LiquidityConcentration].status,
             FeatureAvailability::NotApplicable,
         );
     }
