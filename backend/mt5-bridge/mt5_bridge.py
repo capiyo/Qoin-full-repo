@@ -218,6 +218,27 @@ def instrument_spec(broker_id: str, account_id: str, symbol: str):
     }
 
 
+def latest_tick(broker_id: str, account_id: str, symbol: str):
+    terminal, _ = account_for(broker_id, account_id)
+    symbol_for(terminal, symbol)
+    tick = terminal.symbol_info_tick(symbol)
+    if tick is None:
+        raise RuntimeError("MT5 returned no current market tick")
+    flags = int(getattr(tick, "flags", 0) or 0)
+    volume_real = float(getattr(tick, "volume_real", 0) or 0)
+    volume = float(getattr(tick, "volume", 0) or 0)
+    return {
+        "broker_id": broker_id, "instrument_id": symbol,
+        "time_msc": int(getattr(tick, "time_msc", 0) or now_ms()),
+        "bid": float(getattr(tick, "bid", 0) or 0),
+        "ask": float(getattr(tick, "ask", 0) or 0),
+        "last": float(getattr(tick, "last", 0) or 0),
+        "volume": volume, "volume_real": volume_real, "flags": flags,
+        "side": "buy" if flags & int(getattr(terminal, "TICK_FLAG_BUY", 0)) else
+                "sell" if flags & int(getattr(terminal, "TICK_FLAG_SELL", 0)) else None,
+    }
+
+
 def quote(broker_id: str, account_id: str, symbol: str):
     terminal, _ = account_for(broker_id, account_id)
     symbol_for(terminal, symbol)
@@ -653,6 +674,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = instrument_spec(broker_id, account_id, symbol)
                 elif parts[5] == "quote" and self.command == "GET":
                     result = quote(broker_id, account_id, symbol)
+                elif parts[5] == "tick" and self.command == "GET":
+                    result = latest_tick(broker_id, account_id, symbol)
                 elif parts[5] == "candles" and self.command == "GET":
                     q = parse_qs(parsed.query)
                     result = candles(broker_id, account_id, symbol, q.get("timeframe",["M1"])[0],
