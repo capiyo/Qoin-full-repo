@@ -1,0 +1,231 @@
+/* Qoin's blue-spectrum adaptation of Funspot's integrated-surface design.
+   Surfaces belong to the page canvas: tonal fades replace boxed cards and borders. */
+:root {
+  color-scheme: dark;
+  --qoin-bg: #080D1F;
+  --qoin-surface: rgba(16, 29, 57, .62);
+  --qoin-surface-raised: rgba(22, 39, 75, .58);
+  --qoin-blue: #397FF0;
+  --qoin-cyan: #25D9E8;
+  --qoin-violet: #8545F5;
+  --qoin-text: #EAF2FF;
+  --qoin-muted: #91A5C5;
+}
+html, body, #root,
+.qoin-shell, .qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-carousel,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-archive-column,
+.qoin-shell .desktop-mechanics-dock {
+  background-color: var(--qoin-bg) !important;
+  color: var(--qoin-text);
+}
+
+/* Brand and matching card identity use the same blue/cyan/violet spectrum. */
+.qoin-shell > .topbar .brand {
+  color: var(--qoin-cyan) !important;
+}
+.qoin-shell > .topbar .brand-mark,
+.qoin-shell .desktop-mechanics-mark,
+.qoin-shell .desktop-funspot-avatar {
+  background: linear-gradient(145deg, rgba(37,217,232,.18), rgba(133,69,245,.22)) !important;
+  color: var(--qoin-cyan) !important;
+}
+.qoin-shell .desktop-mechanics-dock .eyebrow,
+.qoin-shell .desktop-archive-heading strong {
+  color: var(--qoin-cyan) !important;
+}
+
+/* Archive and Explore: remove card outlines and separators; use a soft fade. */
+.qoin-shell .instrument-card,
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .explore-social-card,
+.qoin-shell .explore-compact-card,
+.qoin-shell .qoin-demo-instrument,
+.qoin-shell .algorithm-card,
+.qoin-shell .coverage-card,
+.qoin-shell .market-pulse-panel,
+.qoin-shell .explore-note,
+.qoin-shell .empty-state {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: linear-gradient(115deg, rgba(16,29,57,.72), rgba(13,24,48,.34) 72%, rgba(8,13,31,.12)) !important;
+  color: var(--qoin-text) !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .explore-social-card {
+  border-radius: 16px !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover,
+.qoin-shell .explore-social-card:hover {
+  border: 0 !important;
+  background: linear-gradient(115deg, rgba(22,39,75,.76), rgba(13,24,48,.38) 72%, rgba(8,13,31,.12)) !important;
+  transform: none !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card {
+  border-bottom: 0 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list {
+  gap: 14px !important;
+}
+.qoin-shell .asset-copy strong,
+.qoin-shell .qoin-card-primary > strong,
+.qoin-shell .desktop-mechanics-dock h2,
+.qoin-shell .qoin-demo-instrument h3 {
+  color: var(--qoin-text) !important;
+}
+.qoin-shell .asset-copy small,
+.qoin-shell .asset-description,
+.qoin-shell .qoin-card-secondary small,
+.qoin-shell .qoin-card-reason small,
+.qoin-shell .desktop-mechanics-dock > p:last-child {
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .open-arrow,
+.qoin-shell .archive-card-face-heading,
+.qoin-shell .archive-broker-heading span,
+.qoin-shell .explore-comment-author {
+  color: var(--qoin-cyan) !important;
+}
+
+/* Archive card internals inherit the card surface instead of creating nested boxes. */
+.qoin-shell .archive-inline-chart,
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-backtest-face,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .archive-card-pager,
+.qoin-shell .qoin-card-pager {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-inline-chart .qoin-trading-chart-panel,
+.qoin-shell .archive-inline-chart .qoin-trading-chart-heading,
+.qoin-shell .archive-broker-item {
+  background: rgba(20, 37, 72, .38) !important;
+}
+.qoin-shell .archive-card-live-action,
+.qoin-shell .archive-card-face-switch > button.active,
+.qoin-shell .qoin-meta-chip.is-live,
+.qoin-shell .filter.active {
+  border: 0 !important;
+  background: linear-gradient(100deg, rgba(37,217,232,.18), rgba(57,127,240,.2), rgba(133,69,245,.16)) !important;
+  color: var(--qoin-cyan) !important;
+}
+
+/* Comments and social previews flow as content, not nested message cards. */
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-comment-body,
+.qoin-shell .explore-comment-empty,
+.qoin-shell .explore-social-actions,
+.qoin-shell .demo-chat-item,
+.qoin-shell .demo-chat-body,
+.qoin-shell .demo-chat-message,
+.qoin-shell .demo-chat-followup {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.qoin-shell .explore-comment-preview {
+  margin-left: 42px !important;
+  padding: 7px 0 !important;
+  border-radius: 0 !important;
+}
+.qoin-shell .explore-comment-author,
+.qoin-shell .explore-social-like.liked {
+  color: var(--qoin-cyan) !important;
+}
+.qoin-shell .explore-comment-body,
+.qoin-shell .explore-comment-empty,
+.qoin-shell .explore-social-description,
+.qoin-shell .demo-chat-message p,
+.qoin-shell .demo-chat-followup p {
+  color: #B8C9E4 !important;
+}
+.qoin-shell .explore-social-actions button {
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .demo-chat-item {
+  border-bottom: 0 !important;
+}
+.qoin-shell .demo-chat-item summary {
+  color: var(--qoin-text) !important;
+  background: linear-gradient(90deg, rgba(16,29,57,.56), transparent 90%) !important;
+}
+.qoin-shell .demo-chat-open {
+  color: var(--qoin-cyan) !important;
+}
+
+/* Mechanics page: same canvas, same tonal surfaces, same accent hierarchy. */
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-topbar,
+.qoin-shell .qoin-mechanics-canvas,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .qoin-mechanics-sheet,
+.qoin-shell .qoin-mechanics-backdrop {
+  color: var(--qoin-text) !important;
+}
+.qoin-shell .qoin-mechanics-screen {
+  background: var(--qoin-bg) !important;
+}
+.qoin-shell .qoin-mechanics-topbar,
+.qoin-shell .qoin-mechanics-decision-strip {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: linear-gradient(100deg, rgba(16,29,57,.68), rgba(8,13,31,.16)) !important;
+}
+.qoin-shell .qoin-mechanics-back,
+.qoin-shell .qoin-mechanics-chart-toolbar button {
+  border: 0 !important;
+  background: rgba(37,217,232,.10) !important;
+  color: var(--qoin-cyan) !important;
+}
+.qoin-shell .qoin-mechanics-sheet {
+  border: 0 !important;
+  background: #0D1730 !important;
+  box-shadow: 0 18px 60px rgba(0,0,0,.42) !important;
+}
+.qoin-shell .qoin-mechanics-sheet-handle {
+  background: rgba(145,165,197,.45) !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid,
+.qoin-shell .qoin-mechanics-detail-row {
+  border: 0 !important;
+  background: linear-gradient(100deg, rgba(22,39,75,.48), rgba(13,23,48,.12)) !important;
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid b,
+.qoin-shell .qoin-mechanics-detail-row b,
+.qoin-shell .qoin-mechanics-sheet h2,
+.qoin-shell .qoin-mechanics-sheet h3 {
+  color: var(--qoin-text) !important;
+}
+.qoin-shell .qoin-mechanics-decision-state {
+  color: var(--qoin-cyan) !important;
+}
+.qoin-shell .qoin-mechanics-screen button:focus-visible,
+.qoin-shell .explore-comment-preview:focus-visible {
+  outline: 2px solid var(--qoin-cyan) !important;
+  outline-offset: 3px !important;
+}
+
+/* Keep the existing Funspot-like layout and scrolling; only restyle surfaces. */
+@media (prefers-reduced-motion: no-preference) {
+  .qoin-shell .instrument-card,
+  .qoin-shell .archive-swipe-card,
+  .qoin-shell .explore-social-card {
+    transition: background-color .18s ease, opacity .18s ease !important;
+  }
+}
