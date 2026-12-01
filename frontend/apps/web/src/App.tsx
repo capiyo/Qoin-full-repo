@@ -312,7 +312,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
 }
 
 
-function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null }) {
+function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector, history }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null; history: QoinVectorHistory[] }) {
   const names = QOIN_FEATURE_NAMES;
   const raw = names.map((name) => decision?.features?.[name]);
   const attended = names.map((_, index) => decision?.attended_features?.[index]);
@@ -325,9 +325,17 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
   const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18 && endpoints[link.from] !== null && endpoints[link.to] !== null))
     .sort((a, b) => b.weight - a.weight).slice(0, 12);
   const output = decision?.decision_vector;
+  const attentionCount = decision?.attention?.flat().filter((value) => Number.isFinite(value)).length ?? 0;
+  const orderedHistory = history.slice().sort((a,b)=>Date.parse(a.stored_at || "")-Date.parse(b.stored_at || ""));
+  const previousOutput = orderedHistory.length > 1 ? orderedHistory[orderedHistory.length-2].decision_vector : null;
+  const latestOutput = orderedHistory.length ? orderedHistory[orderedHistory.length-1].decision_vector : null;
+  const outputSpacing = previousOutput && latestOutput ? Math.hypot(latestOutput[0]-previousOutput[0],latestOutput[1]-previousOutput[1]) : null;
+  const pressureBlades = (decision?.feature_trace || []).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,7);
   return <section className="vector-space-mechanics" aria-label="Seven-force vector space and output">
     <div className="attention-heading"><strong>Vector space · seven engine dimensions</strong><span>2D projection of the actual R⁷ feature state</span></div>
     <p className="disclaimer"><strong>Pulse</strong> describes how actively new market events are arriving. <strong>Attend</strong> describes how the engine weights the seven inputs before combining them. The connecting lines are recorded attention weights, not proof that one variable caused another.</p>
+    <div className="vector-state-insights"><div><span>Pulse · event intensity</span><strong>{marketState?.event_intensity?.toFixed(5) ?? "—"}</strong><small>Observed market-event activity; no value is shown until the provider supplies it.</small></div><div><span>Attend · attention weights</span><strong>{attentionCount ? `${attentionCount}/49 weights` : "Not reported"}</strong><small>Recorded input-to-input weighting in the engine matrix.</small></div><div><span>Output-vector spacing</span><strong>{outputSpacing == null ? "Not enough history" : outputSpacing.toFixed(6)}</strong><small>Euclidean change between the two latest stored output vectors.</small></div></div>
+    <section className="pressure-blade-panel"><div className="attention-heading"><strong>Pressure blades · variable contributions</strong><span>Recorded feature trace</span></div>{pressureBlades.length ? pressureBlades.map((feature)=><div className="pressure-blade-row" key={feature.name}><div><strong>{explainQoinFeature(feature.name)}</strong><small>{feature.name.replaceAll("_"," ")} · observed {feature.raw_value.toFixed(4)} · normalized {feature.normalized_value.toFixed(4)}</small></div><b>{feature.directional_contribution?.toFixed(4) ?? "—"}</b></div>) : <p className="disclaimer">Feature-level pressure-blade contributions were not returned for this decision.</p>}</section>
     <div className="live-mechanics-readout" aria-live="polite">
       <div><span>Live input · {lastEvent?.venue || "waiting for provider"}</span><strong>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"}</strong></div>
       <div><span>Last price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
@@ -1667,7 +1675,7 @@ export default function App() {
             <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
-          <VectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} />
+          <VectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} history={vectorHistory} />
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
           <VectorMap decision={vector} history={vectorHistory} />
           <FeatureSpace decision={vector} />
