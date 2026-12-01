@@ -1362,3 +1362,38 @@ body{background:#0E1612;color:#EDF5EF}
  .explore-commodity-name{flex-direction:row;align-items:baseline}
  .explore-commodity-card>p{min-height:0}
 }
+
+/* Archive currency-channel news, following Funspot's compact channel-switch pattern. */
+.archive-market-news{display:flex;flex-direction:column;gap:13px;margin:20px 0;padding:17px;border:1px solid #244B33;border-radius:17px;background:linear-gradient(145deg,#14231B,#101B14)}
+.archive-news-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.archive-news-heading h2{margin:4px 0;color:#EAF3EC;font:750 18px/1.2 Manrope,sans-serif}
+.archive-news-heading p{margin:5px 0 0;color:#9AADA0;font-size:11px;line-height:1.5}
+.archive-news-eyebrow{color:#9DE4B0;font-size:9px;font-weight:850;letter-spacing:.12em}
+.archive-news-status{flex:0 0 auto;color:#91A597;font-size:8px;font-weight:800;letter-spacing:.07em}
+.archive-news-status.is-live{color:#9DE4B0}
+.archive-news-channels{display:flex;gap:8px;overflow-x:auto;padding:2px 1px 7px;scrollbar-width:thin}
+.archive-news-channels button{display:flex;align-items:center;gap:9px;flex:0 0 auto;min-width:112px;padding:9px 13px;border:1px solid #2A4934;border-radius:12px;background:#101B14;color:#AFC0B3;text-align:left;cursor:pointer}
+.archive-news-channels button strong{color:#EAF3EC;font-size:14px}
+.archive-news-channels button span{font-size:10px}
+.archive-news-channels button.active{border-color:#70D99D;background:#1B3827;box-shadow:inset 0 0 0 1px #70D99D;color:#9DE4B0}
+.archive-news-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.archive-news-item{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border:1px solid #244B33;border-radius:12px;background:#0E1912;color:inherit;text-align:left;cursor:pointer}
+.archive-news-item:hover{border-color:#70D99D;background:#14251A}
+.archive-news-item-meta{display:flex;justify-content:space-between;gap:8px;color:#819789;font-size:8px}
+.archive-news-item-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.archive-news-item-meta time{flex:0 0 auto}
+.archive-news-item>strong{color:#EAF3EC;font-size:12px;line-height:1.45}
+.archive-news-summary{display:-webkit-box;overflow:hidden;-webkit-line-clamp:3;-webkit-box-orient:vertical;color:#AFC0B3;font-size:10px;line-height:1.55}
+.archive-news-open{margin-top:auto;color:#9DE4B0;font-size:9px;font-weight:750}
+.archive-news-empty{padding:22px 12px;border:1px dashed #31543A;border-radius:12px;color:#9AADA0;font-size:11px;text-align:center}
+.archive-commentary-backdrop{position:fixed;inset:0;z-index:800;display:grid;place-items:center;padding:24px;background:#050B08D9;backdrop-filter:blur(9px)}
+.archive-commentary{display:flex;flex-direction:column;gap:16px;width:min(720px,100%);max-height:min(82vh,850px);overflow:auto;padding:24px;border:1px solid #31543A;border-radius:20px;background:#14231B;box-shadow:0 24px 90px #0009}
+.archive-commentary header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.archive-commentary header>div{display:flex;flex-direction:column;gap:6px}
+.archive-commentary header button{width:34px;height:34px;border:1px solid #31543A;border-radius:50%;background:#0E1912;color:#EAF3EC;font-size:22px;cursor:pointer}
+.archive-commentary-source{color:#9AADA0;font-size:9px}
+.archive-commentary h2{margin:0;color:#EDF5EF;font:750 23px/1.35 Manrope,sans-serif}
+.archive-commentary-body{margin:0;color:#C4D2C8;font-size:14px;line-height:1.8;white-space:pre-wrap}
+.archive-commentary-note{padding:12px;border-left:2px solid #70D99D;background:#101B14;color:#9AADA0;font-size:10px;line-height:1.6}
+.archive-commentary-source-link{align-self:flex-start;color:#9DE4B0;font-size:11px;font-weight:750;text-decoration:none}
+@media(max-width:760px){.archive-market-news{margin:14px 0;padding:13px;border-radius:14px}.archive-news-heading{flex-direction:column;gap:6px}.archive-news-list{grid-template-columns:minmax(0,1fr)}.archive-commentary-backdrop{padding:0;background:#0E1612;backdrop-filter:none}.archive-commentary{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:20px 16px}.archive-commentary h2{font-size:20px}}
