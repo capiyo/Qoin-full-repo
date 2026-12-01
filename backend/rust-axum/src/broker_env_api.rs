@@ -58,16 +58,16 @@ pub(super) async fn get_broker_readiness(
     let configured = s.broker_registry.configured_brokers().unwrap_or_default();
     let configured_set: HashSet<String> = configured.iter().cloned().collect();
     let configured_count = selected.iter().filter(|item| item["id"].as_str().is_some_and(|id| configured_set.contains(id))).count();
-    let mut blockers = vec![
-        "No provider-specific execution adapter is registered in this runtime.".to_string(),
-        "Environment credentials do not prove broker authentication, account permissions, or subaccount ownership.".to_string(),
-        "Live dispatch remains disabled until provider conformance, account mapping, and per-user risk controls pass.".to_string(),
-    ];
+    let mut blockers = Vec::new();
+    if configured.is_empty() {
+        blockers.push("No provider-specific execution adapter is registered in this runtime.".to_string());
+    } else {
+        blockers.push("Configured MT5 bridge adapters still require verified provider accounts, symbol metadata, funding/margin checks and end-to-end sandbox conformance.".to_string());
+    }
+    blockers.push("Environment credentials do not prove broker authentication, account permissions, or subaccount ownership.".to_string());
+    blockers.push("Live dispatch remains disabled until provider conformance, account mapping, and per-user risk controls pass.".to_string());
     if s.identity_verifier.is_none() {
         blockers.push("QOIN_AUTH_SECRET is not configured; server-side Qoin session identity verification is unavailable.".into());
-    }
-    if configured.is_empty() {
-        blockers.push("No provider adapters are registered in this runtime.".into());
     }
     (StatusCode::OK, Json(serde_json::json!({
         "selected_count": selected.len(),
