@@ -63,7 +63,7 @@ pub(crate) async fn verify_code(State(s): State<AppState>, Json(input): Json<Ver
     codes.delete_one(doc!{"email":&email},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let id=user_id(&email);
     let users:Collection<Document>=s.database.collection("qoin_users");
-    users.update_one(doc!{"_id":&id},doc!{"$setOnInsert":{"email":&email,"status":"active","created_at":DateTime::now()},"$set":{"last_login_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    users.update_one(doc!{"_id":&id},doc!{"$setOnInsert":{"email":&email,"status":"active","created_at":DateTime::now()},"$set":{"last_login_at":DateTime::now()}},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let issued=now();
     let claims=Claims{sub:id.clone(),email:email.clone(),iat:issued,exp:issued+60*60*24*30};
     let token=encode(&Header::new(Algorithm::HS256),&claims,&EncodingKey::from_secret(s.auth_secret.as_bytes())).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
