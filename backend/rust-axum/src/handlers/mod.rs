@@ -3478,7 +3478,7 @@ pub(crate) async fn spawn_exness_stream(
         ) {
             Ok(client) => client,
             Err(error) => {
-                tracing::warn!(account_id=%stream_account_id,error=%error,"Exness stream credentials rejected");
+                tracing::warn!(account_id=%account_id,error=%error,"Exness stream credentials rejected");
                 continue;
             }
         };
@@ -3525,9 +3525,9 @@ pub(crate) async fn spawn_exness_stream(
                 }
                 let outcome = stream_task.await;
                 match outcome {
-                    Ok(Ok(())) => tracing::info!(account_id=%account_id,"Exness tick stream ended"),
-                    Ok(Err(error)) => tracing::warn!(account_id=%account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
-                    Err(error) => tracing::warn!(account_id=%account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                    Ok(Ok(())) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
+                    Ok(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
+                    Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
                 }
                 tokio::time::sleep(Duration::from_secs(backoff)).await;
                 backoff = (backoff * 2).min(30);
