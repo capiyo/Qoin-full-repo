@@ -37,6 +37,7 @@ The same Qoin auth client is shared by web and Expo. Expo injects AsyncStorage i
 ## Current boundaries
 
 - Archive symbols and broker selections are stored on the Qoin user document in MongoDB.
+- Existing records keyed by legacy Firebase UIDs are not automatically linked to the new email-derived Qoin account IDs; migrate them explicitly if existing user data must be preserved.
 - Profile image uploads are temporarily unavailable; the previous Firebase Storage dependency has been removed.
 - Browser/device push delivery is disabled; notification history and preferences remain available in Qoin.
 - Google OAuth is not included in this email-only implementation.
