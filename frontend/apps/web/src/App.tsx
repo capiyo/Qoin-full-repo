@@ -659,7 +659,7 @@ export function BrokerCollectionPanel() {
   const valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <section className="broker-collection" aria-label="Broker collection and routing preferences">
-    <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Qoin’s execution-readiness check. Users authenticate only with Firebase; broker credentials are provisioned by the operator and never entered here.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
+    <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and never entered here.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
     <div className="broker-directory-grid">{directory.map((broker)=><article className="broker-directory-card" key={broker.id}>
       <div className="broker-directory-top"><span className="broker-logo-mark">{broker.name.split(" ").map((part)=>part[0]).join("").slice(0,3)}</span><span className={"broker-status "+broker.status}>{broker.status.replaceAll("_"," ")}</span></div>
       <h3>{broker.name}</h3><p className="broker-market-label">{broker.category}</p><p className="broker-detail">{broker.detail}</p>
@@ -1412,7 +1412,7 @@ export default function App() {
             <button type="button" className="qoin-auth-resend" onClick={() => { setAuthCodeSent(false); setAuthCode(""); }} disabled={authBusy}>Use a different email</button>
           </>}
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
-          <p className="auth-gate-footnote">A one-time code will be sent to your email. No password or Firebase account required.</p>
+          <p className="auth-gate-footnote">A one-time code will be sent to your email. No password or third-party identity account required.</p>
         </section>
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
