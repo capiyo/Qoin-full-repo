@@ -1521,89 +1521,22 @@ export default function App() {
           </section>
           <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
             <section className="content-section">
-                      <div className="explore-workspace">
-                      <div className="explore-main-column">
-                      <section className="exchange-selector" aria-label="Exchange and quote currency filters">
-                        <div className="exchange-selector-heading"><div><p className="eyebrow">MARKET DISCOVERY</p><h3>Exchange and quote currency</h3><p>Filter the instrument registry by its published venue and quote currency.</p></div><span className="exchange-selector-count">{availableVenues.length} venues</span></div>
-                        <div className="exchange-selector-controls">
-                          <label><span>Exchange / venue</span><select value={venueFilter} onChange={(event) => setVenueFilter(event.target.value)}><option>All exchanges</option>{availableVenues.map((venue) => <option key={venue} value={venue}>{venue}</option>)}</select></label>
-                          <label><span>Quote currency</span><select value={quoteCurrencyFilter} onChange={(event) => setQuoteCurrencyFilter(event.target.value)}><option>All quote currencies</option>{availableQuoteCurrencies.map((currency) => <option key={currency} value={currency}>{currency}</option>)}</select></label>
-                        </div>
-                        <div className="exchange-selector-footnote"><span>Execution broker preferences remain separate from market-data venue.</span><button type="button" onClick={() => { setVenueFilter("All exchanges"); setQuoteCurrencyFilter("All quote currencies"); }}>Reset filters</button></div>
-                      </section>
-                      <label className="search-box"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search instruments, symbols or venues" /></label>
-                      <div className="filter-row">{["All", "Crypto", "Equities", "FX", "Indices", "Commodities"].map((name) => <button key={name} className={market === name ? "filter active" : "filter"} onClick={() => setMarket(name)}>{name}</button>)}</div>
-                      {registryError ? <p className="disclaimer" role="alert">Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</p> : null}
-                       {discovered.length ? <div className="instrument-grid">{discovered.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => switchInstrumentMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} action={{ label: "＋ Add to archive", onClick: () => toggleArchive(item.symbol) }} social={exploreSocial[item.symbol]||{liked:false,comments:[]}} onLike={()=>toggleExploreLike(item.symbol)} onComments={()=>openExploreComments(item.symbol,item.symbol,item.name)} />)}</div> : <div className="empty-state"><strong>No instruments found.</strong><p>Try another name or market.</p></div>}
-                      <section className="algorithm-catalogue" aria-label="Research algorithm catalogue">
-                        <div className="coverage-heading"><div><p className="eyebrow">STRATEGY LIBRARY</p><h3>Research algorithms</h3><p>Independent models, explicit versions and declared market requirements.</p></div><span className="coverage-status">{catalogue?.selection_enabled ? "SELECTION ENABLED" : "READ-ONLY CATALOGUE"}</span></div>
-                        {catalogue?.algorithms?.length ? <div className="algorithm-grid">{catalogue.algorithms.map((algorithm) => <article className="algorithm-card" key={algorithm.algorithm_id}>
-                          <div className="algorithm-card-top"><div><strong>{algorithm.display_name}</strong><small>{algorithm.algorithm_id} · {algorithm.version}</small></div><span className={"algorithm-status " + algorithm.status}>{algorithm.status}</span></div>
-                          <p>{algorithm.description}</p>
-                          <dl><div><dt>Markets</dt><dd>{algorithm.supported_asset_classes.join(" · ") || "Not declared"}</dd></div><div><dt>Venues</dt><dd>{algorithm.supported_venues.join(" · ") || "Not declared"}</dd></div><div><dt>Timeframes</dt><dd>{algorithm.supported_timeframes.join(" · ") || "Not declared"}</dd></div><div><dt>Data providers</dt><dd>{algorithm.supported_market_data_providers.join(" · ") || "Not declared"}</dd></div><div><dt>Required features</dt><dd>{algorithm.required_features.join(" · ") || "None declared"}</dd></div><div><dt>Risk profile</dt><dd>{algorithm.risk_profile}</dd></div></dl>
-                          <div className="algorithm-card-footer"><span>Validation: {algorithm.evaluation_status.replaceAll("_", " ")}</span><span>{algorithm.execution_mode.replaceAll("_", " ")}</span></div>
-                        </article>)}</div> : <p className="coverage-unavailable">{catalogueStatus === "loading" ? "Loading algorithm manifests…" : "No algorithm manifests are currently published by the engine."}</p>}
-                        <p className="coverage-disclaimer">{catalogue?.note || "Algorithm selection and paid entitlements are not assumed. A manifest describes capabilities; it does not prove independent validation, profitable performance or user access."}</p>
-                      </section>
-                      <details className="advanced-research-tools">
-                        <summary><span><strong>Advanced research and operations</strong><small>Market coverage, broker readiness, multi-horizon analysis and paper operations</small></span><b aria-hidden="true">＋</b></summary>
-                      <section className="coverage-preview" aria-label="Market access tier preview">
-                        <div className="coverage-heading"><div><p className="eyebrow">MARKET ACCESS DESIGN</p><h3>Coverage tiers</h3><p>Market-data breadth is separate from algorithm performance and broker execution.</p></div><span className="coverage-status">{catalogueStatus === "loaded" ? (catalogue?.market_access_tiers_enabled ? "ACCESS ENABLED" : "PREVIEW ONLY") : catalogueStatus === "loading" ? "LOADING CATALOGUE" : "CATALOGUE UNAVAILABLE"}</span></div>
-                        {catalogue?.market_access_tiers?.length ? <div className="coverage-grid">{catalogue.market_access_tiers.map((tier) => <article className="coverage-card" key={tier.tier_id}>
-                          <div className="coverage-card-top"><strong>{tier.display_name}</strong><span>{tier.status}</span></div>
-                          <div className="coverage-primary"><b>{tier.max_active_instruments}</b><span>active instruments</span></div>
-                          <dl><div><dt>Markets</dt><dd>{tier.asset_classes.join(" · ")}</dd></div><div><dt>History</dt><dd>{tier.historical_depth_days} days</dd></div><div><dt>Timeframes</dt><dd>{tier.supported_timeframes.join(" · ")}</dd></div><div><dt>Data providers</dt><dd>{tier.market_data_providers.join(" · ") || "None listed"}</dd></div><div><dt>Execution brokers</dt><dd>{tier.execution_brokers.length ? tier.execution_brokers.join(" · ") : "None — research only"}</dd></div></dl>
-                          <p>{tier.notes}</p>
-                        </article>)}</div> : <p className="coverage-unavailable">{catalogueStatus === "loading" ? "Loading proposed market coverage…" : "Market coverage catalogue could not be loaded. Instrument availability remains provider-dependent."}</p>}
-                        <p className="coverage-disclaimer">These are proposed coverage limits, not active subscriptions, prices or enforced permissions. Finnhub coverage requires a configured key and eligible data; no live broker execution is connected.</p>
-                      </section>
-                      <BrokerCollectionPanel />
-                      <MultiHorizonPanel instruments={instruments} />
-                      <InvestmentPlanPanel user={firebaseUser} />
-                      <OperatingCyclePanel authenticated={Boolean(firebaseUser)} accountKey={firebaseUser?.uid || ""} onRequireAuth={requireAuthentication} />
-                      </details>
-                      <section className="news-section">
-                        <div className="news-heading"><div><p className="eyebrow">GLOBAL FINANCIAL INTELLIGENCE</p><h3>News & macro events</h3><p>Provider-attributed headlines. Publication timestamps and original links are preserved.</p></div><span className="news-status">{newsStatus}</span></div>
-                        <div className="filter-row">{["general", "forex", "crypto", "merger"].map((category) => <button key={category} className={newsCategory === category ? "filter active" : "filter"} onClick={() => setNewsCategory(category)}>{category}</button>)}</div>
-                        {news.length ? <div className="news-list">{news.map((item) => <article className="news-item" key={String(item.id)}><div className="news-meta"><span>{item.source}</span><span>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Timestamp unavailable"}</span></div><a href={item.url} target="_blank" rel="noreferrer">{item.headline}</a><p>{item.summary}</p>{item.related && <small>Related: {item.related}</small>}</article>)}</div> : <p className="provider-empty">{newsStatus === "loading" ? "Loading sourced headlines…" : newsStatus + ". Configure FINNHUB_API_KEY on the backend to load live news. No placeholder headlines are generated."}</p>}
-                      </section>
-                      <section className="macro-section">
-                        <div className="news-heading"><div><p className="eyebrow">UPCOMING CATALYSTS</p><h3>Economic calendar</h3><p>Scheduled releases from the configured provider, with actual, estimate and previous values where published.</p></div><span className="news-status">{calendarStatus}</span></div>
-                        {macroEvents.length ? <div className="macro-list">{macroEvents.map((item,index) => <article className="macro-item" key={item.time + item.country + item.event + index}>
-                          <div><strong>{item.event}</strong><small>{item.country} · {item.time} · {item.impact || "Impact not supplied"}</small></div>
-                          <div className="macro-values"><span>Actual <b>{item.actual ?? "—"}</b></span><span>Estimate <b>{item.estimate ?? "—"}</b></span><span>Previous <b>{item.previous ?? "—"}</b></span></div>
-                        </article>)}</div> : <p className="provider-empty">{calendarStatus === "loading" ? "Loading economic calendar…" : calendarStatus + ". Configure FINNHUB_API_KEY to load macro events. No event dates are fabricated."}</p>}
-                      </section>
-                      </div>
-                      <aside className="explore-market-sidebar" aria-label="Your market watchlist">
-                        <div className="market-pulse-panel">
-                          <div className="market-pulse-heading"><strong>Your watchlist</strong><span>{archived.length} SAVED</span></div>
-                          <p className="market-pulse-copy">Live provider snapshots for instruments already in your Archive.</p>
-                          {archived.length ? archived.slice(0, 8).map((item) => {
-                            const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
-                            return <button className="market-pulse-row explore-watch-row" key={item.symbol} onClick={() => openInstrument(item)}>
-                              <span><strong>{item.symbol}</strong><small>{item.name}</small></span>
-                              <span><strong>{snapshot?.state?.last_price != null ? snapshot.state.last_price.toLocaleString(undefined,{maximumFractionDigits:8}) : "—"}</strong><small>{snapshot?.decision?.action?.toUpperCase() || "NO LIVE DATA"}</small></span>
-                            </button>;
-                          }) : <p className="market-pulse-footnote">Add an instrument to your Archive to build a watchlist.</p>}
-                          <p className="market-pulse-footnote">Unavailable or stale provider values remain blank. Qoin never fabricates a quote.</p>
-                        </div>
-                        <div className="market-pulse-panel explore-engine-panel">
-                          <div className="market-pulse-heading"><strong>Research engine</strong><span>{health ? "CONNECTED" : "CHECKING"}</span></div>
-                          <p className="market-pulse-copy">Research and historical replay only. No live order execution is available.</p>
-                        </div>
-                      </aside>
-                      </div>
-                      <DemoExploreCollection
-                        social={exploreSocial}
-                        algorithms={catalogue?.algorithms || []}
-                        onLike={toggleExploreLike}
-                        onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)}
-                        onOpenInstrument={(symbol)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)openInstrument(match);}}
-                        onSelectMode={(symbol,mode)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)switchInstrumentMode(match,mode);}}
-                        onSelectAlgorithm={(symbol,algorithmId)=>{const match=instruments.find((item)=>item.symbol.toUpperCase()===symbol.toUpperCase());if(match)void selectCardAlgorithm(match,algorithmId);}}
-                      />
-                    </section>
+              <DemoExploreCollection
+                social={exploreSocial}
+                news={news.map((item) => ({
+                  id: `provider-news-${String(item.id)}`,
+                  source: item.source,
+                  category: item.category || "Markets",
+                  headline: item.headline,
+                  summary: item.summary,
+                  related: item.related || "",
+                  publishedAt: item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Publication time unavailable",
+                  url: item.url || "",
+                }))}
+                onLike={toggleExploreLike}
+                onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)}
+              />
+            </section>
           </section>
           <section className="home-column mechanics-column desktop-mechanics-column" aria-label="Mechanics">
             <section className="content-section mechanics-workspace-section">
