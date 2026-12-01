@@ -266,11 +266,6 @@ impl ExnessApiClient {
         self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/account", self.account_id)).await
     }
 
-    pub async fn get_snapshot(&self) -> Result<Value, String> {
-        let origin = self.resolve_access_point().await?;
-        self.get_json_at(&origin, &format!("/v1/trading/accounts/{}/snapshot", self.account_id)).await
-    }
-
     pub async fn get_instruments(&self) -> Result<Vec<String>, String> {
         let origin = self.resolve_access_point().await?;
         let response = self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/instruments", self.account_id)).await?;
@@ -590,7 +585,6 @@ pub(crate) async fn get_connection(
         }
     };
     let settings = account.get("settings").cloned().unwrap_or(Value::Null);
-    let account_state = snapshot.get("account_state").cloned().unwrap_or(Value::Null);
     let open_positions = snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
     (StatusCode::OK, Json(serde_json::json!({
         "broker_id":"exness",
@@ -600,7 +594,6 @@ pub(crate) async fn get_connection(
         "account_currency":settings.get("currency").cloned().unwrap_or(Value::Null),
         "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
         "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
-        "account_state":account_state,
         "api_limits":limits,
         "open_positions":open_positions,
         "instrument_count":instruments.len(),
