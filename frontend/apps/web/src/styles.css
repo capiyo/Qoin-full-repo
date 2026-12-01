@@ -1779,3 +1779,109 @@ body{background:#0E1612;color:#EDF5EF}
   outline: 2px solid #9DE4B0 !important;
   outline-offset: 3px;
 }
+
+
+/* Match Funspot's compact, restrained header sizing without introducing extra navigation icons. */
+.qoin-shell > .topbar {
+  min-height: 56px;
+  height: 56px;
+  padding: 0 16px;
+  gap: 12px;
+}
+.qoin-shell > .topbar > .brand {
+  gap: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.qoin-shell > .topbar > .brand .brand-mark {
+  display: none;
+}
+.qoin-shell > .topbar > .desktop-header-navigation {
+  gap: 16px;
+}
+.qoin-shell > .topbar > .desktop-header-navigation .desktop-header-nav-item {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 11px;
+}
+.qoin-shell > .topbar > .topbar-right .avatar {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.qoin-shell > .topbar > .topbar-right .avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.qoin-shell > .topbar > .mobile-header-menu {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #9AADA0;
+  font-size: 19px;
+}
+.qoin-shell > .topbar > .mobile-header-menu .mobile-header-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+@media (max-width: 650px) {
+  .qoin-shell > .topbar {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 16px;
+    padding-top: env(safe-area-inset-top);
+    gap: 8px;
+  }
+  .qoin-shell > .topbar > .brand {
+    font-size: 19px;
+    line-height: 1;
+  }
+  .qoin-shell > .topbar > .desktop-header-navigation {
+    display: none !important;
+  }
+  .qoin-shell > .topbar > .mobile-header-menu {
+    display: inline-flex !important;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #9AADA0;
+  }
+  .qoin-shell > .topbar > .topbar-right {
+    display: none !important;
+  }
+  .qoin-shell > .floating-navigation {
+    gap: 4px;
+    padding: 4px;
+  }
+  .qoin-shell > .floating-navigation > .floating-nav-item {
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    flex-basis: 44px;
+    padding: 0 !important;
+  }
+}
