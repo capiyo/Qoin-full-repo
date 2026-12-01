@@ -1516,9 +1516,9 @@ body{background:#0E1612;color:#EDF5EF}
 
 /* Mobile homepage fills the viewport; the floating nav overlays instead of reserving a blank footer. */
 @media(max-width:650px){
-  .qoin-shell:not(.qoin-mechanics-active){min-height:100dvh;padding-bottom:0}
-  .workspace.qoin-workspace:not(.research-route-active){min-height:calc(100dvh - 48px)}
-  .qoin-home-lists{height:calc(100dvh - 48px);min-height:calc(100dvh - 48px)}
+  .qoin-shell:not(.qoin-mechanics-active){height:100dvh;min-height:100dvh;padding-bottom:0;overflow:hidden}
+  .workspace.qoin-workspace:not(.research-route-active){height:calc(100dvh - 48px);min-height:0;padding:0;overflow:hidden}
+  .qoin-home-lists{height:100%;min-height:0;margin:0;padding:0;overflow:hidden}
   .qoin-home-carousel{height:100%;min-height:0}
-  .qoin-home-slide{height:100%;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .qoin-home-slide{height:100%;min-height:0;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
 }
