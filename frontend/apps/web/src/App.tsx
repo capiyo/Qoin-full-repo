@@ -840,7 +840,7 @@ export default function App() {
       homeScrollStateRef.current = new WeakMap();
     }
   }
-  const [firebaseUser, setFirebaseUser] = useState<QoinUser | null>(null);
+  const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
@@ -902,7 +902,7 @@ export default function App() {
     try {
       return subscribeQoinAuth((user) => {
         const requestGeneration = ++generation;
-        setFirebaseUser(user);
+        setQoinUser(user);
         if (user) setAuthPromptOpen(false);
         setAvatarUrl(null);
         archivedSymbolsRef.current = null;
@@ -940,21 +940,21 @@ export default function App() {
         });
       });
     } catch {
-      setFirebaseUser(null);
+      setQoinUser(null);
       setAuthError("");
       return undefined;
     }
   }, []);
   useEffect(() => {
-    if (!firebaseUser) { setNotifications([]); return; }
+    if (!qoinUser) { setNotifications([]); return; }
     let active = true;
     void getQoinNotifications().then((result) => {
       if (active) setNotifications(result.notifications);
     }).catch(() => { /* Keep the live local notification stream available during API outages. */ });
     return () => { active = false; };
-  }, [firebaseUser?.uid]);
+  }, [qoinUser?.uid]);
   useEffect(() => {
-    if (!firebaseUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
+    if (!qoinUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
     let active = true;
     setNotificationPreferencesStatus("Loading preferences…");
     void getQoinNotificationPreferences().then((preferences) => {
@@ -965,7 +965,7 @@ export default function App() {
       if (active) setNotificationPreferencesStatus("Notification preferences are unavailable right now.");
     });
     return () => { active = false; };
-  }, [firebaseUser?.uid]);
+  }, [qoinUser?.uid]);
   async function changeNotificationPreference(key: keyof QoinNotificationPreferences, checked: boolean) {
     if (!notificationPreferences) return;
     const previous = notificationPreferences;
@@ -984,7 +984,7 @@ export default function App() {
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications") {
-    if (!firebaseUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
+    if (!qoinUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
@@ -1009,7 +1009,7 @@ export default function App() {
     setSelected(null);
   }
   async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
-    if(!firebaseUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
+    if(!qoinUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=algorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -1025,14 +1025,14 @@ export default function App() {
     }
   }
   useEffect(() => {
-    if (!firebaseUser || !pendingAlgorithmRef.current) return;
+    if (!qoinUser || !pendingAlgorithmRef.current) return;
     const pending = pendingAlgorithmRef.current;
     const item = instruments.find((candidate) => candidate.symbol === pending.symbol);
     const algorithmReady = catalogue?.algorithms.some((candidate) => candidate.algorithm_id === pending.algorithmId && candidate.status === "active");
     if (!item || !algorithmReady) return;
     pendingAlgorithmRef.current = null;
     void selectCardAlgorithm(item, pending.algorithmId);
-  }, [firebaseUser?.uid, instruments, catalogue?.algorithms]);
+  }, [qoinUser?.uid, instruments, catalogue?.algorithms]);
 
   function openInstrument(item: Instrument) {
     setMechanicsTab("vector");
@@ -1062,7 +1062,7 @@ export default function App() {
     const mode: InstrumentMode = match[2] === "backtest" ? "backtest" : "live";
     rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
-  }, [routePath, instruments, exploreStocks, firebaseUser]);
+  }, [routePath, instruments, exploreStocks, qoinUser]);
   async function submitGoogleAuthentication() {
     setAuthError("");
     setAuthBusy(true);
@@ -1091,7 +1091,7 @@ export default function App() {
     }
   }
   function openAvatarPicker() {
-    if (!firebaseUser) { requireAuthentication("Sign in to change your profile photo."); return; }
+    if (!qoinUser) { requireAuthentication("Sign in to change your profile photo."); return; }
     avatarInputRef.current?.click();
   }
 
@@ -1131,14 +1131,14 @@ export default function App() {
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
   useEffect(() => {
     let active=true;
-    if(!firebaseUser){setAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
+    if(!qoinUser){setAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
     setAlgorithmBySymbol({});setAlgorithmDecisions({});
     getQoinAlgorithmSelections().then(({items})=>{if(active)setAlgorithmBySymbol(Object.fromEntries(items.map((item)=>[item.symbol,item.algorithm_id==="qoin-flow-momentum"?"qoin-vector-baseline":item.algorithm_id])));})
       .catch((error:unknown)=>{if(active)setAuthError(error instanceof Error?error.message:"Could not load algorithm selections.");});
     return()=>{active=false;};
-  },[firebaseUser?.uid]);
+  },[qoinUser?.uid]);
   useEffect(()=>{
-    if(!firebaseUser||!instruments.length){setAlgorithmDecisions({});return;}
+    if(!qoinUser||!instruments.length){setAlgorithmDecisions({});return;}
     let active=true;
     const load=()=>{void Promise.all(instruments.map(async(item)=>{
       try{return [item.engineSymbol.toUpperCase(),await getQoinAlgorithmDecision(item.engineSymbol)] as const;}
@@ -1146,7 +1146,7 @@ export default function App() {
     })).then((results)=>{if(active)setAlgorithmDecisions((current)=>({...current,...Object.fromEntries(results.filter((entry):entry is NonNullable<typeof entry>=>entry!==null))}));});};
     load();const timer=window.setInterval(load,10000);
     return()=>{active=false;window.clearInterval(timer);};
-  },[firebaseUser?.uid,instruments,algorithmBySymbol]);
+  },[qoinUser?.uid,instruments,algorithmBySymbol]);
   useEffect(() => {
     let active = true;
     getQoinInstruments().then(({ items }) => {
@@ -1177,7 +1177,7 @@ export default function App() {
     setVector(null);
     setVectorError("");
     setVectorLoading(true);
-    (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
+    (qoinUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
       if (!current) return;
       if (result.action || result.decision_vector) {
         setVector(result);
@@ -1191,7 +1191,7 @@ export default function App() {
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
 
 
   useEffect(() => {
@@ -1328,13 +1328,13 @@ export default function App() {
   const decisionStrategy = strategy;
 
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
-  function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:firebaseUser?.displayName||firebaseUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
+  function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:qoinUser?.displayName||qoinUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
   function toggleExploreLike(id:string){setExploreSocial(current=>{const previous=current[id]||{liked:false,likes:0,comments:[]};const liked=!previous.liked;return {...current,[id]:{...previous,liked,likes:Math.max(0,previous.likes+(liked?1:-1))}}})}
 
   function toggleArchive(symbol: string) {
     const target = instruments.find((item) => item.symbol === symbol);
     if (!target) return;
-    if (!firebaseUser) {
+    if (!qoinUser) {
       pendingArchiveActionRef.current = { symbol, archived: !target.archived };
       requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
       return;
@@ -1366,13 +1366,13 @@ export default function App() {
           <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
           <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
         </nav>
-        <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{firebaseUser && (avatarUrl || firebaseUser.photoURL) ? <img className="mobile-header-avatar" src={avatarUrl || firebaseUser.photoURL || ""} alt="" /> : <span aria-hidden="true">☰</span>}</button>
-        <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+        <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser && (avatarUrl || qoinUser.photoURL) ? <img className="mobile-header-avatar" src={avatarUrl || qoinUser.photoURL || ""} alt="" /> : <span aria-hidden="true">☰</span>}</button>
+        <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
-          <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with email" : "Not signed in"}</small></div>
+          <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
-          {firebaseUser ? <>
+          {qoinUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
             <button onClick={openAvatarPicker}>Change profile picture</button>
@@ -1383,14 +1383,14 @@ export default function App() {
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
-        {profileOpen && firebaseUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{firebaseUser.displayName || "Profile"}</strong><small>{firebaseUser.email}</small><small>{firebaseUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
+        {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
         {notificationsOpen && <section className="notification-panel" aria-label="Notification centre">
           <div className="notification-panel-heading"><div><strong>Notifications</strong><small>{unreadNotifications} unread · live engine events</small></div><button onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark read</button></div>
           <button className="notification-permission" onClick={() => void enablePushNotifications()}>Enable push notifications</button>{pushStatus ? <p className="notification-empty">{pushStatus}</p> : null}
           <div className="notification-list">{notifications.length ? notifications.map((item) => <article className={"notification-item " + (item.read ? "is-read" : "")} key={item.id}><div className="notification-item-top"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div><strong>{item.title}</strong><p>{item.body}</p><details><summary>Inspect trigger payload</summary><pre>{item.details}</pre></details></article>) : <p className="notification-empty">No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</p>}</div>
         </section>}
       </header>
-      {authPromptOpen && !firebaseUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
+      {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-brand" aria-hidden="true">Q</div>
@@ -1421,8 +1421,8 @@ export default function App() {
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
         <section className="account-page-card">
           <div className="account-page-identity">
-            <div className="account-page-avatar">{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</div>
-            <div><h2>{firebaseUser?.displayName || "Qoin user"}</h2><p>{firebaseUser?.email || "Email unavailable"}</p><span>Email verified</span></div>
+            <div className="account-page-avatar">{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <div><h2>{qoinUser?.displayName || "Qoin user"}</h2><p>{qoinUser?.email || "Email unavailable"}</p><span>Email verified</span></div>
           </div>
           <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
@@ -1461,15 +1461,15 @@ export default function App() {
         </main>}
         <aside className="desktop-funspot-profile" aria-label="Profile">
           <div className="desktop-funspot-profile-top">
-            <div className="desktop-funspot-avatar">{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</div>
-            <strong>{firebaseUser?.displayName || "Qoin"}</strong>
-            <small>{firebaseUser?.email || "Your research workspace"}</small>
-            <button type="button" onClick={() => firebaseUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{firebaseUser ? "View profile" : "Sign in with Google"}</button>
+            <div className="desktop-funspot-avatar">{(avatarUrl || qoinUser?.photoURL) ? <img src={avatarUrl || qoinUser?.photoURL || ""} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
+            <strong>{qoinUser?.displayName || "Qoin"}</strong>
+            <small>{qoinUser?.email || "Your research workspace"}</small>
+            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{qoinUser ? "View profile" : "Sign in with email"}</button>
           </div>
           <div className="desktop-funspot-profile-bottom">
-            <button type="button" onClick={openAvatarPicker} disabled={!firebaseUser}>Change profile picture</button>
+            <button type="button" onClick={openAvatarPicker} disabled={!qoinUser}>Change profile picture</button>
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
-            {firebaseUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
+            {qoinUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
           </div>
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
