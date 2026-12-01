@@ -51,8 +51,7 @@ pub(super) async fn send_internal(State(s):State<AppState>,h:HeaderMap,Json(p):J
  let supplied=h.get("x-qoin-internal-key").and_then(|v|v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
  if expected.len()<32||supplied!=expected{return Err(StatusCode::UNAUTHORIZED)}
  if p.user_id.is_empty()||p.title.trim().is_empty()||p.body.trim().is_empty(){return Err(StatusCode::BAD_REQUEST)}
- let user=ensure_user_record(&s.users,&p.user_id).await?;
- let _=user;
+ ensure_user_record(&s.users,&p.user_id).await?;
  let record=doc!{"user_id":&p.user_id,"notification_type":&p.notification_type,"title":&p.title,"body":&p.body,"data":mongodb::bson::to_bson(&p.data).map_err(|_|StatusCode::BAD_REQUEST)?,"is_read":false,"created_at":DateTime::now()};
  s.notifications.insert_one(record,None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(json!({"success":true,"stored":true,"push_delivery":"disabled"})))
