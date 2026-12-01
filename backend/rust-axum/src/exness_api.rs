@@ -12,8 +12,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
-use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message};
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+use tokio_tungstenite::connect_async;
 
 use crate::broker_env::BrokerCredentials;
 
@@ -104,7 +104,7 @@ impl ExnessApiClient {
     pub fn from_credentials(
         credentials: &BrokerCredentials,
         account_id: &str,
-        http: reqwest::Client,
+        _http: reqwest::Client,
     ) -> Result<Self, String> {
         let account_id = account_id.trim();
         if account_id.is_empty() || account_id.len() > 20 || !account_id.bytes().all(|b| b.is_ascii_digit()) {
@@ -427,7 +427,7 @@ async fn authorized_client(
         })
 }
 
-pub(super) async fn get_connection(
+pub(crate) async fn get_connection(
     State(state): State<crate::models::AppState>,
     Query(query): Query<ExnessAccountQuery>,
     headers: HeaderMap,
@@ -477,7 +477,7 @@ pub(super) async fn get_connection(
     })))
 }
 
-pub(super) async fn get_candles(
+pub(crate) async fn get_candles(
     State(state): State<crate::models::AppState>,
     Query(query): Query<ExnessCandlesQuery>,
     headers: HeaderMap,
