@@ -128,7 +128,7 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 }
 
 
-function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null }) {
+function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVector, history }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null; history: QoinVectorHistory[] }) {
   const names = QOIN_FEATURE_NAMES;
   const raw = names.map((name) => decision?.features?.[name]);
   const attended = names.map((_, index) => decision?.attended_features?.[index]);
@@ -142,6 +142,12 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
     .sort((a, b) => b.weight - a.weight).slice(0, 12);
   const colors = ["#9DE4B0","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF","#E2B86A"];
   const output = decision?.decision_vector;
+  const attentionCount = decision?.attention?.flat().filter((value)=>Number.isFinite(value)).length ?? 0;
+  const orderedHistory = history.slice().sort((a,b)=>Date.parse(a.stored_at||"")-Date.parse(b.stored_at||""));
+  const previousOutput = orderedHistory.length>1 ? orderedHistory[orderedHistory.length-2].decision_vector : null;
+  const latestOutput = orderedHistory.length ? orderedHistory[orderedHistory.length-1].decision_vector : null;
+  const outputSpacing = previousOutput && latestOutput ? Math.hypot(latestOutput[0]-previousOutput[0],latestOutput[1]-previousOutput[1]) : null;
+  const pressureBlades = (decision?.feature_trace||[]).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,7);
   return <View style={styles.tracePanel}>
     <View style={styles.marketVectorSummary}>
       <Text style={styles.marketVectorTitle}>Shared market vector · 53 axes</Text>
@@ -151,6 +157,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
     <Text style={styles.attentionTitle}>Vector space · seven engine dimensions</Text>
     <Text style={styles.attentionCaption}>Fixed 2D projection of the actual R⁷ feature state · decision output is a separate space</Text>
     <Text style={styles.disclaimer}>Pulse describes how actively new market events are arriving. Attend describes how the engine weights the seven inputs before combining them. The connecting lines are recorded attention weights, not proof of cause.</Text>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><View style={{flex:1,minWidth:92,padding:10,borderRadius:10,backgroundColor:"#14231B"}}><Text style={styles.engineLabel}>Pulse · event intensity</Text><Text style={styles.engineValue}>{marketState?.event_intensity?.toFixed(5)??"—"}</Text></View><View style={{flex:1,minWidth:92,padding:10,borderRadius:10,backgroundColor:"#14231B"}}><Text style={styles.engineLabel}>Attend · weights</Text><Text style={styles.engineValue}>{attentionCount?`${attentionCount}/49`:"Not reported"}</Text></View><View style={{flex:1,minWidth:92,padding:10,borderRadius:10,backgroundColor:"#14231B"}}><Text style={styles.engineLabel}>Output spacing</Text><Text style={styles.engineValue}>{outputSpacing==null?"Not enough history":outputSpacing.toFixed(6)}</Text></View></View>
     <View style={{padding:11,borderRadius:12,backgroundColor:"#101B14",gap:8}}>
       <Text style={{color:"#7DD6A5",fontSize:9,fontWeight:"800"}}>LIVE PROVIDER INPUT · {lastEvent?.venue || "WAITING"}</Text>
       <Text style={{color:"#EAF1FF",fontSize:11,fontWeight:"700"}}>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"} · {lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleTimeString() : "timestamp unavailable"}</Text>
@@ -194,6 +201,8 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
       <Text style={styles.metricLabel}>{explainQoinFeature(name)}</Text>
       <Text style={styles.metricValue}>{raw[index]?.toFixed(4) ?? "—"} → {attended[index]?.toFixed(4) ?? "—"}</Text>
     </View>)}
+    <Text style={styles.attentionTitle}>Pressure blades · recorded contributions</Text>
+    {pressureBlades.length?pressureBlades.map((feature)=><View key={feature.name} style={styles.metric}><View style={{flex:1,gap:2}}><Text style={styles.metricLabel}>{explainQoinFeature(feature.name)}</Text><Text style={styles.attentionCaption}>{feature.name.replaceAll("_"," ")} · observed {feature.raw_value.toFixed(4)} · normalized {feature.normalized_value.toFixed(4)}</Text></View><Text style={styles.metricValue}>{feature.directional_contribution?.toFixed(4)??"—"}</Text></View>):<Text style={styles.attentionCaption}>Feature-level pressure-blade contributions were not returned for this decision.</Text>}
     <Text style={styles.attentionTitle}>Top directed attention links</Text>
     {links.slice(0,6).map((link,index)=><View key={index} style={styles.metric}>
       <Text style={styles.metricLabel}>{names[link.from]} → {names[link.to]}</Text>
@@ -1303,7 +1312,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
             </View> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
-            <MobileVectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} />
+            <MobileVectorSpaceMechanics decision={vector} marketState={marketState} lastEvent={lastEvent} marketVector={marketVector} history={vectorHistory} />
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
             <View style={styles.mapWrap}>
               <Svg viewBox="0 0 100 100" width="100%" height={270}>
