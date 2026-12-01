@@ -167,14 +167,14 @@ impl BrokerEnvironment {
         self.providers.keys().cloned().collect()
     }
 
-    pub fn public_status(&self) -> serde_json::Value {
+    pub fn public_status(&self, registered_adapters: &[String]) -> serde_json::Value {
         let items: Vec<ProviderStatus> = PROVIDERS.iter().map(|broker_id| {
             ProviderStatus {
                 broker_id: (*broker_id).to_string(),
                 credentials_configured: self.providers.contains_key(*broker_id),
                 subaccounts_allowlisted: self.providers.contains_key(*broker_id),
                 // Credentials alone do not make an adapter production-ready.
-                adapter_registered: false,
+                adapter_registered: registered_adapters.iter().any(|id| id == broker_id),
                 execution_ready: false,
             }
         }).collect();
