@@ -1,3 +1,6 @@
+pub mod adaptive;
+pub use adaptive::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState, AdaptiveSnapshot, CompositionBreakdown, RelationshipCell, WarmupPhase, WarmupState, QUALIFIED_FEATURES, LIVE_WEIGHT, LEARNED_WEIGHT};
+
 //! Version 2 research primitives: permutation-invariant set embeddings,
 //! set algebra, deterministic set attention, and append-only relationship events.
 //!
