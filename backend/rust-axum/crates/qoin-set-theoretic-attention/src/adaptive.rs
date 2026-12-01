@@ -500,8 +500,8 @@ impl AdaptiveModelState {
             if !self.variables.contains(feature) && self.variables.len() < MAX_ADAPTIVE_VARIABLES {
                 self.variables.push(*feature);
                 self.variables.sort();
-                self.variable_weights.insert(*feature, 0.0);
-                self.shadow_weights.insert(*feature, 0.0);
+                self.variable_weights.entry(*feature).or_insert(0.0);
+                self.shadow_weights.entry(*feature).or_insert(0.0);
             }
         }
 
@@ -846,8 +846,8 @@ impl AdaptiveModelState {
             return Err(AdaptiveError::InvalidState);
         }
         let mut fresh = Self::new(first_test_vector, config)?;
-        for feature in &fresh.variables {
-            if let Some(weight) = prior.shadow_weights.get(feature) {
+        for (feature, weight) in &prior.shadow_weights {
+            if !config.excluded_features.contains(feature) {
                 fresh.shadow_weights.insert(*feature, *weight);
             }
         }
