@@ -8,7 +8,7 @@ import type { ChangeEvent } from "react";
 import type { QoinDemoInstrument } from "@qoin/core";
 import { DEMO_EXPLORE } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -851,11 +851,6 @@ export default function App() {
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
-  const [news, setNews] = useState<QoinNewsItem[]>([]);
-  const [archiveForexNews, setArchiveForexNews] = useState<QoinNewsItem[]>([]);
-  const [archiveForexNewsStatus, setArchiveForexNewsStatus] = useState("loading");
-  const [newsStatus, setNewsStatus] = useState("loading");
-  const [newsCategory] = useState("general");
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
@@ -1037,12 +1032,12 @@ export default function App() {
       return;
     }
     const slug = decodeURIComponent(match[1]).toUpperCase();
-    const item = instruments.find((candidate) => instrumentSlug(candidate.symbol) === slug);
+    const item = instruments.find((candidate) => instrumentSlug(candidate.symbol) === slug) || exploreStocks.find((candidate) => instrumentSlug(candidate.symbol) === slug);
     if (!item) return;
     const mode: InstrumentMode = match[2] === "backtest" ? "backtest" : "live";
     rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
-  }, [routePath, instruments, firebaseUser]);
+  }, [routePath, instruments, exploreStocks, firebaseUser]);
   async function submitGoogleAuthentication() {
     setAuthError("");
     setAuthBusy(true);
@@ -1134,38 +1129,6 @@ export default function App() {
     }).catch(() => { /* Keep the existing collection intact when the registry is unavailable. */ });
     return () => { active = false; };
   }, []);
-  useEffect(() => {
-    let active = true;
-    const loadForexNews = () => {
-      setArchiveForexNewsStatus("loading");
-      getQoinNews("forex").then((result) => {
-        if (!active) return;
-        setArchiveForexNews(result.items);
-        setArchiveForexNewsStatus(result.status === "ok" ? "connected" : result.message || result.status);
-      }).catch((error: unknown) => { if (active) setArchiveForexNewsStatus(error instanceof Error ? error.message : "Forex news provider unavailable"); });
-    };
-    loadForexNews();
-    const timer = setInterval(loadForexNews, 5 * 60 * 1000);
-    return () => { active = false; clearInterval(timer); };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const load = () => {
-      setNewsStatus("loading");
-      getQoinNews(newsCategory).then((result) => {
-        if (!active) return;
-        setNews(result.items);
-        setNewsStatus(result.status === "ok" ? "connected" : result.message || result.status);
-      }).catch((error: unknown) => {
-        if (active) setNewsStatus(error instanceof Error ? error.message : "News provider unavailable");
-      });
-    };
-    load();
-    const timer = setInterval(load, 5 * 60 * 1000);
-    return () => { active = false; clearInterval(timer); };
-  }, [newsCategory]);
-
   useEffect(() => {
     if(selected) setMechanicsTab(selectedAlgorithmId==="qoin-measure-ledger-v2"?"sets":"vector");
   },[selected?.engineSymbol,selectedAlgorithmId]);
@@ -1310,18 +1273,9 @@ export default function App() {
   }, [selected?.engineSymbol, liveBySymbol]);
 
   const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
-  void news;
-  void newsStatus;
-  void archiveForexNews;
-  void archiveForexNewsStatus;
   void CardContributionGraph;
-  void toggleExploreLike;
-  void openExploreComments;
-  void archiveForexNews;
-  void archiveForexNewsStatus;
   const decisionStrategy = strategy;
 
-  function toggleExploreLike(id:string){setExploreSocial(current=>({...current,[id]:{liked:!current[id]?.liked,comments:current[id]?.comments||[]}}))}
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
   function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:firebaseUser?.displayName||firebaseUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
 
