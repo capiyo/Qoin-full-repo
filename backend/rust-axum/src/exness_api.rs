@@ -266,6 +266,13 @@ impl ExnessApiClient {
         self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/account", self.account_id)).await
     }
 
+    pub async fn get_snapshot(&self) -> Result<Value, String> {
+        let origin = self.resolve_access_point().await?;
+        self.get_json_at(&origin, &format!(
+            "/v1/trading/accounts/{}/snapshot", self.account_id
+        )).await
+    }
+
     pub async fn get_instruments(&self) -> Result<Vec<String>, String> {
         let origin = self.resolve_access_point().await?;
         let response = self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/instruments", self.account_id)).await?;
@@ -570,6 +577,13 @@ pub(crate) async fn get_connection(
             return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Exness instrument discovery failed"})));
         }
     };
+    let snapshot = match client.get_snapshot().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::info!(error=%error, "Exness trading snapshot unavailable for this account key");
+            Value::Null
+        }
+    };
     let limits = match client.get_limits().await {
         Ok(value) => value,
         Err(error) => {
@@ -587,6 +601,8 @@ pub(crate) async fn get_connection(
         "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
         "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
         "account_details":account,
+        "open_positions":snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0),
+        "snapshot":snapshot,
         "api_limits":limits,
         "instrument_count":instruments.len(),
         "instruments":instruments,
