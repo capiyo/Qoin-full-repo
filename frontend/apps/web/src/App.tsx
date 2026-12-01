@@ -1,6 +1,7 @@
 import { DemoArchiveCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
+import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
@@ -1408,9 +1409,10 @@ export default function App() {
 
 
 
-      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} streamStatus={streamStatus} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
+      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} streamStatus={streamStatus} symbol={selected.symbol} market={selected.market} name={selected.name} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
         <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
         <div className="instrument-page-body">
+          <TradingChart symbol={selected.symbol} market={selected.market} name={selected.name} mode="backtest" />
           <section className="instrument-overview-summary" aria-label="Instrument overview">
             <div className="instrument-overview-copy">
               <p className="eyebrow">UNDERSTAND THIS INSTRUMENT</p>
