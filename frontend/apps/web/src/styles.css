@@ -1522,3 +1522,39 @@ body{background:#0E1612;color:#EDF5EF}
   .qoin-home-carousel{height:100%;min-height:0}
   .qoin-home-slide{height:100%;min-height:0;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
 }
+
+/* Funspot-matched mobile chrome: hide on downward scroll, restore on upward scroll. */
+@media(max-width:650px){
+  .qoin-shell>.topbar{
+    transition:opacity 260ms ease,transform 260ms ease;
+    will-change:opacity,transform;
+  }
+  .qoin-shell>.topbar.home-chrome-visible{
+    opacity:1;
+    transform:translateY(0);
+    pointer-events:auto;
+  }
+  .qoin-shell>.topbar.home-chrome-hidden{
+    opacity:0;
+    transform:translateY(-8px);
+    pointer-events:none;
+  }
+  .qoin-shell>.floating-navigation{
+    transition:opacity 260ms ease,transform 260ms ease;
+    will-change:opacity,transform;
+  }
+  .qoin-shell>.floating-navigation.home-chrome-visible{
+    opacity:1;
+    transform:translateX(-50%) translateY(0);
+    pointer-events:auto;
+  }
+  .qoin-shell>.floating-navigation.home-chrome-hidden{
+    opacity:0;
+    transform:translateX(-50%) translateY(24px);
+    pointer-events:none;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .qoin-shell>.topbar,.qoin-shell>.floating-navigation{transition:none!important}
+}
+
