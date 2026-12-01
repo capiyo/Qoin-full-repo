@@ -93,6 +93,33 @@ impl Mt5BridgeAdapter {
         Ok(Some(value))
     }
 
+    fn symbol_from_instrument_id(instrument_id: &str) -> Result<String, ContractError> {
+        let symbol = instrument_id.rsplit(':').next().unwrap_or(instrument_id);
+        if symbol.is_empty() || symbol.len() > 32
+            || !symbol.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return Err(ContractError::InvalidInstrument("instrument ID does not resolve to a valid MT5 symbol".into()));
+        }
+        Ok(symbol.to_owned())
+    }
+
+    pub async fn historical_candles(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+        timeframe: &str, from_ms: i64, to_ms: i64,
+    ) -> Result<Value, ContractError> {
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        if !matches!(timeframe, "M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1"|"W1"|"MN1")
+            || from_ms <= 0 || to_ms <= from_ms || to_ms - from_ms > 3_155_760_000_00_i64
+        {
+            return Err(ContractError::InvalidInstrument("MT5 historical candle request range or timeframe is invalid".into()));
+        }
+        let suffix = format!(
+            "instruments/{symbol}/candles?timeframe={timeframe}&from_ms={from_ms}&to_ms={to_ms}"
+        );
+        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 historical candles missing".into()))
+    }
+
     fn symbol_suffix(symbol: &str, endpoint: &str) -> Result<String, ContractError> {
         if symbol.is_empty() || symbol.len() > 32
             || !symbol.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
@@ -113,7 +140,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         let _: BrokerAccountSnapshot = self.request(
             owner_uid, account_id, reqwest::Method::GET, "snapshot", None, false
         ).await?.ok_or_else(|| ContractError::Broker("MT5 account snapshot missing".into()))?;
-        let _ = Self::symbol_suffix(instrument_id, "spec")?;
+        let _ = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
         Ok(BrokerCapabilities {
             market_orders: true,
             limit_orders: true,
@@ -137,23 +164,31 @@ impl BrokerAdapter for Mt5BridgeAdapter {
     async fn instrument_spec(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<InstrumentSpec, ContractError> {
-        let suffix = Self::symbol_suffix(instrument_id, "spec")?;
-        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
-            .await?.ok_or_else(|| ContractError::Broker("MT5 instrument specification missing".into()))
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        let suffix = Self::symbol_suffix(&symbol, "spec")?;
+        let mut spec: InstrumentSpec = self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
+            .await?.ok_or_else(|| ContractError::Broker("MT5 instrument specification missing".into()))?;
+        spec.instrument_id = instrument_id.to_owned();
+        Ok(spec)
     }
 
     async fn latest_quote(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
-        let suffix = Self::symbol_suffix(instrument_id, "quote")?;
-        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
-            .await?.ok_or_else(|| ContractError::Broker("MT5 quote missing".into()))
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        let suffix = Self::symbol_suffix(&symbol, "quote")?;
+        let mut quote: BrokerQuote = self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
+            .await?.ok_or_else(|| ContractError::Broker("MT5 quote missing".into()))?;
+        quote.instrument_id = instrument_id.to_owned();
+        Ok(quote)
     }
 
     async fn required_margin_account_currency(
         &self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal,
     ) -> Result<Decimal, ContractError> {
-        let body = json!({"order":order,"reference_price":reference_price.to_string()});
+        let mut broker_order = order.clone();
+        broker_order.instrument_id = Self::symbol_from_instrument_id(&order.instrument_id)?;
+        let body = json!({"order":broker_order,"reference_price":reference_price.to_string()});
         let result: Value = self.request(
             owner_uid, &order.account_id, reqwest::Method::POST, "margin", Some(body), false
         ).await?.ok_or_else(|| ContractError::Broker("MT5 margin result missing".into()))?;
@@ -168,9 +203,12 @@ impl BrokerAdapter for Mt5BridgeAdapter {
     async fn submit_order(
         &self, owner_uid: &str, order: NormalizedOrder, protective_stop_price: Option<Decimal>,
     ) -> Result<BrokerOrderReceipt, ContractError> {
-        let body = json!({"order":order,"protective_stop_price":protective_stop_price.map(|value| value.to_string())});
+        let account_id = order.account_id.clone();
+        let mut broker_order = order;
+        broker_order.instrument_id = Self::symbol_from_instrument_id(&broker_order.instrument_id)?;
+        let body = json!({"order":broker_order,"protective_stop_price":protective_stop_price.map(|value| value.to_string())});
         self.request(
-            owner_uid, &order.account_id, reqwest::Method::POST, "orders", Some(body), false
+            owner_uid, &account_id, reqwest::Method::POST, "orders", Some(body), false
         ).await?.ok_or_else(|| ContractError::Broker("MT5 order acknowledgement missing".into()))
     }
 
@@ -217,6 +255,7 @@ mod tests {
     #[test]
     fn mt5_symbols_and_account_paths_are_strictly_bounded() {
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD.a", "quote").is_ok());
+        assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EURUSD").unwrap(), "EURUSD");
         assert!(Mt5BridgeAdapter::symbol_suffix("../secret", "quote").is_err());
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD?x=1", "quote").is_err());
     }
