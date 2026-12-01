@@ -305,17 +305,17 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
 
 function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }: { decision: QoinVectorDecision | null; marketState: QoinMarketState | null; lastEvent: QoinStreamUpdate["event"] | null; marketVector: QoinMarketVectorResponse | null }) {
   const names = QOIN_FEATURE_NAMES;
-  const raw = names.map((name) => decision?.features?.[name] ?? 0);
-  const attended = names.map((_, index) => decision?.attended_features?.[index] ?? 0);
+  const raw = names.map((name) => decision?.features?.[name]);
+  const attended = names.map((_, index) => decision?.attended_features?.[index]);
   const attention = decision?.attention ?? [];
   const directions = names.map((_, index) => -Math.PI / 2 + index * (Math.PI * 2 / Math.max(names.length, 1)));
-  const endpoints = attended.map((value, index) => ({
+  const endpoints = attended.map((value, index) => value == null ? null : ({
     x: 50 + Math.cos(directions[index]) * Math.max(-1, Math.min(1, value)) * 34,
     y: 50 - Math.sin(directions[index]) * Math.max(-1, Math.min(1, value)) * 34,
   }));
-  const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18))
+  const links = names.flatMap((_, from) => names.map((__, to) => ({ from, to, weight: attention[from]?.[to] ?? 0 })).filter((link) => link.from !== link.to && link.weight >= 0.18 && endpoints[link.from] !== null && endpoints[link.to] !== null))
     .sort((a, b) => b.weight - a.weight).slice(0, 12);
-  const output = decision?.decision_vector ?? [0, 0];
+  const output = decision?.decision_vector;
   return <section className="vector-space-mechanics" aria-label="Seven-force vector space and output">
     <div className="attention-heading"><strong>Vector space · seven engine dimensions</strong><span>2D projection of the actual R⁷ feature state</span></div>
     <div className="live-mechanics-readout" aria-live="polite">
@@ -344,18 +344,18 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
           {[12,22,32].map((radius)=><circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#365247" strokeWidth=".35" strokeDasharray="1.5 2"/>)}
           <path d="M5 50H95 M50 5V95" stroke="#668477" strokeWidth=".5"/>
           {links.map((link,index)=><line key={index} x1={endpoints[link.from].x} y1={endpoints[link.from].y} x2={endpoints[link.to].x} y2={endpoints[link.to].y} stroke="#D6A85C" strokeWidth={0.35+link.weight*1.1} opacity={0.18+link.weight*.55} markerEnd="url(#qoin-attention-arrow)"/>)}
-          {endpoints.map((point,index)=><g key={names[index]}>
+          {endpoints.map((point,index)=>point ? <g key={names[index]}>
             <line x1="50" y1="50" x2={point.x} y2={point.y} stroke={["#64A7E8","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF"][index%6]} strokeWidth="1.15"/>
             <circle cx={point.x} cy={point.y} r="1.8" fill={["#64A7E8","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF"][index%6]}/>
-            <text x={50+Math.cos(directions[index])*43} y={50-Math.sin(directions[index])*43} textAnchor="middle" dominantBaseline="middle" fill="#c7d6ce" fontSize="4.1">{names[index].replaceAll("_"," ").slice(0,10)}</text>
-          </g>)}
+            <text x={50+Math.cos(directions[index])*43} y={50-Math.sin(directions[index])*43} textAnchor="middle" dominantBaseline="middle" fill="#c7d6ce" fontSize="4.1">{QOIN_FEATURE_SHORT_NAMES[index]}</text>
+          </g> : null)}
           <circle cx="50" cy="50" r="1.8" fill="#e6f0e9"/>
         </svg>
         <div className="vector-space-legend"><span><i/>Feature vectors</span><span><i/>Directed attention links</span></div>
       </div>
       <div className="vector-space-readout">
         <div className="attention-heading"><strong>Coordinates</strong><span>Raw → attended</span></div>
-        {names.map((name,index)=><div className="vector-coordinate-row" key={name}><span>{name.replaceAll("_"," ")}</span><strong>{raw[index].toFixed(4)} → {attended[index].toFixed(4)}</strong></div>)}
+        {names.map((name,index)=><div className="vector-coordinate-row" key={name}><span title={explainQoinFeature(name)}>{explainQoinFeature(name)}</span><strong>{raw[index]?.toFixed(4) ?? "—"} → {attended[index]?.toFixed(4) ?? "—"}</strong></div>)}
         <div className="vector-interaction-summary"><strong>Top directed attention links</strong>
           {links.slice(0,5).map((link,index)=><div key={index}><span>{names[link.from]} → {names[link.to]}</span><b>{link.weight.toFixed(4)}</b></div>)}
           {!links.length && <small>No non-diagonal attention links above 0.18 were returned.</small>}
@@ -370,8 +370,8 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
           {[15,30].map((radius)=><circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#DCE5F0" strokeDasharray="2 2" strokeWidth=".7"/>)}
           <path d="M5 50H95 M50 5V95" stroke="#9AAAC0" strokeWidth=".8"/>
           <path d="M50 50L50 7 M50 50L93 50" stroke="#B7C5D7" strokeWidth=".6"/>
-          <line x1="50" y1="50" x2={50 + Math.max(-1,Math.min(1,output[0]))*38} y2={50 - Math.max(-1,Math.min(1,output[1]))*38} stroke="#2867DC" strokeWidth="2.1" markerEnd="url(#qoin-resultant-arrow)"/>
-          <circle cx={50 + Math.max(-1,Math.min(1,output[0]))*38} cy={50 - Math.max(-1,Math.min(1,output[1]))*38} r="2.5" fill="#2867DC" stroke="#FFFFFF" strokeWidth="1"/>
+          {output ? <><line x1="50" y1="50" x2={50 + Math.max(-1,Math.min(1,output[0]))*38} y2={50 - Math.max(-1,Math.min(1,output[1]))*38} stroke="#2867DC" strokeWidth="2.1" markerEnd="url(#qoin-resultant-arrow)"/>
+          <circle cx={50 + Math.max(-1,Math.min(1,output[0]))*38} cy={50 - Math.max(-1,Math.min(1,output[1]))*38} r="2.5" fill="#2867DC" stroke="#FFFFFF" strokeWidth="1"/></> : <text x="50" y="52" textAnchor="middle" fill="#8794A7" fontSize="5">NO DECISION DATA</text>}
           <circle cx="50" cy="50" r="1.7" fill="#53677F"/>
           <text x="95" y="56" textAnchor="end" fill="#2867DC" fontSize="4">Bullish +</text>
           <text x="52" y="7" fill="#159B78" fontSize="4">Bearish +</text>
@@ -379,9 +379,9 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
           <text x="52" y="96" fill="#8794A7" fontSize="4">Bearish −</text>
         </svg>
         <div className="decision-output-readout">
-          <div><span>Bullish coordinate</span><strong>{output[0].toFixed(6)}</strong></div>
-          <div><span>Bearish coordinate</span><strong>{output[1].toFixed(6)}</strong></div>
-          <div><span>Vector magnitude</span><strong>{Math.hypot(output[0],output[1]).toFixed(6)}</strong></div>
+          <div><span>Bullish coordinate</span><strong>{output?.[0].toFixed(6) ?? "—"}</strong></div>
+          <div><span>Bearish coordinate</span><strong>{output?.[1].toFixed(6) ?? "—"}</strong></div>
+          <div><span>Vector magnitude</span><strong>{output ? Math.hypot(output[0],output[1]).toFixed(6) : "—"}</strong></div>
           <div><span>Decision</span><strong className={decision?.action === "BUY" ? "decision-buy" : decision?.action === "SELL" ? "decision-sell" : ""}>{decision?.action?.toUpperCase() || "WAIT"}</strong></div>
         </div>
       </div>
