@@ -1697,6 +1697,118 @@ pub(crate) async fn get_market_provider_health(
     )
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct Mt5TickBackfillRequest {
+    pub(crate) broker_id: String,
+    pub(crate) account_id: String,
+    pub(crate) symbol: String,
+    pub(crate) from_ts_ms: i64,
+    pub(crate) to_ts_ms: i64,
+    pub(crate) limit: Option<usize>,
+}
+
+pub(crate) async fn backfill_mt5_ticks(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<Mt5TickBackfillRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let broker_id=request.broker_id.trim().to_ascii_lowercase();
+    let account_id=request.account_id.trim();
+    let symbol=request.symbol.trim();
+    let limit=request.limit.unwrap_or(5000);
+    if !matches!(broker_id.as_str(),"hfm"|"xm"|"fxpesa"|"fxtm")
+        || account_id.is_empty() || account_id.len()>64
+        || symbol.is_empty() || symbol.len()>32
+        || !symbol.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'))
+        || request.from_ts_ms<=0 || request.to_ts_ms<=request.from_ts_ms
+        || request.to_ts_ms-request.from_ts_ms>7*24*60*60*1000
+        || !(1..=5000).contains(&limit)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"broker_id must be an MT5-supported broker; account/symbol and a range up to seven days are required; limit must be 1..=5000"})));
+    }
+    let adapter=crate::broker_mt5_bridge::Mt5BridgeAdapter::new(
+        match broker_id.as_str(){"hfm"=>"hfm","xm"=>"xm","fxpesa"=>"fxpesa",_=>"fxtm"},
+        s.broker_environment.clone(),
+    );
+    let payload=match adapter.historical_ticks(
+        "qoin-market-data-worker",account_id,symbol,request.from_ts_ms,request.to_ts_ms,limit
+    ).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::warn!(broker_id=%broker_id,account_id=%account_id,symbol=%symbol,error=%error,"MT5 historical tick backfill request failed");
+            return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker historical tick data unavailable","detail":error.to_string()})));
+        }
+    };
+    let Some(ticks)=payload.get("ticks").and_then(serde_json::Value::as_array) else {
+        return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"MT5 bridge returned an invalid tick-history payload"})));
+    };
+    let venue=broker_id.clone();
+    let engine_symbol=format!("{}_{}",symbol.to_ascii_uppercase(),broker_id.to_ascii_uppercase());
+    let job_id=format!("mt5ticks:{}:{}:{}:{}:{}",broker_id,account_id,symbol,request.from_ts_ms,request.to_ts_ms);
+    let mut inserted=0usize;
+    let mut duplicates=0usize;
+    let mut invalid=0usize;
+    for tick in ticks {
+        let Some(ts_ms)=tick.get("time_msc").and_then(serde_json::Value::as_i64).filter(|v|*v>0) else {invalid+=1;continue;};
+        let bid=stream_number(tick.get("bid"));
+        let ask=stream_number(tick.get("ask"));
+        let last=stream_number(tick.get("last"));
+        let volume=stream_number(tick.get("volume_real")).filter(|v|*v>0.0)
+            .or_else(||stream_number(tick.get("volume")).filter(|v|*v>0.0));
+        let flags=tick.get("flags").and_then(serde_json::Value::as_i64).unwrap_or(0);
+        let side=tick.get("side").and_then(serde_json::Value::as_str)
+            .filter(|v|matches!(*v,"buy"|"sell")).map(str::to_owned);
+        let mut normalized=Vec::new();
+        if let (Some(bid),Some(ask))=(bid,ask) {
+            if bid>0.0 && ask>=bid {
+                normalized.push(MarketEvent{
+                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:book",broker_id,symbol,ts_ms,flags,bid,ask,last.unwrap_or(0.0),volume.unwrap_or(0.0)),
+                    venue:venue.clone(),symbol:engine_symbol.clone(),event_type:"book".into(),ts_ms,
+                    price:None,size:None,side:None,bid:Some(bid),ask:Some(ask),bid_size:None,ask_size:None,
+                    funding_rate:None,open_interest:None,liquidation_side:None,
+                });
+            }
+        }
+        if let (Some(price),Some(size))=(last,volume) {
+            if price>0.0 && size>0.0 {
+                normalized.push(MarketEvent{
+                    event_id:format!("mt5tick:{}:{}:{}:{}:{}:{}:{}:trade",broker_id,symbol,ts_ms,flags,bid.unwrap_or(0.0),ask.unwrap_or(0.0),price,size),
+                    venue:venue.clone(),symbol:engine_symbol.clone(),event_type:"trade".into(),ts_ms,
+                    price:Some(price),size:Some(size),side:side.clone(),bid:None,ask:None,bid_size:None,ask_size:None,
+                    funding_rate:None,open_interest:None,liquidation_side:None,
+                });
+            }
+        }
+        for event in normalized {
+            if validate_event(&event).is_err(){invalid+=1;continue;}
+            let mut document=match mongodb::bson::to_document(&event){Ok(value)=>value,Err(_)=>{invalid+=1;continue;}};
+            document.insert("historical_only",true);
+            document.insert("backfill_job_id",&job_id);
+            document.insert("provider",format!("mt5_{broker_id}"));
+            let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
+            let update=doc!{"$setOnInsert":document};
+            match s.events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build())).await {
+                Ok(result) if result.upserted_id.is_some()=>inserted+=1,
+                Ok(_)=>duplicates+=1,
+                Err(error)=>{
+                    tracing::error!(error=%error,job_id=%job_id,event_id=%event.event_id,"MT5 historical tick persistence failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical tick storage unavailable","job_id":job_id,"inserted":inserted,"duplicates":duplicates})));
+                }
+            }
+        }
+    }
+    (StatusCode::OK,Json(serde_json::json!({
+        "status":"imported","broker_id":broker_id,"account_id":account_id,"symbol":engine_symbol,
+        "venue":venue,"job_id":job_id,"from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
+        "provider_ticks":ticks.len(),"events_inserted":inserted,"duplicate_events":duplicates,
+        "invalid_ticks_or_events":invalid,"historical_only":true,
+        "note":"MT5 tick volume is provider-reported volume and may be tick volume rather than centralized traded quantity; historical depth is not reconstructed from quote ticks."
+    })))
+}
+
 pub(crate) async fn backfill_binance_usdm_aggregate_trades(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -2215,7 +2327,8 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
     if !(1..=50_000).contains(&limit) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"limit must be between 1 and 50000"})));
     }
-    let mut filter = doc! {"symbol": &symbol, "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms}};
+    let mut filter = doc! {"symbol": &symbol, "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms},
+        "historical_only": q.historical_only.unwrap_or(true)};
     if let Some(venue) = q.venue.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
         filter.insert("venue", venue);
     }
