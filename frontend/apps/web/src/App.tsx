@@ -1334,6 +1334,9 @@ export default function App() {
   void newsStatus;
   void archiveForexNews;
   void archiveForexNewsStatus;
+  void CardContributionGraph;
+  void toggleExploreLike;
+  void openExploreComments;
   void archiveForexNews;
   void archiveForexNewsStatus;
   const decisionStrategy = strategy;
