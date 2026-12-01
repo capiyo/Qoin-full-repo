@@ -2,7 +2,7 @@ export type QoinUser = { uid: string; email: string; displayName: string; photoU
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; process?: { env?: Record<string,string|undefined> } };
 const API_BASE = runtime.__QOIN_API_URL || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL || (import.meta as ImportMeta & { env?: { VITE_QOIN_API_URL?: string } }).env?.VITE_QOIN_API_URL || "";
-function endpoint(path: string) { return API_BASE.replace(/\/$/, "") + path; }
+function endpoint(path: string) { return API_BASE.replace(/\/$/, "") + "/api/v1" + path; }
 function saveToken(token: string | null) { if (typeof window === "undefined") return; if (token) window.localStorage.setItem(TOKEN_KEY, token); else window.localStorage.removeItem(TOKEN_KEY); }
 export function getQoinSessionToken(): string { if (typeof window === "undefined") throw new Error("Sign in to continue."); const token=window.localStorage.getItem(TOKEN_KEY); if(!token) throw new Error("Sign in to continue."); return token; }
 async function authRequest<T>(path:string, body:unknown):Promise<T>{const response=await fetch(endpoint(path),{method:"POST",headers:{"content-type":"application/json"},credentials:"include",body:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof data.error==="string"?data.error:response.status===429?"Please wait before requesting another code.":response.status===503?"Email verification is not configured on the server yet.":"Could not complete sign-in. Check the details and try again.");return data as T;}
