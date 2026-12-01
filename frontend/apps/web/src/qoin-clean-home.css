@@ -144,3 +144,104 @@
   .qoin-shell .floating-nav-label { display:inline!important; }
   .qoin-shell .instrument-page-shell { position:fixed!important; inset:48px 0 0!important; }
 }
+
+
+/* DESKTOP WEB + TAURI: Funspot profile rail, Archive list, Mechanics workspace. */
+@media (min-width:651px) {
+  .qoin-shell > .topbar { justify-content:flex-start!important; }
+  .qoin-shell .desktop-header-navigation { display:none!important; visibility:hidden!important; }
+  .qoin-shell .mobile-header-menu { display:none!important; }
+  .qoin-shell .qoin-workspace {
+    display:flex!important; flex-direction:row!important; align-items:stretch!important;
+    width:100%!important; height:auto!important; min-height:0!important;
+    overflow:hidden!important; padding:0!important;
+  }
+  .qoin-shell .qoin-home-lists { display:none!important; }
+  .qoin-shell .desktop-funspot-profile {
+    display:flex!important; flex:0 0 220px!important; width:220px!important;
+    min-width:220px!important; flex-direction:column!important;
+    justify-content:space-between!important; padding:22px 16px!important;
+    border-right:1px solid #ffffff12!important; background:#0e1612!important;
+  }
+  .qoin-shell .desktop-funspot-profile-top {
+    display:flex!important; flex-direction:column!important; align-items:flex-start!important;
+    gap:8px!important; min-width:0!important;
+  }
+  .qoin-shell .desktop-funspot-avatar {
+    display:grid!important; width:48px!important; height:48px!important;
+    overflow:hidden!important; place-items:center!important; border-radius:50%!important;
+    background:#14231b!important; color:#9de4b0!important; font-size:18px!important;
+    font-weight:800!important;
+  }
+  .qoin-shell .desktop-funspot-avatar img { width:100%!important; height:100%!important; object-fit:cover!important; }
+  .qoin-shell .desktop-funspot-profile-top > strong { margin-top:5px!important; color:#edf4ee!important; font-size:14px!important; }
+  .qoin-shell .desktop-funspot-profile-top > small { max-width:100%!important; overflow:hidden!important; color:#89968d!important; font-size:10px!important; text-overflow:ellipsis!important; }
+  .qoin-shell .desktop-funspot-profile button,
+  .qoin-shell .desktop-funspot-profile-bottom button {
+    min-height:34px!important; padding:7px 9px!important; border:0!important;
+    border-radius:8px!important; background:transparent!important;
+    color:#9aada0!important; font-size:11px!important; text-align:left!important;
+  }
+  .qoin-shell .desktop-funspot-profile button:hover { background:#14231b!important; color:#9de4b0!important; }
+  .qoin-shell .desktop-funspot-profile-bottom {
+    display:flex!important; flex-direction:column!important; align-items:stretch!important;
+    gap:4px!important; padding-top:16px!important; border-top:1px solid #ffffff12!important;
+  }
+  .qoin-shell .desktop-archive-column {
+    display:flex!important; flex:0 0 320px!important; width:320px!important;
+    min-width:280px!important; max-width:380px!important; min-height:0!important;
+    flex-direction:column!important; overflow:hidden!important;
+    border-right:1px solid #ffffff12!important; background:#0e1612!important;
+  }
+  .qoin-shell .desktop-archive-heading {
+    display:flex!important; flex:0 0 52px!important; align-items:center!important;
+    justify-content:space-between!important; padding:0 18px!important;
+    border-bottom:1px solid #ffffff12!important;
+  }
+  .qoin-shell .desktop-archive-heading strong { color:#edf4ee!important; font-size:13px!important; }
+  .qoin-shell .desktop-archive-heading span { color:#89968d!important; font-size:10px!important; }
+  .qoin-shell .desktop-archive-list {
+    flex:1 1 auto!important; min-height:0!important; padding:0 16px 24px!important;
+    overflow-y:auto!important;
+  }
+  .qoin-shell .desktop-archive-list .instrument-list { display:flex!important; flex-direction:column!important; gap:0!important; }
+  .qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card {
+    padding:11px 0!important; border:0!important; border-bottom:1px solid #ffffff12!important;
+    border-radius:0!important; background:transparent!important; box-shadow:none!important;
+  }
+  .qoin-shell .desktop-mechanics-dock {
+    display:flex!important; flex:1 1 auto!important; min-width:0!important; min-height:0!important;
+    flex-direction:column!important; align-items:flex-start!important; justify-content:center!important;
+    padding:clamp(28px,5vw,76px)!important; overflow:auto!important; background:#0e1612!important;
+  }
+  .qoin-shell .desktop-mechanics-mark {
+    display:grid!important; width:48px!important; height:48px!important; place-items:center!important;
+    margin-bottom:20px!important; border-radius:15px!important;
+    background:#14231b!important; color:#9de4b0!important; font-size:25px!important;
+  }
+  .qoin-shell .desktop-mechanics-dock .eyebrow { margin:0 0 10px!important; color:#9de4b0!important; font-size:9px!important; font-weight:800!important; letter-spacing:.14em!important; }
+  .qoin-shell .desktop-mechanics-dock h2 { margin:0!important; color:#edf4ee!important; font-size:clamp(22px,2.5vw,34px)!important; }
+  .qoin-shell .desktop-mechanics-dock > p:last-child { max-width:440px!important; margin:12px 0 0!important; color:#89968d!important; font-size:12px!important; line-height:1.8!important; }
+  .qoin-shell .instrument-page-shell {
+    position:fixed!important; z-index:80!important; inset:48px 0 0 540px!important;
+    width:auto!important; height:auto!important; overflow:auto!important;
+    background:#0e1612!important;
+  }
+  .qoin-shell .instrument-page-shell > .instrument-page {
+    width:100%!important; max-width:none!important; min-height:100%!important;
+    height:100%!important; border-radius:0!important;
+  }
+  .qoin-shell .account-menu > button:nth-of-type(1),
+  .qoin-shell .account-menu > button:nth-of-type(2) { display:none!important; }
+}
+@media (min-width:651px) and (max-width:900px) {
+  .qoin-shell .desktop-funspot-profile { flex-basis:180px!important; width:180px!important; min-width:180px!important; }
+  .qoin-shell .desktop-archive-column { flex-basis:260px!important; width:260px!important; min-width:230px!important; }
+  .qoin-shell .instrument-page-shell { left:440px!important; }
+}
+@media (max-width:650px) {
+  .qoin-shell .desktop-funspot-profile,
+  .qoin-shell .desktop-archive-column,
+  .qoin-shell .desktop-mechanics-dock { display:none!important; }
+  .qoin-shell .desktop-header-navigation { display:none!important; }
+}
