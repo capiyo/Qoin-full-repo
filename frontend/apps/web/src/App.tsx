@@ -345,7 +345,7 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
           <rect width="100" height="100" fill="url(#qoin-vector-grid)"/>
           {[12,22,32].map((radius)=><circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#365247" strokeWidth=".35" strokeDasharray="1.5 2"/>)}
           <path d="M5 50H95 M50 5V95" stroke="#668477" strokeWidth=".5"/>
-          {links.map((link,index)=><line key={index} x1={endpoints[link.from].x} y1={endpoints[link.from].y} x2={endpoints[link.to].x} y2={endpoints[link.to].y} stroke="#D6A85C" strokeWidth={0.35+link.weight*1.1} opacity={0.18+link.weight*.55} markerEnd="url(#qoin-attention-arrow)"/>)}
+          {links.map((link,index)=>{const from=endpoints[link.from],to=endpoints[link.to];return from&&to?<line key={index} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#D6A85C" strokeWidth={0.35+link.weight*1.1} opacity={0.18+link.weight*.55} markerEnd="url(#qoin-attention-arrow)"/>:null;})}
           {endpoints.map((point,index)=>point ? <g key={names[index]}>
             <line x1="50" y1="50" x2={point.x} y2={point.y} stroke={["#64A7E8","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF"][index%6]} strokeWidth="1.15"/>
             <circle cx={point.x} cy={point.y} r="1.8" fill={["#64A7E8","#64C69B","#D9A65D","#B69AE8","#DB7E85","#72C6CF"][index%6]}/>
@@ -367,7 +367,7 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
     <section className="decision-output-visual" aria-label="Resultant decision vector plotted in bullish and bearish output coordinates">
       <div className="attention-heading"><strong>Resultant vector · decision space</strong><span>Actual persisted backend coordinates</span></div>
       <div className="decision-output-layout">
-        <svg viewBox="0 0 100 100" role="img" aria-label={`Decision vector bullish ${output[0].toFixed(4)}, bearish ${output[1].toFixed(4)}`}>
+        <svg viewBox="0 0 100 100" role="img" aria-label={output ? `Decision vector bullish ${output[0].toFixed(4)}, bearish ${output[1].toFixed(4)}` : "No decision vector available"}>
           <defs><marker id="qoin-resultant-arrow" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="#2867DC"/></marker></defs>
           {[15,30].map((radius)=><circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#DCE5F0" strokeDasharray="2 2" strokeWidth=".7"/>)}
           <path d="M5 50H95 M50 5V95" stroke="#9AAAC0" strokeWidth=".8"/>
@@ -384,13 +384,13 @@ function VectorSpaceMechanics({ decision, marketState, lastEvent, marketVector }
           <div><span>Bullish coordinate</span><strong>{output?.[0].toFixed(6) ?? "—"}</strong></div>
           <div><span>Bearish coordinate</span><strong>{output?.[1].toFixed(6) ?? "—"}</strong></div>
           <div><span>Vector magnitude</span><strong>{output ? Math.hypot(output[0],output[1]).toFixed(6) : "—"}</strong></div>
-          <div><span>Decision</span><strong className={decision?.action === "BUY" ? "decision-buy" : decision?.action === "SELL" ? "decision-sell" : ""}>{decision?.action?.toUpperCase() || "WAIT"}</strong></div>
+          <div><span>Decision</span><strong className={decision?.action === "BUY" ? "decision-buy" : decision?.action === "SELL" ? "decision-sell" : ""}>{decision?.action?.toUpperCase() || "WAITING FOR DATA"}</strong></div>
         </div>
       </div>
       <p className="disclaimer">The arrow is the stored two-coordinate decision vector, not a second signal calculation. The chart clips its display to the unit frame; the exact coordinates remain printed beside it.</p>
     </section>
     <div className="vector-output-bridge">
-      <div><span>Resultant decision vector · backend output</span><strong>({output[0].toFixed(5)}, {output[1].toFixed(5)})</strong></div>
+      <div><span>Resultant decision vector · backend output</span><strong>{output ? "(" + output[0].toFixed(5) + ", " + output[1].toFixed(5) + ")" : "Not available"}</strong></div>
       <span className="vector-output-arrow">→</span>
       <div><span>Decision function result</span><strong>{decision?.action?.toUpperCase() || "WAIT"} · {decision?.reason || "No decision rationale available"}</strong></div>
     </div>
