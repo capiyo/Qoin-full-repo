@@ -5,7 +5,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
-import { DEMO_EXPLORE } from "@qoin/core";
+import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
@@ -1293,7 +1293,24 @@ export default function App() {
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
+  const archived = useMemo(() => {
+    const saved = instruments.filter((item) => item.archived);
+    if (saved.length) return saved;
+    return DEMO_ARCHIVE.map((item, index): Instrument => ({
+      symbol: item.symbol,
+      name: item.name,
+      market: item.assetClass as Instrument["market"],
+      engineSymbol: item.symbol.replace(/[^A-Z0-9]/gi, "-").toUpperCase(),
+      description: item.thesis,
+      venue: item.venue,
+      engineVenue: item.venue,
+      provider: "Qoin demo data",
+      providerStatus: "Sample instrument",
+      quoteCurrency: item.quote,
+      archived: true,
+      color: ["#9DE4B0", "#79A8D8", "#C6A5E8", "#D9A85F", "#7CB6A6", "#D18E8E"][index % 6],
+    }));
+  }, [instruments]);
   void CardContributionGraph;
   const decisionStrategy = strategy;
 
