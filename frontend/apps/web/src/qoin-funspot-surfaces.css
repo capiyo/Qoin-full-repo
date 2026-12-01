@@ -715,3 +715,13 @@ html, body, #root,
   border-radius: 0 !important;
   background: var(--qoin-bg) !important;
 }
+.qoin-shell .explore-social-card > .card-main,
+.qoin-shell .explore-social-card > .explore-social-description,
+.qoin-shell .explore-social-card > .explore-comment-preview,
+.qoin-shell .explore-social-card > .explore-social-actions {
+  margin-left: 12px !important;
+  margin-right: 12px !important;
+}
+.qoin-shell .explore-social-card > .explore-social-actions {
+  margin-bottom: 0 !important;
+}
