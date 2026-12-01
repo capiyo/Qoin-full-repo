@@ -1301,6 +1301,8 @@ mod adaptive_walk_forward_harness {
         participation: f64,
         impact: f64,
     ) -> Result<ReplayResult, String> {
+        let mut config = config;
+        config.offline_training_mode = true;
         replay_with_adaptive_v2(
             events, engine, "adaptive-v2-walk-forward", config,
             10_000.0, fees, slippage, latency, participation, impact,
