@@ -214,7 +214,7 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
         .is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000);
     if event.venue == "binance_usdm"
         && state.last_book_ts_ms.is_some_and(|timestamp| timestamp <= event.ts_ms && event.ts_ms - timestamp <= 60_000) {
-        vector.set_value(MarketFeature::LiquidityImbalance, Some(state.liquidity_imbalance.clamp(-1.0, 1.0)), 1.0).ok()?;
+        vector.set_value(MarketFeature::LiquidityConcentration, Some(state.liquidity_imbalance.clamp(-1.0, 1.0)), 1.0).ok()?;
     }
     if trade_fresh {
         vector.set_value(MarketFeature::OrderFlowImbalance, Some(state.ofi.clamp(-1.0, 1.0)), 1.0).ok()?;
@@ -253,9 +253,9 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
             }
         }
     } else if matches!(event.venue.as_str(), "coinbase" | "kraken") {
-        for feature in [MarketFeature::LiquidityImbalance, MarketFeature::FundingPressure,
+        for feature in [MarketFeature::LiquidityConcentration, MarketFeature::FundingPressure,
             MarketFeature::OpenInterestChange, MarketFeature::LiquidationPressure, MarketFeature::Basis] {
-            vector.set_not_applicable(feature).ok()?;
+            vector.set_not_applicable(feature);
         }
     }
     vector.validate().ok().map(|_| vector)
