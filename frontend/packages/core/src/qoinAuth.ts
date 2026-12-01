@@ -32,23 +32,25 @@ export async function signOutQoinUser():Promise<void>{await persistToken(null);n
 export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   listeners.add(callback);
   const read=async()=>{
+    let token=sessionToken;
     try{
-      let token=sessionToken;
       if(!token&&typeof window!=="undefined")token=window.localStorage.getItem(TOKEN_KEY);
       if(!token&&storage())token=await storage()!.getItem(TOKEN_KEY);
       sessionToken=token;
       if(!token){callback(null);return;}
       const response=await fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}});
-      if(!response.ok)throw new Error("Session expired");
+      if(response.status===401||response.status===403){await persistToken(null);callback(null);return;}
+      if(!response.ok){callback(null);return;}
       const data=await response.json();
       callback({uid:data.user.id,email:data.user.email,displayName:data.user.display_name,photoURL:null});
-    }catch{await persistToken(null);callback(null);}
+    }catch{callback(null);}
   };
   void read();
   const onStorage=()=>{sessionToken=null;void read();};
   if(typeof window!=="undefined")window.addEventListener("storage",onStorage);
   return()=>{listeners.delete(callback);if(typeof window!=="undefined")window.removeEventListener("storage",onStorage);};
 }
+
 async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
  const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+getQoinSessionToken(),"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Qoin preferences.");return data as T;
