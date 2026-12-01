@@ -3,8 +3,8 @@
 :root {
   color-scheme: dark;
   --qoin-bg: #0e1612;
-  --qoin-surface: rgba(20, 35, 27, .62);
-  --qoin-surface-raised: rgba(27, 56, 39, .58);
+  --qoin-surface: rgba(20, 35, 27, .28);
+  --qoin-surface-raised: rgba(27, 56, 39, .34);
   --qoin-green: #477653;
   --qoin-mint: #9de4b0;
   --qoin-deep-green: #244b33;
@@ -53,7 +53,7 @@ html, body, #root,
   border: 0 !important;
   outline: 0 !important;
   box-shadow: none !important;
-  background: linear-gradient(115deg, rgba(20,35,27,.72), rgba(16,27,20,.34) 72%, rgba(14,22,18,.12)) !important;
+  background: linear-gradient(115deg, rgba(20,35,27,.30), rgba(16,27,20,.14) 58%, rgba(14,22,18,0) 100%) !important;
   color: var(--qoin-text) !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card,
@@ -64,7 +64,7 @@ html, body, #root,
 .qoin-shell .instrument-card.qoin-instrument-card:hover,
 .qoin-shell .explore-social-card:hover {
   border: 0 !important;
-  background: linear-gradient(115deg, rgba(27,56,39,.76), rgba(16,27,20,.38) 72%, rgba(14,22,18,.12)) !important;
+  background: linear-gradient(115deg, rgba(27,56,39,.38), rgba(16,27,20,.16) 58%, rgba(14,22,18,0) 100%) !important;
   transform: none !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card,
@@ -260,4 +260,22 @@ html, body, #root,
 }
 .qoin-shell .explore-social-actions {
   padding-top: 2px !important;
+}
+
+
+/* Archive internals stay visually attached to the page canvas: no nested panels. */
+.qoin-shell .archive-card-news-item,
+.qoin-shell .archive-card-news-empty,
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .archive-inline-chart .qoin-trading-chart-panel,
+.qoin-shell .archive-inline-chart .qoin-trading-chart-heading,
+.qoin-shell .archive-broker-item {
+  border-color: rgba(71,118,83,.22) !important;
+  box-shadow: none !important;
+  background: linear-gradient(110deg, rgba(20,35,27,.24), rgba(16,27,20,.08) 72%, transparent) !important;
+}
+.qoin-shell .archive-card-face-switch { border-bottom-color: rgba(71,118,83,.2) !important; }
+.qoin-shell .archive-card-news-item:hover,
+.qoin-shell .archive-card-face-switch > button.active {
+  background: linear-gradient(110deg, rgba(27,56,39,.34), rgba(16,27,20,.12) 72%, transparent) !important;
 }
