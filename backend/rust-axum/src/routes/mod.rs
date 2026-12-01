@@ -34,7 +34,6 @@ pub(crate) async fn run(){
     let users:Collection<Document>=db.collection("qoin_users");
     let notifications:Collection<Document>=db.collection("notifications");
     let market_vectors:Collection<Document>=db.collection("market_vectors");
-    let fcm_tokens:Collection<Document>=db.collection("fcm_tokens");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
@@ -61,9 +60,6 @@ pub(crate) async fn run(){
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).partial_filter_expression(doc!{"event_id":{"$type":"string"}}).build()).build(),None)
         .await.expect("per-user notification event idempotency index");
-    fcm_tokens.create_index(mongodb::IndexModel::builder().keys(doc!{"fcm_token":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique FCM device token index");
-    fcm_tokens.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1}).build(),None).await.expect("user FCM device lookup index");
     broker_accounts.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"broker_id":1,"account_id":1}).build(),None).await
         .expect("broker account owner index");
@@ -171,7 +167,7 @@ pub(crate) async fn run(){
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
-        users, notifications, fcm_tokens, market_vectors, algorithm_selections, broker_accounts,
+        users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry: broker_contract::BrokerRegistry::default(),
         broker_environment,
         identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
@@ -202,7 +198,6 @@ pub(crate) async fn run(){
         .route("/internal/market-vector",get(market_vector_api::get_latest))
         .route("/internal/market-vector/history",get(market_vector_api::get_history))
         .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
-        .route("/internal/notifications/register-token",post(notifications::register_token))
         .route("/internal/notifications/record",post(notifications::record_client_event))
         .route("/internal/notifications/mark-read",post(notifications::mark_read))
         .route("/internal/notifications/preferences",get(notifications::get_preferences).post(notifications::update_preferences))
