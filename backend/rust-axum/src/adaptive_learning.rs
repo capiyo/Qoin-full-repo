@@ -7,6 +7,14 @@ use super::*;
 use qoin_market_space::MarketVector;
 use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
 
+fn adaptive_replay_sort() -> Document {
+    doc! {
+        "event_time_cutoff_ms": 1,
+        "available_at_ms": 1,
+        "vector_id": 1,
+    }
+}
+
 fn env_i64(name: &str, default: i64) -> Result<i64, String> {
     match env::var(name) {
         Ok(value) => value.parse::<i64>().map_err(|error| format!("{name}: {error}")),
@@ -146,11 +154,7 @@ async fn replay_vectors_after_snapshot(
         "symbol": &state.symbol,
         "event_time_cutoff_ms": { "$gte": state.last_event_time_ms },
     };
-    let options = FindOptions::builder().sort(doc! {
-        "event_time_cutoff_ms": 1,
-        "available_at_ms": 1,
-        "vector_id": 1,
-    }).build();
+    let options = FindOptions::builder().sort(adaptive_replay_sort()).build();
     let mut cursor = vectors.find(filter, Some(options)).await.map_err(|error| error.to_string())?;
     let mut found_anchor = false;
     let mut found_current = false;
@@ -302,4 +306,18 @@ pub(super) async fn update_adaptive_state(
         .insert(cache_key, state);
     let _ = did_resume;
     Ok(decision)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_replay_sort_has_stable_event_time_tie_breakers() {
+        let sort = adaptive_replay_sort();
+        assert_eq!(sort.get_i32("event_time_cutoff_ms").unwrap(), 1);
+        assert_eq!(sort.get_i32("available_at_ms").unwrap(), 1);
+        assert_eq!(sort.get_i32("vector_id").unwrap(), 1);
+        assert_eq!(sort.len(), 3);
+    }
 }

@@ -206,6 +206,24 @@ Expected evidence: recovery replays vectors in the stable tuple order `(event_ti
 
 Status: **NOT RUN — user will execute locally.**
 
+### `test(recovery): lock the adaptive replay ordering contract`
+
+Files:
+- `backend/rust-axum/src/adaptive_learning.rs`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml adaptive_replay_sort_has_stable_event_time_tie_breakers
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: the production Mongo query and the unit test share one sort-document helper with event-time, availability-time, and vector-ID ascending keys.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
