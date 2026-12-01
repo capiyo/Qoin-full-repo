@@ -86,7 +86,7 @@ impl BrokerAdapter for MockProvider {
             native_protective_orders: true,
             amend_orders: false,
             cancel_orders: true,
-            fractional_quantity: matches!(self.config.quantity_unit, QuantityUnit::BaseUnits | QuantityUnit::Units),
+            fractional_quantity: self.config.quantity_step != "1",
             streaming_execution_reports: false,
         })
     }
@@ -281,5 +281,41 @@ mod tests {
             assert!(quote.ask >= quote.bid);
             spec.validate().expect("valid normalized spec");
         }
+    }
+
+    #[tokio::test]
+    async fn mock_orders_support_idempotent_submit_lookup_status_and_cancel() {
+        let registry = mock_registry().expect("mock registry");
+        let adapter = registry.resolve("pepperstone_mock").expect("Pepperstone mock");
+        let order = NormalizedOrder {
+            client_order_id: "mock-client-order-001".into(),
+            account_id: "demo-account".into(),
+            instrument_id: "QOIN:EURUSD".into(),
+            side: crate::broker_contract::OrderSide::Buy,
+            order_type: crate::broker_contract::OrderType::Market,
+            quantity: Self::decimal("0.01").expect("quantity"),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: Some("GTC".into()),
+            reduce_only: false,
+        };
+        let first = adapter.submit_order("test-owner", order.clone(), Some(Self::decimal("1.07").expect("stop")))
+            .await.expect("simulated submit");
+        let repeated = adapter.submit_order("test-owner", order, Some(Self::decimal("1.07").expect("stop")))
+            .await.expect("idempotent simulated submit");
+        assert_eq!(first, repeated);
+        let found = crate::broker_contract::lookup_order_by_client_order_id(
+            adapter.as_ref(), "test-owner", "demo-account", "mock-client-order-001",
+        ).await.expect("client order lookup").expect("order exists");
+        assert_eq!(found, first);
+        let cancelled = adapter.cancel_order("test-owner", "demo-account", &first.broker_order_id)
+            .await.expect("simulated cancel");
+        assert_eq!(cancelled.status, "cancelled");
+        let status = adapter.order_status("test-owner", "demo-account", &first.broker_order_id)
+            .await.expect("simulated status");
+        assert_eq!(status.status, "cancelled");
+        assert!(crate::broker_contract::lookup_order_by_client_order_id(
+            adapter.as_ref(), "another-owner", "demo-account", "mock-client-order-001",
+        ).await.is_ok_and(|result| result.is_none()));
     }
 }
