@@ -1334,6 +1334,8 @@ export default function App() {
   void newsStatus;
   void archiveForexNews;
   void archiveForexNewsStatus;
+  void archiveForexNews;
+  void archiveForexNewsStatus;
   const decisionStrategy = strategy;
 
   function toggleExploreLike(id:string){setExploreSocial(current=>({...current,[id]:{liked:!current[id]?.liked,comments:current[id]?.comments||[]}}))}
@@ -1433,7 +1435,7 @@ export default function App() {
           </section> : <section className="qoin-list-view" aria-label="Explore">
             {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}
           </section>}
-        </main>}}
+        </main>}
       </div>
 
 
