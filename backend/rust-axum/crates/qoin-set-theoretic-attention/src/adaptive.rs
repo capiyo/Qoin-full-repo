@@ -42,6 +42,7 @@ pub const QUALIFIED_FEATURES: [MarketFeature; 12] = [
 pub struct AdaptiveConfig {
     pub warmup_ms: i64,
     pub resume_gap_ms: i64,
+    pub warmup_once_per_instrument: bool,
     pub label_horizon_ms: i64,
     pub live_weight: f64,
     pub learned_weight: f64,
@@ -59,6 +60,7 @@ impl Default for AdaptiveConfig {
         Self {
             warmup_ms: DEFAULT_WARMUP_MS,
             resume_gap_ms: DEFAULT_RESUME_GAP_MS,
+            warmup_once_per_instrument: true,
             label_horizon_ms: DEFAULT_LABEL_HORIZON_MS,
             live_weight: LIVE_WEIGHT,
             learned_weight: LEARNED_WEIGHT,
@@ -142,6 +144,17 @@ impl WarmupState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RelationshipSample {
+    pub source_event_time_ms: i64,
+    pub target_event_time_ms: i64,
+    pub available_at_ms: i64,
+    pub source_value: f64,
+    pub target_value: f64,
+    pub volatility_context: Option<f64>,
+    pub volume_context: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RelationshipCell {
     pub source: MarketFeature,
     pub target: MarketFeature,
@@ -151,6 +164,10 @@ pub struct RelationshipCell {
     pub target_leads_source_product_mean: f64,
     pub low_volatility_product_mean: Option<f64>,
     pub high_volatility_product_mean: Option<f64>,
+    pub low_volume_product_mean: Option<f64>,
+    pub high_volume_product_mean: Option<f64>,
+    pub reversed_across_volatility_regimes: bool,
+    pub samples: Vec<RelationshipSample>,
     pub last_event_time_ms: i64,
     pub last_available_at_ms: i64,
 }
@@ -316,6 +333,10 @@ impl AdaptiveModelState {
                     || !cell.contemporaneous_product_mean.is_finite()
                     || !cell.source_leads_target_product_mean.is_finite()
                     || !cell.target_leads_source_product_mean.is_finite()
+                    || cell.samples.windows(2).any(|pair| pair[0].available_at_ms > pair[1].available_at_ms)
+                    || cell.samples.iter().any(|sample| sample.available_at_ms < sample.source_event_time_ms
+                        || sample.available_at_ms < sample.target_event_time_ms
+                        || !sample.source_value.is_finite() || !sample.target_value.is_finite())
             })
         {
             return Err(AdaptiveError::InvalidState);
@@ -365,6 +386,10 @@ impl AdaptiveModelState {
                             target_leads_source_product_mean: 0.0,
                             low_volatility_product_mean: None,
                             high_volatility_product_mean: None,
+                            low_volume_product_mean: None,
+                            high_volume_product_mean: None,
+                            reversed_across_volatility_regimes: false,
+                            samples: Vec::new(),
                             last_event_time_ms: vector.event_time_cutoff_ms,
                             last_available_at_ms: vector.available_at_ms,
                         });
@@ -387,11 +412,27 @@ impl AdaptiveModelState {
                 if let Some(vol) = volatility {
                     let context = if vol.abs() >= 0.5 { &mut cell.high_volatility_product_mean }
                         else { &mut cell.low_volatility_product_mean };
-                    *context = Some(mean_update(context.unwrap_or(0.0), product, next_count));
+                    *context = Some(mean_update((*context).unwrap_or(0.0), product, next_count));
                 }
-                // Volume context is preserved in the timestamped feature snapshot
-                // and can be consumed by a later schema extension when observed.
-                let _ = volume_context;
+                if let Some(volume) = volume_context {
+                    let context = if volume.abs() >= 0.5 { &mut cell.high_volume_product_mean }
+                        else { &mut cell.low_volume_product_mean };
+                    *context = Some(mean_update((*context).unwrap_or(0.0), product, next_count));
+                }
+                if let (Some(low), Some(high)) = (cell.low_volatility_product_mean, cell.high_volatility_product_mean) {
+                    cell.reversed_across_volatility_regimes = low.signum() != high.signum()
+                        && low.abs() > f64::EPSILON && high.abs() > f64::EPSILON;
+                }
+                cell.samples.push(RelationshipSample {
+                    source_event_time_ms: source_previous.map(|item| item.0).unwrap_or(vector.event_time_cutoff_ms),
+                    target_event_time_ms: target_previous.map(|item| item.0).unwrap_or(vector.event_time_cutoff_ms),
+                    available_at_ms: vector.available_at_ms,
+                    source_value,
+                    target_value,
+                    volatility_context: volatility,
+                    volume_context,
+                });
+                if cell.samples.len() > 2_048 { cell.samples.remove(0); }
                 cell.observations = next_count;
                 cell.last_event_time_ms = vector.event_time_cutoff_ms;
                 cell.last_available_at_ms = vector.available_at_ms;
@@ -532,8 +573,15 @@ impl AdaptiveModelState {
             }).sum::<f64>() / total_weight
         } else { 0.0 };
         let candidate = (config.live_weight * live_score + config.learned_weight * learned_score).clamp(-1.0, 1.0);
-        let enabled = config.enable_learned_influence && self.warmup.trading_enabled
-            && config.validation_passed && config.risk_checks_passed;
+        let elapsed = self.last_event_time_ms.saturating_sub(self.warmup.started_at_ms);
+        let warmup_complete = elapsed >= config.warmup_ms;
+        let trading_enabled = warmup_complete && config.validation_passed && config.risk_checks_passed;
+        let mut warmup = self.warmup.clone();
+        if warmup_complete {
+            warmup.phase = if trading_enabled { WarmupPhase::Ready } else { WarmupPhase::AwaitingValidation };
+        }
+        warmup.trading_enabled = trading_enabled;
+        let enabled = config.enable_learned_influence && trading_enabled;
         let effective = if enabled { candidate } else { live_score.clamp(-1.0, 1.0) };
         Ok(AdaptiveDecision {
             live_score,
@@ -549,10 +597,10 @@ impl AdaptiveModelState {
                 mode: if enabled { "active".into() } else { "shadow".into() },
             },
             learned_state_version: self.version,
-            warmup: self.warmup.clone(),
+            warmup,
             matrix: self.relationships.clone(),
             variable_weights: self.variable_weights.clone(),
-            trading_enabled: self.warmup.trading_enabled && config.validation_passed && config.risk_checks_passed,
+            trading_enabled,
         })
     }
 
