@@ -363,7 +363,7 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
             "price": price, "sl": float(protective_stop), "deviation": 20,
             "magic": MAGIC, "comment": comment,
             "type_time": terminal.ORDER_TIME_GTC,
-            "type_filling": (terminal.ORDER_FILLING_FOK if info.filling_mode & terminal.SYMBOL_FILLING_FOK else terminal.ORDER_FILLING_IOC if info.filling_mode & terminal.SYMBOL_FILLING_IOC else terminal.ORDER_FILLING_RETURN),
+            "type_filling": (terminal.ORDER_FILLING_RETURN if order_type_name in ("limit", "stop") else terminal.ORDER_FILLING_FOK if info.filling_mode & terminal.SYMBOL_FILLING_FOK else terminal.ORDER_FILLING_IOC if info.filling_mode & terminal.SYMBOL_FILLING_IOC else terminal.ORDER_FILLING_RETURN),
         }
         check = terminal.order_check(request)
         if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
