@@ -176,6 +176,7 @@ pub struct RelationshipCell {
 pub struct PendingOutcome {
     pub decision_id: String,
     pub decision_ts_ms: i64,
+    pub reference_price: f64,
     pub horizon_ms: i64,
     pub feature_snapshot: BTreeMap<MarketFeature, f64>,
     pub realized_return_bps: Option<f64>,
@@ -452,10 +453,11 @@ impl AdaptiveModelState {
         self.validate()
     }
 
-    pub fn record_decision(&mut self, decision_id: impl Into<String>, decision_ts_ms: i64, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
+    pub fn record_decision(&mut self, decision_id: impl Into<String>, decision_ts_ms: i64, reference_price: f64, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
         config.validate()?;
         let decision_id = decision_id.into();
         if decision_ts_ms <= 0 || decision_ts_ms > self.last_event_time_ms
+            || !reference_price.is_finite() || reference_price <= 0.0
             || self.pending_outcomes.iter().any(|item| item.decision_id == decision_id)
         {
             return Err(AdaptiveError::InvalidChronology);
@@ -466,6 +468,7 @@ impl AdaptiveModelState {
         self.pending_outcomes.push(PendingOutcome {
             decision_id,
             decision_ts_ms,
+            reference_price,
             horizon_ms: config.label_horizon_ms,
             feature_snapshot,
             realized_return_bps: None,
@@ -661,7 +664,7 @@ mod tests {
         let config = AdaptiveConfig::default();
         let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&v, &config).unwrap();
-        state.record_decision("d1", 1_000, &config).unwrap();
+        state.record_decision("d1", 1_000, 100.0, &config).unwrap();
         assert_eq!(state.label_outcome("d1", 1_000 + config.label_horizon_ms - 1, 12.0, &config),
             Err(AdaptiveError::PrematureOutcome));
         let future = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
