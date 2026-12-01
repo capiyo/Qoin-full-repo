@@ -8,7 +8,7 @@ import type { User } from "firebase/auth";
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinNotificationPreferences } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -671,6 +671,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [macroEvents, setMacroEvents] = useState<QoinMacroEvent[]>([]);
   const [calendarStatus, setCalendarStatus] = useState("loading");
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
+  const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
+  const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [advancedResearchOpen, setAdvancedResearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -835,6 +837,31 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       .catch(() => { /* Keep local stream notifications available if history is offline. */ });
     return () => { active = false; };
   }, [firebaseUser?.uid]);
+  useEffect(() => {
+    if (!firebaseUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
+    let active = true;
+    setNotificationPreferencesStatus("Loading preferences…");
+    void getQoinNotificationPreferences().then((preferences) => {
+      if (!active) return;
+      setNotificationPreferences(preferences);
+      setNotificationPreferencesStatus("Preferences synced to your Qoin account.");
+    }).catch(() => { if (active) setNotificationPreferencesStatus("Notification preferences are unavailable right now."); });
+    return () => { active = false; };
+  }, [firebaseUser?.uid]);
+  const changeNotificationPreference = async (key: keyof QoinNotificationPreferences, checked: boolean) => {
+    if (!notificationPreferences) return;
+    const previous = notificationPreferences;
+    const next = { ...previous, [key]: checked };
+    setNotificationPreferences(next);
+    setNotificationPreferencesStatus("Saving preferences…");
+    try {
+      await updateQoinNotificationPreferences(next);
+      setNotificationPreferencesStatus("Preferences saved to your Qoin account.");
+    } catch (error) {
+      setNotificationPreferences(previous);
+      setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
+    }
+  };
   const archived = useMemo(() => items.filter((item) => item.archived), [items]);
   const instruments = items;
   const decisionStrategy = strategy;
@@ -1234,6 +1261,16 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.accountAvatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</View><View style={{ flex: 1 }}><Text style={styles.accountName}>{firebaseUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{firebaseUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>FIREBASE USER ID</Text><Text selectable style={styles.profileUid}>{firebaseUser?.uid || ""}</Text>
+          <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor:"#244B33",backgroundColor:"#101B14",gap:8}}>
+            <Text style={{color:"#9DE4B0",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
+            <Text style={{color:"#EDF5EF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
+            {notificationPreferences ? ([
+              ["market_alerts","Market research updates","Changes affecting saved instruments"],
+              ["security_alerts","Security alerts","Important account and access events"],
+              ["system_alerts","System updates","Service availability and platform notices"],
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#244B33"}}><View style={{flex:1,gap:2}}><Text style={{color:"#D7E5DA",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color:"#819789",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#9DE4B0":"#9AADA0",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color:"#9AADA0",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            {notificationPreferences ? <Text style={{color:"#819789",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
+          </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
         </View></View>
       </Modal>
