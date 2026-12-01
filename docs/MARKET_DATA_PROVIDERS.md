@@ -6,7 +6,12 @@ Qoin's decision engine consumes normalized observations. It must not depend on a
 
 | Provider | Feed | Data | Configuration | Status |
 |---|---|---|---|---|
-| Binance USD-M | Combined public WebSocket + REST polling | Trades, best bid/ask, mark/funding updates, liquidation events, open interest | `QOIN_BINANCE_STREAM_ENABLED`, `QOIN_BINANCE_STREAM_SYMBOLS` | Implemented |
+| Binance USD-M | Combined public WebSocket + REST polling | Trades, best bid/ask, top-20 depth snapshots, mark/funding updates, liquidation events, open interest | `QOIN_BINANCE_STREAM_ENABLED`, `QOIN_BINANCE_STREAM_SYMBOLS` | Implemented |
+| Exness | Account-scoped Trader API REST + WebSocket | Bid/ask ticks; no centralized L2 depth or aggressor trade volume in this adapter | `QOIN_EXNESS_STREAM_ENABLED`, Exness account/API secrets | Implemented; requires verified account/API access |
+| HFM | MT5 bridge | Bid/ask, top-20 MarketBook depth when supported, latest provider ticks and historical tick reads | `QOIN_MT5_STREAM_ENABLED`, `QOIN_MT5_STREAM_SYMBOLS`, HFM bridge secrets | Implemented; terminal/account required |
+| XM | MT5 bridge | Bid/ask, top-20 MarketBook depth when supported, latest provider ticks and historical tick reads | `QOIN_MT5_STREAM_ENABLED`, `QOIN_MT5_STREAM_SYMBOLS`, XM bridge secrets | Implemented; terminal/account required |
+| FXPesa / EGM Securities | MT5 bridge | Bid/ask, top-20 MarketBook depth when supported, latest provider ticks and historical tick reads | `QOIN_MT5_STREAM_ENABLED`, `QOIN_MT5_STREAM_SYMBOLS`, FXPesa bridge secrets | Implemented; terminal/account required |
+| FXTM | MT5 bridge | Bid/ask, top-20 MarketBook depth when supported, latest provider ticks and historical tick reads | `QOIN_MT5_STREAM_ENABLED`, `QOIN_MT5_STREAM_SYMBOLS`, FXTM bridge secrets | Implemented; terminal/account required |
 | Coinbase Advanced Trade | Public WebSocket `market_trades` | Spot trades | `QOIN_COINBASE_STREAM_ENABLED`, `QOIN_COINBASE_STREAM_PRODUCTS` | Implemented |
 | Kraken Spot | Public WebSocket v2 `trade` | Spot trades | `QOIN_KRAKEN_STREAM_ENABLED`, `QOIN_KRAKEN_STREAM_SYMBOLS` | Implemented |
 | Finnhub | Authenticated WebSocket + HTTP | Equity/FX/index/commodity trades, news and economic calendar | `FINNHUB_API_KEY`, `QOIN_FINNHUB_STREAM_SYMBOLS` | Implemented; requires valid subscription and symbol entitlements |
@@ -31,11 +36,14 @@ Every new adapter must:
 
 ## Important coverage limitations
 
+- Binance top-20 depth is a partial snapshot stream, not a reconstructed sequence-checked full L2 order book. Historical L2 depth and historical force-order/liquidation series are not supplied by the current public backfill path.
+- HFM, XM, FXPesa and FXTM use MT5 MarketBook only when the broker terminal exposes it for the selected symbol. A `supported=false` response leaves depth unavailable; no synthetic depth is generated. MT5 tick volume is broker-reported and may be tick volume rather than centralized traded quantity.
+- Exness supplies account-scoped bid/ask ticks through its native Trader API; the adapter does not claim depth or aggressor trade volume from those quotes.
 - The Coinbase and Kraken adapters currently ingest trades only; they do not yet maintain complete level-2 books.
-- Binance is the only current source for funding, liquidation and open-interest observations in the engine.
+- Binance is the only current source for funding, liquidation and open-interest observations in the live engine. Historical funding and open-interest backfill is available; historical liquidation is not.
 - Finnhub's availability depends on a real key, plan, exchange coverage and symbol entitlement. A registry row is not proof that a quote is available.
 - The current instrument registry is curated, not a full instrument master. Symbol aliases, currency conversion and contract metadata still need a versioned reference-data service.
-- A bounded, resumable Binance USD-M aggregate-trade backfill is available through the internal operator route. It covers aggregate trades only; Coinbase, Kraken and Finnhub historical backfills are not implemented, and it does not provide historical order books, funding, liquidation or open-interest series.
+- A bounded, resumable Binance USD-M aggregate-trade backfill is available, plus a separate bounded historical funding/open-interest importer. A protected MT5 tick-history importer is available for HFM, XM, FXPesa and FXTM. Coinbase, Kraken, Finnhub and Exness historical imports are not yet implemented. These importers do not provide historical order books or liquidation events.
 - Live ingestion stores a server receipt timestamp. An operator-protected per-venue/per-symbol endpoint reports measured ingestion age and source-event lag; historical-only rows are excluded. This is observation telemetry, not an exchange heartbeat or completeness guarantee.
 - There is no automatic best-source arbitration or quote failover. Venue histories remain isolated intentionally to prevent invalid mixed-feed backtests.
 - Provider health currently reports configured/enabled state, not a complete measured SLO, last-message freshness, sequence-gap rate or entitlement validation.
