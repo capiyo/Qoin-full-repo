@@ -204,6 +204,11 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/mobile exec expo export --platform all`
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
+- `04ae13d9` — snap in-flight frames when reduced motion is enabled:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+
 ## Verification record
 
 | Package | Typecheck | Lint | Build | Tests |
