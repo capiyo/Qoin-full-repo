@@ -47,6 +47,7 @@ pub struct AdaptiveConfig {
     pub snapshot_interval_ms: i64,
     pub warmup_once_per_instrument: bool,
     pub minimum_stable_observations: u64,
+    pub stability_tolerance: f64,
     pub enable_interactions: bool,
     pub excluded_features: Vec<MarketFeature>,
     pub label_horizon_ms: i64,
@@ -69,6 +70,7 @@ impl Default for AdaptiveConfig {
             snapshot_interval_ms: 60_000,
             warmup_once_per_instrument: true,
             minimum_stable_observations: 30,
+            stability_tolerance: 0.05,
             enable_interactions: true,
             excluded_features: Vec::new(),
             label_horizon_ms: DEFAULT_LABEL_HORIZON_MS,
@@ -95,6 +97,7 @@ impl AdaptiveConfig {
         for byte in self.warmup_ms.to_le_bytes()
             .into_iter().chain(self.label_horizon_ms.to_le_bytes())
             .chain(self.minimum_stable_observations.to_le_bytes())
+            .chain(self.stability_tolerance.to_bits().to_le_bytes())
             .chain((self.min_outcome_batch as u64).to_le_bytes())
             .chain(self.live_weight.to_bits().to_le_bytes())
             .chain(self.learned_weight.to_bits().to_le_bytes())
@@ -116,6 +119,7 @@ impl AdaptiveConfig {
     pub fn validate(&self) -> Result<(), AdaptiveError> {
         if self.warmup_ms <= 0 || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.minimum_stable_observations == 0
+            || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
             || self.excluded_features.iter().any(|feature| !QUALIFIED_FEATURES.contains(feature))
             || {
                 let mut excluded = self.excluded_features.clone();
@@ -537,7 +541,7 @@ impl AdaptiveModelState {
                 };
                 let next_count = cell.observations + 1;
                 let product = source_value * target_value;
-                if cell.observations > 0 && (product - cell.last_contemporaneous_product).abs() > 0.05 {
+                if cell.observations > 0 && (product - cell.last_contemporaneous_product).abs() > config.stability_tolerance {
                     frame_stable = false;
                 }
                 frame_has_relationship = true;
@@ -609,7 +613,7 @@ impl AdaptiveModelState {
         if !frame_has_relationship {
             frame_stable = !values.is_empty() && values.iter().all(|(feature, value)| {
                 self.previous_values.get(feature)
-                    .is_none_or(|(_, previous)| (value - previous).abs() <= 0.05)
+                    .is_none_or(|(_, previous)| (value - previous).abs() <= config.stability_tolerance)
             });
         }
         for (feature, value) in &values {
