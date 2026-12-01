@@ -33,7 +33,6 @@ Qoin-full-repo/
 │   ├── research/
 │   └── tests/
 ├── docker/                       # MongoDB initialization
-├── firebase/                     # Firestore and Storage rules/tests
 ├── shared/contracts/             # OpenAPI and event schemas
 ├── docs/
 ├── scripts/
