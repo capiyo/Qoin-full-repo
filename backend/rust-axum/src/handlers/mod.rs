@@ -3482,38 +3482,58 @@ pub(crate) async fn spawn_mt5_stream(
     let http = reqwest::Client::new();
     for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
         let Some(credentials) = environment.credentials(broker_id) else { continue; };
-        let account_ids = credentials.account_ids().to_vec();
-        for account_id in account_ids {
+        for account_id in credentials.account_ids().to_vec() {
             let adapter = Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, environment.clone()));
-            let available = match adapter.list_symbols("qoin-market-data-worker", &account_id).await {
-                Ok(values) => values.into_iter().map(|value| value.to_ascii_uppercase()).collect::<std::collections::HashSet<_>>(),
-                Err(error) => {
-                    tracing::warn!(broker_id,account_id=%account_id,error=%error,"MT5 symbol discovery failed");
-                    continue;
-                }
-            };
-            let selected = symbols.iter().filter(|symbol| available.contains(*symbol)).cloned().collect::<Vec<_>>();
-            if selected.is_empty() {
-                tracing::warn!(broker_id,account_id=%account_id,"no configured MT5 stream symbols are available on this account");
-                continue;
-            }
-            let adapter = adapter.clone();
-            let endpoint = endpoint.clone();
-            let http = http.clone();
-            let broker = broker_id;
+            let stream_symbols = symbols.clone();
+            let stream_endpoint = endpoint.clone();
+            let stream_http = http.clone();
+            let stream_account_id = account_id.clone();
+            let stream_broker_id = broker_id;
             tokio::spawn(async move {
+                let mut available_symbols = std::collections::HashSet::<String>::new();
+                let mut selected_symbols = Vec::<String>::new();
+                let mut last_discovery = None::<tokio::time::Instant>;
+                let mut discovery_backoff = 5_u64;
+                let mut quote_failures = 0_u32;
                 loop {
-                    for symbol in &selected {
-                        match adapter.latest_quote("qoin-market-data-worker", &account_id, symbol).await {
+                    let refresh = last_discovery.is_none_or(|last| last.elapsed() >= Duration::from_secs(300))
+                        || selected_symbols.is_empty();
+                    if refresh {
+                        match adapter.list_symbols("qoin-market-data-worker", &stream_account_id).await {
+                            Ok(values) => {
+                                available_symbols = values.into_iter().map(|value| value.to_ascii_uppercase()).collect();
+                                selected_symbols = stream_symbols.iter()
+                                    .filter(|symbol| available_symbols.contains(*symbol)).cloned().collect();
+                                last_discovery = Some(tokio::time::Instant::now());
+                                discovery_backoff = 5;
+                                if selected_symbols.is_empty() {
+                                    tracing::warn!(broker_id=stream_broker_id,account_id=%stream_account_id,
+                                        "no configured MT5 stream symbols are available on this account");
+                                    tokio::time::sleep(Duration::from_secs(60)).await;
+                                    last_discovery = None;
+                                    continue;
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!(broker_id=stream_broker_id,account_id=%stream_account_id,
+                                    error=%error,retry_seconds=discovery_backoff,"MT5 symbol discovery failed");
+                                tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
+                                discovery_backoff = (discovery_backoff * 2).min(60);
+                                continue;
+                            }
+                        }
+                    }
+                    quote_failures = 0;
+                    for symbol in &selected_symbols {
+                        match adapter.latest_quote("qoin-market-data-worker", &stream_account_id, symbol).await {
                             Ok(quote) => {
-                                let midpoint = (quote.bid.to_string().parse::<f64>().unwrap_or(0.0)
-                                    + quote.ask.to_string().parse::<f64>().unwrap_or(0.0)) / 2.0;
                                 let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
                                 let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
+                                let midpoint = (bid + ask) / 2.0;
                                 let event = MarketEvent {
-                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}", broker, symbol, quote.observed_at_ms, bid, ask),
-                                    venue: broker.into(),
-                                    symbol: format!("{}_{}", symbol, broker.to_ascii_uppercase()),
+                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}", stream_broker_id, symbol, quote.observed_at_ms, bid, ask),
+                                    venue: stream_broker_id.into(),
+                                    symbol: format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase()),
                                     event_type: "book".into(),
                                     ts_ms: quote.observed_at_ms,
                                     price: Some(midpoint), size: None, side: None,
@@ -3522,11 +3542,17 @@ pub(crate) async fn spawn_mt5_stream(
                                     open_interest: None, liquidation_side: None,
                                 };
                                 if validate_event(&event).is_ok() {
-                                    submit_market_event(&http, &endpoint, &event, broker).await;
+                                    submit_market_event(&stream_http, &stream_endpoint, &event, stream_broker_id).await;
                                 }
                             }
-                            Err(error) => tracing::debug!(broker_id=broker,account_id=%account_id,symbol,error=%error,"MT5 quote poll failed"),
+                            Err(error) => {
+                                quote_failures += 1;
+                                tracing::debug!(broker_id=stream_broker_id,account_id=%stream_account_id,symbol,error=%error,"MT5 quote poll failed");
+                            }
                         }
+                    }
+                    if quote_failures >= 5 {
+                        last_discovery = None;
                     }
                     tokio::time::sleep(Duration::from_millis(interval_ms)).await;
                 }
