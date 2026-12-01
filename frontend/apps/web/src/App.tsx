@@ -1430,7 +1430,7 @@ export default function App() {
 
 
 
-      <div className="workspace qoin-workspace">
+      <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
       <aside className="desktop-profile-sidebar" aria-label="Qoin workspace navigation">
         <div className="desktop-sidebar-profile">
           <button className="desktop-profile-avatar" onClick={openAvatarPicker} aria-label="Change profile picture">
