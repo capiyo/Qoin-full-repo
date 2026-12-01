@@ -1,89 +1,99 @@
 # Engine verification checklist
 
-All commands below are **NOT RUN** by the implementation agent. Run them locally after pulling the corresponding commits on \`master\`. Record the actual output and environment before treating any item as complete.
+All commands below are **NOT RUN** by the implementation agent. Run them locally after pulling the corresponding commits on \`master\`. Record actual output and environment before treating any item as complete.
 
-## Rust formatting and static analysis
+## Rust formatting, lint, build, and tests
 
-From the repository root:
+Run from the repository root. These exact commands cover the adaptive crate and the Axum integration package.
 
 \`\`\`sh
 cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
 cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+
 cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
 cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
-\`\`\`
 
-Pass criteria: every command exits 0; no formatting diff; no Clippy warning promoted to error.
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
 
-## Unit tests
-
-\`\`\`sh
 cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
 cargo test --manifest-path backend/rust-axum/Cargo.toml
 \`\`\`
 
-Pass criteria: all existing and new tests pass. In particular inspect adaptive tests for missing/not-applicable handling, timestamp ordering, future-label maturity, minimum batch size, shadow non-influence, warm-up gating, resume gap, drift rollback, deterministic replay, and variable qualification.
+Pass criteria: every command exits 0; formatting reports no diff; Clippy emits no warning promoted to error; both packages compile; all existing and new tests pass. The test set includes missing/not-applicable handling, observed-zero handling, timestamp order and future-time rejection, future-label maturity, unique-outcome batching, online shadow non-influence, offline-only fitting, warm-up gating, snapshot serialization/resume, drift rollback, composition scale, determinism, informed-prior state, 7/13-variable behavior, provider availability, and V1 regression.
 
-## Build
+## Per-commit command map
 
-\`\`\`sh
-cargo build --manifest-path backend/rust-axum/Cargo.toml
-\`\`\`
+The implementation report groups commits by changed package/file. Apply the exact command set below to **each commit** in the corresponding group before considering that commit verified:
 
-Pass criteria: the Axum service and all path dependencies compile without warnings/errors.
+| Changed file/package | Commands required for every commit in this group |
+|---|---|
+| \`backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs\`, crate \`lib.rs\`, crate \`Cargo.toml\` | Run both crate and Axum fmt/clippy/build/test command sets above. |
+| \`backend/rust-axum/src/market_vector.rs\`, \`backtest.rs\`, \`adaptive_learning.rs\`, \`handlers/mod.rs\`, \`models/mod.rs\`, \`routes/mod.rs\`, \`v2_relationships.rs\` | Run both crate and Axum fmt/clippy/build/test command sets above. |
+| \`docs/DECISIONS.md\`, \`docs/ENGINE_PAYLOAD.md\`, \`docs/VERIFY_ENGINE.md\`, \`docs/READINESS.md\` | \`git diff --check\`; then run both crate and Axum fmt/clippy/build/test command sets above because these docs describe the same code change set. |
+| \`scripts/run-adaptive-evaluation.sh\` | \`bash -n scripts/run-adaptive-evaluation.sh\`, then run both crate and Axum fmt/clippy/build/test command sets above. |
+| \`scripts/run-adaptive-evaluation.ps1\` | Parse/run the script in the supported PowerShell version, then run both crate and Axum fmt/clippy/build/test command sets above. |
 
-## MongoDB persistence/recovery
+The same command set is intentionally repeated for each commit in a group: changes were committed in small units, but the Rust packages are the compilation boundary. Do not mark an individual commit green based only on a later aggregate build.
 
-With a disposable MongoDB database and the service configured in research/paper mode:
+## MongoDB persistence and recovery
 
-1. Ingest a single instrument's chronological market events until a market vector is emitted.
-2. Confirm an \`adaptive_model_snapshot\` record is appended to \`relationship_ledger_events\` with venue, symbol, event-time boundary, availability timestamp, schema version, and serialized state.
-3. Confirm ordinary frames update the in-process cache without writing a Mongo snapshot each time; confirm a snapshot is written at the configured interval and immediately on warm-up phase or learned-state version changes.
-4. Restart Axum and continue the same event stream. Confirm the latest valid snapshot is resumed rather than starting a second warm-up. If events arrived after the last snapshot, confirm persisted market vectors are replayed in Mongo insertion order, including source trade IDs/prices needed to reconstruct pending labels.
-4. Corrupt a disposable latest snapshot and confirm recovery chooses an earlier valid snapshot; if none is resumable, confirm a fresh 60-minute warm-up starts.
+Use a disposable MongoDB database and keep real-money execution disabled.
+
+1. Ingest one instrument's chronological market events until a market vector is emitted.
+2. Confirm an \`adaptive_model_snapshot\` record is appended to \`relationship_ledger_events\` with venue, symbol, event-time boundary, availability timestamp, schema version 3, and serialized state.
+3. Confirm ordinary frames update the in-process per-instrument cache without writing a Mongo snapshot each frame. Confirm a snapshot is written at \`QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS\` and immediately on warm-up phase or learned-state version changes.
+4. Restart Axum and continue the same event stream. Confirm the latest valid snapshot resumes rather than starting a second warm-up. Confirm vectors after the snapshot are replayed in Mongo insertion order, including source trade IDs/prices needed to reconstruct pending labels.
+5. Corrupt a disposable latest snapshot and confirm recovery chooses an earlier valid snapshot; if none is resumable, confirm a fresh 60-minute warm-up starts.
 6. Advance event time beyond \`QOIN_ADAPTIVE_RESUME_GAP_MS\` and confirm re-warm.
-6. Mature at least \`min_outcome_batch\` forward labels. Confirm shadow version increments only after the full batch and that no single label changes weights.
-7. Confirm learned influence remains disabled by default even after warm-up.
+7. Confirm online mode records matured labels in the bounded shadow-evidence buffer while weights and learned-state version remain unchanged.
+8. Run the offline replay harness and confirm only a batch of at least 16 distinct future trade-event IDs can update weights.
+9. Confirm learned influence remains disabled by default even after warm-up.
 
-Pass criteria: all assertions above are evidenced by MongoDB documents and service logs. Do not use production data for corruption tests.
+Pass criteria: every assertion is evidenced by Mongo documents and service logs. Never use production data for corruption tests.
 
-## Configuration
+## Configuration defaults
 
-Defaults:
 - \`QOIN_ADAPTIVE_WARMUP_MS=3600000\`
 - \`QOIN_ADAPTIVE_RESUME_GAP_MS=21600000\`
 - \`QOIN_ADAPTIVE_WARMUP_ONCE_PER_INSTRUMENT=true\`
+- \`QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS=60000\`
+- \`QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS=30\`
+- \`QOIN_ADAPTIVE_STABILITY_TOLERANCE=0.05\`
 - \`QOIN_ADAPTIVE_LABEL_HORIZON_MS=300000\`
 - \`QOIN_ADAPTIVE_LIVE_WEIGHT=0.80\`
 - \`QOIN_ADAPTIVE_LEARNED_WEIGHT=0.20\`
 - \`QOIN_ADAPTIVE_ENABLE_LEARNED_INFLUENCE=false\`
 - \`QOIN_ADAPTIVE_VALIDATION_PASSED=false\`
 - \`QOIN_ADAPTIVE_RISK_CHECKS_PASSED=false\`
+- \`offline_training_mode=false\` in the live service; this is not exposed as an environment override.
 
-The weight values must sum to 1.0. Do not set the influence, validation, or risk flags true merely to make a test pass. Learned influence requires a completed offline walk-forward review and an explicit approval.
+Composition weights must sum to 1.0. Do not set learned-influence, validation, or risk flags true merely to make a test pass. Learned influence requires a completed offline walk-forward review and explicit approval. Outcome labels may mature online, but online Axum mode does not fit weights; fitting is restricted to the offline replay harness.
 
 ## Walk-forward evaluation harness
 
-The harness uses the existing replay execution simulator, including fees, slippage, funding settlements, latency, participation caps, partial fills, and market impact. Its 1.5x cost scenario is a cost-only estimate and does not recompute fills.
+The harness uses the existing replay execution simulator, including fees, slippage, funding settlements, latency, participation caps, partial fills, and market impact. Its 1.5x and 2.0x cost scenarios are cost-only estimates; fills are not recomputed under stressed liquidity.
 
 PowerShell:
 
-```powershell
-.\scripts\run-adaptive-evaluation.ps1 -DatasetPath .\data\immutable-events.json -ReportPath .\reports\adaptive-readiness.json
-```
+\`\`\`powershell
+.\\scripts\\run-adaptive-evaluation.ps1 -DatasetPath .\\data\\immutable-events.json -ReportPath .\\reports\\adaptive-readiness.json
+\`\`\`
 
 Bash:
 
-```sh
+\`\`\`sh
 bash scripts/run-adaptive-evaluation.sh data/immutable-events.json reports/adaptive-readiness.json
-```
+\`\`\`
 
-Input must be a JSON array of persisted `ReplayEvent` objects for one venue and one canonical symbol, with chronological timestamps. The ignored harness evaluates an expanding-prefix training/validation split, freezes each selected configuration before its next held-out block, compares V1, buy-and-hold, one-variable order-flow, no-trade, and a fixed missing-aware linear OFI/liquidity baseline, and runs 0%/20% learned-weight, no-interaction, and remove-each-qualified-variable ablations. It counts every replay configuration. The harness uses fresh-reset episodes in each held-out fold; carry-over/informed-prior comparisons remain a separate experiment. Sharpe/Sortino remain null because the current replay result does not expose an equity time series.
+Input must be an immutable JSON array of persisted \`ReplayEvent\` objects for one venue and one canonical symbol, with chronological timestamps. The ignored harness performs three expanding-prefix walk-forward folds across five chronological blocks, with a 15-minute purge/embargo at training/validation and validation/test boundaries. Embargo events mature prior labels but are excluded from scored blocks. Validation selects parameters; learned weights are frozen before each test window. It compares carry-over, fresh-reset, and informed-prior episodes; V1, buy-and-hold, one-variable order-flow, no-trade, and fixed missing-aware linear OFI/liquidity baselines; 0%/20% learned-weight, no-interaction, and remove-each-qualified-variable ablations. It reports unique configuration trials separately from replay runs.
 
-Run the harness only on immutable research data. Its result JSON is evidence for filling `docs/READINESS.md`; it does not automatically approve learned influence.
+The harness is run once per venue/symbol. Sharpe and Sortino remain null because the current replay result does not expose a mark-to-market equity time series. Cost stress is not a re-simulation of stressed fills. No probability is exposed, so calibration is not applicable.
+
+Run only on immutable research data. The report is evidence for filling \`docs/READINESS.md\`; it does not automatically approve learned influence. All result fields in that template remain empty until the user runs the harness.
 
 ## Verification record
 
 | Commit | Commands run by user | Result | Evidence |
 |---|---|---|---|
-| Pending | NOT RUN | NOT RUN | Fill after local execution |
+| All implementation commits | NOT RUN | NOT RUN | Awaiting user execution |
