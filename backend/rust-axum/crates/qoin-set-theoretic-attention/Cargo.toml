@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+qoin-market-space = { path = "../qoin-market-space" }
 serde.workspace = true
 thiserror.workspace = true
 
