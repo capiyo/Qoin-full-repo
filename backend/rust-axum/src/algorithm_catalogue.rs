@@ -166,7 +166,7 @@ pub async fn get_algorithms() -> impl IntoResponse {
         "algorithms": algorithms,
         "selection_enabled": true,
         "entitlements_enabled": false,
-        "note": "Algorithm selection is authenticated and persisted per Firebase user and instrument. Paid entitlements are not active; registered research algorithms are selectable without a paid-access claim."
+        "note": "Algorithm selection is authenticated and persisted per Qoin account and instrument. Paid entitlements are not active; registered research algorithms are selectable without a paid-access claim."
     })))
 }
 
