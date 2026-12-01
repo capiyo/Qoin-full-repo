@@ -28,7 +28,12 @@ The original integration scope comprised ten crypto venues and ten FX/CFD broker
 | 17 | Pepperstone | FX/CFD | Scaffold only |
 | 18 | IC Markets | FX/CFD | Scaffold only |
 | 19 | FOREX.com | FX/CFD | Scaffold only |
-| 20 | CMC Markets | FX/CFD | Scaffold only |\n| 21 | HFM | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 22 | XM | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 23 | Exness | FX/CFD | Native signed account, historical candle and live tick data; execution disabled |\n| 24 | FXPesa | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 25 | FXTM | FX/CFD | Shared MT5 bridge adapter; account setup required |
+| 20 | CMC Markets | FX/CFD | Scaffold only |
+| 21 | HFM | FX/CFD | Shared MT5 bridge adapter; account setup required |
+| 22 | XM | FX/CFD | Shared MT5 bridge adapter; account setup required |
+| 23 | Exness | FX/CFD | Native signed account, historical candle and live tick data; execution disabled |
+| 24 | FXPesa | FX/CFD | Shared MT5 bridge adapter; account setup required |
+| 25 | FXTM | FX/CFD | Shared MT5 bridge adapter; account setup required |
 
 The directory is a provider-selection catalogue, not proof that an account is eligible, connected, or executable. Kenya eligibility and the actual contracting legal entity must be checked for each user and provider.
 
@@ -105,7 +110,7 @@ The following providers are included in the neutral Qoin provider architecture:
 | `fxpesa` | FXPesa / EGM Securities | Shared authenticated MT5 terminal bridge | Adapter implemented; account setup required |
 | `fxtm` | FXTM | MT4/MT5 integration route; direct API availability must be confirmed for the contracting entity | Scaffold only |
 
-Official integration references: Exness Trader API [getting started](https://www.exness-api.com/trading/get-started), [authentication and host setup](https://www.exness-api.com/documentation/create-api-key), FXPesa [platforms](https://www.fxpesa.com/ke-en/platforms/), HFM [platform comparison](https://www.hfm.com/int/en/platforms/trading-platforms-comparison), and XM [platforms](https://www.xm.com/platforms).
+Official integration references: Exness Trader API [getting started](https://www.exness-api.com/trading/get-started), [authentication and host setup](https://www.exness-api.com/authentication/api-key-and-host-setup), FXPesa [platforms](https://www.fxpesa.com/ke-en/platforms/), HFM [platform comparison](https://www.hfm.com/int/en/platforms/trading-platforms-comparison), and XM [platforms](https://www.xm.com/platforms).
 
 **Neutral adapter policy:** all five providers use the same Qoin `BrokerAdapter` surface. Provider-specific signing, session/terminal transport, symbol mapping, lot sizing, margin, attached stop semantics and idempotency remain inside each adapter. The four MT4/MT5 candidates require a separately authenticated bridge agent/EA and explicit broker/account approval; a platform login or partner API must never be mistaken for a trading API. Exness requires its own Ed25519 signing and account access-point discovery flow; the generic HMAC-style API key/secret configuration is not sufficient to claim Exness connectivity.
 
@@ -118,7 +123,9 @@ The four MT5 adapters register only when their bridge secrets and account allowl
 
 Qoin now contains a native Exness API client implementing the documented Ed25519 signed GET protocol, DNS-widget Gateway → account Access Point discovery, account details, instrument discovery/conditions, trading-state snapshot, candle history, and the dedicated ticks WebSocket. The API is exposed to authenticated, account-owner-scoped Qoin sessions:
 
-- `GET /internal/brokers/exness/connection?account_id=...`\n- `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
+- `GET /internal/brokers/exness/connection?account_id=...`
+- `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
+- `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
 - `GET /internal/brokers/exness/candles?account_id=...&instrument=...&timeframe=M15&from=...&to=...&price_type=both`
 
 The Exness stream worker is opt-in via `QOIN_EXNESS_STREAM_ENABLED=true`. It discovers the account's instruments and ingests bid/ask book events with venue `exness` and Qoin symbol suffix `_EXNESS`. It reconnects with bounded exponential backoff. Candle history is returned separately as historical-only data; it does not rewrite live state.
