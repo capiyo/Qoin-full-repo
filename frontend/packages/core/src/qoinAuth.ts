@@ -2,7 +2,8 @@ export type QoinUser = { uid: string; email: string; displayName: string; photoU
 type AuthStorage = { getItem(key:string):Promise<string|null>; setItem(key:string,value:string):Promise<void>; removeItem(key:string):Promise<void> };
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __QOIN_AUTH_STORAGE?: AuthStorage; process?: { env?: Record<string,string|undefined> } };
-const API_BASE = runtime.__QOIN_API_URL || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL || "";
+declare const process: { env?: { EXPO_PUBLIC_QOIN_API_URL?: string } };
+const API_BASE = runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || "";
 let sessionToken: string | null = null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
 function endpoint(path:string){return API_BASE.replace(/\/$/,"")+"/api/v1"+path;}
