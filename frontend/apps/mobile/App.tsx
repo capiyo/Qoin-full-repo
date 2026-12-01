@@ -8,10 +8,10 @@ import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getReactNativePersistence } from "firebase/auth";
+
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
-import { initializeQoinFirebase, subscribeQoinAuth } from "@qoin/core";
+import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -59,29 +59,9 @@ function MainTabs({ navigation }: MainTabsProps) {
 export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
-  const [authError, setAuthError] = useState("");
   useEffect(() => {
-    const config = {
-      apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
-      authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
-      projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
-      storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-      appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
-    };
-    if (!config.apiKey || !config.authDomain || !config.projectId || !config.storageBucket || !config.messagingSenderId || !config.appId) {
-      setAuthError("Firebase is not configured. Add the EXPO_PUBLIC_FIREBASE_* values before signing in.");
-      setAuthReady(true);
-      return;
-    }
-    try {
-      initializeQoinFirebase(config, getReactNativePersistence(AsyncStorage));
-      return subscribeQoinAuth(() => { setAuthReady(true); });
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Firebase initialization failed.");
-      setAuthReady(true);
-      return undefined;
-    }
+    setQoinAuthStorage(AsyncStorage);
+    return subscribeQoinAuth(() => { setAuthReady(true); });
   }, []);
 
   return (
@@ -93,7 +73,7 @@ export default function App() {
             <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
               <Stack.Screen name="Dashboard" component={MainTabs} />
               <Stack.Screen name="Login">
-                {(props) => <LoginScreen {...props} configurationError={authError} />}
+                {(props) => <LoginScreen {...props} />}
               </Stack.Screen>
             </Stack.Navigator>
           ) : null}
