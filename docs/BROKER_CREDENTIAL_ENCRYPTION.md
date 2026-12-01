@@ -1,3 +1,5 @@
+> **Implementation status: design only.** The described sealed-box protocol, public-key endpoint, client helper, encrypted credential collections, and credential lifecycle routes are not present in the current Qoin code. Do not assume per-user broker credential onboarding or encrypted credential storage is available. Current broker connectors use operator-provisioned deployment secrets and account allowlists. This document is a proposed design, not a description of deployed functionality.
+
 # Broker credential encryption
 
 Qoin uses one credential-transport and storage encryption protocol: **libsodium sealed boxes** (crypto_box_seal / crypto_box_seal_open, X25519 + XSalsa20-Poly1305).
@@ -10,7 +12,7 @@ Qoin uses one credential-transport and storage encryption protocol: **libsodium 
 4. Axum stores the opaque sealed ciphertext. It never receives plaintext credentials on the create-connection route.
 5. A new credential record starts in `pending_validation`. The owner-scoped `load_owned_credentials` helper checks both the credential and its connection; it decrypts only when the connection is `active`, `validation_status=validated`, and `executable=true`. Decrypted values remain server-side and must never be logged or returned to a client.
 
-Sealed boxes are anonymous encryption, not sender authentication. Firebase ID-token verification and owner-scoped database queries remain mandatory for all connection writes and reads. HTTPS is also mandatory; sealed boxes do not replace transport security.
+Sealed boxes are anonymous encryption, not sender authentication. Qoin email-verified session verification and owner-scoped database queries remain mandatory for all connection writes and reads. HTTPS is also mandatory; sealed boxes do not replace transport security.
 
 ## Generate the backend keypair
 
