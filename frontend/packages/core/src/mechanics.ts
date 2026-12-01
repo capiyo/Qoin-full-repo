@@ -194,7 +194,7 @@ export function findMechanicsVectorAtPoint(frame: MechanicsFrame, point: Mechani
 export function createMechanicsSelection(): MechanicsSelection {
   return { selectedId: null, modalOpen: false };
 }
-export function selectMechanicsVector(state: MechanicsSelection, name: string): MechanicsSelection {
+export function selectMechanicsVector(_state: MechanicsSelection, name: string): MechanicsSelection {
   return { selectedId: name, modalOpen: true };
 }
 export function selectMechanicsDecision(): MechanicsSelection {
