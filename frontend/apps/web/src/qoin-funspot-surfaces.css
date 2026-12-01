@@ -459,3 +459,108 @@ html, body, #root,
     margin-right: 0 !important;
   }
 }
+
+
+/* Mobile Explore: give each social card a calm, spacious surface while keeping
+   the feed edge-to-edge and every content row aligned to the same inset. */
+@media (max-width: 650px) {
+  .qoin-shell .qoin-home-slide.qoin-explore-slide > .instrument-list {
+    gap: 10px !important;
+    padding: 10px 0 calc(116px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 17px 16px 14px !important;
+    border: 1px solid rgba(157, 228, 176, .10) !important;
+    border-radius: 18px !important;
+    background:
+      radial-gradient(ellipse at 0% 0%, rgba(71, 118, 83, .16), transparent 66%),
+      linear-gradient(145deg, rgba(20, 35, 27, .82), rgba(16, 27, 20, .72)) !important;
+    gap: 0 !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .card-main {
+    display: flex !important;
+    min-height: 48px !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 0 !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy {
+    min-width: 0 !important;
+    gap: 4px !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy strong {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+    letter-spacing: -.015em !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy small {
+    font-size: 10px !important;
+    line-height: 1.4 !important;
+    letter-spacing: .025em !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .open-arrow {
+    flex: 0 0 30px !important;
+    width: 30px !important;
+    height: 30px !important;
+    border: 1px solid rgba(157, 228, 176, .12) !important;
+    background: rgba(157, 228, 176, .055) !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-description {
+    margin: 15px 0 0 !important;
+    padding: 0 !important;
+    color: #c0cec3 !important;
+    font-size: 12px !important;
+    line-height: 1.7 !important;
+    letter-spacing: .002em !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-preview {
+    min-height: 54px !important;
+    box-sizing: border-box !important;
+    margin: 14px 0 0 !important;
+    padding: 11px 12px !important;
+    border: 1px solid rgba(157, 228, 176, .075) !important;
+    border-radius: 12px !important;
+    background: rgba(7, 15, 10, .30) !important;
+    gap: 5px !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-author {
+    font-size: 10px !important;
+    line-height: 1.35 !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-body,
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-comment-empty {
+    font-size: 11px !important;
+    line-height: 1.55 !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-actions {
+    align-items: center !important;
+    gap: 24px !important;
+    margin: 12px 0 0 !important;
+    padding: 0 !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-actions button {
+    min-height: 32px !important;
+    gap: 7px !important;
+    padding: 0 2px !important;
+    font-size: 11px !important;
+  }
+
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-actions button span {
+    font-size: 10px !important;
+  }
+}
