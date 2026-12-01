@@ -60,7 +60,7 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
     Ok(())
 }
 pub(crate) async fn authenticated_owner_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
-    let owner_uid = firebase_uid_from_headers(s.identity_verifier.as_ref(), headers).await?;
+    let owner_uid = qoin_uid_from_headers(s.identity_verifier.as_ref(), headers).await?;
     ensure_user_record(&s.users, &owner_uid).await?;
     Ok(owner_uid)
 }
@@ -591,8 +591,8 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
 }
 
 
-pub(crate) async fn firebase_uid_from_headers(
-    verifier: Option<&firebase_identity::QoinIdentityVerifier>,
+pub(crate) async fn qoin_uid_from_headers(
+    verifier: Option<&qoin_identity::QoinIdentityVerifier>,
     headers: &HeaderMap,
 ) -> Result<String, StatusCode> {
     let verifier = verifier.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -638,7 +638,7 @@ pub(crate) fn public_broker_connection(document: &Document) -> serde_json::Value
 }
 
 pub(crate) async fn get_qoin_me(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
@@ -658,7 +658,7 @@ pub(crate) fn default_algorithm_selection(symbol: &str) -> StoredAlgorithmSelect
     StoredAlgorithmSelection { symbol: symbol.into(), algorithm_id: "qoin-vector-baseline".into(), version: "edge-map-v1".into(), selected_at_ms: 0 }
 }
 pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
@@ -689,7 +689,7 @@ pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers:
     (StatusCode::OK, Json(serde_json::json!({"items":items})))
 }
 pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: HeaderMap, Json(request): Json<AlgorithmSelectionRequest>) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
@@ -718,7 +718,7 @@ pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: 
     (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"algorithm_id":manifest.algorithm_id,"version":manifest.version,"selected_at_ms":now,"persisted":true})))
 }
 pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
-    let owner_uid=match firebase_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
+    let owner_uid=match qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
         Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
     };
     let symbol=query.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
@@ -782,7 +782,7 @@ pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: H
 }
 
 pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
@@ -820,7 +820,7 @@ pub(crate) async fn submit_live_order(
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
     }
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required for order submission"}))),
     };
@@ -956,7 +956,7 @@ pub(crate) async fn reconcile_live_order(
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
     }
-    let owner_uid = match firebase_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required for order reconciliation"}))),
     };
