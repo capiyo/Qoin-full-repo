@@ -1575,20 +1575,46 @@ mod adaptive_walk_forward_harness {
 
         let mut no_interactions = final_selected_config.clone();
         no_interactions.enable_interactions = false;
-        let no_interaction_result = run_adaptive(final_test_events.clone(), no_interactions, &engine,
-            fees, slippage, latency, participation, impact).expect("no-interactions ablation");
-        configuration_trials += 1;
-        ablations.insert("no_interactions".into(), summary(&no_interaction_result));
+        let no_interaction_training = run_adaptive(final_training_events.clone(), no_interactions.clone(), &engine,
+            fees, slippage, latency, participation, impact).expect("no-interactions training");
+        let no_interaction_validation = run_adaptive_with_state(
+            final_validation_events.clone(), no_interactions.clone(),
+            no_interaction_training.adaptive_v2_state.clone(), false, true,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("no-interactions validation");
+        let no_interaction_result = run_adaptive_with_state(
+            final_test_events.clone(), no_interactions,
+            no_interaction_validation.adaptive_v2_state.clone(), false, false,
+            &engine, fees, slippage, latency, participation, impact,
+        ).expect("no-interactions OOS test");
+        configuration_trials += 3;
+        ablations.insert("no_interactions".into(), serde_json::json!({
+            "training": summary(&no_interaction_training),
+            "validation": summary(&no_interaction_validation),
+            "test": summary(&no_interaction_result),
+        }));
 
         let mut variable_ablations = serde_json::Map::new();
         for feature in qoin_set_theoretic_attention::QUALIFIED_FEATURES {
             let mut config = final_selected_config.clone();
             config.excluded_features = vec![feature];
-            let result = run_adaptive(final_test_events.clone(), config, &engine,
+            let training_result = run_adaptive(final_training_events.clone(), config.clone(), &engine,
                 fees, slippage, latency, participation, impact)
-                .unwrap_or_else(|error| panic!("remove-{} ablation failed: {error}", feature.as_str()));
-            configuration_trials += 1;
-            variable_ablations.insert(feature.as_str().into(), summary(&result));
+                .unwrap_or_else(|error| panic!("train remove-{} ablation failed: {error}", feature.as_str()));
+            let validation_result = run_adaptive_with_state(
+                final_validation_events.clone(), config.clone(), training_result.adaptive_v2_state.clone(),
+                false, true, &engine, fees, slippage, latency, participation, impact,
+            ).unwrap_or_else(|error| panic!("validate remove-{} ablation failed: {error}", feature.as_str()));
+            let test_result = run_adaptive_with_state(
+                final_test_events.clone(), config, validation_result.adaptive_v2_state.clone(),
+                false, false, &engine, fees, slippage, latency, participation, impact,
+            ).unwrap_or_else(|error| panic!("test remove-{} ablation failed: {error}", feature.as_str()));
+            configuration_trials += 3;
+            variable_ablations.insert(feature.as_str().into(), serde_json::json!({
+                "training": summary(&training_result),
+                "validation": summary(&validation_result),
+                "test": summary(&test_result),
+            }));
         }
 
         let report = serde_json::json!({
