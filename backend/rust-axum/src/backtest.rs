@@ -396,6 +396,55 @@ pub fn replay_with_order_flow_baseline(
     )
 }
 
+/// Missing-aware two-feature linear baseline: equal signed contributions
+/// from trade-flow imbalance and fresh Binance top-of-book imbalance.
+pub fn replay_with_linear_baseline(
+    events: Vec<ReplayEvent>,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+    threshold: f64,
+) -> Result<ReplayResult, String> {
+    replay_with_decider(
+        events, "linear-baseline".into(), "linear-ofi-liquidity-v1".into(),
+        move |_symbol, state, event| {
+            let trade_flow = state.last_trade_ts_ms
+                .filter(|timestamp| *timestamp <= event.ts_ms && event.ts_ms - *timestamp <= 60_000)
+                .map(|_| state.ofi.clamp(-1.0, 1.0));
+            let book_flow = if event.venue == "binance_usdm" {
+                state.last_book_ts_ms
+                    .filter(|timestamp| *timestamp <= event.ts_ms && event.ts_ms - *timestamp <= 60_000)
+                    .map(|_| state.liquidity_imbalance.clamp(-1.0, 1.0))
+            } else { None };
+            let score = match (trade_flow, book_flow) {
+                (Some(flow), Some(book)) => Some((flow + book) / 2.0),
+                (Some(flow), None) => Some(flow),
+                (None, Some(book)) => Some(book),
+                (None, None) => None,
+            };
+            let action = match score {
+                Some(value) if value >= threshold => "buy",
+                Some(value) if value <= -threshold => "sell",
+                _ => "wait",
+            };
+            Ok(ReplayDecision {
+                action: action.into(),
+                reason: "fixed missing-aware linear baseline".into(),
+                score,
+                alignment: None,
+                angle_radians: None,
+                feature_trace: None,
+                measure_trace: None,
+            })
+        },
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
+}
+
 /// No-trade baseline for the experiment-log control comparison.
 pub fn replay_no_trade(
     events: Vec<ReplayEvent>,
@@ -1411,6 +1460,10 @@ mod adaptive_walk_forward_harness {
             10_000.0, fees, slippage, latency, participation, impact)
             .expect("no-trade baseline replay");
         configuration_trials += 1;
+        let linear = replay_with_linear_baseline(final_test_events.clone(),
+            10_000.0, fees, slippage, latency, participation, impact, 0.20)
+            .expect("simple linear baseline replay");
+        configuration_trials += 1;
 
         let mut ablations = serde_json::Map::new();
         let mut zero_learned = final_selected_config.clone();
@@ -1465,6 +1518,7 @@ mod adaptive_walk_forward_harness {
                 "one_variable_order_flow": summary(&ofi),
                 "buy_and_hold": summary(&buy_hold),
                 "no_trade": summary(&no_trade),
+                "simple_linear_ofi_liquidity": summary(&linear),
             },
             "ablations": ablations,
             "remove_each_variable": variable_ablations,
