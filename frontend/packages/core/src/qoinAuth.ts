@@ -1,7 +1,7 @@
 export type QoinUser = { uid: string; email: string; displayName: string; photoURL: string | null };
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; process?: { env?: Record<string,string|undefined> } };
-const API_BASE = runtime.__QOIN_API_URL || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL || (import.meta as ImportMeta & { env?: { VITE_QOIN_API_URL?: string } }).env?.VITE_QOIN_API_URL || "";
+const API_BASE = runtime.__QOIN_API_URL || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL || "";
 function endpoint(path: string) { return API_BASE.replace(/\/$/, "") + "/api/v1" + path; }
 function saveToken(token: string | null) { if (typeof window === "undefined") return; if (token) window.localStorage.setItem(TOKEN_KEY, token); else window.localStorage.removeItem(TOKEN_KEY); }
 export function getQoinSessionToken(): string { if (typeof window === "undefined") throw new Error("Sign in to continue."); const token=window.localStorage.getItem(TOKEN_KEY); if(!token) throw new Error("Sign in to continue."); return token; }
