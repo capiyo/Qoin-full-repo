@@ -1246,6 +1246,29 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
             Err(error) => { tracing::error!(error=%error,vector_id=%vector.vector_id,"market vector persistence failed"); false }
         }
     } else { false };
+    // V2 is appended as a research-only shadow payload. It never replaces or
+    // mutates the authoritative V1 signal or its paper/risk decision path.
+    let adaptive_v2 = match market_vector.as_ref() {
+        Some(vector) if market_vector_persisted => {
+            match adaptive_learning::update_adaptive_state(
+                &s.events,
+                &s.relationship_ledger,
+                vector,
+                &vector.vector_id,
+                if event.event_type == "trade" { event.price } else { None },
+                signal.score,
+            ).await {
+                Ok(value) => serde_json::to_value(value).ok(),
+                Err(error) => {
+                    tracing::warn!(error=%error, venue=%event.venue, symbol=%event.symbol,
+                        "adaptive V2 shadow update unavailable; V1 decision remains authoritative");
+                    Some(serde_json::json!({"status":"shadow_unavailable","mode":"shadow","reason":error}))
+                }
+            }
+        }
+        Some(_) => Some(serde_json::json!({"status":"market_vector_not_persisted","mode":"shadow"})),
+        None => Some(serde_json::json!({"status":"no_qualified_market_vector","mode":"shadow"})),
+    };
     let decision = serde_json::json!({
         "symbol": snapshot.symbol,
         "input_event": {
@@ -1280,6 +1303,7 @@ pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent
         "angle_degrees": signal.angle_degrees,
         "angular_threshold_radians": s.signal_config.max_angle_radians,
         "diagnostics": signal.diagnostics,
+        "adaptive_v2": adaptive_v2,
         "action": signal.action,
         "reason": signal.rationale,
         "research_only": true,
