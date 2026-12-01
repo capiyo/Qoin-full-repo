@@ -44,6 +44,8 @@ pub struct AdaptiveConfig {
     pub resume_gap_ms: i64,
     pub warmup_once_per_instrument: bool,
     pub minimum_stable_observations: u64,
+    pub enable_interactions: bool,
+    pub excluded_features: Vec<MarketFeature>,
     pub label_horizon_ms: i64,
     pub live_weight: f64,
     pub learned_weight: f64,
@@ -63,6 +65,8 @@ impl Default for AdaptiveConfig {
             resume_gap_ms: DEFAULT_RESUME_GAP_MS,
             warmup_once_per_instrument: true,
             minimum_stable_observations: 30,
+            enable_interactions: true,
+            excluded_features: Vec::new(),
             label_horizon_ms: DEFAULT_LABEL_HORIZON_MS,
             live_weight: LIVE_WEIGHT,
             learned_weight: LEARNED_WEIGHT,
@@ -96,12 +100,27 @@ impl AdaptiveConfig {
             .chain(self.drift_guard.to_bits().to_le_bytes())
         { feed(byte); }
         feed(u8::from(self.warmup_once_per_instrument));
+        feed(u8::from(self.enable_interactions));
+        let mut excluded = self.excluded_features.clone();
+        excluded.sort();
+        excluded.dedup();
+        for feature in excluded {
+            for byte in feature.as_str().as_bytes() { feed(*byte); }
+            feed(0xfe);
+        }
         hash
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
         if self.warmup_ms <= 0 || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.minimum_stable_observations == 0
+            || self.excluded_features.iter().any(|feature| !QUALIFIED_FEATURES.contains(feature))
+            || {
+                let mut excluded = self.excluded_features.clone();
+                excluded.sort();
+                excluded.dedup();
+                excluded.len() != self.excluded_features.len()
+            }
             || !self.live_weight.is_finite() || !self.learned_weight.is_finite()
             || (self.live_weight + self.learned_weight - 1.0).abs() > 1e-12
             || self.live_weight < 0.0 || self.learned_weight < 0.0
@@ -326,6 +345,7 @@ impl AdaptiveModelState {
         config.validate()?;
         vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
         let mut variables = QUALIFIED_FEATURES.iter().copied()
+            .filter(|feature| !config.excluded_features.contains(feature))
             .filter(|feature| vector.value(*feature).is_some())
             .take(MAX_ADAPTIVE_VARIABLES)
             .collect::<Vec<_>>();
@@ -334,6 +354,7 @@ impl AdaptiveModelState {
         let variable_weights = variables.iter().map(|feature| (*feature, initial_weight)).collect();
         let shadow_weights = variables.iter().map(|feature| (*feature, 0.0)).collect::<BTreeMap<_, _>>();
         let previous_values = observed_values(vector).into_iter()
+            .filter(|(feature, _)| !config.excluded_features.contains(feature))
             .map(|(feature, value)| (feature, (vector.event_time_cutoff_ms, value)))
             .collect();
         let previous_volatility = vector.value(MarketFeature::RealizedVolatility);
@@ -414,7 +435,9 @@ impl AdaptiveModelState {
         }
 
         self.config = config.clone();
-        let values = observed_values(vector);
+        let values = observed_values(vector).into_iter()
+            .filter(|(feature, _)| !config.excluded_features.contains(feature))
+            .collect::<BTreeMap<_, _>>();
         for feature in values.keys() {
             if !self.variables.contains(feature) && self.variables.len() < MAX_ADAPTIVE_VARIABLES {
                 self.variables.push(*feature);
@@ -429,6 +452,7 @@ impl AdaptiveModelState {
         let mut frame_has_relationship = false;
         let volume_context = vector.value(MarketFeature::VolumeDelta)
             .filter(|value| value.is_finite()).map(|value| value.clamp(-1.0, 1.0));
+        if config.enable_interactions {
         for source in &self.variables {
             let Some(source_value) = values.get(source).copied() else { continue; };
             for target in &self.variables {
@@ -533,6 +557,7 @@ impl AdaptiveModelState {
             }
         }
 
+        }
         if !frame_has_relationship {
             frame_stable = !values.is_empty() && values.iter().all(|(feature, value)| {
                 self.previous_values.get(feature)
