@@ -3548,106 +3548,111 @@ pub(crate) async fn spawn_exness_stream(
     let endpoint = format!("http://{axum_addr}/internal/events");
     let http = reqwest::Client::new();
     for account_id in account_ids {
-        let client = match crate::exness_api::ExnessApiClient::from_credentials(
-            credentials, &account_id
-        ) {
+        let client = match crate::exness_api::ExnessApiClient::from_credentials(credentials, &account_id) {
             Ok(client) => client,
             Err(error) => {
                 tracing::warn!(account_id=%account_id,error=%error,"Exness stream credentials rejected");
                 continue;
             }
         };
-        let instruments = match client.get_instruments().await {
-            Ok(values) => values,
-            Err(error) => {
-                tracing::warn!(account_id=%account_id,error=%error,"Exness stream instrument discovery failed");
-                continue;
-            }
-        };
-        if instruments.is_empty() { continue; }
-        let (max_connections, min_reconnect_seconds) = match client.get_limits().await {
-            Ok(limits) => {
-                let websocket = limits.get("limits").and_then(|value| value.get("websocket"));
-                let max_connections = websocket.and_then(|value| value.get("global_account_limits"))
-                    .and_then(|value| value.get("max_active_connections"))
-                    .and_then(serde_json::Value::as_u64)
-                    .map(|value| value.max(1).min(10) as usize).unwrap_or(1);
-                let connection_rate = websocket.and_then(|value| value.get("connection_rate"));
-                let connection_wait = connection_rate.and_then(|value| {
-                    let limit = value.get("limit")?.as_f64()?;
-                    let window = value.get("window_seconds")?.as_f64()?;
-                    (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
-                }).unwrap_or(1);
-                let tick_endpoint = websocket.and_then(|value| value.get("endpoints"))
-                    .and_then(serde_json::Value::as_array)
-                    .and_then(|items| items.iter().find(|item| item.get("path").and_then(serde_json::Value::as_str)
-                        .is_some_and(|path| path.ends_with("/ws/ticks"))));
-                let subscription_wait = tick_endpoint.and_then(|endpoint| endpoint.get("subscription_operation_rate"))
-                    .and_then(serde_json::Value::as_object)
-                    .map(|rates| rates.values().filter_map(|value| {
+        let stream_endpoint = endpoint.clone();
+        let stream_http = http.clone();
+        let stream_account_id = account_id.clone();
+        tokio::spawn(async move {
+            let mut discovery_backoff = 5_u64;
+            let instruments = loop {
+                match client.get_instruments().await {
+                    Ok(values) if !values.is_empty() => break values,
+                    Ok(_) => tracing::warn!(account_id=%stream_account_id,"Exness returned an empty instrument directory"),
+                    Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=discovery_backoff,"Exness instrument discovery failed"),
+                }
+                tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
+                discovery_backoff = (discovery_backoff * 2).min(60);
+            };
+            let (max_connections, min_reconnect_seconds) = match client.get_limits().await {
+                Ok(limits) => {
+                    let websocket = limits.get("limits").and_then(|value| value.get("websocket"));
+                    let max_connections = websocket.and_then(|value| value.get("global_account_limits"))
+                        .and_then(|value| value.get("max_active_connections"))
+                        .and_then(serde_json::Value::as_u64)
+                        .map(|value| value.max(1).min(10) as usize).unwrap_or(1);
+                    let connection_rate = websocket.and_then(|value| value.get("connection_rate"));
+                    let connection_wait = connection_rate.and_then(|value| {
                         let limit = value.get("limit")?.as_f64()?;
                         let window = value.get("window_seconds")?.as_f64()?;
                         (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
-                    }).max().unwrap_or(1))
-                    .unwrap_or(1);
-                (max_connections, connection_wait.max(subscription_wait).clamp(1, 60))
+                    }).unwrap_or(1);
+                    let tick_endpoint = websocket.and_then(|value| value.get("endpoints"))
+                        .and_then(serde_json::Value::as_array)
+                        .and_then(|items| items.iter().find(|item| item.get("path").and_then(serde_json::Value::as_str)
+                            .is_some_and(|path| path.ends_with("/ws/ticks"))));
+                    let subscription_wait = tick_endpoint.and_then(|endpoint| endpoint.get("subscription_operation_rate"))
+                        .and_then(serde_json::Value::as_object)
+                        .map(|rates| rates.values().filter_map(|value| {
+                            let limit = value.get("limit")?.as_f64()?;
+                            let window = value.get("window_seconds")?.as_f64()?;
+                            (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
+                        }).max().unwrap_or(1))
+                        .unwrap_or(1);
+                    (max_connections, connection_wait.max(subscription_wait).clamp(1, 60))
+                }
+                Err(error) => {
+                    tracing::warn!(account_id=%stream_account_id,error=%error,"Exness WebSocket limits unavailable; using one connection");
+                    (1, 1)
+                }
+            };
+            let needed_connections = (instruments.len() + 99) / 100;
+            let connection_count = max_connections.min(needed_connections).max(1);
+            let chunk_size = (instruments.len() + connection_count - 1) / connection_count;
+            if chunk_size > 100 {
+                tracing::error!(account_id=%stream_account_id,instruments=instruments.len(),max_connections,
+                    "Exness instrument set exceeds the safe per-connection subscription size; stream not started");
+                return;
             }
-            Err(error) => {
-                tracing::warn!(account_id=%account_id,error=%error,"Exness WebSocket limits unavailable; using one connection");
-                (1, 1)
-            }
-        };
-        let needed_connections = (instruments.len() + 99) / 100;
-        let connection_count = max_connections.min(needed_connections).max(1);
-        let chunk_size = (instruments.len() + connection_count - 1) / connection_count;
-        if chunk_size > 100 {
-            tracing::warn!(account_id=%account_id,instruments=instruments.len(),max_connections,
-                "Exness instrument set exceeds the safe per-connection subscription size");
-            continue;
-        }
-        for instrument_chunk in instruments.chunks(chunk_size.max(1)) {
-            let stream_symbols = instrument_chunk.to_vec();
-            let stream_client_base = client.clone();
-            let stream_endpoint = endpoint.clone();
-            let stream_http = http.clone();
-            let stream_account_id = account_id.clone();
-            tokio::spawn(async move {
-            let mut backoff = min_reconnect_seconds;
-            loop {
-                let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
-                let stream_client = stream_client_base.clone();
-                let stream_symbols = stream_symbols.clone();
-                let stream_task = tokio::spawn(async move {
-                    stream_client.stream_ticks_once(&stream_symbols, sender).await
-                });
-                while let Some(tick) = receiver.recv().await {
-                    let ts_ms = tick.observed_at_ms;
-                    let midpoint = (tick.bid + tick.ask) / 2.0;
-                    let event = MarketEvent {
-                        event_id: format!("exness_tick:{}:{}:{}:{}", tick.instrument, ts_ms, tick.bid, tick.ask),
-                        venue: "exness".into(),
-                        symbol: format!("{}_EXNESS", tick.instrument.to_ascii_uppercase()),
-                        event_type: "book".into(), ts_ms,
-                        price: Some(midpoint), size: None, side: None,
-                        bid: Some(tick.bid), ask: Some(tick.ask),
-                        bid_size: None, ask_size: None, funding_rate: None,
-                        open_interest: None, liquidation_side: None,
-                    };
-                    if validate_event(&event).is_ok() {
-                        submit_market_event(&stream_http, &stream_endpoint, &event, "exness").await;
+            for instrument_chunk in instruments.chunks(chunk_size.max(1)) {
+                let stream_symbols = instrument_chunk.to_vec();
+                let stream_client_base = client.clone();
+                let stream_endpoint = stream_endpoint.clone();
+                let stream_http = stream_http.clone();
+                let stream_account_id = stream_account_id.clone();
+                tokio::spawn(async move {
+                    let mut backoff = min_reconnect_seconds;
+                    loop {
+                        let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
+                        let stream_client = stream_client_base.clone();
+                        let stream_symbols = stream_symbols.clone();
+                        let stream_task = tokio::spawn(async move {
+                            stream_client.stream_ticks_once(&stream_symbols, sender).await
+                        });
+                        while let Some(tick) = receiver.recv().await {
+                            let ts_ms = tick.observed_at_ms;
+                            let midpoint = (tick.bid + tick.ask) / 2.0;
+                            let event = MarketEvent {
+                                event_id: format!("exness_tick:{}:{}:{}:{}", tick.instrument, ts_ms, tick.bid, tick.ask),
+                                venue: "exness".into(),
+                                symbol: format!("{}_EXNESS", tick.instrument.to_ascii_uppercase()),
+                                event_type: "book".into(), ts_ms,
+                                price: Some(midpoint), size: None, side: None,
+                                bid: Some(tick.bid), ask: Some(tick.ask),
+                                bid_size: None, ask_size: None, funding_rate: None,
+                                open_interest: None, liquidation_side: None,
+                            };
+                            if validate_event(&event).is_ok() {
+                                submit_market_event(&stream_http, &stream_endpoint, &event, "exness").await;
+                            }
+                        }
+                        let outcome = stream_task.await;
+                        match outcome {
+                            Ok(Ok(())) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
+                            Ok(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
+                            Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                        }
+                        tokio::time::sleep(Duration::from_secs(backoff)).await;
+                        backoff = (backoff * 2).min(60).max(min_reconnect_seconds);
                     }
-                }
-                let outcome = stream_task.await;
-                match outcome {
-                    Ok(Ok(())) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
-                    Ok(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
-                    Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
-                }
-                tokio::time::sleep(Duration::from_secs(backoff)).await;
-                backoff = (backoff * 2).min(30);
+                });
             }
         });
-        }
     }
 }
 
