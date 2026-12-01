@@ -198,6 +198,12 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
+- `8aa482d4` — extend the commit ledger with final motion and test commits: documentation-only; no code verification command.
+- `4c6582e9` — clarify React Native vector opacity rendering:
+  - `pnpm --filter @qoin/mobile exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/mobile exec expo export --platform all`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+
 ## Verification record
 
 | Package | Typecheck | Lint | Build | Tests |
