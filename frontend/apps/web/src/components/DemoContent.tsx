@@ -38,6 +38,7 @@ export function DemoMechanicsChats() {
 
 export function DemoProfileSummary() {
   return <section className="demo-profile-section">
+    <p className="qoin-demo-profile-label">SAMPLE PROFILE · DEMO ONLY · NOT YOUR ACCOUNT ACTIVITY</p>
     <div className="demo-profile-top"><div className="demo-profile-avatar">AM</div><div><h2>{DEMO_PROFILE.name}</h2></div></div>
     <p className="demo-profile-bio">{DEMO_PROFILE.bio}</p>
     <div className="demo-profile-columns">
