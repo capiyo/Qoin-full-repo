@@ -293,6 +293,8 @@ pub struct AdaptiveDecision {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveModelState {
     pub schema_version: u16,
+    #[serde(default)]
+    pub snapshot_revision: u64,
     pub snapshot_at_ms: i64,
     pub persisted_version: u64,
     pub persisted_warmup_phase: WarmupPhase,
@@ -429,6 +431,7 @@ impl AdaptiveModelState {
         };
         Ok(Self {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
+            snapshot_revision: 0,
             snapshot_at_ms: 0,
             persisted_version: 0,
             persisted_warmup_phase: WarmupPhase::CollectOnly,
@@ -1490,6 +1493,18 @@ mod tests {
         assert_eq!(state.version, 0);
         assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
         assert!(state.relationship_weights.is_empty());
+    }
+
+    #[test]
+    fn snapshot_revision_defaults_for_legacy_state_documents() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        let state = AdaptiveModelState::new(&first, &config).unwrap();
+        let mut encoded = serde_json::to_value(&state).unwrap();
+        encoded.as_object_mut().unwrap().remove("snapshot_revision");
+        let restored: AdaptiveModelState = serde_json::from_value(encoded).unwrap();
+        assert_eq!(restored.snapshot_revision, 0);
+        restored.validate().unwrap();
     }
 
     #[test]
