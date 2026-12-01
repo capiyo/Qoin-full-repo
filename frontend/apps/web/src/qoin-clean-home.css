@@ -1,0 +1,146 @@
+/* Final Archive / Explore frame override. Imported after legacy parity styles. */
+.qoin-shell {
+  width:100%!important; max-width:none!important; height:100vh!important;
+  min-height:100vh!important; margin:0!important; padding:0 0 0!important;
+  display:flex!important; flex-direction:column!important; overflow:hidden!important;
+  background:#0e1612!important; color:#edf4ee!important;
+}
+.qoin-shell > .topbar {
+  position:relative!important; inset:auto!important; z-index:90!important;
+  display:flex!important; flex:0 0 48px!important; width:100%!important;
+  height:48px!important; min-height:48px!important; gap:16px!important;
+  justify-content:flex-start!important; padding:0 18px!important;
+  border:0!important; border-bottom:1px solid #ffffff12!important;
+  border-radius:0!important; background:#0e1612!important;
+}
+.qoin-shell > .topbar .brand {
+  display:flex!important; align-items:center!important; gap:9px!important;
+  color:#edf4ee!important; font-size:16px!important; font-weight:800!important;
+  letter-spacing:-.02em!important;
+}
+.qoin-shell > .topbar .brand-mark {
+  display:grid!important; width:30px!important; height:30px!important;
+  place-items:center!important; border:0!important; border-radius:50%!important;
+  background:#14231b!important; color:#9de4b0!important; font-size:17px!important;
+}
+.qoin-shell .desktop-header-navigation {
+  display:flex!important; visibility:visible!important; align-items:center!important;
+  gap:4px!important; margin:0 0 0 10px!important;
+}
+.qoin-shell .desktop-header-nav-item {
+  display:inline-flex!important; width:auto!important; min-width:0!important;
+  height:32px!important; align-items:center!important; justify-content:center!important;
+  padding:0 12px!important; border:0!important; border-radius:8px!important;
+  background:transparent!important; color:#9aada0!important;
+  font-size:12px!important; font-weight:600!important;
+}
+.qoin-shell .desktop-header-nav-item:hover,
+.qoin-shell .desktop-header-nav-item.active {
+  background:#14231b!important; color:#9de4b0!important;
+}
+.qoin-shell > .topbar .topbar-right {
+  display:flex!important; align-items:center!important; gap:0!important;
+  margin-left:auto!important;
+}
+.qoin-shell > .topbar .avatar {
+  display:flex!important; width:32px!important; height:32px!important;
+  min-width:32px!important; border:1px solid #244b33!important;
+  border-radius:50%!important; background:#14231b!important; color:#9de4b0!important;
+}
+.qoin-shell .mobile-header-menu { display:none!important; }
+.qoin-shell .qoin-workspace {
+  display:block!important; position:relative!important; flex:1 1 auto!important;
+  width:100%!important; min-width:0!important; min-height:0!important;
+  margin:0!important; padding:0!important; overflow-x:hidden!important;
+  overflow-y:auto!important; background:#0e1612!important;
+}
+.qoin-shell .qoin-workspace::before,
+.qoin-shell .qoin-workspace::after { display:none!important; content:none!important; }
+.qoin-shell .qoin-home-lists {
+  display:block!important; width:100%!important; max-width:760px!important;
+  min-width:0!important; min-height:100%!important; margin:0 auto!important;
+  padding:0 18px 48px!important; overflow:visible!important;
+  background:#0e1612!important;
+}
+.qoin-shell .qoin-list-view { display:block!important; width:100%!important; margin:0!important; padding:0!important; }
+.qoin-shell .instrument-list { display:flex!important; width:100%!important; flex-direction:column!important; gap:0!important; }
+.qoin-shell .instrument-card.qoin-instrument-card {
+  display:block!important; width:100%!important; min-width:0!important;
+  margin:0!important; padding:11px 0!important; border:0!important;
+  border-bottom:1px solid #ffffff12!important; border-radius:0!important;
+  background:transparent!important; box-shadow:none!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover {
+  transform:none!important; border-color:#ffffff20!important;
+  background:transparent!important; box-shadow:none!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .card-main {
+  display:flex!important; width:100%!important; min-height:42px!important;
+  align-items:center!important; gap:10px!important; padding:0!important;
+  border:0!important; background:transparent!important; text-align:left!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-mark {
+  display:grid!important; width:32px!important; height:32px!important;
+  flex:0 0 32px!important; place-items:center!important; border-radius:50%!important;
+  font-size:12px!important; font-weight:800!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy {
+  display:flex!important; min-width:0!important; flex:1 1 auto!important;
+  flex-direction:column!important; gap:3px!important; margin:0!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy strong {
+  overflow:hidden!important; color:#edf4ee!important; font-size:12px!important;
+  font-weight:700!important; text-overflow:ellipsis!important; white-space:nowrap!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy small {
+  color:#9aada0!important; font-size:10px!important;
+}
+.qoin-shell .instrument-list-value {
+  display:flex!important; flex:0 0 auto!important; min-width:82px!important;
+  flex-direction:column!important; align-items:flex-end!important; gap:3px!important;
+}
+.qoin-shell .instrument-list-value strong {
+  color:#edf4ee!important; font-size:11px!important; font-weight:700!important;
+  font-variant-numeric:tabular-nums!important;
+}
+.qoin-shell .instrument-list-value small {
+  color:#9de4b0!important; font-size:8px!important; font-weight:800!important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .open-arrow {
+  margin-left:5px!important; padding:0!important; background:transparent!important;
+  color:#819789!important; font-size:20px!important;
+}
+.qoin-shell .qoin-list-empty { margin:0!important; padding:22px 0!important; color:#9aada0!important; font-size:11px!important; }
+.qoin-shell > .floating-navigation { display:none!important; }
+.qoin-shell .desktop-profile-sidebar { display:none!important; }
+.qoin-shell .instrument-page-shell {
+  position:fixed!important; z-index:100!important; inset:48px 0 0!important;
+  width:auto!important; height:auto!important; overflow:auto!important;
+  background:#0e1612!important;
+}
+.qoin-shell .instrument-page-shell > .instrument-page {
+  width:100%!important; max-width:100%!important; min-height:100%!important;
+  border-radius:0!important;
+}
+@media(max-width:650px) {
+  .qoin-shell { height:100dvh!important; min-height:100dvh!important; }
+  .qoin-shell > .topbar { padding:0 14px!important; }
+  .qoin-shell .desktop-header-navigation { display:none!important; }
+  .qoin-shell .qoin-home-lists { padding:0 14px 88px!important; }
+  .qoin-shell > .floating-navigation {
+    display:flex!important; position:fixed!important; z-index:95!important;
+    right:auto!important; bottom:max(12px,env(safe-area-inset-bottom))!important;
+    left:50%!important; width:max-content!important; max-width:calc(100vw - 24px)!important;
+    transform:translateX(-50%)!important; padding:5px!important; gap:4px!important;
+    border:1px solid #244b33!important; border-radius:999px!important;
+    background:rgba(20,35,27,.96)!important;
+  }
+  .qoin-shell .floating-nav-item {
+    display:flex!important; min-width:104px!important; min-height:42px!important;
+    align-items:center!important; justify-content:center!important; padding:0 16px!important;
+    border-radius:999px!important; color:#9aada0!important;
+  }
+  .qoin-shell .floating-nav-item.active { background:#1b3827!important; color:#9de4b0!important; }
+  .qoin-shell .floating-nav-label { display:inline!important; }
+  .qoin-shell .instrument-page-shell { position:fixed!important; inset:48px 0 0!important; }
+}
