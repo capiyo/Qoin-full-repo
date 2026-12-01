@@ -115,5 +115,15 @@ mod tests {
         assert_eq!(value["market_balance"]["forex"], 15);
         assert_eq!(value["max_selected"], 20);
         assert_eq!(value["execution_enabled"], false);
+        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm"] {
+            assert!(items.iter().any(|item| item["id"] == id));
+        }
+        let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
+        assert_eq!(exness["execution_status"], "native_market_data_available");
+        assert_eq!(exness["execution_ready"], false);
+        assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
+        let hfm = items.iter().find(|item| item["id"] == "hfm").unwrap();
+        assert_eq!(hfm["execution_status"], "mt5_bridge_available");
+        assert_eq!(hfm["kes_200_funding_status"], "payment_minimum_unconfirmed");
     }
 }
