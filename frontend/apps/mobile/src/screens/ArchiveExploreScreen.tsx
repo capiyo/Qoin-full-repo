@@ -675,7 +675,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           const pendingAccountPage = pendingAccountPageRef.current;
           if (pendingAccountPage) { pendingAccountPageRef.current = null; if (pendingAccountPage === "profile") setProfileOpen(true); else setNotificationsOpen(true); }
         }).catch((error) => {
-          if (active && requestGeneration === generation) Alert.alert("Archive unavailable", error instanceof Error ? error.message : "Could not load your archive.");
+          if (active && requestGeneration === generation) Alert.alert("Archive unavailable", "Your Archive could not be synchronized. Please try again.");
         });
       });
       return () => { active = false; unsubscribe(); };
@@ -815,7 +815,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         setItems((current) => current.map((item) => ({ ...item, archived: previousSymbols.includes(item.symbol) })));
         setSelected((current) => current?.symbol === symbol ? { ...current, archived: target.archived } : current);
       }
-      Alert.alert("Archive could not be saved", error instanceof Error ? error.message : "Try again.");
+      Alert.alert("Archive could not be saved", "Please check your connection and try again.");
     });
   };
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
@@ -833,7 +833,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         market: item.asset_class, detail: item.description, venue: item.venue, engineVenue: item.venue_id, provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, tint: colors[index % colors.length],
       })));
-    }).catch((error: unknown) => { if (active) setRegistryError(error instanceof Error ? error.message : "Instrument registry unavailable. No local instruments are substituted."); });
+    }).catch((error: unknown) => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -895,7 +895,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         setVectorError(result.reason || "No persisted engine vector exists for this instrument yet.");
       }
     }).catch((error: unknown) => {
-      if (current) setVectorError(error instanceof Error ? error.message : "Engine vector is unavailable.");
+      if (current) setVectorError("Research data is temporarily unavailable. Please try again.");
     }).finally(() => {
       if (current) setVectorLoading(false);
     });
@@ -909,7 +909,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setSetLedger(null);
     setSetLedgerStatus("Loading set memberships and temporal relations…");
     getQoinMarketState(selected.engineSymbol, selected.engineVenue).then((state) => { if (active) setMarketState(state); }).catch(() => undefined);
-    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch((error: unknown) => { if (active) setSetLedgerStatus(error instanceof Error ? error.message : "Set ledger unavailable."); });
+    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch((error: unknown) => { if (active) setSetLedgerStatus("Research relations are temporarily unavailable."); });
     if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
     getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
     return () => { active = false; };
@@ -1386,7 +1386,7 @@ const styles = StyleSheet.create({
   notificationBody: { color: "#9AADA0", fontSize: 9, lineHeight: 14, marginTop: 4 },
   notificationPayload: { color: "#9AADA0", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
-  content: { paddingHorizontal: 17, paddingTop: 48, paddingBottom: 88 },
+  content: { paddingHorizontal: 12, paddingTop: 40, paddingBottom: 88 },
   topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0E1612" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "#101B14" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
