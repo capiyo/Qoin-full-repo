@@ -495,6 +495,70 @@ def cancel_order(broker_id: str, account_id: str, ticket: str):
     return receipt
 
 
+def normalize_book_rows(rows, buy_type: int, sell_type: int):
+    bids, asks = [], []
+    for row in rows or []:
+        volume = float(getattr(row, "volume_real", 0) or getattr(row, "volume", 0) or 0)
+        price = float(getattr(row, "price", 0) or 0)
+        if price <= 0 or volume <= 0:
+            continue
+        if int(row.type) == buy_type:
+            bids.append([price, volume])
+        elif int(row.type) == sell_type:
+            asks.append([price, volume])
+    bids.sort(key=lambda level: level[0], reverse=True)
+    asks.sort(key=lambda level: level[0])
+    return bids[:20], asks[:20]
+
+
+def market_depth(broker_id: str, account_id: str, symbol: str):
+    terminal, _ = account_for(broker_id, account_id)
+    symbol_for(terminal, symbol)
+    if not terminal.market_book_add(symbol):
+        return {"supported": False, "symbol": symbol, "bids": [], "asks": [], "observed_at_ms": now_ms()}
+    try:
+        rows = terminal.market_book_get(symbol)
+        if rows is None:
+            return {"supported": False, "symbol": symbol, "bids": [], "asks": [], "observed_at_ms": now_ms()}
+        bids, asks = normalize_book_rows(rows, terminal.BOOK_TYPE_BUY, terminal.BOOK_TYPE_SELL)
+        return {"supported": bool(bids and asks), "symbol": symbol, "bids": bids, "asks": asks,
+                "observed_at_ms": now_ms()}
+    finally:
+        terminal.market_book_release(symbol)
+
+
+def historical_ticks(broker_id: str, account_id: str, symbol: str,
+                     start_ms: int, end_ms: int, limit: int = 5000):
+    terminal, _ = account_for(broker_id, account_id)
+    symbol_for(terminal, symbol)
+    if start_ms <= 0 or end_ms <= start_ms or end_ms - start_ms > 7 * 24 * 60 * 60 * 1000:
+        raise ValueError("MT5 tick history range must be positive and no longer than seven days")
+    if limit < 1 or limit > 5000:
+        raise ValueError("MT5 tick history limit must be between 1 and 5000")
+    rows = terminal.copy_ticks_range(
+        symbol,
+        datetime.fromtimestamp(start_ms / 1000, timezone.utc),
+        datetime.fromtimestamp(end_ms / 1000, timezone.utc),
+        terminal.COPY_TICKS_ALL,
+    )
+    if rows is None:
+        raise RuntimeError("MT5 historical tick query failed")
+    if len(rows) > limit:
+        raise ValueError("MT5 tick range exceeds the requested row limit; split the time range")
+    ticks = []
+    for row in rows:
+        ticks.append({
+            "time_msc": int(row["time_msc"]),
+            "bid": float(row["bid"]),
+            "ask": float(row["ask"]),
+            "last": float(row["last"]),
+            "volume": float(row["volume"]),
+            "volume_real": float(row["volume_real"]),
+            "flags": int(row["flags"]),
+        })
+    return {"symbol": symbol, "from_ms": start_ms, "to_ms": end_ms, "count": len(ticks), "ticks": ticks}
+
+
 def candles(broker_id: str, account_id: str, symbol: str, timeframe: str, start_ms: int, end_ms: int):
     terminal, _ = account_for(broker_id, account_id)
     symbol_for(terminal, symbol)
@@ -591,6 +655,13 @@ class Handler(BaseHTTPRequestHandler):
                     q = parse_qs(parsed.query)
                     result = candles(broker_id, account_id, symbol, q.get("timeframe",["M1"])[0],
                         int(q.get("from_ms",["0"])[0]), int(q.get("to_ms",["0"])[0]))
+                elif parts[5] == "depth" and self.command == "GET":
+                    result = market_depth(broker_id, account_id, symbol)
+                elif parts[5] == "ticks" and self.command == "GET":
+                    q = parse_qs(parsed.query)
+                    result = historical_ticks(broker_id, account_id, symbol,
+                        int(q.get("from_ms",["0"])[0]), int(q.get("to_ms",["0"])[0]),
+                        int(q.get("limit",["5000"])[0]))
                 else:
                     self.send_json(404, {"error":"not_found"}); return
             elif parts[3] == "margin" and self.command == "POST":
