@@ -187,6 +187,17 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/desktop tauri:build`
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
+- `79add7c8` — extend the ledger with core typing, selection and golden-test commits: documentation-only; no code verification command.
+- `f1da18e4` — make layout and wire ordering locale-independent:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `a682707b` — make interpolation test use a genuinely changed frame:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `ed98b015` — test stale freeze during motion and reconnect from the frozen frame:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+
 ## Verification record
 
 | Package | Typecheck | Lint | Build | Tests |
