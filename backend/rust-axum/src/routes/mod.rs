@@ -194,7 +194,7 @@ pub(crate) async fn run(){
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
         .route("/internal/broker-accounts",get(get_broker_accounts))
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
-        .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))
+        .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))\n        .route("/internal/brokers/exness/connection",get(exness_api::get_connection))\n        .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
         .route("/internal/notifications",get(notifications::list))
         .route("/internal/market-vector",get(market_vector_api::get_latest))
         .route("/internal/market-vector/history",get(market_vector_api::get_history))
