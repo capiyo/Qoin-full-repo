@@ -190,7 +190,7 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
       <tbody>{(decision.feature_trace || []).map((item) => <tr key={item.name}>
         <td>{item.name.replaceAll("_", " ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.transform}</td><td>{item.scale}</td>
         <td>{item.normalized_value.toFixed(5)}</td><td>{item.clamped_value.toFixed(5)}</td>
-        <td>{item.bullish_weighted_term.toFixed(5)}</td><td>{item.bearish_weighted_term.toFixed(5)}</td><td>{item.interaction_contribution?.toFixed(5) ?? "0.00000"}</td>
+        <td>{item.bullish_weighted_term.toFixed(5)}</td><td>{item.bearish_weighted_term.toFixed(5)}</td><td>{item.interaction_contribution?.toFixed(5) ?? "—"}</td>
       </tr>)}</tbody>
     </table></div>
     <div className="trace-gates">
