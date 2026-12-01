@@ -70,7 +70,7 @@ pub(crate) async fn run(){
     broker_accounts.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"broker_id":1,"account_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
-        .expect("broker subaccount must map to only one Firebase user");
+        .expect("broker subaccount must map to only one Qoin user");
     trading_controls.update_one(doc!{"_id":"execution"},
         doc!{"$setOnInsert":{"enabled":false,
             "updated_at":mongodb::bson::DateTime::now()}},
@@ -160,6 +160,9 @@ pub(crate) async fn run(){
     paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper Mirror event index");
     paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1}).build(),None).await.expect("per-user paper trade history index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
+    let email_codes: Collection<Document> = db.collection("email_verification_codes");
+    email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await.expect("email verification code expiry index");
+    email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"email":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one active email verification code per address");
     let auth_secret = env::var("QOIN_AUTH_SECRET").unwrap_or_default();
     let identity_verifier = if auth_secret.len() >= 32 { Some(qoin_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
