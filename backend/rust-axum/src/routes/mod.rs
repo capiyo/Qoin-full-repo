@@ -188,7 +188,7 @@ pub(crate) async fn run(){
         .route("/auth/request-code",post(qoin_auth::request_code))
         .route("/auth/verify-code",post(qoin_auth::verify_code))
         .route("/auth/me",get(qoin_auth::me))
-        .route("/auth/me",get(qoin_auth::me)).route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
+        .route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
         .route("/internal/users/me",get(get_qoin_me))
         .route("/internal/me/algorithm-selections",get(get_algorithm_selections).post(put_algorithm_selection))
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
