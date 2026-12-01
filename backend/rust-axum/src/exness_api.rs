@@ -286,7 +286,8 @@ impl ExnessApiClient {
             return Err("candle count must be between -1000 and 1000, excluding zero".into());
         }
         let limits = self.get_limits().await?;
-        let candle_limit = limits.get("methods").and_then(Value::as_array)
+        let candle_limit = limits.get("limits").and_then(|value| value.get("rest"))
+            .and_then(|value| value.get("methods")).and_then(Value::as_array)
             .and_then(|methods| methods.iter().find(|method| {
                 method.get("path").and_then(Value::as_str)
                     .is_some_and(|path| path.ends_with("/candles"))
