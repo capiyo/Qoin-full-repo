@@ -1160,3 +1160,19 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-shell>.floating-navigation{position:fixed;z-index:100;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content}
  .qoin-shell .workspace{padding-bottom:calc(94px + env(safe-area-inset-bottom))}
 }
+
+
+/* Desktop counterpart to Funspot's horizontal WebNavbar. */
+@media(min-width:651px){
+ .qoin-shell>.topbar{display:flex;align-items:center;gap:22px}
+ .qoin-shell>.topbar>.desktop-header-navigation{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-width:0;margin:0 auto}
+ .qoin-shell>.topbar>.desktop-header-navigation .desktop-header-nav-item{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:#829487;font-size:12px;font-weight:700;cursor:pointer;transition:background .16s,color .16s}
+ .qoin-shell>.topbar>.desktop-header-navigation .desktop-header-nav-item:hover{background:#14231B;color:#D8E8DC}
+ .qoin-shell>.topbar>.desktop-header-navigation .desktop-header-nav-item.active{background:#1B3828;color:#9DE4B0}
+ .qoin-shell>.topbar>.desktop-header-navigation .desktop-header-nav-item:focus-visible{outline:2px solid #9DE4B0;outline-offset:3px}
+ .qoin-shell>.topbar>.mobile-header-menu{display:none!important}
+ .qoin-shell>.floating-navigation{display:none!important}
+}
+@media(max-width:650px){
+ .qoin-shell>.topbar>.desktop-header-navigation{display:none!important}
+}
