@@ -1909,3 +1909,24 @@ body{background:#0E1612;color:#EDF5EF}
   .archive-card-face-switch>button{padding:5px 8px;font-size:8px}
   .archive-card-swipe-hint{font-size:7px}
 }
+
+
+/* Persistent return controls for full-screen Mechanics and comment views. */
+.qoin-mechanics-topbar {
+  display:flex; flex:0 0 auto; align-items:center; gap:12px; min-height:38px;
+}
+.qoin-mechanics-back,.qoin-comments-back {
+  display:grid; flex:0 0 38px; width:38px; height:38px; place-items:center;
+  border:1px solid #315A3D; border-radius:50%; background:#14231B;
+  color:#9DE4B0; font-size:21px; line-height:1; cursor:pointer;
+}
+.qoin-mechanics-chart-toolbar { flex:1 1 auto; }
+.qoin-comments-header { align-items:center!important; }
+.qoin-comments-back { margin-right:0; }
+.qoin-comments-header>div { flex:1 1 auto; min-width:0; }
+@media(max-width:650px) {
+  .qoin-mechanics-screen { padding-top:max(12px,env(safe-area-inset-top))!important; }
+  .qoin-mechanics-topbar { gap:9px; }
+  .qoin-mechanics-back,.qoin-comments-back { width:36px; height:36px; flex-basis:36px; }
+  .qoin-comments-header { gap:10px!important; padding:14px 15px!important; }
+}
