@@ -1,4 +1,4 @@
-import { ArchiveMarketNews, DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
@@ -624,86 +624,24 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algorithmId, algorithms, onSelectAlgorithm, social, onLike, onComments }: { item: Instrument; onOpen: () => void; action?: { label: string; onClick: () => void }; mode: "live" | "backtest"; onSelectMode: (mode: InstrumentMode) => void; algorithmId: string; algorithms: QoinAlgorithmCatalogue["algorithms"]; onSelectAlgorithm: (algorithmId: string) => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; social?: ExploreSocialState; onLike?: () => void; onComments?: () => void }) {
-  const [page,setPage]=useState<0|1>(0);
-  const [ledger,setLedger]=useState<QoinSetLedger|null>(null);
-  const [ledgerStatus,setLedgerStatus]=useState<"idle"|"loading"|"loaded"|"unavailable">("idle");
-  const touchStart=useRef<number|null>(null);
-  const decision=live?.decision;
-  const spreadGate=decision?.diagnostics?.spread_within_limit;
-  const quoteFresh=decision?.diagnostics?.spread_fresh;
-  const price=live?.state?.last_price;
-  const sourceTime=decision?.input_event?.event_ts_ms;
-  const algorithm=algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
-  const contributors=(decision?.feature_trace||[]).filter((feature)=>feature.directional_contribution!=null).slice().sort((a,b)=>Math.abs(b.directional_contribution??0)-Math.abs(a.directional_contribution??0)).slice(0,3);
-  const diagnostics=decision?.diagnostics;
-  useEffect(()=>{
-    if(page!==1||ledger||ledgerStatus==="loading"||ledgerStatus==="unavailable")return;
-    let active=true;
-    setLedgerStatus("loading");
-    getQoinSetLedger(item.engineSymbol,1000).then((result)=>{if(active){setLedger(result);setLedgerStatus("loaded");}}).catch(()=>{if(active)setLedgerStatus("unavailable");});
-  },[page,item.engineSymbol,ledger,ledgerStatus]);
-  return <article className="instrument-card qoin-instrument-card"
-    onPointerDown={(event)=>{if(event.pointerType!=="mouse"||event.button===0)touchStart.current=event.clientX;}}
-    onPointerUp={(event)=>{const end=event.clientX;if(touchStart.current!=null&&Math.abs(end-touchStart.current)>38)setPage(end<touchStart.current?1:0);touchStart.current=null;}}
-    onPointerCancel={()=>{touchStart.current=null;}}>
-    <button className="card-main" onClick={onOpen} aria-label={`Open ${item.name} research`}>
-      <span className="asset-mark" style={{background:item.color}}>{item.symbol.slice(0,1)}</span>
-      <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <i>·</i> {item.market}</small></span>
-      <span className="open-arrow" aria-hidden="true">↗</span>
+function InstrumentCard({ item, onOpen, live }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] } }) {
+  const price = live?.state?.last_price;
+  const action = live?.decision?.action;
+  return <article className="instrument-card qoin-instrument-card">
+    <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
+      <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+      <span className="asset-copy">
+        <strong>{item.name}</strong>
+        <small>{item.symbol} <i>·</i> {item.market}</small>
+      </span>
+      <span className="instrument-list-value">
+        <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
+        <small>{action ? action.toUpperCase() : "—"}</small>
+      </span>
+      <span className="open-arrow" aria-hidden="true">›</span>
     </button>
-    <div className="qoin-card-meta">
-      <span className="qoin-meta-chip">{item.market}</span>
-      <span className="qoin-meta-chip">{item.venue}</span>
-      <span className="qoin-meta-chip">{item.providerStatus||"Provider status unknown"}</span>
-      <span className="qoin-meta-chip qoin-price-chip">PRICE · {price!=null?price.toLocaleString(undefined,{maximumFractionDigits:8}):"—"}</span>
-    </div>
-    <div className="qoin-card-pager" aria-live="polite">
-      {page===0?<div className="qoin-model-page">
-        <div className="qoin-model-heading"><span className="qoin-card-kicker">RESEARCH APPROACH</span><span className="qoin-signal-state">{decision?.action?.toUpperCase()||"WAITING FOR DATA"}</span></div>
-        <h3 className="qoin-approach-name">Research overview</h3>
-        <p className="qoin-approach-purpose">{algorithm?.description||"Examines the instrument’s observed market inputs. A published purpose for this approach is not currently available."}</p>
-        <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"NOT YET ASSESSED"}</strong><span>{decision?"Stored engine assessment · research only":"No stored assessment is available for this instrument."}</span></div>
-        <p className="qoin-model-reason">{decision?.reason||"The engine has not returned an explanation for the current state. Do not infer a trading direction from missing data."}</p>
-        <section className="qoin-card-evidence"><div className="qoin-card-section-title">What is influencing the assessment?</div>{contributors.length?contributors.map((feature)=><div className="qoin-card-contributor" key={feature.name}><span>{explainQoinFeature(feature.name)}</span><strong>{feature.directional_contribution?.toFixed(4)??"—"}</strong></div>):<p className="qoin-card-muted">Feature-level contributions are not available in the returned decision.</p>}</section>
-        <CardContributionGraph decision={decision} algorithmId={algorithmId}/>
-        <section className="qoin-card-risk"><div className="qoin-card-section-title">Risk and data checks</div>{diagnostics?<><div className="qoin-card-contributor"><span>Market spread</span><strong>{diagnostics.spread_within_limit==null?"Not reported":diagnostics.spread_within_limit?"Within limit":"Outside limit"}</strong></div><div className="qoin-card-contributor"><span>Input freshness</span><strong>{diagnostics.spread_fresh==null?"Not reported":diagnostics.spread_fresh?"Fresh":"Stale"}</strong></div><div className="qoin-card-contributor"><span>Signal alignment check</span><strong>{diagnostics.alignment_passed==null?"Not reported":diagnostics.alignment_passed?"Passed":"Not passed"}</strong></div></>:<p className="qoin-card-muted">Risk-gate details were not supplied for this assessment.</p>}</section>
-        <small className="qoin-model-time">Risk checks · spread {spreadGate == null ? "not reported" : spreadGate ? "within limit" : "outside limit"} · quote freshness {quoteFresh == null ? "not reported" : quoteFresh ? "fresh" : "stale"}</small>
-        <details className="qoin-technical-detail"><summary>Inspect technical values</summary><div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name} title={name.replaceAll("_"," ")}><small>{explainQoinFeature(name)}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div><p className="qoin-model-time">Magnitude {decision?.magnitude?.toFixed(4)??"—"} · vector {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</p></details>
-        <small className="qoin-model-time">{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</small>
-      </div>:<div className="qoin-model-page">
-        <div className="qoin-model-heading"><span className="qoin-card-kicker">EVIDENCE & RELATIONS</span><span className="qoin-signal-state">{ledgerStatus==="loaded"?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</span></div>
-        {ledger?<><div className="qoin-model-stat-grid">
-          <div><small>Event universe</small><strong>{ledger.universe_count}</strong></div>
-          <div><small>Evidence sets</small><strong>{ledger.sets.length}</strong></div>
-          <div><small>Relations</small><strong>{ledger.relations.length}</strong></div>
-          <div><small>History</small><strong>{ledger.durable_history_complete===false?"Bounded":"Reported"}</strong></div>
-        </div>
-        <div className="qoin-model-set-bars">{ledger.sets.slice(0,5).map((set)=> <div key={set.set_id}><span>{set.label}</span><i><b style={{width:ledger.universe_count?Math.min(100,set.measure.counting_measure/ledger.universe_count*100)+"%":"0%"}}/></i><strong>{set.measure.counting_measure}</strong></div>)}</div>
-        <small className="qoin-model-time">{ledger.universe_truncated?"Sample capped; measures cover returned evidence only.":"Set memberships are derived from persisted source-event IDs."}</small>
-        </>:<div className="qoin-model-page"><p className="qoin-model-reason">{ledgerStatus==="loading"?"Loading persisted evidence and set measures…":ledgerStatus==="unavailable"?"V2 evidence is unavailable for this instrument.":"Swipe to load set and ledger evidence."}</p>{ledgerStatus==="unavailable"&&<button type="button" className="text-action" onClick={()=>setLedgerStatus("idle")}>Retry evidence load</button>}</div>}
-      </div>}
-    </div>
-    <div className="qoin-card-footer">
-      <div className="qoin-page-dots" role="group" aria-label="Research model pages">
-        <button type="button" aria-label="Show vector research details" aria-pressed={page===0} className={page===0?"active":""} onClick={()=>setPage(0)}/>
-        <button type="button" aria-label="Show evidence and relations details" aria-pressed={page===1} className={page===1?"active":""} onClick={()=>setPage(1)}/>
-      </div>
-      <span>SWIPE · RESEARCH DETAILS</span>
-      <div className="qoin-mode-switch" role="group" aria-label={`${item.name} research mode`}>
-        <button type="button" aria-pressed={mode==="live"} className={mode==="live"?"active":""} onClick={()=>onSelectMode("live")}>Live</button>
-        <button type="button" aria-pressed={mode==="backtest"} className={mode==="backtest"?"active":""} onClick={()=>onSelectMode("backtest")}>Backtest</button>
-      </div>
-      <label className="qoin-algorithm-picker"><span>ALGORITHM</span><select aria-label={`${item.name} algorithm`} value={algorithmId} onChange={(event)=>onSelectAlgorithm(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onClick={(event)=>event.stopPropagation()}>
-        {algorithms.filter((algorithm)=>algorithm.status==="active" && (algorithm.algorithm_id==="qoin-vector-baseline" || algorithm.algorithm_id==="qoin-measure-ledger-v2")).map((algorithm)=><option key={algorithm.algorithm_id+":"+algorithm.version} value={algorithm.algorithm_id}>{algorithm.algorithm_id==="qoin-measure-ledger-v2"?"V2 · Measure + Ledger":"V1 · Vector"}</option>)}
-      </select></label>
-      <button type="button" className="qoin-mechanics-action" onClick={onOpen}>Inspect mechanics <span aria-hidden="true">↗</span></button>
-      {action&&<button className="text-action" onClick={action.onClick}>{action.label}</button>}
-    </div>
-    {social&&onLike&&onComments?<div className="qoin-explore-social"><button type="button" className={social.liked?"liked":""} aria-pressed={social.liked} onClick={onLike}>♥ {social.liked?"Liked":"Like"}</button><button type="button" onClick={onComments}>Comments <span className="qoin-social-count">{social.comments.length}</span></button></div>:null}
   </article>;
 }
-
 
 const BROKER_DIRECTORY_PREVIEW = [
   { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"adapter_pending", detail:"Server-side credentials and a conformance-tested Qoin adapter are required.", selectable:true },
@@ -1494,62 +1432,15 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main>) : <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
-          <section className={`home-column archive-column ${tab === "Archive" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Archive">
-            <section className="content-section">
-                      {archived.length ? <div className="archive-workspace">
-                        <div className="instrument-grid">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSelectMode={(nextMode) => switchInstrumentMode(item, nextMode)} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithms={catalogue?.algorithms || []} onSelectAlgorithm={(algorithmId)=>void selectCardAlgorithm(item,algorithmId)} live={{...liveBySymbol[item.engineSymbol.toUpperCase()],decision:algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision}} />)}</div>
-                        <aside className="archive-market-sidebar" aria-label="Market pulse">
-                          <div className="market-pulse-panel">
-                            <div className="market-pulse-heading"><strong>Market pulse</strong><span>OBSERVED DATA</span></div>
-                            <p className="market-pulse-copy">Latest provider observations for instruments in your Archive.</p>
-                            {archived.slice(0, 5).map((item) => {
-                              const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
-                              return <div className="market-pulse-row" key={item.symbol}>
-                                <span><strong>{item.symbol}</strong><small>{item.name}</small></span>
-                                <span><strong>{snapshot?.state?.last_price != null ? snapshot.state.last_price.toLocaleString(undefined,{maximumFractionDigits:8}) : "—"}</strong><small>{snapshot?.decision?.action?.toUpperCase() || "NO LIVE DATA"}</small></span>
-                              </div>;
-                            })}
-                            <p className="market-pulse-footnote">Unavailable or stale provider values remain blank; Qoin does not synthesize prices.</p>
-                          </div>
-                        </aside>
-                      </div> : <div className="empty-state"><strong>No instruments saved yet.</strong><p>Browse the market and save instruments you want to follow.</p><button className="primary-button" onClick={() => setTab("Explore")}>Browse markets</button></div>}
-                      <ArchiveMarketNews news={archiveForexNews} status={archiveForexNewsStatus} />
-                      <DemoArchiveCollection />
-                    </section>
-          </section>
-          <section className={`home-column explore-column ${tab === "Explore" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Explore">
-            <section className="content-section">
-              {registryError ? <p className="provider-empty" role="status">{registryError}</p> : null}
-              <p className="explore-provider-status" role="status">{newsStatus === "connected" ? "Live provider headlines connected" : newsStatus === "loading" ? "Checking live market headlines…" : newsStatus}</p>
-              <DemoExploreCollection
-                social={exploreSocial}
-                liveEquities={instruments.filter((item) => item.market.toLowerCase() === "equity" || item.market.toLowerCase() === "equities" || item.market.toLowerCase() === "stocks").map((item) => ({ id: `registry-${item.symbol}`, symbol: item.symbol, name: item.name, assetClass: "equity" as const, venue: item.venue, quote: item.quoteCurrency || "—", category: "Other equities", thesis: item.description || "Listed company from the connected instrument registry.", risk: "Moderate" as const, horizon: "Long-term" as const }))}
-                news={news.map((item) => ({
-                  id: `provider-news-${String(item.id)}`,
-                  source: item.source,
-                  category: item.category || "Markets",
-                  headline: item.headline,
-                  summary: item.summary,
-                  related: item.related || "",
-                  publishedAt: item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Publication time unavailable",
-                  url: item.url || "",
-                }))}
-                onLike={toggleExploreLike}
-                onComments={(id,symbol,name)=>openExploreComments(id,symbol,name)}
-              />
-            </section>
-          </section>
-          <section className="home-column mechanics-column desktop-mechanics-column" aria-label="Mechanics">
-            <section className="content-section mechanics-workspace-section">
-              <div className="section-heading"><div><p className="eyebrow">RESEARCH WORKSPACE</p><h2>Mechanics</h2><p>Understand how Qoin evaluates market structure, data quality, vector movement and risk.</p></div></div>
-              <DemoMechanicsChats />
-            </section>
-          </section>
-        </main>}
+      </main>) : <main className="qoin-home-lists" aria-label="Qoin collections">
+          {tab === "Archive" ? <section className="qoin-list-view" aria-label="Archive">
+            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">Your Archive is empty.</p>}
+          </section> : <section className="qoin-list-view" aria-label="Explore">
+            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}
+          </section>}
+        </main>}}
       </div>
 
-      <footer className="footer"><span>QOIN · MARKET INTELLIGENCE</span><span>RESEARCH MODE · NO LIVE EXECUTION</span></footer>
 
       <nav className="floating-navigation" aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
