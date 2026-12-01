@@ -13,8 +13,24 @@ export function DemoArchiveCollection() {
   return <DemoInstrumentGrid items={DEMO_ARCHIVE} />;
 }
 
-export function DemoExploreCollection() {
-  return <DemoInstrumentGrid items={DEMO_EXPLORE} />;
+export function DemoExploreCollection({ social, onLike, onComments }: {
+  social: Record<string, { liked: boolean; comments: Array<{ id: string; author: string; body: string; createdAt: number }> }>;
+  onLike: (id: string) => void;
+  onComments: (id: string, symbol: string, name: string) => void;
+}) {
+  return <div className="demo-instrument-grid">
+    {DEMO_EXPLORE.map((item) => {
+      const state = social[item.id] || { liked: false, comments: [] };
+      return <article className="demo-instrument-card" key={item.id}>
+        <div className="demo-instrument-name"><strong>{item.symbol}</strong><span>{item.name}</span></div>
+        <p>{item.thesis}</p>
+        <div className="qoin-explore-social demo-explore-social">
+          <button type="button" className={state.liked ? "liked" : ""} aria-pressed={state.liked} onClick={() => onLike(item.id)}>♥ {state.liked ? "Liked" : "Like"}</button>
+          <button type="button" onClick={() => onComments(item.id, item.symbol, item.name)}>Comments <span className="qoin-social-count">{state.comments.length}</span></button>
+        </div>
+      </article>;
+    })}
+  </div>;
 }
 
 export function DemoMechanicsChats() {
