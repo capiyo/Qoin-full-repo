@@ -13,6 +13,7 @@ pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
 pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
+pub const MAX_SHADOW_LABEL_BUFFER: usize = 2_048;
 pub const DEFAULT_WARMUP_MS: i64 = 60 * 60 * 1_000;
 pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
 pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
@@ -106,6 +107,7 @@ impl AdaptiveConfig {
             .chain(self.drift_guard.to_bits().to_le_bytes())
         { feed(byte); }
         feed(u8::from(self.enable_interactions));
+        feed(u8::from(self.offline_training_mode));
         let mut excluded = self.excluded_features.clone();
         excluded.sort();
         excluded.dedup();
@@ -439,6 +441,7 @@ impl AdaptiveModelState {
                     || sample.realized_return_bps.is_some() || sample.evaluated_at_ms.is_some()
                     || sample.feature_snapshot.values().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
             })
+            || self.labeled_batch.len() > MAX_SHADOW_LABEL_BUFFER
             || self.labeled_batch.iter().filter_map(|sample| sample.outcome_event_id.as_deref())
                 .collect::<std::collections::BTreeSet<_>>().len() != self.labeled_batch.len()
             || self.labeled_batch.iter().any(|sample| {
@@ -705,6 +708,14 @@ impl AdaptiveModelState {
         labeled.outcome_event_id = Some(outcome_event_id.to_owned());
         self.labeled_batch.push(labeled);
         if self.labeled_batch.len() < config.min_outcome_batch {
+            return Ok(false);
+        }
+        // Online mode only records matured shadow evidence. Parameter fitting
+        // is restricted to the offline walk-forward replay harness.
+        if !config.offline_training_mode {
+            while self.labeled_batch.len() > MAX_SHADOW_LABEL_BUFFER {
+                self.labeled_batch.remove(0);
+            }
             return Ok(false);
         }
         self.update_shadow_batch(config)?;
@@ -999,6 +1010,7 @@ mod tests {
     fn one_future_trade_cannot_count_as_multiple_batch_labels() {
         let mut config = AdaptiveConfig::default();
         config.min_outcome_batch = 2;
+        config.offline_training_mode = true;
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
