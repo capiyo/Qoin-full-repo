@@ -5,11 +5,11 @@ import {
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
-import type { QoinVectorDecision } from "@qoin/core";
+import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
 import { DemoMechanicsChats } from "./DemoContent";
 import TradingChart from "./TradingChart";
 
-type Props = { decision: QoinVectorDecision | null; streamStatus: string; symbol: string; market: string; name: string; onBack: () => void; };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; symbol: string; market: string; name: string; onBack: () => void; };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 
 function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
@@ -58,7 +58,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
     </>}
   </section></div>;
 }
-export default function MechanicsScreen({decision,streamStatus,symbol,market,name,onBack}:Props){
+export default function MechanicsScreen({decision,marketState,streamStatus,symbol,market,name,onBack}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartVisible,setChartVisible]=useState(true);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
@@ -87,6 +87,25 @@ export default function MechanicsScreen({decision,streamStatus,symbol,market,nam
       </div>
     </div>
     {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
+    <section className="qoin-live-data-panel" aria-label="Live provider market data">
+      <div className="qoin-live-data-heading"><strong>Live market inputs</strong><span>{marketState?.event_count ? String(marketState.event_count.toLocaleString()) + " events" : "Waiting for source events"}</span></div>
+      <div className="qoin-live-data-grid">
+        <span>Last price <b>{fmt(marketState?.last_price,8)}</b></span>
+        <span>Best bid / ask <b>{fmt(marketState?.best_bid,8)} / {fmt(marketState?.best_ask,8)}</b></span>
+        <span>Spread (bps) <b>{fmt(marketState?.spread_bps,3)}</b></span>
+        <span>Bid depth · top 20 <b>{fmt(marketState?.bid_depth_size,4)}</b></span>
+        <span>Ask depth · top 20 <b>{fmt(marketState?.ask_depth_size,4)}</b></span>
+        <span>Depth imbalance <b>{fmt(marketState?.liquidity_imbalance,4)}</b></span>
+        <span>Base volume (rolling) <b>{fmt(marketState?.total_trade_size,4)}</b></span>
+        <span>Quote volume (rolling) <b>{fmt(marketState?.total_trade_quote_volume,2)}</b></span>
+        <span>Signed quote flow <b>{fmt(marketState?.signed_quote_flow,2)}</b></span>
+        <span>Trade count <b>{marketState?.trade_count?.toLocaleString() ?? "—"}</b></span>
+        <span>Funding <b>{fmt(marketState?.funding_rate,6)}</b></span>
+        <span>Open interest <b>{fmt(marketState?.open_interest,4)}</b></span>
+        <span>Liquidation pressure <b>{fmt(marketState?.liquidation_pressure,4)}</b></span>
+      </div>
+      <small>Depth is aggregated across the subscribed top 20 levels where available. Rolling flow and volume decay with the engine's one-minute half-life. Unsupported provider fields remain unavailable.</small>
+    </section>
     <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
     <button type="button" className="qoin-mechanics-decision-strip" style={{gap:14-tight*7,padding:14-tight*4}} onClick={()=>setSelection(selectMechanicsDecision())}>
       <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
