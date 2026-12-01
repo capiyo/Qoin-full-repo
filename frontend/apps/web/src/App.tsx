@@ -544,9 +544,10 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string }) {
+function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId }: { item: Instrument; onOpen: () => void; onBacktest?: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
+  const [showArchiveChart, setShowArchiveChart] = useState(false);
 
   if (!archiveFeatures) {
     const comments = social?.comments || [];
@@ -576,7 +577,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   ];
 
   return <article className="instrument-card qoin-instrument-card archive-swipe-card">
-    <div className="archive-card-face-viewport" aria-label={item.name + " research views"}>
+    <div className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { if (event.currentTarget.scrollLeft >= event.currentTarget.clientWidth * 0.45) setShowArchiveChart(true); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
           <div className="archive-card-face-heading"><strong>Live</strong></div>
@@ -599,9 +600,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             {social?.comments?.length ? <><span className="explore-comment-author">{social.comments[social.comments.length - 1].author}</span><span className="explore-comment-body">{social.comments[social.comments.length - 1].body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
           </button> : null}
         </section>
-        <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting view"}>
-          <div className="archive-card-face-heading"><strong>Backtesting</strong></div>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
+        <section className="archive-card-face archive-card-chart-face" aria-label={item.name + " price chart"}>
+          {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
+          <button type="button" className="archive-backtest-button" onClick={onBacktest} disabled={!onBacktest}>Backtesting <span aria-hidden="true">↗</span></button>
         </section>
       </div>
     </div>
@@ -1406,7 +1407,7 @@ export default function App() {
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="instrument-list">
