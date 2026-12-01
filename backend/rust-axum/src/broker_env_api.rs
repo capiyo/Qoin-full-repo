@@ -93,7 +93,7 @@ pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers:
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
-    (StatusCode::OK, Json(s.broker_environment.public_status()))
+    (StatusCode::OK, Json(s.broker_environment.public_status(&s.broker_registry.configured_brokers().unwrap_or_default())))
 }
 
 
