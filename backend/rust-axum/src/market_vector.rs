@@ -148,7 +148,7 @@ pub(super) fn build_market_vector(
     peers: &[SymbolState],
 ) -> Option<MarketVector> {
     let cutoff = state.last_event_ts_ms?;
-    if cutoff <= 0 || available_at_ms < cutoff { return None; }
+    if cutoff <= 0 || cutoff > event.ts_ms || available_at_ms < cutoff { return None; }
     let identity = format!("{}|{}|{}|event-window|{}", event.venue, event.symbol, event.event_id, cutoff);
     let digest = hex::encode(Sha256::digest(identity.as_bytes()));
     let vector_id = format!("mv-{}", &digest[..32]);
@@ -297,6 +297,10 @@ mod tests {
 
         let mut stale_state = state.clone();
         stale_state.last_book_ts_ms = Some(event.ts_ms - 60_001);
+        let mut future_state = state.clone();
+        future_state.last_event_ts_ms = Some(event.ts_ms + 1);
+        assert!(build_market_vector(&event, &future_state, &signal, event.ts_ms + 2, &[]).is_none());
+
         let stale = build_market_vector(&event, &stale_state, &signal, event.ts_ms, &[]).unwrap();
         assert_eq!(stale.value(MarketFeature::LiquidityImbalance), None);
 
