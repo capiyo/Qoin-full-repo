@@ -110,3 +110,25 @@ Official integration references: Exness Trader API [getting started](https://www
 **Neutral adapter policy:** all five providers use the same Qoin `BrokerAdapter` surface. Provider-specific signing, session/terminal transport, symbol mapping, lot sizing, margin, attached stop semantics and idempotency remain inside each adapter. The four MT4/MT5 candidates require a separately authenticated bridge agent/EA and explicit broker/account approval; a platform login or partner API must never be mistaken for a trading API. Exness requires its own Ed25519 signing and account access-point discovery flow; the generic HMAC-style API key/secret configuration is not sufficient to claim Exness connectivity.
 
 All five remain unregistered and `execution_ready=false`. No live orders are enabled by this catalogue addition.
+
+
+## Implemented connector foundation (2026-12-01)
+
+### Exness native Trader API
+
+Qoin now contains a native Exness API client implementing the documented Ed25519 signed GET protocol, DNS-widget Gateway → account Access Point discovery, account details, instrument discovery/conditions, trading-state snapshot, candle history, and the dedicated ticks WebSocket. The API is exposed to authenticated, account-owner-scoped Qoin sessions:
+
+- `GET /internal/brokers/exness/connection?account_id=...`
+- `GET /internal/brokers/exness/candles?account_id=...&instrument=...&timeframe=M15&from=...&to=...&price_type=both`
+
+The Exness stream worker is opt-in via `QOIN_EXNESS_STREAM_ENABLED=true`. It discovers the account's instruments and ingests bid/ask book events with venue `exness` and Qoin symbol suffix `_EXNESS`. It reconnects with bounded exponential backoff. Candle history is returned separately as historical-only data; it does not rewrite live state.
+
+Required server-side settings: `QOIN_BROKER_EXNESS_API_KEY`, `QOIN_BROKER_EXNESS_API_SECRET` (128-character hex private key from Exness Key Management), `QOIN_BROKER_EXNESS_ACCOUNT_IDS`, and `QOIN_BROKER_EXNESS_BASE_URL` (Gateway host copied from the Exness Key Management DNS widget, not a guessed static host). Exness access is restricted to fully verified eligible API accounts. Qoin does not place Exness orders yet.
+
+### MT5 bridge adapters
+
+HFM, XM, FXPesa and FXTM now share a Rust `Mt5BridgeAdapter` implementing the common account, instrument, quote, margin, order, order lookup, status and cancellation contract. The companion `backend/mt5-bridge` Python service uses the official MetaTrader5 terminal integration on a Windows host. It is localhost-only by default, requires a 32+ character bearer token, requires TLS for non-loopback binding, verifies the active terminal login against a broker/account allowlist, and stores a SQLite idempotency journal. Unknown submission outcomes are reconciled and never blindly resubmitted.
+
+Configure each provider's `QOIN_BROKER_{HFM|XM|FXPESA|FXTM}_API_TOKEN`, `_ACCOUNT_IDS`, and `_BASE_URL` secrets on Render. Adapters register only when token, account allowlist and bridge URL are present. Use one MT5 terminal/bridge instance per active broker account; MT5's Python integration controls the terminal's currently logged-in account and must not be treated as multi-account multiplexing.
+
+Live order dispatch remains globally disabled. The four bridge adapters are a technical execution route, not confirmation of each broker's retail API entitlement, contract terms, Kenyan account eligibility, or KSh 200 funding/minimum-order suitability. Those are checked account by account. The bridge does not yet implement stop-limit orders, reduce-only closes requiring a position ticket, or streaming execution reports; unsupported operations fail closed.
