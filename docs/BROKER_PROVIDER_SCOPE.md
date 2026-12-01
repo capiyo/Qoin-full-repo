@@ -45,7 +45,7 @@ The directory is a provider-selection catalogue, not proof that an account is el
 - `broker_catalogue.rs` lists all twenty-five providers and official documentation links, marks them selectable for connection preference only, and hard-codes `execution_ready=false`.
 - `broker_env.rs` reads optional provider credentials only from deployment environment secrets, zeroizes secret buffers on drop, validates optional HTTPS base URLs, and never returns credentials or account identifiers from public status.
 - `broker_env.rs` provides versioned AES-256-GCM envelopes, authenticated additional data, 96-bit random nonces, key IDs, previous-key decryption during rotation, and tamper/unknown-key rejection tests.
-- User-owned broker connection records are stored with Firebase UID ownership filters. Create, list, rotate and revoke routes never return encrypted credential material. New or rotated connections enter `pending_validation`, with trading disabled and `execution_ready=false`.
+- User-owned broker connection records are stored with Qoin UID ownership filters. Create, list, rotate and revoke routes never return encrypted credential material. New or rotated connections enter `pending_validation`, with trading disabled and `execution_ready=false`.
 
 ## Explicitly not implemented or not verified
 
