@@ -151,7 +151,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
     <Text style={styles.attentionTitle}>Vector space · seven engine dimensions</Text>
     <Text style={styles.attentionCaption}>Fixed 2D projection of the actual R⁷ feature state · decision output is a separate space</Text>
     <Text style={styles.disclaimer}>Pulse describes how actively new market events are arriving. Attend describes how the engine weights the seven inputs before combining them. The connecting lines are recorded attention weights, not proof of cause.</Text>
-    <View style={{padding:11,borderRadius:12,backgroundColor:"#F5F8FC",gap:8}}>
+    <View style={{padding:11,borderRadius:12,backgroundColor:"#101B14",gap:8}}>
       <Text style={{color:"#7DD6A5",fontSize:9,fontWeight:"800"}}>LIVE PROVIDER INPUT · {lastEvent?.venue || "WAITING"}</Text>
       <Text style={{color:"#EAF1FF",fontSize:11,fontWeight:"700"}}>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"} · {lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleTimeString() : "timestamp unavailable"}</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>
@@ -170,7 +170,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent, marketVe
           ["Funding",marketState?.funding_rate?.toFixed(7)],
         ].map(([label,value])=><View key={label} style={{minWidth:"28%"}}>
           <Text style={{color:"#9AADA0",fontSize:8}}>{label}</Text>
-          <Text style={{color:"#F5F8FC",fontSize:11,fontWeight:"800"}}>{value ?? "—"}</Text>
+          <Text style={{color:"#EDF5EF",fontSize:11,fontWeight:"800"}}>{value ?? "—"}</Text>
         </View>)}
       </View>
     </View>
@@ -464,7 +464,7 @@ function MobileResearchLedger({ decision, history, events }: { decision: QoinVec
       </View>
       <Text style={{ color: "#9DE4B0", fontSize: 10, fontWeight: "800" }}>{records.length} RECORDS</Text>
     </View>
-    {records.length ? records.map((record) => <View key={record.id} style={{ padding: 11, borderWidth: 1, borderColor: "#EDF1F6", borderRadius: 11, backgroundColor: record.kind === "decision" ? "#1B3827" : "#101B14", gap: 6 }}>
+    {records.length ? records.map((record) => <View key={record.id} style={{ padding: 11, borderWidth: 1, borderColor: "#244B33", borderRadius: 11, backgroundColor: record.kind === "decision" ? "#1B3827" : "#101B14", gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
         <Text style={{ color: record.kind === "decision" ? "#9DE4B0" : "#8190A4", fontSize: 9, fontWeight: "800", textTransform: "uppercase" }}>{record.kind}</Text>
         <Text style={{ color: "#9AADA0", fontSize: 9 }}>{record.timestamp != null && Number.isFinite(record.timestamp) ? new Date(record.timestamp).toLocaleString() : "Timestamp unavailable"}</Text>
@@ -527,7 +527,7 @@ function MobileBrokerCollectionPanel() {
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor:"#14231B"}}>
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Account authorization is separate; trades remain blocked until every selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
-    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#EDF1F6"}}>
+    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#244B33"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color:"#EDF5EF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color:"#9AADA0",fontSize:8}}>{broker.kind}</Text></View>
         {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EAF6EF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#16845B":"#9DE4B0",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#A36B12",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
@@ -1157,7 +1157,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Pressable onPress={()=>setAlgorithmPickerSymbol(null)} style={{flex:1,justifyContent:"center",padding:24,backgroundColor:"#050B07D9"}}>
                   <View style={{padding:16,borderRadius:16,backgroundColor:"#14231B",gap:8}}>
                     <Text style={styles.attentionTitle}>Choose algorithm · {item.symbol}</Text>
-                    {catalogue?.algorithms.filter((entry)=>entry.status==="active").map((entry)=><Pressable key={entry.algorithm_id+entry.version} onPress={()=>void selectCardAlgorithm(item,entry.algorithm_id)} style={{paddingVertical:12,paddingHorizontal:10,borderRadius:10,backgroundColor:(selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")===entry.algorithm_id?"#EAF1FF":"#F7F9FC"}}>
+                    {catalogue?.algorithms.filter((entry)=>entry.status==="active").map((entry)=><Pressable key={entry.algorithm_id+entry.version} onPress={()=>void selectCardAlgorithm(item,entry.algorithm_id)} style={{paddingVertical:12,paddingHorizontal:10,borderRadius:10,backgroundColor:(selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")===entry.algorithm_id?"#1B3827":"#101B14"}}>
                       <Text style={{color:"#EDF5EF",fontSize:11,fontWeight:"800"}}>{entry.display_name}</Text>
                       <Text style={{color:"#9AADA0",fontSize:8,marginTop:3}}>{entry.version} · {entry.execution_mode.replaceAll("_"," ")}</Text>
                     </Pressable>)}
@@ -1461,7 +1461,7 @@ const styles = StyleSheet.create({
   backtestInput: { borderWidth: 1, borderColor: "#244B33", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: "#EDF5EF", backgroundColor: "#101B14", fontSize: 12 },
   backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 22, backgroundColor: "#9DE4B0" },
   backtestDisabled: { opacity: 0.55 },
-  backtestRunText: { color: "#FFFFFF", fontWeight: "800", fontSize: 11 },
+  backtestRunText: { color: "#0E1612", fontWeight: "800", fontSize: 11 },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "#14231B" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
@@ -1480,7 +1480,7 @@ const styles = StyleSheet.create({
   notificationButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
   notificationGlyph: { color: "#9DE4B0", fontSize: 18 },
   notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#9DE4B0", alignItems: "center", justifyContent: "center" },
-  notificationBadgeText: { color: "#FFFFFF", fontSize: 7, fontWeight: "800" },
+  notificationBadgeText: { color: "#0E1612", fontSize: 7, fontWeight: "800" },
   notificationModal: { maxHeight: "88%", backgroundColor: "#14231B", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden" },
   notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationActionText: { color: "#9DE4B0", fontSize: 10, fontWeight: "700" },
@@ -1656,7 +1656,7 @@ const styles = StyleSheet.create({
   cardReasonText: { color: "#B4C5B8", fontSize: 8, lineHeight: 12 },
   cardPagerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 48, marginTop: 8 },
   cardPagerDots: { flexDirection: "row", alignItems: "center", gap: 5 },
-  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#E5EBF3" },
+  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#315A3D" },
   cardPagerDotActive: { width: 18, backgroundColor: "#9DE4B0" },
   cardSwipeHint: { color: "#687A92", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
 
