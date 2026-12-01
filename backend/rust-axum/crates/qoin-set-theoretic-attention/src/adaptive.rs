@@ -270,13 +270,18 @@ impl AdaptiveModelState {
     pub fn new(vector: &MarketVector, config: &AdaptiveConfig) -> Result<Self, AdaptiveError> {
         config.validate()?;
         vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
-        let variables = QUALIFIED_FEATURES.iter().copied()
+        let mut variables = QUALIFIED_FEATURES.iter().copied()
             .filter(|feature| vector.value(*feature).is_some())
             .take(MAX_ADAPTIVE_VARIABLES)
             .collect::<Vec<_>>();
+        variables.sort();
         let initial_weight = if variables.is_empty() { 0.0 } else { 1.0 / variables.len() as f64 };
         let variable_weights = variables.iter().map(|feature| (*feature, initial_weight)).collect();
         let shadow_weights = variables.iter().map(|feature| (*feature, 0.0)).collect();
+        let previous_values = observed_values(vector).into_iter()
+            .map(|(feature, value)| (feature, (vector.event_time_cutoff_ms, value)))
+            .collect();
+        let previous_volatility = vector.value(MarketFeature::RealizedVolatility);
         Ok(Self {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
             venue: vector.venue.clone(),
@@ -292,8 +297,8 @@ impl AdaptiveModelState {
             version: 0,
             last_event_time_ms: vector.event_time_cutoff_ms,
             last_available_at_ms: vector.available_at_ms,
-            previous_values: BTreeMap::new(),
-            previous_volatility: None,
+            previous_values,
+            previous_volatility,
             stable_frame_count: 0,
         })
     }
@@ -408,12 +413,12 @@ impl AdaptiveModelState {
 
     pub fn record_decision(&mut self, decision_id: impl Into<String>, decision_ts_ms: i64, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
         config.validate()?;
+        let decision_id = decision_id.into();
         if decision_ts_ms <= 0 || decision_ts_ms > self.last_event_time_ms
-            || self.pending_outcomes.iter().any(|item| item.decision_id == decision_id.into())
+            || self.pending_outcomes.iter().any(|item| item.decision_id == decision_id)
         {
             return Err(AdaptiveError::InvalidChronology);
         }
-        let decision_id = decision_id.into();
         let feature_snapshot = self.previous_values.iter()
             .map(|(feature, (_, value))| (*feature, *value))
             .collect();
@@ -611,6 +616,8 @@ mod tests {
         state.record_decision("d1", 1_000, &config).unwrap();
         assert_eq!(state.label_outcome("d1", 1_000 + config.label_horizon_ms - 1, 12.0, &config),
             Err(AdaptiveError::PrematureOutcome));
+        let future = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        state.observe(&future, &config).unwrap();
         assert!(!state.label_outcome("d1", 1_000 + config.label_horizon_ms, 12.0, &config).unwrap());
         assert_eq!(state.version, 0);
     }
