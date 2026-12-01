@@ -11,7 +11,7 @@ use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::connect_async;
@@ -59,6 +59,7 @@ pub struct ExnessApiClient {
     account_id: String,
     discovery_base_url: String,
     access_points: Arc<Mutex<HashMap<String, String>>>,
+    limits_cache: Arc<Mutex<Option<(Instant, Value)>>>,
 }
 
 fn timestamp_ms() -> Result<i64, String> {
@@ -146,6 +147,7 @@ impl ExnessApiClient {
             account_id: account_id.to_owned(),
             discovery_base_url: validate_origin(gateway, "Exness discovery base URL")?,
             access_points: Arc::new(Mutex::new(HashMap::new())),
+            limits_cache: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -218,6 +220,20 @@ impl ExnessApiClient {
         Ok(access_point)
     }
 
+    pub async fn get_limits(&self) -> Result<Value, String> {
+        if let Some((observed_at, cached)) = self.limits_cache.lock().await.as_ref() {
+            if observed_at.elapsed() < Duration::from_secs(300) {
+                return Ok(cached.clone());
+            }
+        }
+        let origin = self.resolve_access_point().await?;
+        let limits = self.get_json_at(&origin, &format!(
+            "/v1/configuration/accounts/{}/limits", self.account_id
+        )).await?;
+        *self.limits_cache.lock().await = Some((Instant::now(), limits.clone()));
+        Ok(limits)
+    }
+
     pub async fn get_account_details(&self) -> Result<Value, String> {
         let origin = self.resolve_access_point().await?;
         self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/account", self.account_id)).await
@@ -280,6 +296,40 @@ impl ExnessApiClient {
         }
         if count.is_some_and(|value| value == 0 || !(-1000..=1000).contains(&value)) {
             return Err("candle count must be between -1000 and 1000, excluding zero".into());
+        }
+        let limits = self.get_limits().await?;
+        let candle_limit = limits.get("methods").and_then(Value::as_array)
+            .and_then(|methods| methods.iter().find(|method| {
+                method.get("path").and_then(Value::as_str)
+                    .is_some_and(|path| path.ends_with("/candles"))
+            }))
+            .and_then(|method| method.get("limits"))
+            .and_then(|value| value.get("max_candles_per_request"))
+            .and_then(Value::as_i64)
+            .and_then(|value| i32::try_from(value).ok())
+            .filter(|value| *value > 0)
+            .ok_or_else(|| "Exness account limits omitted max_candles_per_request".to_string())?;
+        if count.is_some_and(|value| value.abs() > candle_limit) {
+            return Err(format!("requested candle count exceeds the account limit of {candle_limit}"));
+        }
+        if let Some(to_value) = to {
+            let from_time = chrono::DateTime::parse_from_rfc3339(from)
+                .map_err(|_| "from must be an RFC3339 timestamp with timezone")?;
+            let to_time = chrono::DateTime::parse_from_rfc3339(to_value)
+                .map_err(|_| "to must be an RFC3339 timestamp with timezone")?;
+            if to_time <= from_time {
+                return Err("candle from timestamp must be earlier than to".into());
+            }
+            let interval_seconds = match timeframe {
+                "S1" => 1_i64, "S5" => 5, "S15" => 15, "M1" => 60, "M3" => 180,
+                "M5" => 300, "M10" => 600, "M15" => 900, "M30" => 1800,
+                "H1" => 3600, "H2" => 7200, "H4" => 14400, "D1" => 86400,
+                "W1" => 604800, "MN" => 2592000, _ => 60,
+            };
+            let requested = (to_time.timestamp() - from_time.timestamp() + interval_seconds - 1) / interval_seconds;
+            if requested > i64::from(candle_limit) {
+                return Err(format!("requested candle range exceeds the account limit of {candle_limit}"));
+            }
         }
         let mut query = url::form_urlencoded::Serializer::new(String::new());
         query.append_pair("instrument", instrument);
