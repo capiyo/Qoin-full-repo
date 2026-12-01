@@ -5,7 +5,7 @@ Source of truth: `backend/rust-axum/src/broker_catalogue.rs`, `broker_adapter_sk
 
 ## Selected provider scope
 
-The original integration scope comprised ten crypto venues and ten FX/CFD brokers. The 2026-12-01 Kenya-first extension adds five more FX/CFD providers (25 total); all remain catalogue entries and fail-closed scaffolds, with none currently execution-ready.
+The original integration scope comprised ten crypto venues and ten FX/CFD brokers. The 2026-12-01 Kenya-first extension adds HFM, XM, Exness, FXPesa and FXTM (25 total). Four now have a shared MT5 bridge adapter; Exness has a native read-only account/market-data connector. No provider is live-execution-ready.
 
 | # | Provider | Market group | Current adapter status |
 |---:|---|---|---|
@@ -28,16 +28,16 @@ The original integration scope comprised ten crypto venues and ten FX/CFD broker
 | 17 | Pepperstone | FX/CFD | Scaffold only |
 | 18 | IC Markets | FX/CFD | Scaffold only |
 | 19 | FOREX.com | FX/CFD | Scaffold only |
-| 20 | CMC Markets | FX/CFD | Scaffold only |
+| 20 | CMC Markets | FX/CFD | Scaffold only |\n| 21 | HFM | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 22 | XM | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 23 | Exness | FX/CFD | Native signed account, historical candle and live tick data; execution disabled |\n| 24 | FXPesa | FX/CFD | Shared MT5 bridge adapter; account setup required |\n| 25 | FXTM | FX/CFD | Shared MT5 bridge adapter; account setup required |
 
 The directory is a provider-selection catalogue, not proof that an account is eligible, connected, or executable. Kenya eligibility and the actual contracting legal entity must be checked for each user and provider.
 
 ## What is implemented
 
 - A broker-neutral Rust contract covers normalized instruments, account snapshots, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status and cancellation.
-- A runtime broker registry exists, but the current default registry is empty.
-- Twenty provider-specific Rust adapter types are declared in `broker_adapter_skeleton.rs`. Every operation returns an explicit unsupported error until a real provider integration is implemented and conformance-tested. They are not registered.
-- `broker_catalogue.rs` lists all twenty providers and official documentation links, marks them selectable for connection preference only, and hard-codes `execution_ready=false`.
+- A runtime broker registry exists. HFM, XM, FXPesa and FXTM register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The default registry remains empty when no bridge is configured.
+- Twenty-five provider IDs are represented by the catalogue/scaffold directory. The four MT5 providers use `broker_mt5_bridge.rs` rather than the fail-closed per-provider skeletons. Exness market data uses `exness_api.rs`; it is intentionally not registered as an execution adapter.
+- `broker_catalogue.rs` lists all twenty-five providers and official documentation links, marks them selectable for connection preference only, and hard-codes `execution_ready=false`.
 - `broker_env.rs` reads optional provider credentials only from deployment environment secrets, zeroizes secret buffers on drop, validates optional HTTPS base URLs, and never returns credentials or account identifiers from public status.
 - `broker_env.rs` provides versioned AES-256-GCM envelopes, authenticated additional data, 96-bit random nonces, key IDs, previous-key decryption during rotation, and tamper/unknown-key rejection tests.
 - User-owned broker connection records are stored with Firebase UID ownership filters. Create, list, rotate and revoke routes never return encrypted credential material. New or rotated connections enter `pending_validation`, with trading disabled and `execution_ready=false`.
@@ -95,21 +95,21 @@ Until that gate passes, the adapter must remain unregistered and all order paths
 
 ## Kenya-first broker integrations (2026-12-01)
 
-The following providers are included in the same neutral Rust `BrokerAdapter` contract and fail-closed adapter directory:
+The following providers are included in the neutral Qoin provider architecture:
 
 | Provider ID | Provider | Integration route | Current state |
 |---|---|---|---|
-| `hfm` | HFM | MT4/MT5 Expert Advisor bridge; direct retail REST API not verified | Scaffold only |
-| `xm` | XM | MT4/MT5 Expert Advisor bridge; XM partner API is affiliate-only, not order execution | Scaffold only |
-| `exness` | Exness | Official Trader REST + WebSocket API with Ed25519 request signing | Scaffold only; native API implementation required |
-| `fxpesa` | FXPesa / EGM Securities | MT4/MT5 Expert Advisor bridge; public trading API not verified | Scaffold only |
+| `hfm` | HFM | Shared authenticated MT5 terminal bridge | Adapter implemented; account setup required |
+| `xm` | XM | Shared authenticated MT5 terminal bridge; XM partner API is not order execution | Adapter implemented; account setup required |
+| `exness` | Exness | Native signed REST + WebSocket Trader API | Read-only account, instrument, candle and tick data implemented; orders disabled |
+| `fxpesa` | FXPesa / EGM Securities | Shared authenticated MT5 terminal bridge | Adapter implemented; account setup required |
 | `fxtm` | FXTM | MT4/MT5 integration route; direct API availability must be confirmed for the contracting entity | Scaffold only |
 
 Official integration references: Exness Trader API [getting started](https://www.exness-api.com/trading/get-started), [authentication and host setup](https://www.exness-api.com/documentation/create-api-key), FXPesa [platforms](https://www.fxpesa.com/ke-en/platforms/), HFM [platform comparison](https://www.hfm.com/int/en/platforms/trading-platforms-comparison), and XM [platforms](https://www.xm.com/platforms).
 
 **Neutral adapter policy:** all five providers use the same Qoin `BrokerAdapter` surface. Provider-specific signing, session/terminal transport, symbol mapping, lot sizing, margin, attached stop semantics and idempotency remain inside each adapter. The four MT4/MT5 candidates require a separately authenticated bridge agent/EA and explicit broker/account approval; a platform login or partner API must never be mistaken for a trading API. Exness requires its own Ed25519 signing and account access-point discovery flow; the generic HMAC-style API key/secret configuration is not sufficient to claim Exness connectivity.
 
-All five remain unregistered and `execution_ready=false`. No live orders are enabled by this catalogue addition.
+The four MT5 adapters register only when their bridge secrets and account allowlists are configured. Exness is a data connector only. Every catalogue item remains `execution_ready=false`; no live orders are enabled.
 
 
 ## Implemented connector foundation (2026-12-01)
@@ -118,7 +118,7 @@ All five remain unregistered and `execution_ready=false`. No live orders are ena
 
 Qoin now contains a native Exness API client implementing the documented Ed25519 signed GET protocol, DNS-widget Gateway → account Access Point discovery, account details, instrument discovery/conditions, trading-state snapshot, candle history, and the dedicated ticks WebSocket. The API is exposed to authenticated, account-owner-scoped Qoin sessions:
 
-- `GET /internal/brokers/exness/connection?account_id=...`
+- `GET /internal/brokers/exness/connection?account_id=...`\n- `GET /internal/brokers/exness/instrument?account_id=...&instrument=EURUSD`
 - `GET /internal/brokers/exness/candles?account_id=...&instrument=...&timeframe=M15&from=...&to=...&price_type=both`
 
 The Exness stream worker is opt-in via `QOIN_EXNESS_STREAM_ENABLED=true`. It discovers the account's instruments and ingests bid/ask book events with venue `exness` and Qoin symbol suffix `_EXNESS`. It reconnects with bounded exponential backoff. Candle history is returned separately as historical-only data; it does not rewrite live state.
