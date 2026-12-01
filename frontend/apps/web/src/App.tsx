@@ -537,7 +537,6 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
   </section>;
 }
 
-function BacktestPanel(
 function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecision;algorithmId:string}){
  const ledger=algorithmId==="qoin-measure-ledger-v2";
  const values=ledger?Object.entries(decision?.measure_components||{}).map(([name,item])=>({name,value:item.weighted_value})):(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
