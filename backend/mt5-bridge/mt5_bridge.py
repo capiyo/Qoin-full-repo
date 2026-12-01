@@ -70,7 +70,9 @@ def db():
 def require_terminal():
     if mt5 is None:
         raise RuntimeError("MetaTrader5 Python package is not installed on this Windows bridge host")
-    if not mt5.initialize():
+    terminal_path = os.getenv("QOIN_MT5_TERMINAL_PATH")
+    initialized = mt5.initialize(path=terminal_path) if terminal_path else mt5.initialize()
+    if not initialized:
         raise RuntimeError("MT5 terminal initialization failed; open the terminal and sign in")
     return mt5
 
@@ -520,7 +522,19 @@ class Handler(BaseHTTPRequestHandler):
         parts = [unquote(part) for part in parsed.path.split("/") if part]
         try:
             if parts == ["health"] and self.command == "GET":
-                self.send_json(200, {"service":"qoin-mt5-bridge","mt5_package":mt5 is not None,"ready":mt5 is not None})
+                if mt5 is None:
+                    self.send_json(503, {"service":"qoin-mt5-bridge","mt5_package":False,"ready":False})
+                    return
+                terminal = require_terminal()
+                terminal_info = terminal.terminal_info()
+                account = terminal.account_info()
+                ready = bool(terminal_info and terminal_info.connected and account)
+                self.send_json(200 if ready else 503, {
+                    "service":"qoin-mt5-bridge","mt5_package":True,"ready":ready,
+                    "terminal_connected":bool(terminal_info and terminal_info.connected),
+                    "active_account_id":str(account.login) if account else None,
+                    "server":account.server if account else None
+                })
                 return
             if len(parts) < 4 or parts[0:2] != ["v1","accounts"]:
                 self.send_json(404, {"error":"not_found"}); return
