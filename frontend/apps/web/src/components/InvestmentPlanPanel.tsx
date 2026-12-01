@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { User } from "firebase/auth";
+import type { QoinUser } from "@qoin/core";
 import {
   getQoinInvestmentPlan,
   saveQoinInvestmentPlan,
   type QoinInvestmentPlanInput,
 } from "@qoin/core";
 
-type Props = { user: User | null };
+type Props = { user: QoinUser | null };
 
 export function InvestmentPlanPanel({ user }: Props) {
   const [expanded, setExpanded] = useState(false);
