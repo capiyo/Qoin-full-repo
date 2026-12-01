@@ -33,6 +33,7 @@ mod qoin_identity;
 mod qoin_auth;
 mod broker_env;
 mod broker_env_api;
+mod exness_api;
 mod broker_allocation;
 mod broker_allocation_policy;
 mod broker_fanout;
