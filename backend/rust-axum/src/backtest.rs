@@ -64,6 +64,8 @@ pub struct ExecutionStressScenario {
     pub fees_paid: f64,
     pub slippage_paid: f64,
     pub market_impact_paid: f64,
+    pub funding_cost_paid: f64,
+    pub stressed_net_funding_cashflow: f64,
     pub estimated_net_pnl: f64,
     pub estimated_return_pct: f64,
     pub fills_recomputed: bool,
@@ -97,6 +99,13 @@ pub struct ReplayResult {
     pub adaptive_v2_state: Option<AdaptiveModelState>,
     pub assumptions: Vec<String>,
 }
+fn stress_funding_cashflow(net_funding_cashflow: f64, cost_multiplier: f64) -> (f64, f64) {
+    let base_funding_cost = (-net_funding_cashflow).max(0.0);
+    let stressed_funding_cost = base_funding_cost * cost_multiplier;
+    let stressed_cashflow = net_funding_cashflow - (stressed_funding_cost - base_funding_cost);
+    (stressed_funding_cost, stressed_cashflow)
+}
+
 fn funding_cashflow(position: f64, mark_price: f64, funding_rate: f64) -> f64 {
     if position <= 0.0 || mark_price <= 0.0 { return 0.0; }
     -position * mark_price * funding_rate
@@ -872,13 +881,21 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         ("moderate_cost_stress", 1.5),
         ("severe_cost_stress", 2.0),
     ].into_iter().map(|(name, cost_multiplier)| {
-        let estimated_net_pnl = net_pnl - realized_execution_costs * (cost_multiplier - 1.0);
+        let (funding_cost_paid, stressed_net_funding_cashflow) =
+            stress_funding_cashflow(net_funding_cashflow, cost_multiplier);
+        let base_funding_cost = (-net_funding_cashflow).max(0.0);
+        let incremental_funding_cost = funding_cost_paid - base_funding_cost;
+        let estimated_net_pnl = net_pnl
+            - realized_execution_costs * (cost_multiplier - 1.0)
+            - incremental_funding_cost;
         ExecutionStressScenario {
             name: name.into(),
             cost_multiplier,
             fees_paid: fees * cost_multiplier,
             slippage_paid: slippage * cost_multiplier,
             market_impact_paid: market_impact_paid * cost_multiplier,
+            funding_cost_paid,
+            stressed_net_funding_cashflow,
             estimated_net_pnl,
             estimated_return_pct: estimated_net_pnl / initial_capital * 100.0,
             fills_recomputed: false,
@@ -1520,6 +1537,17 @@ mod adaptive_walk_forward_harness {
             events, config, None, false, true, engine,
             fees, slippage, latency, participation, impact,
         )
+    }
+
+    #[test]
+    fn cost_stress_scales_funding_outflows_but_not_funding_credits() {
+        let (stressed_cost, stressed_cashflow) = stress_funding_cashflow(-10.0, 1.5);
+        assert!((stressed_cost - 15.0).abs() < 1e-12);
+        assert!((stressed_cashflow + 15.0).abs() < 1e-12);
+
+        let (credit_cost, credit_cashflow) = stress_funding_cashflow(10.0, 1.5);
+        assert_eq!(credit_cost, 0.0);
+        assert_eq!(credit_cashflow, 10.0);
     }
 
     #[test]
