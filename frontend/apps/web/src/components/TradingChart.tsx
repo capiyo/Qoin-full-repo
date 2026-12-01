@@ -1,9 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getQoinHistoricalCandles, type QoinHistoricalCandle, type QoinHistoricalCandles } from "@qoin/core";
 
 type Props = {
   symbol: string;
   market: string;
   name?: string;
+  venue?: string;
   mode?: "live" | "backtest";
 };
 
@@ -43,7 +45,63 @@ function tradingViewSymbol(symbol: string, market: string): string {
   return raw.includes(":") ? raw : "BINANCE:" + compact;
 }
 
-export default function TradingChart({ symbol, market, name, mode = "live" }: Props) {
+function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;name?:string}) {
+  const [history,setHistory]=useState<QoinHistoricalCandles|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);setError("");setHistory(null);
+    getQoinHistoricalCandles(symbol,venue,"5m",undefined,undefined,50000)
+      .then(value=>{if(active)setHistory(value);})
+      .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[symbol,venue]);
+  const candles=history?.items??[];
+  const minPrice=candles.length?Math.min(...candles.map(item=>item.low)):0;
+  const maxPrice=candles.length?Math.max(...candles.map(item=>item.high)):1;
+  const priceRange=maxPrice-minPrice||1;
+  const maxVolume=Math.max(1,...candles.map(item=>item.volume));
+  const slot=candles.length?1000/candles.length:0;
+  const y=(price:number)=>12+(maxPrice-price)/priceRange*210;
+  const dateRange=history?.first_event_ts_ms&&history?.last_event_ts_ms
+    ? new Date(history.first_event_ts_ms).toLocaleString()+" – "+new Date(history.last_event_ts_ms).toLocaleString()
+    : "No stored time range";
+  return <section className="qoin-trading-chart-panel qoin-historical-chart" aria-label={name?name+" historical Qoin chart":"Qoin historical event chart"}>
+    <div className="qoin-trading-chart-heading">
+      <div><strong>Historical price & volume</strong><span>{symbol}{venue?" · "+venue:""}</span></div>
+      <small>QOIN EVENT REPLAY · 5 MINUTE BARS</small>
+    </div>
+    <div className="qoin-historical-chart-frame">
+      {loading?<p>Loading imported historical market events…</p>:error?<p>{error}</p>:candles.length===0?<p>No historical provider events have been imported for this instrument and venue yet.</p>:
+        <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Historical OHLC price candles with traded volume">
+          {[0,1,2,3].map(index=><line key={index} x1="0" x2="1000" y1={12+index*70} y2={12+index*70} stroke="#244B33" strokeWidth="1"/>)}
+          {candles.map((candle:QoinHistoricalCandle,index:number)=>{
+            const x=index*slot+slot/2;
+            const up=candle.close>=candle.open;
+            const color=up?"#9DE4B0":"#D98B83";
+            const top=y(Math.max(candle.open,candle.close));
+            const bottom=y(Math.min(candle.open,candle.close));
+            const bodyWidth=Math.max(1,slot*0.62);
+            const volumeHeight=(candle.volume/maxVolume)*48;
+            return <g key={candle.time_ms}>
+              <line x1={x} x2={x} y1={y(candle.high)} y2={y(candle.low)} stroke={color} strokeWidth="1"/>
+              <rect x={x-bodyWidth/2} y={top} width={bodyWidth} height={Math.max(1,bottom-top)} fill={color}/>
+              {candle.volume>0?<rect x={x-bodyWidth/2} y={246-volumeHeight} width={bodyWidth} height={volumeHeight} fill={color} opacity="0.45"/>:null}
+            </g>;
+          })}
+        </svg>}
+    </div>
+    <div className="qoin-historical-chart-meta">
+      <span>{history?history.event_count.toLocaleString()+" source events · "+history.bar_count.toLocaleString()+" bars":""}</span>
+      <span>{dateRange}{history?.truncated?" · Result capped at 50,000 events":""}</span>
+    </div>
+    {history?.volume_note?<small className="qoin-historical-chart-note">{history.volume_note}</small>:null}
+  </section>;
+}
+
+export default function TradingChart({ symbol, market, name, venue, mode = "live" }: Props) {
   const tvSymbol = useMemo(() => tradingViewSymbol(symbol, market), [symbol, market]);
   const src = useMemo(() => {
     const params = new URLSearchParams({
@@ -64,11 +122,13 @@ export default function TradingChart({ symbol, market, name, mode = "live" }: Pr
     return "https://www.tradingview.com/widgetembed/?" + params.toString();
   }, [tvSymbol]);
 
+  if(mode==="backtest") return <HistoricalEventChart symbol={symbol} venue={venue} name={name}/>;
+
   return (
     <section className="qoin-trading-chart-panel" aria-label={name ? name + " market chart" : "Market chart"}>
       <div className="qoin-trading-chart-heading">
         <div><strong>Price chart</strong><span>{tvSymbol}</span></div>
-        <small>{mode === "backtest" ? "HISTORICAL RESEARCH · LIVE REFERENCE" : "LIVE MARKET CHART"} · TRADINGVIEW</small>
+        <small>LIVE REFERENCE · TRADINGVIEW</small>
       </div>
       <div className="qoin-trading-chart-frame">
         <iframe
