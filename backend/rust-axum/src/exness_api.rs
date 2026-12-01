@@ -119,6 +119,10 @@ impl ExnessApiClient {
         if api_key.trim().is_empty() {
             return Err("Exness API key identifier is empty".into());
         }
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(12))
+            .redirect(reqwest::redirect::Policy::none())
+            .build().map_err(|_| "could not initialize Exness HTTP client")?;
         Ok(Self {
             http,
             api_key: api_key.to_owned(),
