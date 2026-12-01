@@ -2425,6 +2425,84 @@ pub(crate) async fn list_dataset_manifests(State(s):State<AppState>,Query(query)
 }
 
 
+pub(crate) async fn get_market_data_candles(
+    State(s): State<AppState>,
+    Query(q): Query<MarketDataCandlesQuery>,
+) -> impl IntoResponse {
+    #[derive(Default)]
+    struct Bucket { open:f64, high:f64, low:f64, close:f64, volume:f64, events:u64 }
+    let symbol=q.symbol.as_deref().unwrap_or("").trim();
+    let interval=q.interval.as_deref().unwrap_or("5m");
+    let interval_ms=match interval{"1m"=>60_000_i64,"5m"=>300_000,"15m"=>900_000,"1h"=>3_600_000,"4h"=>14_400_000,"1d"=>86_400_000,_=>0};
+    let from_ts_ms=q.from_ts_ms.unwrap_or(0);
+    let to_ts_ms=q.to_ts_ms.unwrap_or_else(||chrono::Utc::now().timestamp_millis());
+    let limit=q.limit.unwrap_or(50_000);
+    if symbol.is_empty()||symbol.len()>96||interval_ms==0||from_ts_ms<0||to_ts_ms<=0
+        ||(from_ts_ms>0&&from_ts_ms>to_ts_ms)||!(1..=50_000).contains(&limit)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"symbol, interval, time range or limit is invalid"})));
+    }
+    let mut filter=doc!{"symbol":symbol,"historical_only":true,"event_type":{"$in":["trade","book"]},
+        "ts_ms":{"$lte":to_ts_ms}};
+    if from_ts_ms>0 {filter.insert("ts_ms",doc!{"$gte":from_ts_ms,"$lte":to_ts_ms});}
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        if venue.len()>64 {return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"venue is invalid"})));}
+        filter.insert("venue",venue);
+    }
+    let options=FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(limit+1).build();
+    let mut cursor=match s.events.find(filter,Some(options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical candle source query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical candle source unavailable"})));
+        }
+    };
+    let mut events=Vec::<MarketEvent>::new();
+    let mut truncated=false;
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{
+                document.remove("_id");
+                if events.len()>=limit as usize {truncated=true;break;}
+                match mongodb::bson::from_document::<MarketEvent>(document) {
+                    Ok(event) if validate_event(&event).is_ok()=>events.push(event),
+                    _=>{}
+                }
+            }
+            Ok(None)=>break,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"historical candle source cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical candle source read failed"})));
+            }
+        }
+    }
+    let first_event_ts_ms=events.first().map(|event|event.ts_ms);
+    let last_event_ts_ms=events.last().map(|event|event.ts_ms);
+    let mut buckets=BTreeMap::<i64,Bucket>::new();
+    for event in &events {
+        let price=event.price.or_else(||event.bid.zip(event.ask).map(|(bid,ask)|(bid+ask)/2.0));
+        let Some(price)=price.filter(|value|value.is_finite()&&*value>0.0) else {continue;};
+        let bucket_ts=(event.ts_ms/interval_ms)*interval_ms;
+        let bucket=buckets.entry(bucket_ts).or_default();
+        if bucket.events==0 {
+            bucket.open=price;bucket.high=price;bucket.low=price;bucket.close=price;
+        } else {
+            bucket.high=bucket.high.max(price);bucket.low=bucket.low.min(price);bucket.close=price;
+        }
+        if event.event_type=="trade" {bucket.volume+=event.size.unwrap_or(0.0);}
+        bucket.events=bucket.events.saturating_add(1);
+    }
+    let items=buckets.into_iter().map(|(time_ms,bucket)|serde_json::json!({
+        "time":time_ms/1000,"time_ms":time_ms,"open":bucket.open,"high":bucket.high,
+        "low":bucket.low,"close":bucket.close,"volume":bucket.volume,"event_count":bucket.events
+    })).collect::<Vec<_>>();
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,"venue":q.venue,"interval":interval,"source":"qoin_historical_only_events",
+        "event_count":events.len(),"bar_count":items.len(),"first_event_ts_ms":first_event_ts_ms,
+        "last_event_ts_ms":last_event_ts_ms,"truncated":truncated,"items":items,
+        "volume_note":"Volume sums provider event sizes for trade events only; MT5 volume may be broker tick volume. Book midpoint events contribute price but no volume."
+    })))
+}
+
 pub(crate) async fn get_market_data_coverage(
     State(s): State<AppState>,
     Query(q): Query<MarketDataCoverageQuery>,
