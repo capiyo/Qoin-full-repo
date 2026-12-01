@@ -103,6 +103,13 @@ impl Mt5BridgeAdapter {
         Ok(symbol.to_owned())
     }
 
+    pub async fn list_symbols(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<Vec<String>, ContractError> {
+        self.request(owner_uid, account_id, reqwest::Method::GET, "symbols", None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 symbol directory missing".into()))
+    }
+
     pub async fn historical_candles(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
         timeframe: &str, from_ms: i64, to_ms: i64,
@@ -258,5 +265,115 @@ mod tests {
         assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EURUSD").unwrap(), "EURUSD");
         assert!(Mt5BridgeAdapter::symbol_suffix("../secret", "quote").is_err());
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD?x=1", "quote").is_err());
+    }
+}
+
+
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use mongodb::bson::doc;
+use crate::handlers::{ensure_user_record, qoin_uid_from_headers};
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Mt5HistoryQuery {
+    broker_id: String,
+    account_id: String,
+    instrument: Option<String>,
+    timeframe: Option<String>,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Mt5InstrumentQuery {
+    broker_id: String,
+    account_id: String,
+}
+
+fn supported_mt5_id(value: &str) -> Option<&'static str> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "hfm" => Some("hfm"),
+        "xm" => Some("xm"),
+        "fxpesa" => Some("fxpesa"),
+        "fxtm" => Some("fxtm"),
+        _ => None,
+    }
+}
+
+async fn authorize_mt5_account(
+    state: &crate::models::AppState,
+    headers: &HeaderMap,
+    broker_id: &'static str,
+    account_id: &str,
+) -> Result<String, (StatusCode, &'static str)> {
+    let owner_uid = qoin_uid_from_headers(state.identity_verifier.as_ref(), headers).await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "valid Qoin sign-in is required"))?;
+    ensure_user_record(&state.users, &owner_uid).await
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "Qoin account is unavailable"))?;
+    let mapped = state.broker_accounts.find_one(
+        doc! {"owner_uid":&owner_uid,"broker_id":broker_id,"account_id":account_id,"status":"active"},
+        None
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, "MT5 account mapping lookup failed");
+        (StatusCode::SERVICE_UNAVAILABLE, "broker account lookup is unavailable")
+    })?;
+    if mapped.is_none() || !state.broker_environment.account_authorized(broker_id, account_id) {
+        return Err((StatusCode::FORBIDDEN, "MT5 account is not linked to this Qoin user"));
+    }
+    Ok(owner_uid)
+}
+
+pub(crate) async fn get_mt5_instruments(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<Mt5InstrumentQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(broker_id) = supported_mt5_id(&query.broker_id) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"unsupported MT5 bridge provider"})));
+    };
+    let owner_uid = match authorize_mt5_account(&state, &headers, broker_id, &query.account_id).await {
+        Ok(uid) => uid,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
+    match adapter.list_symbols(&owner_uid, &query.account_id).await {
+        Ok(symbols) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":broker_id,"account_id":query.account_id,
+            "instrument_count":symbols.len(),"instruments":symbols
+        }))),
+        Err(error) => {
+            tracing::warn!(broker_id,error=%error,"MT5 instrument discovery failed");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"MT5 instrument discovery failed"})))
+        }
+    }
+}
+
+pub(crate) async fn get_mt5_candles(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<Mt5HistoryQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(broker_id) = supported_mt5_id(&query.broker_id) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"unsupported MT5 bridge provider"})));
+    };
+    let (Some(instrument),Some(timeframe),Some(from_ms),Some(to_ms)) =
+        (query.instrument.as_deref(),query.timeframe.as_deref(),query.from_ms,query.to_ms) else {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"instrument, timeframe, from_ms and to_ms are required"})));
+        };
+    let owner_uid = match authorize_mt5_account(&state, &headers, broker_id, &query.account_id).await {
+        Ok(uid) => uid,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
+    match adapter.historical_candles(&owner_uid, &query.account_id, instrument, timeframe, from_ms, to_ms).await {
+        Ok(candles) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":broker_id,"account_id":query.account_id,
+            "instrument":instrument,"timeframe":timeframe,
+            "from_ms":from_ms,"to_ms":to_ms,"historical_only":true,
+            "candles":candles
+        }))),
+        Err(error) => {
+            tracing::warn!(broker_id,error=%error,"MT5 historical candle request failed");
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"MT5 historical candle request failed"})))
+        }
     }
 }
