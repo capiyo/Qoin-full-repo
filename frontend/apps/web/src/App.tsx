@@ -545,7 +545,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading" }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string }) {
+function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading" }: { item: Instrument; onOpen: () => void; onBacktest: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [chartOpen, setChartOpen] = useState(false);
@@ -578,7 +578,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, discussionCount, sector
     onPointerCancel={() => { swipeStartRef.current = null; }}
     onClickCapture={(event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } }}>
     <div className="archive-card-face-switch" role="group" aria-label={item.name + " card views"}>
-      <button type="button" className={face === "live" ? "active" : ""} aria-pressed={face === "live"} onClick={() => setFace("live")}><span className="archive-face-live-dot" />Live trading</button>
+      <button type="button" className={face === "live" ? "active" : ""} aria-pressed={face === "live"} onClick={() => setFace("live")}><span className="archive-face-live-dot" />Live</button>
+      <button type="button" className="archive-card-backtest-button" onClick={onBacktest}>Backtesting</button>
       <button type="button" className={face === "news" ? "active" : ""} aria-pressed={face === "news"} onClick={() => setFace("news")}>News <span className="archive-face-news-count">{matchingNews.length || "—"}</span></button>
       <span className="archive-card-swipe-hint" aria-hidden="true">‹ swipe ›</span>
     </div>
@@ -1427,7 +1428,7 @@ export default function App() {
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />)}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />)}</div> : null}
               <DemoArchiveCollection onOpen={openDemoInstrument} />
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
@@ -1440,7 +1441,7 @@ export default function App() {
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
                     const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
-                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} />;
+                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} newsItems={marketNews} newsStatus={marketNewsStatus} />;
                   })}
                 </div>
               </div>
@@ -1463,7 +1464,7 @@ export default function App() {
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
           <div className="desktop-archive-list">
-            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
