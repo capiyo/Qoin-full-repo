@@ -1266,12 +1266,13 @@ mod adaptive_walk_forward_harness {
         let expectancy = if exits.is_empty() { None } else {
             Some(exits.values().sum::<f64>() / exits.len() as f64)
         };
-        let profit_factor = if losses > 0.0 { Some(wins / losses) } else if wins > 0.0 { Some(f64::INFINITY) } else { None };
+        let profit_factor = if losses > 0.0 { Some(wins / losses) } else { None };
         serde_json::json!({
             "algorithm": result.algorithm_version,
             "events": result.events_replayed,
             "decision_count": result.decisions,
-            "trade_count": orders.len(),
+            "trade_count": exits.len(),
+            "order_count": orders.len(),
             "fill_count": result.fills.len(),
             "net_pnl": result.net_pnl,
             "net_return_pct": result.net_return_pct,
