@@ -60,7 +60,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
 }
 export default function MechanicsScreen({decision,streamStatus,symbol,market,name}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
-  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartVisible,setChartVisible]=useState(true);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
@@ -79,7 +79,12 @@ export default function MechanicsScreen({decision,streamStatus,symbol,market,nam
   const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
   const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
   return <main className="qoin-mechanics-screen" aria-label="Instrument mechanics">
-    <TradingChart symbol={symbol} market={market} name={name} />\n    <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
+    <div className="qoin-mechanics-chart-toolbar">
+      <span>MARKET PRICE</span>
+      <button type="button" aria-expanded={chartVisible} onClick={()=>setChartVisible(value=>!value)}>{chartVisible ? "Hide chart" : "Show chart"}</button>
+    </div>
+    {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
+    <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
     <button type="button" className="qoin-mechanics-decision-strip" style={{gap:14-tight*7,padding:14-tight*4}} onClick={()=>setSelection(selectMechanicsDecision())}>
       <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
       <span>Score <b>{fmt(score)}</b></span><span>Threshold distance <b>{fmt(distance)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span>{stale?<small>STALE</small>:null}
