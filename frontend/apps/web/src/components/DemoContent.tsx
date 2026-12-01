@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { DEMO_MECHANICS_CHATS, DEMO_PROFILE } from "@qoin/core";
 
 export function DemoMechanicsChats() {
