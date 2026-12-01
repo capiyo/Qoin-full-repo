@@ -749,4 +749,101 @@ mod tests {
         let b = snapshot_checksum(1, 1_000, &state.shadow_weights);
         assert_eq!(a, b);
     }
+
+    #[test]
+    fn all_schema_coordinates_are_filtered_to_real_qualified_variables() {
+        let mut v = MarketVector::new("all", "binance_usdm", "BTCUSDT", "event", 1_000, 1_000).unwrap();
+        for feature in MarketFeature::ALL {
+            v.set_value(feature, Some(0.25), 1.0).unwrap();
+        }
+        let state = AdaptiveModelState::new(&v, &AdaptiveConfig::default()).unwrap();
+        assert_eq!(state.variables.len(), QUALIFIED_FEATURES.len());
+        assert!(state.variables.len() <= MAX_ADAPTIVE_VARIABLES);
+        assert!(!state.variables.contains(&MarketFeature::GammaExposure));
+    }
+
+    #[test]
+    fn decision_snapshot_cannot_be_changed_by_future_feature_values() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.record_decision("sealed", 1_000, 100.0, &config).unwrap();
+        let future = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, -0.9)]);
+        state.observe(&future, &config).unwrap();
+        let pending = state.pending_outcomes.iter().find(|item| item.decision_id == "sealed").unwrap();
+        assert_eq!(pending.feature_snapshot[&MarketFeature::OrderFlowImbalance], 0.4);
+        assert_eq!(pending.realized_return_bps, None);
+    }
+
+    #[test]
+    fn shadow_weights_update_only_after_a_complete_delayed_batch() {
+        let mut config = AdaptiveConfig::default();
+        config.min_outcome_batch = 2;
+        config.drift_guard = 1.0;
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.record_decision("one", 1_000, 100.0, &config).unwrap();
+        let second = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        state.observe(&second, &config).unwrap();
+        assert!(!state.label_outcome("one", second.event_time_cutoff_ms, 100.0, &config).unwrap());
+        assert_eq!(state.version, 0);
+
+        state.record_decision("two", second.event_time_cutoff_ms, 100.0, &config).unwrap();
+        let third = vector(1_000 + 2 * config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
+        state.observe(&third, &config).unwrap();
+        assert!(state.label_outcome("two", third.event_time_cutoff_ms, 100.0, &config).unwrap());
+        assert_eq!(state.version, 1);
+        assert!(state.shadow_weights[&MarketFeature::OrderFlowImbalance] > 0.0);
+    }
+
+    #[test]
+    fn drift_guard_restores_the_last_good_snapshot() {
+        let mut config = AdaptiveConfig::default();
+        config.min_outcome_batch = 2;
+        config.drift_guard = 0.00001;
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.record_decision("one", 1_000, 100.0, &config).unwrap();
+        let second = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        state.observe(&second, &config).unwrap();
+        assert!(!state.label_outcome("one", second.event_time_cutoff_ms, 100.0, &config).unwrap());
+        state.record_decision("two", second.event_time_cutoff_ms, 100.0, &config).unwrap();
+        let third = vector(1_000 + 2 * config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
+        state.observe(&third, &config).unwrap();
+        assert_eq!(
+            state.label_outcome("two", third.event_time_cutoff_ms, 100.0, &config),
+            Err(AdaptiveError::InvalidState)
+        );
+        state.rollback_last_good().unwrap();
+        assert_eq!(state.version, 0);
+        assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
+    }
+
+    #[test]
+    fn replaying_the_same_timestamped_stream_is_deterministic() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.2),
+            (MarketFeature::RealizedVolatility, 0.1),
+        ]);
+        let stream = [
+            vector(2_000, &[
+                (MarketFeature::OrderFlowImbalance, 0.3),
+                (MarketFeature::RealizedVolatility, 0.2),
+            ]),
+            vector(3_000, &[
+                (MarketFeature::OrderFlowImbalance, -0.2),
+                (MarketFeature::RealizedVolatility, 0.7),
+            ]),
+        ];
+        let mut left = AdaptiveModelState::new(&first, &config).unwrap();
+        let mut right = AdaptiveModelState::new(&first, &config).unwrap();
+        for frame in &stream {
+            left.observe(frame, &config).unwrap();
+            right.observe(frame, &config).unwrap();
+        }
+        assert_eq!(left, right);
+        assert_eq!(left.decision(0.2, &config).unwrap(), right.decision(0.2, &config).unwrap());
+    }
+
 }
