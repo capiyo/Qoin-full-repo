@@ -1462,7 +1462,7 @@ export default function App() {
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
           <div className="desktop-archive-list">
-            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
