@@ -147,6 +147,8 @@ impl WarmupState {
 pub struct RelationshipSample {
     pub source_event_time_ms: i64,
     pub target_event_time_ms: i64,
+    pub source_lag_event_time_ms: Option<i64>,
+    pub target_lag_event_time_ms: Option<i64>,
     pub available_at_ms: i64,
     pub source_value: f64,
     pub target_value: f64,
@@ -164,8 +166,12 @@ pub struct RelationshipCell {
     pub target_leads_source_product_mean: f64,
     pub low_volatility_product_mean: Option<f64>,
     pub high_volatility_product_mean: Option<f64>,
+    pub low_volatility_observations: u64,
+    pub high_volatility_observations: u64,
     pub low_volume_product_mean: Option<f64>,
     pub high_volume_product_mean: Option<f64>,
+    pub low_volume_observations: u64,
+    pub high_volume_observations: u64,
     pub reversed_across_volatility_regimes: bool,
     pub samples: Vec<RelationshipSample>,
     pub last_event_time_ms: i64,
@@ -295,11 +301,18 @@ impl AdaptiveModelState {
         variables.sort();
         let initial_weight = if variables.is_empty() { 0.0 } else { 1.0 / variables.len() as f64 };
         let variable_weights = variables.iter().map(|feature| (*feature, initial_weight)).collect();
-        let shadow_weights = variables.iter().map(|feature| (*feature, 0.0)).collect();
+        let shadow_weights = variables.iter().map(|feature| (*feature, 0.0)).collect::<BTreeMap<_, _>>();
         let previous_values = observed_values(vector).into_iter()
             .map(|(feature, value)| (feature, (vector.event_time_cutoff_ms, value)))
             .collect();
         let previous_volatility = vector.value(MarketFeature::RealizedVolatility);
+        let initial_snapshot = AdaptiveSnapshot {
+            schema_version: ADAPTIVE_SCHEMA_VERSION,
+            version: 0,
+            created_at_ms: vector.available_at_ms,
+            shadow_weights: shadow_weights.clone(),
+            checksum: snapshot_checksum(0, vector.available_at_ms, &shadow_weights),
+        };
         Ok(Self {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
             venue: vector.venue.clone(),
@@ -311,7 +324,7 @@ impl AdaptiveModelState {
             relationships: Vec::new(),
             pending_outcomes: Vec::new(),
             labeled_batch: Vec::new(),
-            snapshots: Vec::new(),
+            snapshots: vec![initial_snapshot],
             version: 0,
             last_event_time_ms: vector.event_time_cutoff_ms,
             last_available_at_ms: vector.available_at_ms,
@@ -368,7 +381,8 @@ impl AdaptiveModelState {
         }
 
         let volatility = values.get(&MarketFeature::RealizedVolatility).copied();
-        let volume_context = values.get(&MarketFeature::VolumeDelta).copied();
+        let volume_context = vector.value(MarketFeature::VolumeDelta)
+            .filter(|value| value.is_finite()).map(|value| value.clamp(-1.0, 1.0));
         for source in &self.variables {
             let Some(source_value) = values.get(source).copied() else { continue; };
             for target in &self.variables {
@@ -387,8 +401,12 @@ impl AdaptiveModelState {
                             target_leads_source_product_mean: 0.0,
                             low_volatility_product_mean: None,
                             high_volatility_product_mean: None,
+                            low_volatility_observations: 0,
+                            high_volatility_observations: 0,
                             low_volume_product_mean: None,
                             high_volume_product_mean: None,
+                            low_volume_observations: 0,
+                            high_volume_observations: 0,
                             reversed_across_volatility_regimes: false,
                             samples: Vec::new(),
                             last_event_time_ms: vector.event_time_cutoff_ms,
@@ -411,22 +429,40 @@ impl AdaptiveModelState {
                     );
                 }
                 if let Some(vol) = volatility {
-                    let context = if vol.abs() >= 0.5 { &mut cell.high_volatility_product_mean }
-                        else { &mut cell.low_volatility_product_mean };
-                    *context = Some(mean_update((*context).unwrap_or(0.0), product, next_count));
+                    if vol.abs() >= 0.5 {
+                        cell.high_volatility_observations += 1;
+                        cell.high_volatility_product_mean = Some(mean_update(
+                            cell.high_volatility_product_mean.unwrap_or(0.0), product, cell.high_volatility_observations
+                        ));
+                    } else {
+                        cell.low_volatility_observations += 1;
+                        cell.low_volatility_product_mean = Some(mean_update(
+                            cell.low_volatility_product_mean.unwrap_or(0.0), product, cell.low_volatility_observations
+                        ));
+                    }
                 }
                 if let Some(volume) = volume_context {
-                    let context = if volume.abs() >= 0.5 { &mut cell.high_volume_product_mean }
-                        else { &mut cell.low_volume_product_mean };
-                    *context = Some(mean_update((*context).unwrap_or(0.0), product, next_count));
+                    if volume.abs() >= 0.5 {
+                        cell.high_volume_observations += 1;
+                        cell.high_volume_product_mean = Some(mean_update(
+                            cell.high_volume_product_mean.unwrap_or(0.0), product, cell.high_volume_observations
+                        ));
+                    } else {
+                        cell.low_volume_observations += 1;
+                        cell.low_volume_product_mean = Some(mean_update(
+                            cell.low_volume_product_mean.unwrap_or(0.0), product, cell.low_volume_observations
+                        ));
+                    }
                 }
                 if let (Some(low), Some(high)) = (cell.low_volatility_product_mean, cell.high_volatility_product_mean) {
                     cell.reversed_across_volatility_regimes = low.signum() != high.signum()
                         && low.abs() > f64::EPSILON && high.abs() > f64::EPSILON;
                 }
                 cell.samples.push(RelationshipSample {
-                    source_event_time_ms: source_previous.map(|item| item.0).unwrap_or(vector.event_time_cutoff_ms),
-                    target_event_time_ms: target_previous.map(|item| item.0).unwrap_or(vector.event_time_cutoff_ms),
+                    source_event_time_ms: vector.event_time_cutoff_ms,
+                    target_event_time_ms: vector.event_time_cutoff_ms,
+                    source_lag_event_time_ms: source_previous.map(|item| item.0),
+                    target_lag_event_time_ms: target_previous.map(|item| item.0),
                     available_at_ms: vector.available_at_ms,
                     source_value,
                     target_value,
@@ -602,7 +638,7 @@ impl AdaptiveModelState {
             learned_state_version: self.version,
             warmup,
             matrix: self.relationships.clone(),
-            variable_weights: self.variable_weights.clone(),
+            variable_weights: self.shadow_weights.clone(),
             trading_enabled,
         })
     }
