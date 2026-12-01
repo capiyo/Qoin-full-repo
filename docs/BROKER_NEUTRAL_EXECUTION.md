@@ -93,3 +93,13 @@ No live-money readiness is implied by the presence of the generic route or provi
 Each mock implements the same `BrokerAdapter` contract for account snapshots, instrument metadata, bid/ask quotes, margin estimates, simulated submission, authoritative client-order-ID lookup, status and cancellation. The mock registry is separate from the production registry and is never auto-registered for live execution. Mock receipts are explicitly marked `SIMULATED_*`; they are not provider acknowledgements.
 
 This validates the shared contract across different quantity conventions and market types. It does not complete any real provider adapter. Real integrations still need their own authenticated API translation, account ownership checks, metadata/quote/margin retrieval, native protective-order semantics, idempotency lookup and sandbox conformance before registration.
+
+## Kenya-first adapter directory extension (2026-12-01)
+
+The broker catalogue and fail-closed adapter directory now include HFM (`hfm`), XM (`xm`), Exness (`exness`), FXPesa / EGM Securities (`fxpesa`), and FXTM (`fxtm`). All five implement the same declared adapter boundary through named scaffolds, but none is registered or execution-ready.
+
+Integration distinction:
+- Exness publishes a native Trader API using REST, WebSockets, Ed25519 request signing, account-specific access-point discovery, asynchronous operation acknowledgements and server events. A dedicated signer/client is required; generic API key/secret handling is not a complete implementation.
+- HFM, XM, FXPesa and FXTM are represented as MT4/MT5 bridge candidates until public retail trading API access is confirmed for the exact Kenya contracting entity and account. The neutral route would be a Qoin-controlled authenticated Expert Advisor bridge, not an invented REST endpoint. XM's partner API is not an execution API.
+
+The provider selection layer may expose these as connection preferences, but execution readiness remains false until the exact API/bridge, account ownership, symbol specifications, lot minimums, margin, quote freshness, native protective orders, idempotency/reconciliation and sandbox conformance are proven. This addition does not enable live execution.
