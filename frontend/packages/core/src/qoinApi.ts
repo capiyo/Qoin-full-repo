@@ -303,7 +303,7 @@ export type QoinBrokerAccount = {
 };
 
 export type QoinBrokerEnvironment = {
-  authentication_model: "firebase_user_identity_and_server_environment_broker_credentials" | string;
+  authentication_model: "qoin_email_verified_session_and_server_environment_broker_credentials" | string;
   credential_storage: "deployment_environment_secrets" | string;
   user_supplied_broker_credentials: false;
   configured_provider_count: number;
@@ -325,7 +325,7 @@ async function authenticatedQoinRequest<T>(path: string, init?: RequestInit): Pr
   });
 }
 
-/** Lists only broker accounts explicitly mapped to the signed-in Firebase UID. */
+/** Lists only broker accounts explicitly mapped to the signed-in Qoin account. */
 export function getQoinBrokerAccounts(): Promise<{ items: QoinBrokerAccount[] }> {
   return authenticatedQoinRequest("/api/v1/broker-accounts");
 }
@@ -402,7 +402,7 @@ export function registerQoinPushToken(fcmToken: string, platform: "web" | "andro
   return authenticatedQoinRequest("/api/v1/notifications/register-token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fcm_token: fcmToken, platform }) });
 }
 
-/** Returns the backend user record associated with the verified Firebase UID. */
+/** Returns the backend user record associated with the verified Qoin account. */
 export function getQoinMe(): Promise<{ uid: string; status: string; created_at?: string | null }> {
   return authenticatedQoinRequest("/api/v1/me");
 }
@@ -444,9 +444,9 @@ export type QoinBrokerOrderReceipt = {
     raw_status?: string | null;
   };
 };
-/** Submit through the shared broker-neutral adapter route using the signed-in Firebase identity. */
+/** Submit through the shared broker-neutral adapter route using the signed-in Qoin session. */
 export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<QoinBrokerOrderReceipt> {
-  const idToken = await getQoinFirebaseIdToken();
+  const idToken = await getQoinSessionToken();
   return request<QoinBrokerOrderReceipt>("/api/v1/orders", {
     method: "POST",
     headers: { authorization: `Bearer ${idToken}` },
