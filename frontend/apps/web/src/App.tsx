@@ -23,7 +23,7 @@ type Instrument = {
   color: string;
 };
 
-type Tab = "Archive" | "Explore" | "Mechanics";
+type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
 function instrumentRoute(item: Instrument, mode: InstrumentMode): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/${mode === "backtest" ? "backtest" : "vector"}`; }
@@ -1414,7 +1414,6 @@ export default function App() {
     <div className="qoin-shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>qoin</span></a>
-        <button type="button" className={"header-mechanics-link" + (tab === "Mechanics" ? " active" : "")} aria-current={tab === "Mechanics" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Mechanics"); closeInstrument(); }}>Mechanics</button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Firebase" : "Not signed in"}</small></div>
@@ -1483,7 +1482,7 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main>) : <main className={"home-columns qoin-home-columns " + (tab === "Mechanics" ? "mechanics-mode" : "")} aria-label="Qoin workspace">
+      </main>) : <main className="home-columns qoin-home-columns" aria-label="Qoin workspace">
           <section className={`home-column archive-column ${tab === "Archive" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Archive">
             <section className="content-section">
                       {archived.length ? <div className="archive-workspace">
@@ -1584,7 +1583,7 @@ export default function App() {
                       <DemoExploreCollection />
                     </section>
           </section>
-          <section className={`home-column mechanics-column ${tab === "Mechanics" ? "mobile-tab-active" : "mobile-tab-hidden"}`} aria-label="Mechanics">
+          <section className="home-column mechanics-column desktop-mechanics-column" aria-label="Mechanics">
             <section className="content-section mechanics-workspace-section">
               <div className="section-heading"><div><p className="eyebrow">RESEARCH WORKSPACE</p><h2>Mechanics</h2><p>Understand how Qoin evaluates market structure, data quality, vector movement and risk.</p></div></div>
               <DemoMechanicsChats />
