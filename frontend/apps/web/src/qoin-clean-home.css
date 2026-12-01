@@ -592,3 +592,54 @@
   min-width:0!important;
   margin-top:9px!important;
 }
+
+
+/* The Archive is the outer horizontal carousel; each card has its own
+   inner Live → Backtesting horizontal swipe. Explore remains a vertical list. */
+.qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list {
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:stretch!important;
+  gap:12px!important;
+  width:max-content!important;
+  min-width:100%!important;
+  padding:0 14px 12px!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scroll-snap-type:x mandatory!important;
+  overscroll-behavior-x:contain!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+  box-sizing:border-box!important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list::-webkit-scrollbar,
+.qoin-shell .desktop-archive-list::-webkit-scrollbar {
+  display:none!important;
+  width:0!important;
+  height:0!important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list > .archive-swipe-card {
+  flex:0 0 min(88vw,380px)!important;
+  width:min(88vw,380px)!important;
+  max-width:380px!important;
+  min-width:0!important;
+  scroll-snap-align:start!important;
+}
+.qoin-shell .desktop-archive-list {
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  scrollbar-width:none!important;
+  -ms-overflow-style:none!important;
+  overscroll-behavior-x:contain!important;
+}
+.qoin-shell .desktop-archive-list > .archive-swipe-card {
+  flex:0 0 100%!important;
+  width:100%!important;
+  min-width:0!important;
+  scroll-snap-align:start!important;
+}
+.qoin-shell .desktop-archive-list:has(> .archive-swipe-card) {
+  display:flex!important;
+  flex-direction:row!important;
+  scroll-snap-type:x mandatory!important;
+}
