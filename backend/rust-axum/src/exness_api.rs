@@ -116,7 +116,6 @@ impl ExnessApiClient {
     pub fn from_credentials(
         credentials: &BrokerCredentials,
         account_id: &str,
-        _http: reqwest::Client,
     ) -> Result<Self, String> {
         let account_id = account_id.trim();
         if account_id.is_empty() || account_id.len() > 20 || !account_id.bytes().all(|b| b.is_ascii_digit()) {
@@ -436,7 +435,7 @@ async fn authorized_client(
     }
     let credentials = state.broker_environment.credentials("exness")
         .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Exness API credentials are not configured"))?;
-    ExnessApiClient::from_credentials(credentials, account_id, state.http_client.clone())
+    ExnessApiClient::from_credentials(credentials, account_id)
         .map_err(|error| {
             tracing::error!(error=%error, "Exness client configuration rejected");
             (StatusCode::SERVICE_UNAVAILABLE, "Exness API configuration is incomplete or invalid")
