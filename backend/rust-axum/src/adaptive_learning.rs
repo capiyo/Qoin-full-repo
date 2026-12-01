@@ -32,6 +32,7 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
     let mut config = AdaptiveConfig::default();
     config.warmup_ms = env_i64("QOIN_ADAPTIVE_WARMUP_MS", config.warmup_ms)?;
     config.resume_gap_ms = env_i64("QOIN_ADAPTIVE_RESUME_GAP_MS", config.resume_gap_ms)?;
+    config.snapshot_interval_ms = env_i64("QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS", config.snapshot_interval_ms)?;
     config.warmup_once_per_instrument = env_bool(
         "QOIN_ADAPTIVE_WARMUP_ONCE_PER_INSTRUMENT",
         config.warmup_once_per_instrument,
@@ -197,6 +198,7 @@ pub(super) async fn update_adaptive_state(
     let (mut state, config, did_resume) = if let Some(resumed_state) = resumed {
         let mut stored_config = resumed_state.config.clone();
         stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
+        stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
         stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
         stored_config.validation_passed = runtime_config.validation_passed;
