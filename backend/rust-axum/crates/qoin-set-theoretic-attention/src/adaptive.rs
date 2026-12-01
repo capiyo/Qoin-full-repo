@@ -1187,6 +1187,15 @@ mod tests {
     }
 
     #[test]
+    fn single_trade_learning_batches_are_rejected() {
+        let mut config = AdaptiveConfig::default();
+        config.min_outcome_batch = 1;
+        assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
+        config.min_outcome_batch = 2;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
     fn offline_training_mode_defaults_off_and_old_configs_remain_readable() {
         let config = AdaptiveConfig::default();
         assert!(!config.offline_training_mode);
