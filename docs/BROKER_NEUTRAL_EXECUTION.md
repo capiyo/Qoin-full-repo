@@ -81,3 +81,15 @@ No live-money readiness is implied by the presence of the generic route or provi
 - The catalogue reports `adapter_scaffolded`, while `execution_ready` remains false. A scaffold is not a provider integration and cannot submit, cancel or reconcile orders.
 - Provider credentials are supplied only through deployment secret management. No credential entry, browser encryption, credential upload, or user-managed broker connection exists in the frontend. Operator account provisioning is separate from user Firebase authentication.
 - Provider activation remains per-provider and fail-closed until API authentication, account ownership, instrument/precision mapping, fresh pricing, margin, native attached protection, cancellation, authoritative idempotency lookup and sandbox conformance are all verified.
+
+## Four-provider neutral-contract mock (2026-12-01)
+
+`backend/rust-axum/src/broker_mock.rs` provides an isolated deterministic mock registry for:
+- Interactive Brokers (equity shares and whole-share sizing).
+- Alpaca (equity shares and fractional sizing).
+- Pepperstone (FX lots and contract multiplier).
+- OANDA (FX base units and unit sizing).
+
+Each mock implements the same `BrokerAdapter` contract for account snapshots, instrument metadata, bid/ask quotes, margin estimates, simulated submission, authoritative client-order-ID lookup, status and cancellation. The mock registry is separate from the production registry and is never auto-registered for live execution. Mock receipts are explicitly marked `SIMULATED_*`; they are not provider acknowledgements.
+
+This validates the shared contract across different quantity conventions and market types. It does not complete any real provider adapter. Real integrations still need their own authenticated API translation, account ownership checks, metadata/quote/margin retrieval, native protective-order semantics, idempotency lookup and sandbox conformance before registration.
