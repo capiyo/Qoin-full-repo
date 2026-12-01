@@ -1379,6 +1379,26 @@ mod adaptive_walk_forward_harness {
         })
     }
 
+    fn run_adaptive_with_state(
+        events: Vec<ReplayEvent>,
+        mut config: AdaptiveConfig,
+        initial_state: Option<AdaptiveModelState>,
+        informed_prior: bool,
+        offline_training_mode: bool,
+        engine: &EngineConfig,
+        fees: f64,
+        slippage: f64,
+        latency: i64,
+        participation: f64,
+        impact: f64,
+    ) -> Result<ReplayResult, String> {
+        config.offline_training_mode = offline_training_mode;
+        replay_with_adaptive_v2_from_state(
+            events, engine, "adaptive-v2-walk-forward", config, initial_state, informed_prior,
+            10_000.0, fees, slippage, latency, participation, impact,
+        )
+    }
+
     fn run_adaptive(
         events: Vec<ReplayEvent>,
         config: AdaptiveConfig,
@@ -1389,11 +1409,9 @@ mod adaptive_walk_forward_harness {
         participation: f64,
         impact: f64,
     ) -> Result<ReplayResult, String> {
-        let mut config = config;
-        config.offline_training_mode = true;
-        replay_with_adaptive_v2(
-            events, engine, "adaptive-v2-walk-forward", config,
-            10_000.0, fees, slippage, latency, participation, impact,
+        run_adaptive_with_state(
+            events, config, None, false, true, engine,
+            fees, slippage, latency, participation, impact,
         )
     }
 
