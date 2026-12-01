@@ -182,6 +182,7 @@ async fn replay_vectors_after_snapshot(
 }
 
 pub(super) async fn update_adaptive_state(
+    cache: &Arc<RwLock<HashMap<String, AdaptiveModelState>>>,
     events: &Collection<Document>,
     vectors: &Collection<Document>,
     ledger: &Collection<Document>,
@@ -191,61 +192,104 @@ pub(super) async fn update_adaptive_state(
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
     let runtime_config = adaptive_config()?;
-    let resumed = if runtime_config.warmup_once_per_instrument {
-        latest_resumable_state(ledger, vector, &runtime_config).await?
-    } else { None };
+    let cache_key = format!("{}:{}", vector.venue, vector.symbol);
+    let cached = cache.read().map_err(|_| "adaptive state cache lock poisoned".to_owned())?
+        .get(&cache_key).cloned();
 
-    let (mut state, config, did_resume) = if let Some(resumed_state) = resumed {
-        let mut stored_config = resumed_state.config.clone();
+    let mut did_resume = false;
+    let (mut state, mut config) = if let Some(cached_state) = cached
+        .filter(|state| state.can_resume(vector.available_at_ms, &runtime_config))
+    {
+        let mut stored_config = cached_state.config.clone();
         stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
         stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
         stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
         stored_config.validation_passed = runtime_config.validation_passed;
         stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
-        let mut resumed_state = resumed_state;
-        let recovered = replay_vectors_after_snapshot(
-            vectors, events, &mut resumed_state, &vector.vector_id, &stored_config,
-        ).await?;
-        if recovered {
-            (resumed_state, stored_config, true)
+        did_resume = true;
+        (cached_state, stored_config)
+    } else if runtime_config.warmup_once_per_instrument {
+        if let Some(resumed_state) = latest_resumable_state(ledger, vector, &runtime_config).await? {
+            let mut stored_config = resumed_state.config.clone();
+            stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
+            stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
+            stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
+            stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
+            stored_config.validation_passed = runtime_config.validation_passed;
+            stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
+            let mut resumed_state = resumed_state;
+            let recovered = replay_vectors_after_snapshot(
+                vectors, events, &mut resumed_state, &vector.vector_id, &stored_config,
+            ).await?;
+            if recovered {
+                did_resume = true;
+                (resumed_state, stored_config)
+            } else {
+                tracing::warn!(venue=%vector.venue,symbol=%vector.symbol,
+                    "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh warm-up");
+                (
+                    AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
+                    runtime_config.clone(),
+                )
+            }
         } else {
-            tracing::warn!(venue=%vector.venue,symbol=%vector.symbol,
-                "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh warm-up");
             (
                 AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
                 runtime_config.clone(),
-                false,
             )
         }
     } else {
         (
             AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
             runtime_config.clone(),
-            false,
         )
     };
 
-    if !did_resume {
+    // A cached state is already at the prior frame; a database-recovered state
+    // has replayed through the current frame; a new state starts at this frame.
+    if state.last_vector_id != vector.vector_id {
+        state.observe(vector, &config).map_err(|error| error.to_string())?;
         attach_matured_labels(events, &mut state, vector.event_time_cutoff_ms, &config).await?;
         if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
             state.record_decision(decision_id, vector.event_time_cutoff_ms, price, &config)
                 .map_err(|error| error.to_string())?;
         }
     }
+    state.config = config.clone();
 
     let decision = state.decision(live_score, &config).map_err(|error| error.to_string())?;
-    let mut document = mongodb::bson::to_document(&state).map_err(|error| error.to_string())?;
-    document.insert("record_type", "adaptive_model_snapshot");
-    document.insert("venue", &vector.venue);
-    document.insert("symbol", &vector.symbol);
-    document.insert("event_id", format!("adaptive:{}:{}:{}", vector.venue, vector.symbol, vector.vector_id));
-    document.insert("recorded_at_ms", vector.available_at_ms);
-    document.insert("stored_at", mongodb::bson::DateTime::now());
-    match ledger.insert_one(document, None).await {
-        Ok(_) => {}
-        Err(error) if error.to_string().contains("E11000") => {}
-        Err(error) => return Err(format!("adaptive snapshot persistence failed: {error}")),
+    let should_persist = state.snapshot_at_ms == 0
+        || vector.available_at_ms.saturating_sub(state.snapshot_at_ms) >= config.snapshot_interval_ms
+        || state.version != state.persisted_version
+        || state.warmup.phase != state.persisted_warmup_phase;
+    if should_persist {
+        let previous_snapshot = (state.snapshot_at_ms, state.persisted_version, state.persisted_warmup_phase);
+        state.snapshot_at_ms = vector.available_at_ms;
+        state.persisted_version = state.version;
+        state.persisted_warmup_phase = state.warmup.phase;
+        let mut document = mongodb::bson::to_document(&state).map_err(|error| error.to_string())?;
+        document.insert("record_type", "adaptive_model_snapshot");
+        document.insert("venue", &vector.venue);
+        document.insert("symbol", &vector.symbol);
+        document.insert("event_id", format!("adaptive:{}:{}:{}", vector.venue, vector.symbol, vector.vector_id));
+        document.insert("recorded_at_ms", vector.available_at_ms);
+        document.insert("stored_at", mongodb::bson::DateTime::now());
+        match ledger.insert_one(document, None).await {
+            Ok(_) => {}
+            Err(error) if error.to_string().contains("E11000") => {}
+            Err(error) => {
+                state.snapshot_at_ms = previous_snapshot.0;
+                state.persisted_version = previous_snapshot.1;
+                state.persisted_warmup_phase = previous_snapshot.2;
+                cache.write().map_err(|_| "adaptive state cache lock poisoned".to_owned())?
+                    .insert(cache_key, state);
+                return Err(format!("adaptive snapshot persistence failed: {error}"));
+            }
+        }
     }
+    cache.write().map_err(|_| "adaptive state cache lock poisoned".to_owned())?
+        .insert(cache_key, state);
+    let _ = did_resume;
     Ok(decision)
 }
