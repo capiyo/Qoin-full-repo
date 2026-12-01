@@ -35,7 +35,7 @@ No evaluation results are recorded in this template. Every result field is inten
 | Partial fills / participation | | |
 | Market impact | | |
 | Order latency | | |
-| +50% transaction-cost stress | | |
+| +50% transaction-cost stress (fees, slippage, impact, funding outflows; fills held fixed) | | |
 
 ## Baselines and candidate
 
