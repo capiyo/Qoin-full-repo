@@ -1504,6 +1504,7 @@ mod adaptive_walk_forward_harness {
         let impact = std::env::var("QOIN_REPLAY_MARKET_IMPACT_BPS").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
         let engine = EngineConfig::default();
         let block_size = events.len() / 5;
+        const PURGE_EMBARGO_MS: i64 = 900_000;
         let mut configuration_trials = 0usize;
         let mut replay_runs = 0usize;
         let mut walk_forward = Vec::new();
@@ -1518,8 +1519,16 @@ mod adaptive_walk_forward_harness {
             let train_end = block_size * fold;
             let test_end = if fold == 4 { events.len() } else { block_size * (fold + 1) };
             let validation_start = train_end * 4 / 5;
-            let training = events[..validation_start].to_vec();
-            let validation = events[validation_start..train_end].to_vec();
+            let training_embargo_start = events[validation_start].ts_ms.saturating_sub(PURGE_EMBARGO_MS);
+            let validation_embargo_start = events[train_end].ts_ms.saturating_sub(PURGE_EMBARGO_MS);
+            let training = events[..validation_start].iter()
+                .filter(|event| event.ts_ms < training_embargo_start).cloned().collect::<Vec<_>>();
+            let training_embargo = events[..validation_start].iter()
+                .filter(|event| event.ts_ms >= training_embargo_start).cloned().collect::<Vec<_>>();
+            let validation = events[validation_start..train_end].iter()
+                .filter(|event| event.ts_ms < validation_embargo_start).cloned().collect::<Vec<_>>();
+            let validation_embargo = events[validation_start..train_end].iter()
+                .filter(|event| event.ts_ms >= validation_embargo_start).cloned().collect::<Vec<_>>();
             let test = events[train_end..test_end].to_vec();
             if training.is_empty() || validation.is_empty() || test.is_empty() { continue; }
 
@@ -1536,21 +1545,40 @@ mod adaptive_walk_forward_harness {
                             fees, slippage, latency, participation, impact)
                             .expect("historical training replay");
                         replay_runs += 1;
-                        let training_state = training_result.adaptive_v2_state.clone()
+                        let mut state_after_training = training_result.adaptive_v2_state.clone()
                             .expect("training replay must return adaptive state");
+                        replay_runs += 1;
+                        if !training_embargo.is_empty() {
+                            let embargo_result = run_adaptive_with_state(
+                                training_embargo.clone(), config.clone(), Some(state_after_training),
+                                false, true, &engine, fees, slippage, latency, participation, impact,
+                            ).expect("training embargo replay");
+                            replay_runs += 1;
+                            state_after_training = embargo_result.adaptive_v2_state
+                                .expect("training embargo must return adaptive state");
+                        }
                         let validation_result = run_adaptive_with_state(
-                            validation.clone(), config.clone(), Some(training_state),
+                            validation.clone(), config.clone(), Some(state_after_training),
                             false, true, &engine, fees, slippage, latency, participation, impact,
                         ).expect("chronological validation replay");
                         replay_runs += 1;
+                        let mut selected_state = validation_result.adaptive_v2_state.clone()
+                            .expect("validation replay must return adaptive state");
+                        if !validation_embargo.is_empty() {
+                            let embargo_result = run_adaptive_with_state(
+                                validation_embargo.clone(), config.clone(), Some(selected_state),
+                                false, true, &engine, fees, slippage, latency, participation, impact,
+                            ).expect("validation embargo replay");
+                            replay_runs += 1;
+                            selected_state = embargo_result.adaptive_v2_state
+                                .expect("validation embargo must return adaptive state");
+                        }
                         configuration_trials += 1;
                         let score = validation_result.net_return_pct;
                         let training_summary = summary(&training_result);
                         let validation_summary = summary(&validation_result);
                         if best.as_ref().is_none_or(|(best_score, _, _, _, _)| score > *best_score) {
-                            best = Some((score, config, training_summary, validation_summary,
-                                validation_result.adaptive_v2_state.clone()
-                                    .expect("validation replay must return adaptive state")));
+                            best = Some((score, config, training_summary, validation_summary, selected_state));
                         }
                     }
                 }
@@ -1566,8 +1594,11 @@ mod adaptive_walk_forward_harness {
                 "fold": fold - 1,
                 "training_events": training.len(),
                 "training_end_ts_ms": training.last().map(|event| event.ts_ms),
+                "training_embargo_events": training_embargo.len(),
                 "validation_events": validation.len(),
                 "validation_end_ts_ms": validation.last().map(|event| event.ts_ms),
+                "validation_embargo_events": validation_embargo.len(),
+                "purge_embargo_ms": PURGE_EMBARGO_MS,
                 "test_events": test.len(),
                 "test_start_ts_ms": test.first().map(|event| event.ts_ms),
                 "selected_config": selected,
@@ -1580,7 +1611,9 @@ mod adaptive_walk_forward_harness {
             }));
             final_test_events = test;
             final_training_events = training;
+            final_training_events.extend(training_embargo);
             final_validation_events = validation;
+            final_validation_events.extend(validation_embargo);
             final_selected_config = selected;
             final_selected_state = selected_state;
             final_test_result = Some(test_result);
