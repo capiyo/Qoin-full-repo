@@ -1930,3 +1930,23 @@ body{background:#0E1612;color:#EDF5EF}
   .qoin-mechanics-back,.qoin-comments-back { width:36px; height:36px; flex-basis:36px; }
   .qoin-comments-header { gap:10px!important; padding:14px 15px!important; }
 }
+
+
+/* Mobile tab strips remain swipeable without showing a scrollbar. */
+@media(max-width:800px) {
+  .qoin-home-columns .filter-row,
+  .qoin-home-columns .main-tabs,
+  .qoin-home-columns [role="tablist"],
+  .explore-category-tabs {
+    scrollbar-width:none!important;
+    -ms-overflow-style:none!important;
+  }
+  .qoin-home-columns .filter-row::-webkit-scrollbar,
+  .qoin-home-columns .main-tabs::-webkit-scrollbar,
+  .qoin-home-columns [role="tablist"]::-webkit-scrollbar,
+  .explore-category-tabs::-webkit-scrollbar {
+    display:none!important;
+    width:0!important;
+    height:0!important;
+  }
+}
