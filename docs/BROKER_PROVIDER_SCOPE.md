@@ -142,3 +142,8 @@ Live order dispatch remains globally disabled. The four bridge adapters are a te
 ## KSh 200 onboarding target
 
 The broker directory now exposes `published_minimum_deposit` and `kes_200_funding_status` metadata for the five Kenya-first providers. These are indicative published account minima, not verified M-Pesa deposit minima or minimum executable order sizes. HFM remains payment-rail-unconfirmed; XM, Exness, FXPesa and FXTM are currently above the KSh 200 target based on the indicative USD minima. Qoin must keep KSh 200 as its own onboarding target but must not claim that a broker accepts a KSh 200 deposit until the exact Kenya entity, payment method, deposit minimum, symbol lot minimum, margin, spread and fees have been verified.
+
+
+## Historical data boundary
+
+Exness and MT5 expose account-scoped historical OHLC candle endpoints through the new connector routes. These routes return provider data; they do not yet import candle bars into Qoin's immutable dataset manifests or the event collection consumed by `run_backtest`. The existing replay path consumes normalized event records. A separate candle importer and candle-aware execution model are still required before these provider histories can be called backtest-ready. In particular, MT5 `tick_volume` and OTC candle volume are not order-book depth; they must not be silently treated as executable liquidity. Live ticks/quotes are ingested independently into the normalized live event path.
