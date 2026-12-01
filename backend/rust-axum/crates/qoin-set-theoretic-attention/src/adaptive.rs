@@ -912,6 +912,10 @@ impl AdaptiveModelState {
         self.config = snapshot.config.clone();
         self.version = snapshot.version;
         self.persisted_version = snapshot.version;
+        // Force the restored state to be written as a new Mongo ledger record;
+        // otherwise the previously persisted corrupt snapshot could be selected
+        // again after a process restart.
+        self.snapshot_at_ms = 0;
         Ok(())
     }
 
@@ -1514,6 +1518,7 @@ mod tests {
         state.rollback_last_good().unwrap();
         assert_eq!(state.version, 0);
         assert_eq!(state.persisted_version, 0);
+        assert_eq!(state.snapshot_at_ms, 0);
         assert_eq!(state.snapshots.len(), 1);
         state.validate().unwrap();
     }
