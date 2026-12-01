@@ -1666,14 +1666,14 @@ export default function App() {
               <section className="contribution-panel">
                 <div className="attention-heading"><strong>Feature contribution ledger</strong><span>Coefficient × attended feature</span></div>
                 {QOIN_FEATURE_NAMES.map((name,index) => {
-                  const attended = vector.attended_features?.[index] ?? 0;
+                  const attended = vector.attended_features?.[index];
                   const trace = vector.feature_trace?.find((item) => item.name === name);
                   const bullishWeight = trace?.bullish_weight;
                   const bearishWeight = trace?.bearish_weight;
                   return <div className="contribution-row" key={name}>
                     <strong>{name.replaceAll("_"," ")}</strong>
-                    <span>{bullishWeight == null ? "Bullish weight unavailable" : <>Bull {bullishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bullishWeight*attended).toFixed(4)}</b></>}</span>
-                    <span>{bearishWeight == null ? "Bearish weight unavailable" : <>Bear {bearishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bearishWeight*attended).toFixed(4)}</b></>}</span>
+                    <span>{bullishWeight == null || attended == null ? "Bullish contribution unavailable" : <>Bull {bullishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bullishWeight*attended).toFixed(4)}</b></>}</span>
+                    <span>{bearishWeight == null || attended == null ? "Bearish contribution unavailable" : <>Bear {bearishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bearishWeight*attended).toFixed(4)}</b></>}</span>
                   </div>;
                 })}
                 <p className="disclaimer">Directional feature terms and the OFI × absolute OI-change interaction are shown separately before score clipping. The actual decision vector above remains authoritative.</p>
@@ -1689,13 +1689,13 @@ export default function App() {
                     <Fragment key={rowName}>
                       <span className="attention-axis attention-row-label">{QOIN_FEATURE_SHORT_NAMES[rowIndex]}</span>
                       {QOIN_FEATURE_NAMES.map((columnName, columnIndex) => {
-                        const weight = vector.attention?.[rowIndex]?.[columnIndex] ?? 0;
+                        const weight = vector.attention?.[rowIndex]?.[columnIndex];
                         return <span
                           className="attention-cell"
                           key={columnName}
-                          title={`${rowName} → ${columnName}: ${weight.toFixed(3)}`}
-                          style={{ background: `rgba(40, 103, 220, ${0.08 + weight * 0.82})`, color: weight > 0.55 ? "#FFFFFF" : "#2B4160" }}
-                        >{weight.toFixed(2)}</span>;
+                          title={weight == null ? `${rowName} → ${columnName}: not reported` : `${rowName} → ${columnName}: ${weight.toFixed(3)}`}
+                          style={weight == null ? undefined : { background: `rgba(157, 228, 176, ${0.08 + weight * 0.82})`, color: "#EDF5EF" }}
+                        >{weight?.toFixed(2) ?? "—"}</span>;
                       })}
                     </Fragment>
                   ))}
