@@ -161,7 +161,7 @@ pub(crate) async fn run(){
     paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1}).build(),None).await.expect("per-user paper trade history index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
     let auth_secret = env::var("QOIN_AUTH_SECRET").unwrap_or_default();
-    let identity_verifier = if auth_secret.len() >= 32 { Some(firebase_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
+    let identity_verifier = if auth_secret.len() >= 32 { Some(qoin_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
