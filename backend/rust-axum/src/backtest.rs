@@ -1440,7 +1440,11 @@ mod adaptive_walk_forward_harness {
         let mut configuration_trials = 0usize;
         let mut walk_forward = Vec::new();
         let mut final_test_events = Vec::new();
+        let mut final_training_events = Vec::new();
+        let mut final_validation_events = Vec::new();
         let mut final_selected_config = AdaptiveConfig::default();
+        let mut final_selected_state: Option<AdaptiveModelState> = None;
+        let mut final_test_result: Option<ReplayResult> = None;
 
         for fold in 2..5 {
             let train_end = block_size * fold;
@@ -1451,7 +1455,7 @@ mod adaptive_walk_forward_harness {
             let test = events[train_end..test_end].to_vec();
             if training.is_empty() || validation.is_empty() || test.is_empty() { continue; }
 
-            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value)> = None;
+            let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value, Option<AdaptiveModelState>)> = None;
             for learning_rate in [0.001, 0.005, 0.01] {
                 for min_batch in [16usize, 32usize] {
                     for horizon in [300_000_i64, 900_000_i64] {
@@ -1464,23 +1468,27 @@ mod adaptive_walk_forward_harness {
                             fees, slippage, latency, participation, impact)
                             .expect("historical training replay");
                         configuration_trials += 1;
-                        let validation_result = run_adaptive(validation.clone(), config.clone(), &engine,
-                            fees, slippage, latency, participation, impact)
-                            .expect("chronological validation replay");
+                        let validation_result = run_adaptive_with_state(
+                            validation.clone(), config.clone(), training_result.adaptive_v2_state.clone(),
+                            false, true, &engine, fees, slippage, latency, participation, impact,
+                        ).expect("chronological validation replay");
                         configuration_trials += 1;
                         let score = validation_result.net_return_pct;
                         let training_summary = summary(&training_result);
                         let validation_summary = summary(&validation_result);
-                        if best.as_ref().is_none_or(|(best_score, _, _, _)| score > *best_score) {
-                            best = Some((score, config, training_summary, validation_summary));
+                        if best.as_ref().is_none_or(|(best_score, _, _, _, _)| score > *best_score) {
+                            best = Some((score, config, training_summary, validation_summary,
+                                validation_result.adaptive_v2_state.clone()));
                         }
                     }
                 }
             }
-            let (_, selected, training_summary, validation_summary) = best.expect("at least one configuration evaluated");
-            let test_result = run_adaptive(test.clone(), selected.clone(), &engine,
-                fees, slippage, latency, participation, impact)
-                .expect("held-out adaptive replay");
+            let (_, selected, training_summary, validation_summary, selected_state) =
+                best.expect("at least one configuration evaluated");
+            let test_result = run_adaptive_with_state(
+                test.clone(), selected.clone(), selected_state.clone(), false, false,
+                &engine, fees, slippage, latency, participation, impact,
+            ).expect("held-out carry-over adaptive replay");
             configuration_trials += 1;
             walk_forward.push(serde_json::json!({
                 "fold": fold - 1,
@@ -1495,10 +1503,15 @@ mod adaptive_walk_forward_harness {
                 "validation_selection_result": validation_summary,
                 "out_of_sample_result": summary(&test_result),
                 "parameters_frozen_before_test": true,
-                "episode_mode": "fresh_reset_at_test_start",
+                "episode_mode": "carry_over_from_training_and_validation",
+                "test_weight_updates_enabled": false,
             }));
             final_test_events = test;
+            final_training_events = training;
+            final_validation_events = validation;
             final_selected_config = selected;
+            final_selected_state = selected_state;
+            final_test_result = Some(test_result);
         }
 
         assert!(!final_test_events.is_empty(), "no non-empty out-of-sample fold");
