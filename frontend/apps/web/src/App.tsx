@@ -1,5 +1,6 @@
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
+import MechanicsScreen from "./components/MechanicsScreen";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
@@ -1373,7 +1374,7 @@ export default function App() {
   }
 
   return (
-    <div className="qoin-shell">
+    <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>Qoin</span></a>
         <nav className="desktop-header-navigation" aria-label="Primary navigation">
@@ -1474,7 +1475,7 @@ export default function App() {
 
 
 
-      {selected && <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
+      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} streamStatus={streamStatus} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
         <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={selectedMode==="live"} className={selectedMode==="live"?"active":""} onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={selectedMode==="backtest"} className={selectedMode==="backtest"?"active":""} onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
         <div className="instrument-page-body">
           <section className="instrument-overview-summary" aria-label="Instrument overview">
@@ -1645,7 +1646,7 @@ export default function App() {
           <DemoMechanicsChats />
         </div>
         <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
-      </section></main>}
+      </section></main> : null : null}
 
       {commentsTarget?<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">

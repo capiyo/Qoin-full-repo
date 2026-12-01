@@ -1,0 +1,87 @@
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
+  dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
+  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
+  updateMechanicsMotion, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
+} from "@qoin/core";
+import type { QoinVectorDecision } from "@qoin/core";
+import "./mechanics.css";
+
+type Props = { decision: QoinVectorDecision | null; streamStatus: string };
+const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
+
+function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
+  const angle = Math.atan2(b.y-a.y,b.x-a.x), head = Math.max(5,width*3);
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=width;
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-head*Math.cos(angle-Math.PI/6),b.y-head*Math.sin(angle-Math.PI/6));ctx.lineTo(b.x-head*Math.cos(angle+Math.PI/6),b.y-head*Math.sin(angle+Math.PI/6));ctx.closePath();ctx.fill();
+}
+function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: string | null) {
+  const ctx=canvas.getContext("2d");if(!ctx)return;
+  const w=canvas.width,h=canvas.height,xy=(p:{x:number;y:number})=>({x:p.x*w,y:p.y*h});
+  ctx.clearRect(0,0,w,h);ctx.fillStyle="#0E1612";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#20372A";ctx.lineWidth=1;
+  for(let x=0;x<=w;x+=w/24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+  for(let y=0;y<=h;y+=h/16){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
+  for(const wire of frame.wires){const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
+    const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
+    ctx.globalAlpha=selectedId==null?.12+Math.min(1,Math.abs(wire.weight))*.45:active?.82:.045;
+    arrow(ctx,xy(a.origin),xy(b.origin),"#D6A85C",.8+Math.min(1,Math.abs(wire.weight))*2);
+  }
+  ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
+  for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
+    ctx.globalAlpha=muted?.22:1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#D5EBDD";ctx.fill();
+    if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,active?"#FFFFFF":"#9DE4B0",v.weight==null?1.3:1.1+Math.min(1,Math.abs(v.weight))*4);
+    ctx.font=active?"600 18px 'DM Sans',sans-serif":"500 15px 'DM Sans',sans-serif";ctx.textAlign="center";ctx.textBaseline="top";ctx.fillStyle=active?"#FFFFFF":"#B4C5B8";
+    ctx.fillText(v.name.replaceAll("_"," "),o.x,o.y+11,Math.max(48,cellW-8));
+  }ctx.globalAlpha=1;
+}
+function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;onDismiss:()=>void}){
+  const touch=useRef<number|null>(null),trace=decision?.feature_trace?.find(x=>x.name===vector?.name);
+  const interactions=vector?frame.wires.filter(w=>w.from===vector.name||w.to===vector.name).sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight)):[];
+  const strategy=decision?.strategy_parameters as {bullish_weights?:Record<string,number>;bearish_weights?:Record<string,number>;feature_scales?:Record<string,number>}|undefined;
+  const gates=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([,v])=>typeof v==="boolean"):[];
+  const limits=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([k,v])=>typeof v==="number"&&/threshold|limit/i.test(k)):[];
+  const composition=decision?.adaptive_v2?.composition;
+  return <div className="qoin-mechanics-backdrop" onClick={onDismiss} role="presentation"><section className="qoin-mechanics-sheet" role="dialog" aria-modal="true" aria-label={vector?.name??"Decision details"} onClick={e=>e.stopPropagation()} onTouchStart={e=>{touch.current=e.touches[0]?.clientY??null;}} onTouchEnd={e=>{const y=e.changedTouches[0]?.clientY;if(touch.current!=null&&y!=null&&y-touch.current>70)onDismiss();touch.current=null;}}>
+    <div className="qoin-mechanics-sheet-handle"/>
+    {vector?<><h2>{vector.name.replaceAll("_"," ")}</h2><div className="qoin-mechanics-detail-grid">
+      <span>Raw value <b>{fmt(vector.rawValue)}</b></span><span>Normalized <b>{fmt(vector.normalizedValue)}</b></span><span>Scale <b>{fmt(vector.scale)}</b></span><span>Clamped <b>{fmt(vector.clampedValue)}</b></span><span>Direction <b>{fmt(vector.direction,4)} rad</b></span><span>Magnitude <b>{fmt(vector.magnitude)}</b></span><span>Weight <b>{fmt(vector.weight)}</b></span><span>Spacing <b>{fmt(vector.spacing)}</b></span>
+    </div><h3>Interactions</h3>{interactions.length?interactions.map(w=><div className="qoin-mechanics-detail-row" key={w.from+":"+w.to}><span>{w.from} → {w.to}</span><b>{fmt(w.weight)}</b></div>):<p>No reported interactions for this variable.</p>}{trace?<p className="qoin-mechanics-detail-note">{trace.transform}</p>:null}</>
+    :<><h2>Decision</h2><div className="qoin-mechanics-detail-grid"><span>State <b>{decision?.decision??decision?.action?.toUpperCase()??"—"}</b></span><span>Signed score <b>{fmt(decision?.score)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span></div>
+      <h3>Contributions</h3>{(decision?.feature_trace??[]).map(x=><div className="qoin-mechanics-detail-row" key={x.name}><span>{x.name.replaceAll("_"," ")}</span><b>B {fmt(x.bullish_weighted_term,4)} · S {fmt(x.bearish_weighted_term,4)}</b></div>)}
+      <h3>Strategy weights</h3>{(decision?.feature_trace??[]).map(x=>{const b=strategy?.bullish_weights?.[x.name],s=strategy?.bearish_weights?.[x.name],scale=strategy?.feature_scales?.[x.name];return b==null&&s==null&&scale==null?null:<div className="qoin-mechanics-detail-row" key={x.name}><span>{x.name.replaceAll("_"," ")}</span><b>{b==null?"—":fmt(b,4)} / {s==null?"—":fmt(s,4)} / {scale==null?"—":fmt(scale,4)}</b></div>;})}
+      <h3>Gate diagnostics</h3>{gates.map(([k,v])=><div className="qoin-mechanics-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{v?"Yes":"No"}</b></div>)}{limits.map(([k,v])=><div className="qoin-mechanics-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{fmt(v as number)}</b></div>)}
+      {composition&&Object.values(composition).some(v=>v!=null)?<><h3>Live / learned composition</h3>{Object.entries(composition).filter(([,v])=>v!=null).map(([k,v])=><div className="qoin-mechanics-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{typeof v==="boolean"?String(v):typeof v==="number"?fmt(v):String(v)}</b></div>)}</>:null}
+    </>}
+  </section></div>;
+}
+export default function MechanicsScreen({decision,streamStatus}:Props){
+  const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection);
+  const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
+  const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
+  useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
+    const now=performance.now(),reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);paint(el,getMechanicsMotionFrame(motion.current,now),selection.selectedId);return;}
+    motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reduced?0:undefined);
+    const draw=()=>{const t=performance.now();paint(el,getMechanicsMotionFrame(motion.current,t),selection.selectedId);if(!motion.current.stale&&t<motion.current.startedAt+motion.current.duration)raf.current=requestAnimationFrame(draw);else raf.current=null;};
+    draw();return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
+  },[frame,stale,selection.selectedId]);
+  useEffect(()=>{const el=canvas.current;if(!el)return;const resize=()=>paint(el,getMechanicsMotionFrame(motion.current,performance.now()),selection.selectedId);window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);},[selection.selectedId]);
+  const selectAt=(event:MouseEvent<HTMLCanvasElement>)=>{const r=event.currentTarget.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,y=(event.clientY-r.top)/r.height;
+    const hit=frame.vectors.map(v=>({v,d:Math.hypot(v.origin.x-x,v.origin.y-y)})).filter(x=>x.d<.055).sort((a,b)=>a.d-b.d)[0];
+    if(hit)setSelection(s=>selectMechanicsVector(s,hit.v.name));
+  };
+  const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
+  const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
+  return <main className="qoin-mechanics-screen" aria-label="Instrument mechanics">
+    <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
+    <button type="button" className="qoin-mechanics-decision-strip" style={{gap:14-tight*7,padding:14-tight*4}} onClick={()=>setSelection(selectMechanicsDecision())}>
+      <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
+      <span>Score <b>{fmt(score)}</b></span><span>Threshold distance <b>{fmt(distance)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span>{stale?<small>STALE</small>:null}
+    </button>
+    {selection.modalOpen?<Details decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+  </main>;
+}
