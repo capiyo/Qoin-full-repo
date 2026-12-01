@@ -135,3 +135,10 @@ Use the operator-only route `POST /api/v1/market-data/backfill/binance-derivativ
 ```
 
 This imports historical funding settlements from `/fapi/v1/fundingRate` and open-interest observations from `/futures/data/openInterestHist` as immutable `historical_only=true` engine events. The time range is at most seven days and is further bounded so the selected open-interest period fits within Binance's 500-row response cap. Supported periods are 5m, 15m, 30m, 1h, 2h, 4h and 1d. Repeat bounded requests to cover longer periods. Historical forced-liquidation events and historical L2 depth are not supplied by these public endpoints; do not backfill them from current live streams.
+
+
+## Historical chart and backtest frontend
+
+The web backtest chart now queries `GET /api/v1/market-data/candles` and renders OHLCV bars from the exact `historical_only=true` event store used by replay. It is no longer a TradingView live-reference iframe in backtest mode. The live mode chart remains an external TradingView reference, while the Mechanics data panel displays Qoin's own live stream values.
+
+The backtest panel calls `GET /api/v1/market-data/coverage?symbol=...&venue=...` to show the imported historical event count, event types and time range before replay. The historical chart endpoint supports 1m, 5m, 15m, 1h, 4h and 1d aggregation; it derives OHLC from trade prices or book midpoints and sums provider size only for trade events. This makes the data-source boundary explicit: MT5 tick volume may not be exchange-traded volume, and historical book midpoint observations do not represent historical depth.
