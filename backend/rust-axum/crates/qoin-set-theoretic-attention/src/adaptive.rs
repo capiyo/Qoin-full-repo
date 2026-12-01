@@ -44,6 +44,7 @@ pub const QUALIFIED_FEATURES: [MarketFeature; 12] = [
 pub struct AdaptiveConfig {
     pub warmup_ms: i64,
     pub resume_gap_ms: i64,
+    pub snapshot_interval_ms: i64,
     pub warmup_once_per_instrument: bool,
     pub minimum_stable_observations: u64,
     pub enable_interactions: bool,
@@ -65,6 +66,7 @@ impl Default for AdaptiveConfig {
         Self {
             warmup_ms: DEFAULT_WARMUP_MS,
             resume_gap_ms: DEFAULT_RESUME_GAP_MS,
+            snapshot_interval_ms: 60_000,
             warmup_once_per_instrument: true,
             minimum_stable_observations: 30,
             enable_interactions: true,
@@ -273,6 +275,9 @@ pub struct AdaptiveDecision {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveModelState {
     pub schema_version: u16,
+    pub snapshot_at_ms: i64,
+    pub persisted_version: u64,
+    pub persisted_warmup_phase: WarmupPhase,
     pub venue: String,
     pub symbol: String,
     pub warmup: WarmupState,
@@ -371,6 +376,9 @@ impl AdaptiveModelState {
         };
         Ok(Self {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
+            snapshot_at_ms: 0,
+            persisted_version: 0,
+            persisted_warmup_phase: WarmupPhase::CollectOnly,
             venue: vector.venue.clone(),
             symbol: vector.symbol.clone(),
             warmup: WarmupState::new(vector.event_time_cutoff_ms),
@@ -399,6 +407,9 @@ impl AdaptiveModelState {
             || self.venue.trim().is_empty()
             || self.symbol.trim().is_empty() || self.warmup.started_at_ms <= 0
             || self.last_vector_id.trim().is_empty()
+            || self.snapshot_at_ms < 0
+            || (self.snapshot_at_ms > 0 && self.snapshot_at_ms > self.last_available_at_ms)
+            || self.persisted_version > self.version
             || self.last_event_time_ms < self.warmup.started_at_ms
             || self.variables.len() > MAX_ADAPTIVE_VARIABLES
             || self.variables.windows(2).any(|pair| pair[0] >= pair[1])
