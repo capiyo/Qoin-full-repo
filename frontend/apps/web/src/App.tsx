@@ -1413,10 +1413,13 @@ export default function App() {
   return (
     <div className="qoin-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>qoin</span></a>
+        <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>Qoin</span></a>
+        <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><span aria-hidden="true">☰</span></button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
-          <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Firebase" : "Not signed in"}</small></div>
+          <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Google" : "Not signed in"}</small></div>
+          <button onClick={() => { setAccountOpen(false); setAccountPage(null); setTab("Archive"); closeInstrument(); }}>Archive</button>
+          <button onClick={() => { setAccountOpen(false); setAccountPage(null); setTab("Explore"); closeInstrument(); }}>Explore</button>
           {firebaseUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
@@ -1424,6 +1427,7 @@ export default function App() {
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
+            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with Google</button>
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
