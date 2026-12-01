@@ -157,16 +157,22 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
       }
     }));
   }
+  const addAdaptiveWire = (from: string | undefined, to: string | undefined, weight: unknown) => {
+    if (!from || !to || from === to || !vectorNames.has(from) || !vectorNames.has(to)
+      || !finite(weight) || Math.abs(weight) < QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF
+      || wires.some((wire) => wire.from === from && wire.to === to)) return;
+    wires.push({ from, to, weight });
+  };
   for (const relation of decision.adaptive_v2?.matrix ?? []) {
-    const from = relation.source;
-    const to = relation.target;
-    const weight = finite(relation.weight) ? relation.weight
+    const aggregate = finite(relation.weight) ? relation.weight
       : finite(relation.contemporaneous_association_mean) ? relation.contemporaneous_association_mean : null;
-    if (from && to && from !== to && vectorNames.has(from) && vectorNames.has(to)
-      && weight != null && Math.abs(weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF
-      && !wires.some((wire) => wire.from === from && wire.to === to)) {
-      wires.push({ from, to, weight });
+    if (aggregate != null) {
+      addAdaptiveWire(relation.source, relation.target, aggregate);
+      continue;
     }
+    // Directional lagged associations are separate payload entries: never mirror or infer them.
+    addAdaptiveWire(relation.source, relation.target, relation.source_leads_target_lagged_association_mean);
+    addAdaptiveWire(relation.target, relation.source, relation.target_leads_source_lagged_association_mean);
   }
   wires.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || (a.from < b.from ? -1 : a.from > b.from ? 1 : 0) || (a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
   return { vectors, wires };
