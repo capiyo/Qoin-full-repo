@@ -18,6 +18,7 @@ Status: implementation committed to `master`; all builds, typechecks, lint and t
 - Payload positions are used when present. Otherwise `@qoin/core` creates deterministic grid positions from the payload variable names. Platform renderers do not calculate positions.
 - Vector values, direction, magnitude, scaling, clamping and weights are displayed only when their source fields exist. A missing value remains missing.
 - Directed wires come only from supplied V1 attention entries or additive V2 relationship cells. The only visibility cutoff is `QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF` in `@qoin/core`; no top-N truncation is applied.
+- When an adaptive V2 cell supplies only lagged association fields, source-leading and target-leading values are rendered as their respective explicit directions. The UI does not mirror a one-way relationship or infer a missing reverse edge.
 - An adaptive relationship matrix is not called learned unless the payload explicitly identifies its mode. Live/learned composition appears only when the payload includes composition fields.
 - The canvas contains vectors and wires, not property tables. Selecting a vector opens its raw/normalized/scaling/clamping/direction/magnitude/weight/spacing and strongest interactions. Selecting the decision strip opens contributions, strategy weights, gate diagnostics and supplied thresholds.
 
