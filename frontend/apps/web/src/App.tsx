@@ -1,5 +1,5 @@
 import { MultiHorizonPanel } from "./components/MultiHorizonPanel";
-import { DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
+import { ArchiveMarketNews, DemoArchiveCollection, DemoExploreCollection, DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import { InvestmentPlanPanel } from "./components/InvestmentPlanPanel";
 import { requestQoinWebPushToken } from "./firebaseMessaging";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -948,6 +948,8 @@ export default function App() {
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
   const [news, setNews] = useState<QoinNewsItem[]>([]);
+  const [archiveForexNews, setArchiveForexNews] = useState<QoinNewsItem[]>([]);
+  const [archiveForexNewsStatus, setArchiveForexNewsStatus] = useState("loading");
   const [newsStatus, setNewsStatus] = useState("loading");
   const [newsCategory, setNewsCategory] = useState("general");
   const [macroEvents, setMacroEvents] = useState<QoinMacroEvent[]>([]);
@@ -1215,6 +1217,21 @@ export default function App() {
     }).catch((error: unknown) => { if (active) setRegistryError(error instanceof Error ? error.message : "Instrument registry unavailable. No local instruments are substituted."); });
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    let active = true;
+    const loadForexNews = () => {
+      setArchiveForexNewsStatus("loading");
+      getQoinNews("forex").then((result) => {
+        if (!active) return;
+        setArchiveForexNews(result.items);
+        setArchiveForexNewsStatus(result.status === "ok" ? "connected" : result.message || result.status);
+      }).catch((error: unknown) => { if (active) setArchiveForexNewsStatus(error instanceof Error ? error.message : "Forex news provider unavailable"); });
+    };
+    loadForexNews();
+    const timer = setInterval(loadForexNews, 5 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
   useEffect(() => {
     let active = true;
     const load = () => {
