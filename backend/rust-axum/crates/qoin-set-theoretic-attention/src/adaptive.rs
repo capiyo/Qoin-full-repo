@@ -1,0 +1,658 @@
+//! Adaptive, non-causal relationship research over observed market-vector coordinates.
+//!
+//! This module is deliberately separate from V1 decision authority. It records
+//! contemporaneous, lagged and volatility-conditioned association state. It
+//! does not infer causality, emit calibrated probabilities, or place orders.
+
+use qoin_market_space::{FeatureAvailability, MarketFeature, MarketVector};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+
+pub const ADAPTIVE_SCHEMA_VERSION: u16 = 1;
+pub const LIVE_WEIGHT: f64 = 0.80;
+pub const LEARNED_WEIGHT: f64 = 0.20;
+pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
+pub const DEFAULT_WARMUP_MS: i64 = 60 * 60 * 1_000;
+pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
+pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
+pub const MIN_OUTCOME_BATCH: usize = 16;
+pub const MAX_LEARNING_RATE: f64 = 0.01;
+pub const DEFAULT_WEIGHT_DECAY: f64 = 0.995;
+pub const DEFAULT_DRIFT_GUARD: f64 = 0.25;
+
+/// Coordinates actually populated by the current market-vector producer.
+/// The observed-status check is still mandatory; membership here is not
+/// permission to synthesize a missing value.
+pub const QUALIFIED_FEATURES: [MarketFeature; 12] = [
+    MarketFeature::OrderFlowImbalance,
+    MarketFeature::RealizedVolatility,
+    MarketFeature::Correlation,
+    MarketFeature::Covariance,
+    MarketFeature::Beta,
+    MarketFeature::CorrelationBreakdown,
+    MarketFeature::RelativeStrength,
+    MarketFeature::RegimeCorrelationStress,
+    MarketFeature::FundingPressure,
+    MarketFeature::OpenInterestChange,
+    MarketFeature::LiquidationPressure,
+    MarketFeature::Basis,
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveConfig {
+    pub warmup_ms: i64,
+    pub resume_gap_ms: i64,
+    pub label_horizon_ms: i64,
+    pub live_weight: f64,
+    pub learned_weight: f64,
+    pub enable_learned_influence: bool,
+    pub min_outcome_batch: usize,
+    pub learning_rate: f64,
+    pub weight_decay: f64,
+    pub drift_guard: f64,
+    pub validation_passed: bool,
+    pub risk_checks_passed: bool,
+}
+
+impl Default for AdaptiveConfig {
+    fn default() -> Self {
+        Self {
+            warmup_ms: DEFAULT_WARMUP_MS,
+            resume_gap_ms: DEFAULT_RESUME_GAP_MS,
+            label_horizon_ms: DEFAULT_LABEL_HORIZON_MS,
+            live_weight: LIVE_WEIGHT,
+            learned_weight: LEARNED_WEIGHT,
+            enable_learned_influence: false,
+            min_outcome_batch: MIN_OUTCOME_BATCH,
+            learning_rate: MAX_LEARNING_RATE,
+            weight_decay: DEFAULT_WEIGHT_DECAY,
+            drift_guard: DEFAULT_DRIFT_GUARD,
+            validation_passed: false,
+            risk_checks_passed: false,
+        }
+    }
+}
+
+impl AdaptiveConfig {
+    pub fn validate(&self) -> Result<(), AdaptiveError> {
+        if self.warmup_ms <= 0 || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
+            || self.min_outcome_batch < 2
+            || !self.live_weight.is_finite() || !self.learned_weight.is_finite()
+            || (self.live_weight + self.learned_weight - 1.0).abs() > 1e-12
+            || self.live_weight < 0.0 || self.learned_weight < 0.0
+            || !self.learning_rate.is_finite() || !(0.0..=MAX_LEARNING_RATE).contains(&self.learning_rate)
+            || !self.weight_decay.is_finite() || !(0.0..=1.0).contains(&self.weight_decay)
+            || !self.drift_guard.is_finite() || !(0.0..=1.0).contains(&self.drift_guard)
+        {
+            return Err(AdaptiveError::InvalidConfig);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WarmupPhase {
+    CollectOnly,
+    EstablishRelationships,
+    LearnInteractionsShadow,
+    RefineAndCheckStability,
+    AwaitingValidation,
+    Ready,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WarmupState {
+    pub started_at_ms: i64,
+    pub last_observed_at_ms: i64,
+    pub phase: WarmupPhase,
+    pub stable_observation_count: u64,
+    pub trading_enabled: bool,
+}
+
+impl WarmupState {
+    fn new(ts_ms: i64) -> Self {
+        Self {
+            started_at_ms: ts_ms,
+            last_observed_at_ms: ts_ms,
+            phase: WarmupPhase::CollectOnly,
+            stable_observation_count: 0,
+            trading_enabled: false,
+        }
+    }
+
+    fn advance(&mut self, ts_ms: i64, config: &AdaptiveConfig) {
+        self.last_observed_at_ms = ts_ms;
+        let elapsed = ts_ms.saturating_sub(self.started_at_ms);
+        self.phase = if elapsed < 15 * 60 * 1_000 {
+            WarmupPhase::CollectOnly
+        } else if elapsed < 30 * 60 * 1_000 {
+            WarmupPhase::EstablishRelationships
+        } else if elapsed < 45 * 60 * 1_000 {
+            WarmupPhase::LearnInteractionsShadow
+        } else if elapsed < config.warmup_ms {
+            WarmupPhase::RefineAndCheckStability
+        } else if config.validation_passed && config.risk_checks_passed {
+            WarmupPhase::Ready
+        } else {
+            WarmupPhase::AwaitingValidation
+        };
+        self.trading_enabled = self.phase == WarmupPhase::Ready;
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RelationshipCell {
+    pub source: MarketFeature,
+    pub target: MarketFeature,
+    pub observations: u64,
+    pub contemporaneous_product_mean: f64,
+    pub source_leads_target_product_mean: f64,
+    pub target_leads_source_product_mean: f64,
+    pub low_volatility_product_mean: Option<f64>,
+    pub high_volatility_product_mean: Option<f64>,
+    pub last_event_time_ms: i64,
+    pub last_available_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PendingOutcome {
+    pub decision_id: String,
+    pub decision_ts_ms: i64,
+    pub horizon_ms: i64,
+    pub feature_snapshot: BTreeMap<MarketFeature, f64>,
+    pub realized_return_bps: Option<f64>,
+    pub evaluated_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveSnapshot {
+    pub schema_version: u16,
+    pub version: u64,
+    pub created_at_ms: i64,
+    pub shadow_weights: BTreeMap<MarketFeature, f64>,
+    pub checksum: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CompositionBreakdown {
+    pub live_weight: f64,
+    pub learned_weight: f64,
+    pub live_component: f64,
+    pub learned_component: f64,
+    pub candidate_composed_score: f64,
+    pub effective_score: f64,
+    pub learned_influence_enabled: bool,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveDecision {
+    pub live_score: f64,
+    pub learned_score: f64,
+    pub composition: CompositionBreakdown,
+    pub learned_state_version: u64,
+    pub warmup: WarmupState,
+    pub matrix: Vec<RelationshipCell>,
+    pub variable_weights: BTreeMap<MarketFeature, f64>,
+    pub trading_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveModelState {
+    pub schema_version: u16,
+    pub venue: String,
+    pub symbol: String,
+    pub warmup: WarmupState,
+    pub variables: Vec<MarketFeature>,
+    pub variable_weights: BTreeMap<MarketFeature, f64>,
+    pub shadow_weights: BTreeMap<MarketFeature, f64>,
+    pub relationships: Vec<RelationshipCell>,
+    pub pending_outcomes: Vec<PendingOutcome>,
+    pub labeled_batch: Vec<PendingOutcome>,
+    pub snapshots: Vec<AdaptiveSnapshot>,
+    pub version: u64,
+    pub last_event_time_ms: i64,
+    pub last_available_at_ms: i64,
+    pub previous_values: BTreeMap<MarketFeature, (i64, f64)>,
+    pub previous_volatility: Option<f64>,
+    pub stable_frame_count: u64,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum AdaptiveError {
+    #[error("invalid adaptive configuration")]
+    InvalidConfig,
+    #[error("market vectors must be chronological and have matching instrument identity")]
+    InvalidChronology,
+    #[error("outcome label is premature or invalid")]
+    PrematureOutcome,
+    #[error("adaptive state is invalid or corrupt")]
+    InvalidState,
+    #[error("unknown pending decision label")]
+    UnknownDecision,
+}
+
+fn observed_values(vector: &MarketVector) -> BTreeMap<MarketFeature, f64> {
+    QUALIFIED_FEATURES.iter().filter_map(|feature| {
+        let coordinate = vector.coordinates.get(feature)?;
+        if coordinate.status != FeatureAvailability::Observed {
+            return None;
+        }
+        coordinate.value.filter(|value| value.is_finite()).map(|value| (*feature, value.clamp(-1.0, 1.0)))
+    }).collect()
+}
+
+fn mean_update(previous: f64, next: f64, count: u64) -> f64 {
+    previous + (next - previous) / (count.max(1) as f64)
+}
+
+fn snapshot_checksum(version: u64, created_at_ms: i64, weights: &BTreeMap<MarketFeature, f64>) -> String {
+    // Stable, platform-independent checksum over enum order and IEEE-754 bits.
+    let mut hash = 0xcbf29ce484222325_u64;
+    let mut feed = |byte: u8| {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    };
+    for byte in version.to_le_bytes().into_iter().chain(created_at_ms.to_le_bytes()) {
+        feed(byte);
+    }
+    for (feature, weight) in weights {
+        for byte in feature.as_str().as_bytes().iter().copied().chain(weight.to_bits().to_le_bytes()) {
+            feed(byte);
+        }
+        feed(0xff);
+    }
+    format!("{hash:016x}")
+}
+
+impl AdaptiveModelState {
+    pub fn new(vector: &MarketVector, config: &AdaptiveConfig) -> Result<Self, AdaptiveError> {
+        config.validate()?;
+        vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
+        let variables = QUALIFIED_FEATURES.iter().copied()
+            .filter(|feature| vector.value(*feature).is_some())
+            .take(MAX_ADAPTIVE_VARIABLES)
+            .collect::<Vec<_>>();
+        let initial_weight = if variables.is_empty() { 0.0 } else { 1.0 / variables.len() as f64 };
+        let variable_weights = variables.iter().map(|feature| (*feature, initial_weight)).collect();
+        let shadow_weights = variables.iter().map(|feature| (*feature, 0.0)).collect();
+        Ok(Self {
+            schema_version: ADAPTIVE_SCHEMA_VERSION,
+            venue: vector.venue.clone(),
+            symbol: vector.symbol.clone(),
+            warmup: WarmupState::new(vector.event_time_cutoff_ms),
+            variables,
+            variable_weights,
+            shadow_weights,
+            relationships: Vec::new(),
+            pending_outcomes: Vec::new(),
+            labeled_batch: Vec::new(),
+            snapshots: Vec::new(),
+            version: 0,
+            last_event_time_ms: vector.event_time_cutoff_ms,
+            last_available_at_ms: vector.available_at_ms,
+            previous_values: BTreeMap::new(),
+            previous_volatility: None,
+            stable_frame_count: 0,
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), AdaptiveError> {
+        if self.schema_version != ADAPTIVE_SCHEMA_VERSION || self.venue.trim().is_empty()
+            || self.symbol.trim().is_empty() || self.warmup.started_at_ms <= 0
+            || self.last_event_time_ms < self.warmup.started_at_ms
+            || self.variables.len() > MAX_ADAPTIVE_VARIABLES
+            || self.variables.windows(2).any(|pair| pair[0] >= pair[1])
+            || self.variable_weights.values().chain(self.shadow_weights.values())
+                .any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
+            || self.relationships.iter().any(|cell| {
+                cell.observations == 0 || cell.last_event_time_ms <= 0
+                    || !cell.contemporaneous_product_mean.is_finite()
+                    || !cell.source_leads_target_product_mean.is_finite()
+                    || !cell.target_leads_source_product_mean.is_finite()
+            })
+        {
+            return Err(AdaptiveError::InvalidState);
+        }
+        Ok(())
+    }
+
+    /// Incorporate one causally available market-vector frame. Only observed
+    /// coordinates participate; missing and not_applicable values stay absent.
+    pub fn observe(&mut self, vector: &MarketVector, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
+        config.validate()?;
+        vector.validate().map_err(|_| AdaptiveError::InvalidState)?;
+        if vector.venue != self.venue || vector.symbol != self.symbol
+            || vector.event_time_cutoff_ms <= self.last_event_time_ms
+            || vector.available_at_ms < vector.event_time_cutoff_ms
+        {
+            return Err(AdaptiveError::InvalidChronology);
+        }
+
+        let values = observed_values(vector);
+        for feature in values.keys() {
+            if !self.variables.contains(feature) && self.variables.len() < MAX_ADAPTIVE_VARIABLES {
+                self.variables.push(*feature);
+                self.variables.sort();
+                self.variable_weights.insert(*feature, 0.0);
+                self.shadow_weights.insert(*feature, 0.0);
+            }
+        }
+
+        let volatility = values.get(&MarketFeature::RealizedVolatility).copied();
+        let volume_context = values.get(&MarketFeature::VolumeDelta).copied();
+        for source in &self.variables {
+            let Some(source_value) = values.get(source).copied() else { continue; };
+            for target in &self.variables {
+                if source == target { continue; }
+                let Some(target_value) = values.get(target).copied() else { continue; };
+                let source_previous = self.previous_values.get(source).copied();
+                let target_previous = self.previous_values.get(target).copied();
+                let cell = self.relationships.iter_mut().find(|cell| cell.source == *source && cell.target == *target);
+                let cell = match cell {
+                    Some(cell) => cell,
+                    None => {
+                        self.relationships.push(RelationshipCell {
+                            source: *source, target: *target, observations: 0,
+                            contemporaneous_product_mean: 0.0,
+                            source_leads_target_product_mean: 0.0,
+                            target_leads_source_product_mean: 0.0,
+                            low_volatility_product_mean: None,
+                            high_volatility_product_mean: None,
+                            last_event_time_ms: vector.event_time_cutoff_ms,
+                            last_available_at_ms: vector.available_at_ms,
+                        });
+                        self.relationships.last_mut().expect("relationship just inserted")
+                    }
+                };
+                let next_count = cell.observations + 1;
+                let product = source_value * target_value;
+                cell.contemporaneous_product_mean = mean_update(cell.contemporaneous_product_mean, product, next_count);
+                if let Some((_, previous_source)) = source_previous {
+                    cell.source_leads_target_product_mean = mean_update(
+                        cell.source_leads_target_product_mean, previous_source * target_value, next_count
+                    );
+                }
+                if let Some((_, previous_target)) = target_previous {
+                    cell.target_leads_source_product_mean = mean_update(
+                        cell.target_leads_source_product_mean, previous_target * source_value, next_count
+                    );
+                }
+                if let Some(vol) = volatility {
+                    let context = if vol.abs() >= 0.5 { &mut cell.high_volatility_product_mean }
+                        else { &mut cell.low_volatility_product_mean };
+                    *context = Some(mean_update(context.unwrap_or(0.0), product, next_count));
+                }
+                // Volume context is preserved in the timestamped feature snapshot
+                // and can be consumed by a later schema extension when observed.
+                let _ = volume_context;
+                cell.observations = next_count;
+                cell.last_event_time_ms = vector.event_time_cutoff_ms;
+                cell.last_available_at_ms = vector.available_at_ms;
+            }
+        }
+
+        for (feature, value) in values {
+            self.previous_values.insert(feature, (vector.event_time_cutoff_ms, value));
+        }
+        if let Some(vol) = volatility {
+            self.previous_volatility = Some(vol);
+        }
+        self.stable_frame_count = self.stable_frame_count.saturating_add(1);
+        self.warmup.advance(vector.event_time_cutoff_ms, config);
+        self.last_event_time_ms = vector.event_time_cutoff_ms;
+        self.last_available_at_ms = vector.available_at_ms;
+        self.validate()
+    }
+
+    pub fn record_decision(&mut self, decision_id: impl Into<String>, decision_ts_ms: i64, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
+        config.validate()?;
+        if decision_ts_ms <= 0 || decision_ts_ms > self.last_event_time_ms
+            || self.pending_outcomes.iter().any(|item| item.decision_id == decision_id.into())
+        {
+            return Err(AdaptiveError::InvalidChronology);
+        }
+        let decision_id = decision_id.into();
+        let feature_snapshot = self.previous_values.iter()
+            .map(|(feature, (_, value))| (*feature, *value))
+            .collect();
+        self.pending_outcomes.push(PendingOutcome {
+            decision_id,
+            decision_ts_ms,
+            horizon_ms: config.label_horizon_ms,
+            feature_snapshot,
+            realized_return_bps: None,
+            evaluated_at_ms: None,
+        });
+        Ok(())
+    }
+
+    /// Attach a realized forward outcome only after its entire label horizon.
+    /// This rejects look-ahead and label leakage at the state boundary.
+    pub fn label_outcome(
+        &mut self,
+        decision_id: &str,
+        evaluated_at_ms: i64,
+        realized_return_bps: f64,
+        config: &AdaptiveConfig,
+    ) -> Result<bool, AdaptiveError> {
+        config.validate()?;
+        let pending = self.pending_outcomes.iter_mut()
+            .find(|item| item.decision_id == decision_id)
+            .ok_or(AdaptiveError::UnknownDecision)?;
+        if !realized_return_bps.is_finite()
+            || evaluated_at_ms < pending.decision_ts_ms.saturating_add(pending.horizon_ms)
+            || evaluated_at_ms > self.last_available_at_ms
+        {
+            return Err(AdaptiveError::PrematureOutcome);
+        }
+        pending.realized_return_bps = Some(realized_return_bps.clamp(-10_000.0, 10_000.0));
+        pending.evaluated_at_ms = Some(evaluated_at_ms);
+        let labeled = self.pending_outcomes.remove(
+            self.pending_outcomes.iter().position(|item| item.decision_id == decision_id)
+                .ok_or(AdaptiveError::UnknownDecision)?
+        );
+        self.labeled_batch.push(labeled);
+        if self.labeled_batch.len() < config.min_outcome_batch {
+            return Ok(false);
+        }
+        self.update_shadow_batch(config)?;
+        Ok(true)
+    }
+
+    fn update_shadow_batch(&mut self, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
+        let baseline = self.shadow_weights.clone();
+        let mut updates = BTreeMap::<MarketFeature, (f64, usize)>::new();
+        for sample in &self.labeled_batch {
+            let label = sample.realized_return_bps.ok_or(AdaptiveError::InvalidState)?;
+            let target = (label / 100.0).tanh();
+            for (feature, value) in &sample.feature_snapshot {
+                let entry = updates.entry(*feature).or_insert((0.0, 0));
+                entry.0 += target * *value;
+                entry.1 += 1;
+            }
+        }
+        for (feature, (sum, count)) in updates {
+            if count == 0 { continue; }
+            let prior = self.shadow_weights.get(&feature).copied().unwrap_or(0.0);
+            let proposal = prior * config.weight_decay
+                + config.learning_rate * (sum / count as f64 - prior);
+            self.shadow_weights.insert(feature, proposal.clamp(-1.0, 1.0));
+        }
+        let drift = self.shadow_weights.iter().map(|(feature, weight)| {
+            (weight - baseline.get(feature).copied().unwrap_or(0.0)).abs()
+        }).fold(0.0, f64::max);
+        if drift > config.drift_guard {
+            self.shadow_weights = baseline;
+            self.labeled_batch.clear();
+            return Err(AdaptiveError::InvalidState);
+        }
+        self.version = self.version.saturating_add(1);
+        let checksum = snapshot_checksum(self.version, self.last_available_at_ms, &self.shadow_weights);
+        self.snapshots.push(AdaptiveSnapshot {
+            schema_version: ADAPTIVE_SCHEMA_VERSION,
+            version: self.version,
+            created_at_ms: self.last_available_at_ms,
+            shadow_weights: self.shadow_weights.clone(),
+            checksum,
+        });
+        if self.snapshots.len() > 2 {
+            self.snapshots.remove(0);
+        }
+        self.labeled_batch.clear();
+        Ok(())
+    }
+
+    /// Restore the latest valid snapshot; if it is corrupt, roll back to the
+    /// immediately preceding retained snapshot. No active decision weights move.
+    pub fn rollback_last_good(&mut self) -> Result<(), AdaptiveError> {
+        let snapshot = self.snapshots.iter().rev().find(|snapshot| {
+            snapshot.schema_version == ADAPTIVE_SCHEMA_VERSION
+                && snapshot.checksum == snapshot_checksum(snapshot.version, snapshot.created_at_ms, &snapshot.shadow_weights)
+        }).ok_or(AdaptiveError::InvalidState)?;
+        self.shadow_weights = snapshot.shadow_weights.clone();
+        self.version = snapshot.version;
+        Ok(())
+    }
+
+    pub fn decision(&self, live_score: f64, config: &AdaptiveConfig) -> Result<AdaptiveDecision, AdaptiveError> {
+        config.validate()?;
+        if !live_score.is_finite() { return Err(AdaptiveError::InvalidConfig); }
+        let total_weight = self.shadow_weights.values().map(|weight| weight.abs()).sum::<f64>();
+        let learned_score = if total_weight > f64::EPSILON {
+            self.shadow_weights.iter().map(|(feature, weight)| {
+                let value = self.previous_values.get(feature).map(|(_, value)| *value).unwrap_or(0.0);
+                value * weight
+            }).sum::<f64>() / total_weight
+        } else { 0.0 };
+        let candidate = (config.live_weight * live_score + config.learned_weight * learned_score).clamp(-1.0, 1.0);
+        let enabled = config.enable_learned_influence && self.warmup.trading_enabled
+            && config.validation_passed && config.risk_checks_passed;
+        let effective = if enabled { candidate } else { live_score.clamp(-1.0, 1.0) };
+        Ok(AdaptiveDecision {
+            live_score,
+            learned_score,
+            composition: CompositionBreakdown {
+                live_weight: config.live_weight,
+                learned_weight: config.learned_weight,
+                live_component: config.live_weight * live_score,
+                learned_component: config.learned_weight * learned_score,
+                candidate_composed_score: candidate,
+                effective_score: effective,
+                learned_influence_enabled: enabled,
+                mode: if enabled { "active".into() } else { "shadow".into() },
+            },
+            learned_state_version: self.version,
+            warmup: self.warmup.clone(),
+            matrix: self.relationships.clone(),
+            variable_weights: self.variable_weights.clone(),
+            trading_enabled: self.warmup.trading_enabled && config.validation_passed && config.risk_checks_passed,
+        })
+    }
+
+    /// A persisted state is resumable only when schema, chronology and configured
+    /// gap are valid. The caller must re-warm on any error.
+    pub fn can_resume(&self, now_ms: i64, config: &AdaptiveConfig) -> bool {
+        self.validate().is_ok() && now_ms >= self.last_available_at_ms
+            && now_ms.saturating_sub(self.last_available_at_ms) <= config.resume_gap_ms
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qoin_market_space::MarketVector;
+
+    fn vector(ts: i64, values: &[(MarketFeature, f64)]) -> MarketVector {
+        let mut vector = MarketVector::new("mv", "coinbase", "BTC-USD", "event", ts, ts).unwrap();
+        for (feature, value) in values {
+            vector.set_value(*feature, Some(*value), 1.0).unwrap();
+        }
+        vector
+    }
+
+    #[test]
+    fn missing_and_not_applicable_coordinates_are_never_zero_filled() {
+        let mut v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        v.set_not_applicable(MarketFeature::FundingPressure);
+        let state = AdaptiveModelState::new(&v, &AdaptiveConfig::default()).unwrap();
+        assert_eq!(state.variables, vec![MarketFeature::OrderFlowImbalance]);
+        assert!(!state.previous_values.contains_key(&MarketFeature::FundingPressure));
+    }
+
+    #[test]
+    fn relationships_preserve_event_order_and_context_conditioning() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let second = vector(2_000, &[
+            (MarketFeature::OrderFlowImbalance, -0.5),
+            (MarketFeature::RealizedVolatility, 0.8),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.observe(&second, &config).unwrap();
+        let cell = state.relationships.iter().find(|cell|
+            cell.source == MarketFeature::OrderFlowImbalance
+                && cell.target == MarketFeature::RealizedVolatility
+        ).unwrap();
+        assert_eq!(cell.last_event_time_ms, 2_000);
+        assert!(cell.high_volatility_product_mean.is_some());
+        assert!(cell.source_leads_target_product_mean.is_finite());
+    }
+
+    #[test]
+    fn premature_labels_are_rejected_and_single_outcomes_never_update_weights() {
+        let config = AdaptiveConfig::default();
+        let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let mut state = AdaptiveModelState::new(&v, &config).unwrap();
+        state.record_decision("d1", 1_000, &config).unwrap();
+        assert_eq!(state.label_outcome("d1", 1_000 + config.label_horizon_ms - 1, 12.0, &config),
+            Err(AdaptiveError::PrematureOutcome));
+        assert!(!state.label_outcome("d1", 1_000 + config.label_horizon_ms, 12.0, &config).unwrap());
+        assert_eq!(state.version, 0);
+    }
+
+    #[test]
+    fn learned_component_is_shadow_only_until_explicitly_enabled() {
+        let config = AdaptiveConfig::default();
+        let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let state = AdaptiveModelState::new(&v, &config).unwrap();
+        let decision = state.decision(0.4, &config).unwrap();
+        assert_eq!(decision.composition.mode, "shadow");
+        assert!(!decision.composition.learned_influence_enabled);
+        assert_eq!(decision.composition.effective_score, 0.4);
+        assert!((config.live_weight + config.learned_weight - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn warmup_blocks_trading_until_sixty_minutes_and_validation() {
+        let mut config = AdaptiveConfig::default();
+        config.validation_passed = true;
+        config.risk_checks_passed = true;
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        let before = vector(1_000 + config.warmup_ms - 1, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
+        state.observe(&before, &config).unwrap();
+        assert!(!state.warmup.trading_enabled);
+        let after = vector(1_001 + config.warmup_ms, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
+        state.observe(&after, &config).unwrap();
+        assert!(state.warmup.trading_enabled);
+        config.validation_passed = false;
+        assert!(!state.decision(0.1, &config).unwrap().trading_enabled);
+    }
+
+    #[test]
+    fn resume_gap_and_deterministic_snapshot_checksum_are_stable() {
+        let config = AdaptiveConfig::default();
+        let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
+        let state = AdaptiveModelState::new(&v, &config).unwrap();
+        assert!(state.can_resume(1_001, &config));
+        assert!(!state.can_resume(1_000 + config.resume_gap_ms + 1, &config));
+        let a = snapshot_checksum(1, 1_000, &state.shadow_weights);
+        let b = snapshot_checksum(1, 1_000, &state.shadow_weights);
+        assert_eq!(a, b);
+    }
+}
