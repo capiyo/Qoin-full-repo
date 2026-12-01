@@ -102,7 +102,7 @@ provider_adapter!(FxpesaAdapter, "fxpesa");
 provider_adapter!(FxtmAdapter, "fxtm");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
-pub const PROVIDER_ADAPTER_IDS: [&str; 20] = [
+pub const PROVIDER_ADAPTER_IDS: [&str; 25] = [
     "binance_usdm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
     "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
