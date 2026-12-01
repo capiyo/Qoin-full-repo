@@ -20,7 +20,11 @@ services:
         sync: false
       - key: QOIN_MONGODB_DATABASE
         value: qoin
-      - key: QOIN_FIREBASE_PROJECT_ID
+      - key: QOIN_AUTH_SECRET
+        generateValue: true
+      - key: QOIN_RESEND_API_KEY
+        sync: false
+      - key: QOIN_AUTH_EMAIL_FROM
         sync: false
       - key: QOIN_EXECUTION_TOKEN
         generateValue: true
@@ -69,18 +73,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_QOIN_API_URL
-        sync: false
-      - key: VITE_FIREBASE_API_KEY
-        sync: false
-      - key: VITE_FIREBASE_AUTH_DOMAIN
-        sync: false
-      - key: VITE_FIREBASE_PROJECT_ID
-        sync: false
-      - key: VITE_FIREBASE_STORAGE_BUCKET
-        sync: false
-      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
-        sync: false
-      - key: VITE_FIREBASE_APP_ID
-        sync: false
-      - key: VITE_FIREBASE_VAPID_KEY
         sync: false
