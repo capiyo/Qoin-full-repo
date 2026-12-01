@@ -1430,14 +1430,12 @@ export default function App() {
               {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} onLive={() => switchInstrumentMode(item, "live")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />)}</div> : null}
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              <div className="qoin-explore-stocks">
-                <div className="instrument-list">
+              <div className="instrument-list">
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
                     const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
                     return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
                   })}
-                </div>
               </div>
             </section>
           </div>
