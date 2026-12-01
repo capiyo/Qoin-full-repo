@@ -3,10 +3,9 @@ type AuthStorage = { getItem(key:string):Promise<string|null>; setItem(key:strin
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __QOIN_AUTH_STORAGE?: AuthStorage; process?: { env?: Record<string,string|undefined> } };
 declare const process: { env?: { EXPO_PUBLIC_QOIN_API_URL?: string } };
-const API_BASE = runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || "";
 let sessionToken: string | null = null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
-function endpoint(path:string){return API_BASE.replace(/\/$/,"")+"/api/v1"+path;}
+function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || "";return base.replace(/\/$/,"")+"/api/v1"+path;}
 function storage():AuthStorage|null { return runtime.__QOIN_AUTH_STORAGE || null; }
 async function persistToken(token:string|null){
   sessionToken=token;
