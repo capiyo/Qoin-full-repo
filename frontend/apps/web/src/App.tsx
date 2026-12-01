@@ -1361,12 +1361,12 @@ export default function App() {
               <div className="qoin-news-feed">
                 {news.length ? news.map((item) => {
                   const id = String(item.id);
-                  return <article className="qoin-news-card" key={id}>
+                  return <article className="qoin-news-card" key={id} role="button" tabIndex={0} aria-label={`Open discussion: ${item.headline}`} onClick={() => openExploreComments(id, item.category || "NEWS", item.headline)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openExploreComments(id, item.category || "NEWS", item.headline); } }}>
                     {item.image ? <img className="qoin-news-image" src={item.image} alt="" loading="lazy" /> : null}
                     <div className="qoin-news-meta"><span>{item.source}</span><time>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Latest"}</time></div>
                     <h2>{item.headline}</h2>
                     <p>{item.summary}</p>
-                    <button type="button" className="qoin-news-discuss" onClick={() => openExploreComments(id, item.category || "NEWS", item.headline)}>Open discussion <span>{exploreSocial[id]?.comments.length || 0}</span></button>
+                    <span className="qoin-news-discuss">Open discussion <span>{exploreSocial[id]?.comments.length || 0}</span></span>
                   </article>;
                 }) : <div className="qoin-news-empty"><strong>News</strong><p>News stories will appear here when available.</p></div>}
               </div>
