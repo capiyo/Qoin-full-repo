@@ -1097,3 +1097,21 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-shell>.topbar>.topbar-right{margin-left:0}
 @media(min-width:651px){.qoin-shell>.topbar>.header-mechanics-link{margin-left:auto}.qoin-shell>.topbar>.topbar-right{margin-left:0}}
 @media(max-width:650px){.qoin-shell>.topbar>.header-mechanics-link{min-height:31px;padding:0 10px;font-size:9px}}
+
+/* Responsive information architecture: Archive + Mechanics on desktop; Archive/Explore on mobile. */
+@media(min-width:651px){
+ .qoin-shell .qoin-home-columns{display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr)!important;align-items:stretch;gap:22px}
+ .qoin-shell .qoin-home-columns>.archive-column{display:block!important;grid-column:1;min-width:0}
+ .qoin-shell .qoin-home-columns>.mechanics-column{display:block!important;grid-column:2;min-width:0;border-left:1px solid #244B33;padding-left:20px}
+ .qoin-shell .qoin-home-columns>.explore-column{display:none!important}
+ .qoin-shell .mechanics-workspace-section{max-width:none!important;padding-top:4px}
+ .qoin-shell .mechanics-column .demo-chat-list{gap:9px}
+}
+@media(max-width:650px){
+ .qoin-shell .qoin-home-columns{display:flex!important;flex-direction:column}
+ .qoin-shell .qoin-home-columns>.mechanics-column{display:none!important}
+ .qoin-shell .qoin-home-columns>.archive-column,
+ .qoin-shell .qoin-home-columns>.explore-column{display:none!important}
+ .qoin-shell .qoin-home-columns>.archive-column.mobile-tab-active,
+ .qoin-shell .qoin-home-columns>.explore-column.mobile-tab-active{display:block!important}
+}
