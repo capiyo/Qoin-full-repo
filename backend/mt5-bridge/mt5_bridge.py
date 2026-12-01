@@ -119,22 +119,33 @@ def snapshot(broker_id: str, account_id: str):
     if positions is None:
         raise RuntimeError("MT5 positions query failed")
     gross = Decimal("0")
+    unrealized = Decimal("0")
     for position in positions:
         info = terminal.symbol_info(position.symbol)
-        if info:
+        tick = terminal.symbol_info_tick(position.symbol)
+        if info and tick and tick.bid > 0 and tick.ask >= tick.bid:
             quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
-            gross += abs(Decimal(str(position.volume)) * Decimal(str(position.price_open)) *
+            midpoint = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
+            gross += abs(Decimal(str(position.volume)) * midpoint *
                          Decimal(str(info.trade_contract_size)) * quote_to_account)
+        unrealized += Decimal(str(position.profit)) + Decimal(str(position.swap))
+    start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    deals = terminal.history_deals_get(start_of_day, datetime.now(timezone.utc)) or []
+    realized = Decimal("0")
+    for deal in deals:
+        if deal.type in (terminal.DEAL_TYPE_BUY, terminal.DEAL_TYPE_SELL):
+            realized += Decimal(str(deal.profit)) + Decimal(str(deal.commission)) + Decimal(str(deal.swap)) + Decimal(str(getattr(deal, "fee", 0)))
+    terminal_info = terminal.terminal_info()
     return {
         "broker_id": broker_id, "account_id": str(account_id),
         "account_currency": account.currency,
-        "account_healthy": bool(terminal.terminal_info() and terminal.terminal_info().connected),
+        "account_healthy": bool(terminal_info and terminal_info.connected),
         "trading_enabled": bool(account.trade_allowed and account.trade_expert),
         "equity": decimal_text(account.equity),
         "available_margin": decimal_text(max(0.0, account.margin_free)),
         "gross_exposure": decimal_text(gross),
-        "daily_realized_pnl": "0",
-        "daily_unrealized_pnl": "0",
+        "daily_realized_pnl": decimal_text(realized),
+        "daily_unrealized_pnl": decimal_text(unrealized),
         "open_positions": len(positions),
         "observed_at_ms": now_ms(),
     }
@@ -332,6 +343,9 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
             connection.close()
             raise ValueError("broker rejected order with retcode " + str(result.retcode))
         ticket = result.order or result.deal
+        if not ticket:
+            connection.close()
+            raise RuntimeError("MT5 accepted an order without returning a ticket; idempotency record retained for reconciliation")
         receipt = _receipt(broker_id, account_id, client_id, ticket, "accepted", result.retcode)
         connection.execute(
             "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
