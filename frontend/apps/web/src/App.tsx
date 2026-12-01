@@ -1,12 +1,10 @@
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
-import { requestQoinWebPushToken } from "./firebaseMessaging";
 import MechanicsScreen from "./components/MechanicsScreen";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
-import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
-import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
@@ -842,7 +840,10 @@ export default function App() {
       homeScrollStateRef.current = new WeakMap();
     }
   }
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<QoinUser | null>(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authCode, setAuthCode] = useState("");
+  const [authCodeSent, setAuthCodeSent] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -1066,14 +1067,25 @@ export default function App() {
     setAuthError("");
     setAuthBusy(true);
     try {
-      await signInQoinWithGoogle();
+      await requestQoinEmailCode(authEmail);
+      setAuthCodeSent(true);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not send your verification code.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+  async function verifyEmailAuthentication() {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      await verifyQoinEmailCode(authEmail, authCode);
       setAccountOpen(false);
       setAuthPromptOpen(false);
+      setAuthCode("");
+      setAuthCodeSent(false);
     } catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-      setAuthError(code === "auth/unauthorized-domain"
-        ? "Google sign-in is not enabled for this app domain. Please contact support."
-        : "Google sign-in is temporarily unavailable. Please try again.");
+      setAuthError(error instanceof Error ? error.message : "That verification code could not be confirmed.");
     } finally {
       setAuthBusy(false);
     }
@@ -1092,10 +1104,7 @@ export default function App() {
   const unreadNotifications = notifications.filter((item) => !item.read).length;
   async function enablePushNotifications() {
     try {
-      const token = await requestQoinWebPushToken();
-      if (!token) { setPushStatus("Permission was not granted or web push is unsupported."); return; }
-      await registerQoinPushToken(token, "web");
-      setPushStatus("Browser push notifications are enabled for this account.");
+      setPushStatus("Browser push delivery is not enabled in this Qoin-owned authentication setup yet.");
     } catch (error) {
       setPushStatus(error instanceof Error ? error.message : "Could not enable browser push notifications.");
     }
@@ -1360,7 +1369,7 @@ export default function App() {
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{firebaseUser && (avatarUrl || firebaseUser.photoURL) ? <img className="mobile-header-avatar" src={avatarUrl || firebaseUser.photoURL || ""} alt="" /> : <span aria-hidden="true">☰</span>}</button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
-          <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Google" : "Not signed in"}</small></div>
+          <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
           {firebaseUser ? <>
@@ -1370,7 +1379,7 @@ export default function App() {
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
-            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with Google</button>
+            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with email</button>
           </>}
         </section>}
         <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={changeAvatar} />
@@ -1388,12 +1397,22 @@ export default function App() {
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
           <h2 id="qoin-auth-title">Welcome to Qoin</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
-          <button type="button" className="google-signin-button" onClick={() => void submitGoogleAuthentication()} disabled={authBusy}>
-            <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.88c-.58 2.96-2.26 5.48-4.74 7.18l7.72 6C44.37 37.99 46.98 31.88 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.72-6c-2.14 1.44-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>
-            {authBusy ? "Connecting to Google…" : "Continue with Google"}
-          </button>
+          {!authCodeSent ? <>
+            <label className="qoin-auth-field-label" htmlFor="qoin-auth-email">Email address</label>
+            <input id="qoin-auth-email" className="qoin-auth-input" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required />
+            <button type="button" className="google-signin-button" onClick={() => void submitGoogleAuthentication()} disabled={authBusy || !authEmail.trim()}>
+              {authBusy ? "Sending code…" : "Continue with email"}
+            </button>
+          </> : <>
+            <label className="qoin-auth-field-label" htmlFor="qoin-auth-code">6-digit verification code</label>
+            <input id="qoin-auth-code" className="qoin-auth-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\\D/g, "").slice(0, 6))} placeholder="000000" />
+            <button type="button" className="google-signin-button" onClick={() => void verifyEmailAuthentication()} disabled={authBusy || authCode.length !== 6}>
+              {authBusy ? "Verifying…" : "Verify email and continue"}
+            </button>
+            <button type="button" className="qoin-auth-resend" onClick={() => { setAuthCodeSent(false); setAuthCode(""); }} disabled={authBusy}>Use a different email</button>
+          </>}
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
-          <p className="auth-gate-footnote">Secure sign-in powered by Google and Firebase.</p>
+          <p className="auth-gate-footnote">A one-time code will be sent to your email. No password or Firebase account required.</p>
         </section>
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
@@ -1403,7 +1422,7 @@ export default function App() {
         <section className="account-page-card">
           <div className="account-page-identity">
             <div className="account-page-avatar">{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</div>
-            <div><h2>{firebaseUser?.displayName || "Qoin user"}</h2><p>{firebaseUser?.email || "Email unavailable"}</p><span>Authenticated with Google</span></div>
+            <div><h2>{firebaseUser?.displayName || "Qoin user"}</h2><p>{firebaseUser?.email || "Email unavailable"}</p><span>Email verified</span></div>
           </div>
           <div className="account-page-actions"><button className="secondary-button" onClick={openAvatarPicker}>Change profile picture</button><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
         </section>
