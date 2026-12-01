@@ -170,7 +170,7 @@
       "notes": "Potential Kenya-regulated FX/CFD route; CFDs are not the same as owning the underlying asset."
     },
     {
-      "id": "egm_fx_pesa",
+      "id": "fxpesa",
       "name": "EGM Securities / FXPesa",
       "entity": "EGM Securities Ltd",
       "jurisdictions": [
@@ -350,7 +350,7 @@
       ]
     },
     {
-      "id": "exness_ke",
+      "id": "exness",
       "name": "Exness Kenya",
       "entity": "Confirm exact Exness legal entity",
       "jurisdictions": [
