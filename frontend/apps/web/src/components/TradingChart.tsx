@@ -47,7 +47,7 @@ function tradingViewSymbol(symbol: string, market: string): string {
     return indexSymbols[compact] || "TVC:" + compact;
   }
   if (normalizedMarket.includes("equ") || normalizedMarket.includes("stock")) {
-    const nyse = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "T", "KO", "DIS"]);
+    const nyse = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "T", "KO", "DIS", "ORCL", "TSM", "SAP"]);
     const ticker = raw.replace("/", ":").replace("-", ".");
     return (nyse.has(raw) ? "NYSE:" : "NASDAQ:") + ticker;
   }
