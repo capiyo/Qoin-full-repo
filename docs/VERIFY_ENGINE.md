@@ -38,9 +38,10 @@ With a disposable MongoDB database and the service configured in research/paper 
 
 1. Ingest a single instrument's chronological market events until a market vector is emitted.
 2. Confirm an \`adaptive_model_snapshot\` record is appended to \`relationship_ledger_events\` with venue, symbol, event-time boundary, availability timestamp, schema version, and serialized state.
-3. Restart Axum and continue the same event stream. Confirm the latest valid snapshot is resumed rather than starting a second warm-up. If events arrived after the last snapshot, confirm persisted market vectors are replayed in Mongo insertion order, including source trade IDs/prices needed to reconstruct pending labels.
+3. Confirm ordinary frames update the in-process cache without writing a Mongo snapshot each time; confirm a snapshot is written at the configured interval and immediately on warm-up phase or learned-state version changes.
+4. Restart Axum and continue the same event stream. Confirm the latest valid snapshot is resumed rather than starting a second warm-up. If events arrived after the last snapshot, confirm persisted market vectors are replayed in Mongo insertion order, including source trade IDs/prices needed to reconstruct pending labels.
 4. Corrupt a disposable latest snapshot and confirm recovery chooses an earlier valid snapshot; if none is resumable, confirm a fresh 60-minute warm-up starts.
-5. Advance event time beyond \`QOIN_ADAPTIVE_RESUME_GAP_MS\` and confirm re-warm.
+6. Advance event time beyond \`QOIN_ADAPTIVE_RESUME_GAP_MS\` and confirm re-warm.
 6. Mature at least \`min_outcome_batch\` forward labels. Confirm shadow version increments only after the full batch and that no single label changes weights.
 7. Confirm learned influence remains disabled by default even after warm-up.
 
