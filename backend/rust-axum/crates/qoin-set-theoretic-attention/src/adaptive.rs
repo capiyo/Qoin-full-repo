@@ -25,7 +25,7 @@ pub const DEFAULT_DRIFT_GUARD: f64 = 0.25;
 /// Coordinates actually populated by the current market-vector producer.
 /// The observed-status check is still mandatory; membership here is not
 /// permission to synthesize a missing value.
-pub const QUALIFIED_FEATURES: [MarketFeature; 12] = [
+pub const QUALIFIED_FEATURES: [MarketFeature; 13] = [
     MarketFeature::OrderFlowImbalance,
     MarketFeature::LiquidityImbalance,
     MarketFeature::RealizedVolatility,
