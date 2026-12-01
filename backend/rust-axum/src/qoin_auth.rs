@@ -4,7 +4,7 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation,
 use mongodb::{bson::{doc, DateTime, Document}, Collection};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest,Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 use crate::AppState;
 
