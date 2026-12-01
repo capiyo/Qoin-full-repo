@@ -1649,7 +1649,10 @@ mod adaptive_walk_forward_harness {
                 }
             }
             let (_, selected, training_summary, validation_summary, selected_state) =
-                best.expect("at least one configuration evaluated");
+                best.ok_or_else(|| format!(
+                    "walk-forward fold {} has no validation candidate with at least two completed exit orders for multiple-testing selection",
+                    fold - 1,
+                ))?;
             let test_result = run_adaptive_with_state(
                 test.clone(), selected.clone(), selected_state.clone(), false, false,
                 &engine, fees, slippage, latency, participation, impact,

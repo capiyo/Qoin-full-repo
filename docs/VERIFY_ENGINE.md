@@ -284,6 +284,24 @@ Expected evidence: candidate validation selection uses the same one-sided union-
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(research): report insufficient validation trades without panicking`
+
+Files:
+- `backend/rust-axum/src/backtest.rs`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml multiple_testing_penalty_increases_with_configuration_count
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: a fold without any candidate having at least two completed exit orders returns a descriptive evaluation error instead of panicking.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
