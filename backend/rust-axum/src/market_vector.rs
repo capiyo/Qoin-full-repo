@@ -222,6 +222,8 @@ pub(super) fn build_market_vector(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qoin_market_space::FeatureAvailability;
+    use qoin_vector_engine::{decide, EngineConfig, ForceObservation};
 
     fn state(venue: &str, symbol: &str, last_ts: i64, multiplier: f64) -> SymbolState {
         let mut value = SymbolState::default();
@@ -234,6 +236,58 @@ mod tests {
             value.recent_return_observations.push_back((minute * 60_000 + 1_000, base * multiplier + 0.00001));
         }
         value
+    }
+
+    fn book_event(venue: &str, timestamp: i64) -> (MarketEvent, SymbolState, Signal) {
+        let event = MarketEvent {
+            event_id: format!("trade-{venue}-{timestamp}"),
+            venue: venue.into(),
+            symbol: if venue == "binance_usdm" { "BTCUSDT" } else { "BTC-USD" }.into(),
+            event_type: "trade".into(),
+            ts_ms: timestamp,
+            price: Some(100.0),
+            size: Some(1.0),
+            side: Some("buy".into()),
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        };
+        let mut state = SymbolState::default();
+        state.venue = venue.into();
+        state.symbol = event.symbol.clone();
+        state.last_event_ts_ms = Some(timestamp);
+        state.last_trade_ts_ms = Some(timestamp);
+        state.last_book_ts_ms = Some(timestamp - 1_000);
+        state.last_price = Some(100.0);
+        state.last_price_ts_ms = Some(timestamp);
+        state.liquidity_imbalance = 0.6;
+        state.state_quality = 1.0;
+        let signal = decide(ForceObservation {
+            ofi: 0.2, liquidity: 0.6, volatility: 0.1, funding: 0.0,
+            open_interest_change: 0.0, liquidation_pressure: 0.0, basis: 0.0,
+            spread_bps: Some(2.0), spread_age_ms: Some(1_000),
+        }, &EngineConfig::default(), false).unwrap();
+        (event, state, signal)
+    }
+
+    #[test]
+    fn book_imbalance_is_only_observed_for_fresh_binance_book_data() {
+        let (event, state, signal) = book_event("binance_usdm", 1_700_000_000_000);
+        let vector = build_market_vector(&event, &state, &signal, event.ts_ms, &[]).unwrap();
+        assert_eq!(vector.value(MarketFeature::LiquidityImbalance), Some(0.6));
+
+        let mut stale_state = state.clone();
+        stale_state.last_book_ts_ms = Some(event.ts_ms - 60_001);
+        let stale = build_market_vector(&event, &stale_state, &signal, event.ts_ms, &[]).unwrap();
+        assert_eq!(stale.value(MarketFeature::LiquidityImbalance), None);
+
+        let (coinbase_event, coinbase_state, coinbase_signal) = book_event("coinbase", 1_700_000_000_000);
+        let coinbase = build_market_vector(
+            &coinbase_event, &coinbase_state, &coinbase_signal, coinbase_event.ts_ms, &[],
+        ).unwrap();
+        assert_eq!(
+            coinbase.coordinates[&MarketFeature::LiquidityImbalance].status,
+            FeatureAvailability::NotApplicable,
+        );
     }
 
     #[test]
