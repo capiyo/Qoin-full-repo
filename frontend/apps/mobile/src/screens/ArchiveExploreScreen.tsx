@@ -412,18 +412,23 @@ const MOBILE_BROKER_DIRECTORY = [
   {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
   {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
   {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Qoin adapter pending",selectable:true},
+  {id:"hfm",name:"HFM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
+  {id:"xm",name:"XM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
+  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true},
+  {id:"fxpesa",name:"FXPesa",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
+  {id:"fxtm",name:"FXTM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true},
 ] as const;
 
 function MobileBrokerCollectionPanel() {
-  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean}>>([...MOBILE_BROKER_DIRECTORY]);
+  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...MOBILE_BROKER_DIRECTORY]);
   const [selected,setSelected]=useState<string[]>([]);
-  const [capital,setCapital]=useState("100");
-  const [currency,setCurrency]=useState("USD");
+  const [capital,setCapital]=useState("200");
+  const [currency,setCurrency]=useState("KES");
   const [preferencesReady,setPreferencesReady]=useState(false);
   const [readiness,setReadiness]=useState<{selected_count:number;execution_ready_count:number;connected_account_count:number;can_submit:boolean;dispatch_enabled:boolean;message:string;blockers:string[]}|null>(null);
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
     void AsyncStorage.getItem("qoin:broker-routing-preferences").then((raw)=>{
       if(!active||!raw)return;
       try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string"&&MOBILE_BROKER_DIRECTORY.some((broker)=>broker.id===id&&broker.selectable)).slice(0,20));}catch{/* Ignore invalid local preference data. */}
@@ -445,6 +450,8 @@ function MobileBrokerCollectionPanel() {
         {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EAF6EF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#16845B":"#9DE4B0",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#A36B12",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
       <Text style={{color:"#9AADA0",fontSize:9,lineHeight:14}}>{broker.status}</Text>
+      {broker.minimumDeposit?<Text style={{color:"#B8C8BC",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
+      {broker.fundingStatus?<Text style={{color:"#B8C8BC",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
     </View>)}
     <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor:"#101B14"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
     <View style={{gap:7,padding:11,borderRadius:11,backgroundColor:"#14231B"}}>
