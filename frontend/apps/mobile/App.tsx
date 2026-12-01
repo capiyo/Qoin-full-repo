@@ -49,7 +49,7 @@ function MainTabs({ navigation }: MainTabsProps) {
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} />
+        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
       </View>
       <TabBar current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>

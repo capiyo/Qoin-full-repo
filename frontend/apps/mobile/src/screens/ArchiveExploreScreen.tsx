@@ -6,6 +6,7 @@ import * as ImagePicker from "expo-image-picker";
 import type { User } from "firebase/auth";
 import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinMarketVector, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinMarketVectorResponse, type QoinStrategy, type QoinNotificationPreferences } from "@qoin/core";
 
@@ -25,7 +26,7 @@ type Instrument = {
   tint: string;
 };
 
-type Props = { mode: "Archive" | "Explore"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void };
+type Props = { mode: "Archive" | "Explore"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Explore") => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -635,7 +636,7 @@ function DemoMechanicsChatLibrary() {
   </View>;
 }
 
-export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibilityChange }: Props) {
+export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
   const lastScrollYRef = useRef(0);
   const downScrollDistanceRef = useRef(0);
   useEffect(() => {
@@ -1200,7 +1201,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         </View></View>
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
-        {selected ? <SafeAreaView style={styles.modalShade}><View style={styles.modalCard}>
+        {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} streamStatus={streamStatus} mode={mode} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>{selectedMode === "backtest" ? "BACKTEST ARENA" : "INSTRUMENT SPACE"}</Text><Text style={styles.modalTitle}>{selectedMode === "backtest" ? selected.name + " · Backtest" : selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><Pressable onPress={() => setViewModeBySymbol((current) => ({ ...current, [selected.symbol]: selectedMode === "live" ? "backtest" : "live" }))} style={{ paddingVertical: 8, paddingHorizontal: 10, borderRadius: 9, backgroundColor: "#eaf1ff" }}><Text style={{ color: "#9DE4B0", fontSize: 9, fontWeight: "800" }}>{selectedMode === "live" ? "Backtest" : "Live"}</Text></Pressable><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
             <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#244B33", backgroundColor: "#14231B", gap: 8 }}>
@@ -1414,7 +1415,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <DemoMechanicsChatLibrary />
           </ScrollView>
           <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable><Pressable style={styles.saveAction} onPress={() => toggle(selected.symbol)}><Text style={styles.saveActionText}>{selected.archived ? "Remove from archive" : "Add to archive"}</Text></Pressable></View>
-        </View></SafeAreaView> : null}
+        </View>}</SafeAreaView> : null}
       </Modal>
     </SafeAreaView>
   );

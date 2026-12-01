@@ -1,0 +1,115 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import Svg, { Circle, G, Line, Polygon, Text as SvgText } from "react-native-svg";
+import {
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
+  dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
+  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
+  updateMechanicsMotion, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
+} from "@qoin/core";
+import type { QoinVectorDecision } from "@qoin/core";
+
+type Tab = "Archive" | "Explore";
+type Props = { decision: QoinVectorDecision | null; streamStatus: string; mode: Tab; onNavigateTab: (tab: Tab) => void };
+const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
+const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+
+function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: number): string {
+  const angle=Math.atan2(to.y-from.y,to.x-from.x),baseX=to.x-Math.cos(angle)*size,baseY=to.y-Math.sin(angle)*size;
+  return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
+}
+function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
+  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
+  const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6)));
+  return <View style={{height,position:"relative",backgroundColor:"#0E1612",borderRadius:13,overflow:"hidden"}}>
+    <Svg width="100%" height={height} viewBox="0 0 1000 700">
+      {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#20372A" strokeWidth=".8"/>)}
+      {Array.from({length:17},(_,i)=><Line key={"y"+i} x1="0" y1={i*700/16} x2="1000" y2={i*700/16} stroke="#20372A" strokeWidth=".8"/>)}
+      {frame.wires.map((wire)=>{const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)return null;const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId),opacity=selectedId==null?.12+Math.min(1,Math.abs(wire.weight))*.45:active?.82:.045;
+        const from={x:a.origin.x*1000,y:a.origin.y*700},to={x:b.origin.x*1000,y:b.origin.y*700};
+        return <G key={wire.from+":"+wire.to} opacity={opacity}><Line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#D6A85C" strokeWidth={.8+Math.min(1,Math.abs(wire.weight))*2}/><Polygon points={arrowHead(from,to,8)} fill="#D6A85C"/></G>;
+      })}
+      {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
+        return <G key={v.name} opacity={muted?.22:1}>
+          <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#D5EBDD"/>
+          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#FFFFFF":"#9DE4B0"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#9DE4B0"}/></>:null}
+          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#B4C5B8"} fontSize={active?17:14} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+        </G>;
+      })}
+    </Svg>
+    {frame.vectors.map(v=><Pressable key={v.name} accessibilityRole="button" accessibilityLabel={"Inspect "+v.name.replaceAll("_"," ")} onPress={()=>onSelect(v.name)}
+      style={{position:"absolute",left:(v.origin.x*100)+"%",top:(v.origin.y*100)+"%",width:34,height:34,marginLeft:-17,marginTop:-17,borderRadius:17,backgroundColor:"transparent"}}/>)}
+  </View>;
+}
+function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;onDismiss:()=>void}){
+  const touch=useRef<number|null>(null),trace=decision?.feature_trace?.find(x=>x.name===vector?.name);
+  const interactions=vector?frame.wires.filter(w=>w.from===vector.name||w.to===vector.name).sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight)):[];
+  const strategy=decision?.strategy_parameters as {bullish_weights?:Record<string,number>;bearish_weights?:Record<string,number>;feature_scales?:Record<string,number>}|undefined;
+  const gates=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([,v])=>typeof v==="boolean"):[];
+  const limits=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([k,v])=>typeof v==="number"&&/threshold|limit/i.test(k)):[];
+  const composition=decision?.adaptive_v2?.composition;
+  return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"#0009"}]} onPress={onDismiss}/>
+    <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
+      <View style={styles.handle}/>
+      <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
+        {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
+          {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.normalizedValue)],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
+        </View><Text style={styles.sectionTitle}>Interactions</Text>{interactions.length?interactions.map(w=><View style={styles.detailRow} key={w.from+":"+w.to}><Text style={styles.detailLabel}>{w.from} → {w.to}</Text><Text style={styles.detailValue}>{fmt(w.weight)}</Text></View>):<Text style={styles.detailLabel}>No reported interactions for this variable.</Text>}{trace?<Text style={styles.detailLabel}>{trace.transform}</Text>:null}</>
+        :<><Text style={styles.sheetTitle}>Decision</Text><View style={styles.detailGrid}>{[["State",decision?.decision??decision?.action?.toUpperCase()??"—"],["Signed score",fmt(decision?.score)],["Alignment",fmt(decision?.alignment)],["Angle",fmt(decision?.angle_radians)+" rad"],["Magnitude",fmt(decision?.magnitude)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}</View>
+          <Text style={styles.sectionTitle}>Contributions</Text>{(decision?.feature_trace??[]).map(x=><View style={styles.detailRow} key={x.name}><Text style={styles.detailLabel}>{x.name.replaceAll("_"," ")}</Text><Text style={styles.detailValue}>B {fmt(x.bullish_weighted_term,4)} · S {fmt(x.bearish_weighted_term,4)}</Text></View>)}
+          <Text style={styles.sectionTitle}>Strategy weights</Text>{(decision?.feature_trace??[]).map(x=>{const b=strategy?.bullish_weights?.[x.name],s=strategy?.bearish_weights?.[x.name],scale=strategy?.feature_scales?.[x.name];return b==null&&s==null&&scale==null?null:<View style={styles.detailRow} key={x.name}><Text style={styles.detailLabel}>{x.name.replaceAll("_"," ")}</Text><Text style={styles.detailValue}>{b==null?"—":fmt(b,4)} / {s==null?"—":fmt(s,4)} / {scale==null?"—":fmt(scale,4)}</Text></View>;})}
+          <Text style={styles.sectionTitle}>Gate diagnostics</Text>{gates.map(([k,v])=><View style={styles.detailRow} key={k}><Text style={styles.detailLabel}>{k.replaceAll("_"," ")}</Text><Text style={styles.detailValue}>{v?"Yes":"No"}</Text></View>)}{limits.map(([k,v])=><View style={styles.detailRow} key={k}><Text style={styles.detailLabel}>{k.replaceAll("_"," ")}</Text><Text style={styles.detailValue}>{fmt(v as number)}</Text></View>)}
+          {composition&&Object.values(composition).some(v=>v!=null)?<><Text style={styles.sectionTitle}>Live / learned composition</Text>{Object.entries(composition).filter(([,v])=>v!=null).map(([k,v])=><View style={styles.detailRow} key={k}><Text style={styles.detailLabel}>{k.replaceAll("_"," ")}</Text><Text style={styles.detailValue}>{typeof v==="boolean"?String(v):typeof v==="number"?fmt(v):String(v)}</Text></View>)}</>:null}
+        </>}
+      </ScrollView>
+    </View>
+  </View>;
+}
+export default function MobileMechanicsScreen({decision,streamStatus,mode,onNavigateTab}:Props){
+  const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
+  const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
+  const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
+  const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
+  useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
+  useEffect(()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);const now=clock();
+    if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);setFrameTick(v=>v+1);return;}
+    motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reducedMotion?0:undefined);
+    const draw=(timestamp:number)=>{setFrameTick(v=>v+1);if(!motion.current.stale&&timestamp<motion.current.startedAt+motion.current.duration)raf.current=requestAnimationFrame(draw);else raf.current=null;};
+    setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
+    return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
+  },[frame,stale,reducedMotion]);
+  const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
+  const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
+  const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
+  return <View style={styles.screen}>
+    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:8,paddingBottom:76}}>
+      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)}/>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
+      style={[styles.decisionStrip,{gap:Math.max(5,12-tight*6),padding:Math.max(8,12-tight*4)}]}>
+      <Text style={styles.decisionState}>{decision?.decision??decision?.action?.toUpperCase()??"—"}</Text>
+      <Text style={styles.stripText}>Score <Text style={styles.stripValue}>{fmt(score)}</Text></Text>
+      <Text style={styles.stripText}>Threshold <Text style={styles.stripValue}>{fmt(distance)}</Text></Text>
+      <Text style={styles.stripText}>Alignment <Text style={styles.stripValue}>{fmt(decision?.alignment)}</Text></Text>
+      <Text style={styles.stripText}>Angle <Text style={styles.stripValue}>{fmt(decision?.angle_radians)}</Text></Text>
+      <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(decision?.magnitude)}</Text></Text>
+      {stale?<Text style={styles.stale}>STALE</Text>:null}
+    </Pressable>
+    {selection.modalOpen?<DetailSheet decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    <View style={styles.nav}>
+      {(["Archive","Explore"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}><Text style={[styles.navText,mode===tab&&styles.navTextActive]}>{tab==="Archive"?"◈":"⌕"}</Text></Pressable>)}
+    </View>
+  </View>;
+}
+const styles=StyleSheet.create({
+  screen:{flex:1,backgroundColor:"#0E1612",paddingTop:0},
+  decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:1,borderColor:"#244B33",borderRadius:14,backgroundColor:"#14231B"},
+  decisionState:{color:"#9DE4B0",fontSize:10,fontWeight:"800"},stripText:{color:"#9AADA0",fontSize:8},stripValue:{color:"#EDF5EF",fontSize:8,fontWeight:"700"},stale:{color:"#D9BD84",fontSize:7,fontWeight:"800"},
+  sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor:"#244B33",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor:"#14231B"},
+  handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor:"#52705B"},
+  sheetTitle:{color:"#EDF5EF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color:"#9AADA0",fontSize:9},detailValue:{color:"#EDF5EF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color:"#9DE4B0",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#244B33"},
+  nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B",elevation:9},
+  navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor:"#1B3827"},navText:{color:"#9AADA0",fontSize:17},navTextActive:{color:"#9DE4B0"},
+});
