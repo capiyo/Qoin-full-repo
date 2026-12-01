@@ -1431,10 +1431,6 @@ export default function App() {
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="qoin-explore-stocks">
-                <header className="qoin-explore-stocks-heading">
-                  <div><p className="eyebrow">EXPLORE</p><h2>Stocks to explore</h2><p>Browse instruments and discover companies.</p></div>
-                  <span>{exploreStocks.length} STOCKS</span>
-                </header>
                 <div className="instrument-list">
                   {exploreStocks.map((item) => {
                     const id = "stock:" + item.symbol.toUpperCase();
