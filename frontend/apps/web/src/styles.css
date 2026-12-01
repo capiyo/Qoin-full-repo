@@ -2112,3 +2112,8 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-live-data-grid b{overflow:hidden;color:#EDF5EF;text-align:right;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .qoin-live-data-panel small{display:block;margin-top:7px;color:#82988A;font-size:8px;line-height:1.35}
 @media(max-width:650px){.qoin-live-data-panel{max-height:110px;padding:8px}.qoin-live-data-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}.qoin-live-data-grid span{font-size:8px}.qoin-live-data-panel small{font-size:7px}}
+
+
+.backtest-data-coverage{display:flex;flex-direction:column;gap:5px;margin:10px 0 14px;padding:10px 12px;border:1px solid #244B33;border-radius:11px;background:#14231B;color:#9AADA0;font-size:10px;line-height:1.45}
+.backtest-data-coverage strong{color:#9DE4B0;font-size:10px}
+.backtest-data-coverage span{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
