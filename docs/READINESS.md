@@ -12,9 +12,12 @@ No evaluation results are recorded in this template. Every result field is inten
 - Timezone:
 - Event ordering:
 - Replay command:
+- Replay script commit:
 - Replay environment:
 - Configuration hash:
 - Total configurations tried:
+- Walk-forward folds:
+- Fresh-reset vs carry-over comparison:
 - Frozen configuration timestamp:
 - Train window:
 - Validation window:
