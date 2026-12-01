@@ -1448,6 +1448,10 @@ mod tests {
         assert!(!state.pending_outcomes.iter().any(|sample| sample.decision_id == "three"));
         assert_eq!(state.consumed_outcome_event_ids.len(), 2);
         state.validate().unwrap();
+        let encoded = serde_json::to_vec(&state).unwrap();
+        let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(restored.consumed_outcome_event_ids, state.consumed_outcome_event_ids);
+        restored.validate().unwrap();
     }
 
     #[test]
