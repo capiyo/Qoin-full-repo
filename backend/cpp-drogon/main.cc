@@ -430,6 +430,11 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/users/me");
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/me/preferences", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/me/preferences");
+        else proxyGet(req, std::move(cb), "/internal/me/preferences");
+    }, {drogon::Get, drogon::Put});
     drogon::app().registerHandler("/api/v1/me/algorithm-selections", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Get) {
