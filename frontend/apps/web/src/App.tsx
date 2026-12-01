@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
 import type { QoinDemoInstrument } from "@qoin/core";
+import { DEMO_EXPLORE } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
@@ -29,6 +30,29 @@ type InstrumentMode = "live" | "backtest";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
 type ExploreSocialState = { liked:boolean; comments:ExploreComment[] };
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
+
+const EXPLORE_STOCK_COLORS = ["#9DE4B0", "#79A8D8", "#C6A5E8", "#D9A85F", "#7CB6A6", "#D18E8E"];
+const NYSE_EXPLORE_SYMBOLS = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "ORCL", "TSM", "SAP"]);
+function buildExploreStockItems(registry: Instrument[]): Instrument[] {
+  const listed = new Map(registry.filter(item => item.market === "Equities").map(item => [item.symbol.toUpperCase(), item]));
+  const curated = DEMO_EXPLORE.map((stock, index) => listed.get(stock.symbol.toUpperCase()) ?? ({
+    symbol: stock.symbol,
+    name: stock.name,
+    market: "Equities" as Instrument["market"],
+    engineSymbol: stock.symbol.replace(/[^A-Z0-9]/gi, "-").toUpperCase(),
+    description: stock.thesis,
+    venue: NYSE_EXPLORE_SYMBOLS.has(stock.symbol) ? "NYSE" : "NASDAQ",
+    engineVenue: NYSE_EXPLORE_SYMBOLS.has(stock.symbol) ? "NYSE" : "NASDAQ",
+    provider: "TradingView",
+    providerStatus: "Chart available",
+    quoteCurrency: stock.quote,
+    archived: false,
+    color: EXPLORE_STOCK_COLORS[index % EXPLORE_STOCK_COLORS.length],
+  }));
+  const included = new Set(curated.map(item => item.symbol.toUpperCase()));
+  const additionalListed = registry.filter(item => item.market === "Equities" && !included.has(item.symbol.toUpperCase()));
+  return [...curated, ...additionalListed];
+}
 
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
 function instrumentRoute(item: Instrument, mode: InstrumentMode): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/${mode === "backtest" ? "backtest" : "vector"}`; }
@@ -521,7 +545,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] } }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, discussionCount, sector }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [chartOpen, setChartOpen] = useState(false);
@@ -535,7 +559,7 @@ function InstrumentCard({ item, onOpen, live }: { item: Instrument; onOpen: () =
         </span>
         <span className="instrument-list-value">
           <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
-          <small>{action ? action.toUpperCase() : "—"}</small>
+          <small>{action ? action.toUpperCase() : "MARKET"}</small>
         </span>
         <span className="open-arrow" aria-hidden="true">›</span>
       </button>
@@ -543,6 +567,7 @@ function InstrumentCard({ item, onOpen, live }: { item: Instrument; onOpen: () =
         <span aria-hidden="true">⌁</span><small>{chartOpen ? "Hide chart" : "Chart"}</small>
       </button>
     </div>
+    {sector || onDiscuss ? <div className="explore-stock-card-meta"><span>{sector || "Listed equity"} · USD</span>{onDiscuss ? <button type="button" onClick={onDiscuss}>Discuss <span>{discussionCount ?? 0}</span></button> : null}</div> : null}
     {chartOpen ? <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : null}
   </article>;
 }
@@ -806,6 +831,7 @@ export default function App() {
   const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
+  const exploreStocks = useMemo(() => buildExploreStockItems(instruments), [instruments]);
   const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
@@ -1392,18 +1418,19 @@ export default function App() {
               {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}
               <DemoArchiveCollection onOpen={openDemoInstrument} />
             </section>
-            <section className="qoin-home-slide qoin-news-slide" aria-label="News" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              <div className="qoin-news-feed">
-                {news.length ? news.map((item) => {
-                  const id = String(item.id);
-                  return <article className="qoin-news-card" key={id} role="button" tabIndex={0} aria-label={`Open discussion: ${item.headline}`} onClick={() => openExploreComments(id, item.category || "NEWS", item.headline)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openExploreComments(id, item.category || "NEWS", item.headline); } }}>
-                    {item.image ? <img className="qoin-news-image" src={item.image} alt="" loading="lazy" /> : null}
-                    <div className="qoin-news-meta"><span>{item.source}</span><time>{item.published_at_ms ? new Date(item.published_at_ms).toLocaleString() : "Latest"}</time></div>
-                    <h2>{item.headline}</h2>
-                    <p>{item.summary}</p>
-                    <span className="qoin-news-discuss">Open discussion <span>{exploreSocial[id]?.comments.length || 0}</span></span>
-                  </article>;
-                }) : <div className="qoin-news-empty"><strong>News</strong><p>News stories will appear here when available.</p></div>}
+            <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
+              <div className="qoin-explore-stocks">
+                <header className="qoin-explore-stocks-heading">
+                  <div><p className="eyebrow">EXPLORE MARKETS</p><h2>Stocks to explore</h2><p>Browse listed companies, open their mechanics, or expand a market chart.</p></div>
+                  <span>{exploreStocks.length} STOCKS</span>
+                </header>
+                <div className="instrument-list">
+                  {exploreStocks.map((item) => {
+                    const id = "stock:" + item.symbol.toUpperCase();
+                    const demo = DEMO_EXPLORE.find(stock => stock.symbol.toUpperCase() === item.symbol.toUpperCase());
+                    return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={liveBySymbol[item.engineSymbol.toUpperCase()]} sector={demo?.category || "Listed equity"} discussionCount={exploreSocial[id]?.comments.length || 0} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
+                  })}
+                </div>
               </div>
             </section>
           </div>
