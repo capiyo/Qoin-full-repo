@@ -3858,7 +3858,7 @@ mod stream_flag_tests {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct UserPreferencesPayload { #[serde(default)] archived_symbols: Vec<String>, #[serde(default)] broker_selections: Vec<String> }
+pub(crate) struct UserPreferencesPayload { archived_symbols: Option<Vec<String>>, broker_selections: Option<Vec<String>> }
 pub(crate) async fn get_qoin_user_preferences(State(s):State<AppState>, headers:HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
  let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
  ensure_user_record(&s.users,&uid).await?;
@@ -3868,10 +3868,19 @@ pub(crate) async fn get_qoin_user_preferences(State(s):State<AppState>, headers:
 }
 pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,headers:HeaderMap,Json(p):Json<UserPreferencesPayload>)->Result<Json<serde_json::Value>,StatusCode>{
  let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
- if p.archived_symbols.len()>500||p.broker_selections.len()>20||p.archived_symbols.iter().any(|v|v.trim().is_empty()||v.len()>40)||p.broker_selections.iter().any(|v|v.trim().is_empty()||v.len()>80){return Err(StatusCode::BAD_REQUEST)}
+ if p.archived_symbols.is_none()&&p.broker_selections.is_none(){return Err(StatusCode::BAD_REQUEST)}
+ let mut changes=doc!{"updated_at":mongodb::bson::DateTime::now()};
+ if let Some(symbols)=p.archived_symbols{
+  if symbols.len()>500||symbols.iter().any(|v|v.trim().is_empty()||v.len()>40){return Err(StatusCode::BAD_REQUEST)}
+  let archived=symbols.into_iter().map(|v|v.trim().to_ascii_uppercase()).collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+  changes.insert("archived_symbols",archived);
+ }
+ if let Some(selections)=p.broker_selections{
+  if selections.len()>20||selections.iter().any(|v|v.trim().is_empty()||v.len()>80){return Err(StatusCode::BAD_REQUEST)}
+  let brokers=selections.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+  changes.insert("broker_selections",brokers);
+ }
  ensure_user_record(&s.users,&uid).await?;
- let archived=p.archived_symbols.into_iter().map(|v|v.trim().to_ascii_uppercase()).collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
- let brokers=p.broker_selections.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
- s.users.update_one(doc!{"_id":&uid},doc!{"$set":{"archived_symbols":archived,"broker_selections":brokers,"updated_at":mongodb::bson::DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ s.users.update_one(doc!{"_id":&uid},doc!{"$set":changes},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"success":true})))
 }
