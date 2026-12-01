@@ -339,6 +339,58 @@ Expected evidence: rollback marks the restored state for immediate Mongo persist
 
 Status: **NOT RUN — user will execute locally.**
 
+### `feat(recovery): add deterministic adaptive snapshot revisions`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml snapshot_revision_defaults_for_legacy_state_documents
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+```
+Expected evidence: old Mongo state documents deserialize with revision zero; the revision field is persisted with each adaptive state.
+
+Status: **NOT RUN — user will execute locally.**
+
+### `fix(recovery): revision adaptive snapshot ledger event IDs`
+
+Files:
+- `backend/rust-axum/src/adaptive_learning.rs`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml adaptive_snapshot_event_ids_are_revisioned_and_deterministic
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: each persisted snapshot gets a deterministic event ID containing its per-instrument revision; a rollback can append a restored state without colliding with the corrupt record's unique event ID.
+
+Status: **NOT RUN — user will execute locally.**
+
+### `docs(decisions): record revisioned adaptive snapshot persistence`
+
+Files:
+- `docs/DECISIONS.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+git diff --check
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: documentation describes append-only revisioned IDs and the rollback re-persistence behavior.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
