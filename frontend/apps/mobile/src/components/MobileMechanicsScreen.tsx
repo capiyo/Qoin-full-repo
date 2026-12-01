@@ -20,6 +20,7 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 }
 function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
+  const labelSize=Math.max(8,14-frame.vectors.length*.15);
   
   return <View style={{height,position:"relative",backgroundColor:"#0E1612",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
@@ -33,7 +34,7 @@ function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;s
         return <G key={v.name} opacity={muted?.22:1}>
           <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#D5EBDD"/>
           {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#FFFFFF":"#9DE4B0"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#9DE4B0"}/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#B4C5B8"} fontSize={active?17:14} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#B4C5B8"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
