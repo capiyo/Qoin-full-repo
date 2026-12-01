@@ -87,7 +87,7 @@ impl Mt5BridgeAdapter {
         let status = response.status();
         let bytes = response.bytes().await
             .map_err(|error| ContractError::Broker(format!("MT5 bridge response failed: {error}")))?;
-        if bytes.len() > 1_000_000 {
+        if bytes.len() > 8_000_000 {
             return Err(ContractError::Broker("MT5 bridge response exceeded the safety limit".into()));
         }
         if !status.is_success() {
