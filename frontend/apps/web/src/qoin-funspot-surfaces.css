@@ -770,7 +770,7 @@ html, body, #root,
   font-size: 12px;
   line-height: 1.7;
 }
-.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button {
+.qoin-shell .auth-overlay .qoin-google-auth .qoin-email-auth-button {
   min-height: 48px;
   border: 0 !important;
   border-radius: 7px;
@@ -779,10 +779,10 @@ html, body, #root,
   box-shadow: none !important;
   transform: none !important;
 }
-.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button:hover {
+.qoin-shell .auth-overlay .qoin-google-auth .qoin-email-auth-button:hover {
   background: #DCE9DE !important;
 }
-.qoin-shell .auth-overlay .qoin-google-auth .google-signin-button:disabled {
+.qoin-shell .auth-overlay .qoin-google-auth .qoin-email-auth-button:disabled {
   opacity: .65;
   cursor: wait;
 }
