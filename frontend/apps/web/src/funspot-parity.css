@@ -1369,52 +1369,58 @@ a { color: inherit; }
 }
 
 
-/* AUTHORITATIVE QOIN NAVIGATION — keep desktop and mobile information architecture aligned.
-   Desktop: persistent Profile rail + simultaneous Archive and Explore panes.
-   Phone: Archive/Explore floating switcher.
-   Mechanics is rendered only after opening an instrument card; never as a home pane. */
+/* DESKTOP INFORMATION ARCHITECTURE — Profile / Archive / Mechanics.
+   Explore remains a mobile-only destination. Desktop Mechanics occupies the
+   workspace beside the persistent Archive and opens the selected instrument. */
 @media (min-width: 651px) {
-  .qoin-shell .desktop-header-navigation {
-    display: flex !important;
-    visibility: visible !important;
-  }
-  .qoin-shell > .floating-navigation {
-    display: none !important;
-  }
+  .qoin-shell .desktop-header-navigation { display:flex!important; visibility:visible!important; }
+  .qoin-shell .desktop-header-nav-label { display:inline!important; }
+  .qoin-shell > .floating-navigation { display:none!important; }
+  .qoin-workspace { display:flex!important; min-width:0; overflow:hidden; }
   .qoin-workspace > .desktop-profile-sidebar {
-    display: flex !important;
+    display:flex!important; flex:0 0 250px!important; width:250px!important;
   }
   .qoin-home-columns {
-    display: grid !important;
-    grid-template-columns: minmax(260px, 0.78fr) minmax(0, 1.22fr) !important;
-    align-items: stretch;
-    gap: 0 !important;
-    width: auto !important;
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
+    display:flex!important; flex:0 0 340px!important; width:340px!important;
+    min-width:280px!important; max-width:390px; min-height:0; overflow:hidden;
   }
-  .qoin-home-columns > .home-column,
-  .qoin-home-columns > .home-column.mobile-tab-active,
-  .qoin-home-columns > .home-column.mobile-tab-hidden {
-    display: block !important;
-    width: auto !important;
-    height: 100%;
-    min-width: 0;
-    min-height: 0;
-    flex: initial !important;
-    overflow-x: hidden;
-    overflow-y: auto;
+  .qoin-home-columns > .archive-column,
+  .qoin-home-columns > .archive-column.mobile-tab-hidden,
+  .qoin-home-columns > .archive-column.mobile-tab-active {
+    display:block!important; flex:1 1 auto!important; width:100%!important;
+    height:100%; min-width:0; min-height:0; overflow-y:auto;
+    border-right:1px solid #ffffff12!important;
   }
-  .qoin-home-columns > .archive-column {
-    border-right: 1px solid #ffffff12 !important;
+  .qoin-home-columns > .explore-column { display:none!important; }
+  .qoin-workspace:not(.research-route-active)::after {
+    content:"Select an instrument from your Archive to inspect its mechanics.";
+    display:flex; flex:1 1 auto; min-width:0; min-height:0;
+    align-items:center; justify-content:center; padding:48px;
+    color:#89968d; font-size:13px; line-height:1.8; text-align:center;
+    background:#0e1612;
   }
-  .qoin-home-columns > .explore-column {
-    border: 0 !important;
+  .qoin-workspace.research-route-active::after { display:none!important; }
+  .qoin-shell .instrument-page-shell {
+    position:fixed!important; z-index:30!important;
+    top:60px!important; right:0!important; bottom:0!important; left:590px!important;
+    width:auto!important; height:auto!important; overflow:hidden!important;
+    background:#0e1612!important;
   }
+  .qoin-shell .instrument-page-shell > .instrument-page {
+    width:100%!important; max-width:none!important; height:100%!important;
+    max-height:none!important; border-radius:0!important;
+    overflow:hidden!important;
+  }
+  .qoin-shell .instrument-page-body { min-height:0; overflow-y:auto!important; }
 }
-
-/* Mechanics is an instrument-level route, never a third destination. */
-.qoin-workspace.research-route-active {
-  display: none !important;
+@media (min-width:651px) and (max-width:900px) {
+  .qoin-workspace > .desktop-profile-sidebar { flex-basis:160px!important; width:160px!important; }
+  .qoin-home-columns { flex-basis:230px!important; width:230px!important; min-width:210px!important; }
+  .qoin-shell .instrument-page-shell { left:390px!important; }
+}
+@media (max-width:650px) {
+  .qoin-shell .desktop-header-navigation { display:none!important; }
+  .qoin-shell > .floating-navigation { display:flex!important; }
+  .qoin-workspace::after { display:none!important; }
+  .qoin-shell .instrument-page-shell { position:static!important; }
 }
