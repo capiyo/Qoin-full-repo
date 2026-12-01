@@ -174,7 +174,7 @@ impl BrokerEnvironment {
                 credentials_configured: self.providers.contains_key(*broker_id),
                 subaccounts_allowlisted: self.providers.contains_key(*broker_id),
                 // Credentials alone do not make an adapter production-ready.
-                adapter_registered: registered_adapters.iter().any(|id| id == broker_id),
+                adapter_registered: registered_adapters.iter().any(|id| id.as_str() == *broker_id),
                 execution_ready: false,
             }
         }).collect();
