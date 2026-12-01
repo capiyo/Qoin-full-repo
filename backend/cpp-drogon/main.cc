@@ -272,7 +272,7 @@ int main() {
             response->addHeader("Access-Control-Allow-Origin", origin);
             response->addHeader("Vary", "Origin");
             response->addHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-            response->addHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Qoin-Internal-Key");
+            response->addHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Qoin-Internal-Key, X-Qoin-Execution-Token, X-Qoin-Ledger-Maintenance-Token");
             response->addHeader("Access-Control-Max-Age", "600");
             stop(response);
         });
