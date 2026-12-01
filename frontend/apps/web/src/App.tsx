@@ -600,6 +600,8 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
   const [ledgerStatus,setLedgerStatus]=useState<"idle"|"loading"|"loaded"|"unavailable">("idle");
   const touchStart=useRef<number|null>(null);
   const decision=live?.decision;
+  const spreadGate=decision?.diagnostics?.spread_within_limit;
+  const quoteFresh=decision?.diagnostics?.spread_fresh;
   const price=live?.state?.last_price;
   const sourceTime=decision?.input_event?.event_ts_ms;
   useEffect(()=>{
@@ -629,6 +631,7 @@ function InstrumentCard({ item, onOpen, action, live, mode, onSelectMode, algori
         <div className="qoin-model-primary"><strong>{decision?.action?.toUpperCase()||"WAITING"}</strong><span>Stored engine assessment · not an order</span></div>
         <div className="qoin-model-vector"><span>Decision magnitude · vector [up, down]</span><strong>{decision?.magnitude?.toFixed(4)??"—"} · {decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</strong></div>
         <p className="qoin-model-reason">{decision?.reason||"No persisted vector decision is available yet. Values are not fabricated."}</p>
+        <small className="qoin-model-time">Risk checks · spread {spreadGate == null ? "not reported" : spreadGate ? "within limit" : "outside limit"} · quote freshness {quoteFresh == null ? "not reported" : quoteFresh ? "fresh" : "stale"}</small>
         <details className="qoin-technical-detail"><summary>Inspect the seven technical inputs</summary><div className="qoin-model-feature-grid">{QOIN_FEATURE_NAMES.map((name)=> <div key={name} title={name.replaceAll("_"," ")}><small>{explainQoinFeature(name)}</small><strong>{decision?.features?.[name]?.toFixed(3)??"—"}</strong></div>)}</div></details>
         <small className="qoin-model-time">{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</small>
       </div>:<div className="qoin-model-page">
