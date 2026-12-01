@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn public_status_never_contains_credentials_or_account_identifiers() {
         let env = BrokerEnvironment { providers: BTreeMap::from([("oanda".to_string(), credentials())]) };
-        let rendered = env.public_status().to_string();
+        let rendered = env.public_status(&[]).to_string();
         assert!(rendered.contains("oanda"));
         assert!(!rendered.contains("private-key"));
         assert!(!rendered.contains("private-secret"));
