@@ -456,7 +456,7 @@ export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<
 
 /** Reconciliation is owner-scoped on the server and uses the original broker adapter. */
 export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinBrokerOrderReceipt["broker_receipt"]> {
-  const idToken = await getQoinFirebaseIdToken();
+  const idToken = await getQoinSessionToken();
   return request<QoinBrokerOrderReceipt["broker_receipt"]>(
     "/api/v1/orders/" + encodeURIComponent(clientOrderId) + "/reconcile",
     { headers: { authorization: `Bearer ${idToken}` } },
