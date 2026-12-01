@@ -2425,6 +2425,81 @@ pub(crate) async fn list_dataset_manifests(State(s):State<AppState>,Query(query)
 }
 
 
+pub(crate) async fn get_market_data_coverage(
+    State(s): State<AppState>,
+    Query(q): Query<MarketDataCoverageQuery>,
+) -> impl IntoResponse {
+    let symbol=q.symbol.as_deref().unwrap_or("").trim();
+    if symbol.is_empty()||symbol.len()>96 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid symbol is required"})));
+    }
+    let mut filter=doc!{"symbol":symbol,"historical_only":true};
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        if venue.len()>64 {
+            return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"venue is invalid"})));
+        }
+        filter.insert("venue",venue);
+    }
+    let count=match s.events.count_documents(filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical market data coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical market data coverage unavailable"})));
+        }
+    };
+    let first_options=FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1,"venue":1}).build();
+    let last_options=FindOneOptions::builder().sort(doc!{"ts_ms":-1}).projection(doc!{"ts_ms":1,"venue":1}).build();
+    let first=match s.events.find_one(filter.clone(),Some(first_options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage first event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage range unavailable"})));
+        }
+    };
+    let last=match s.events.find_one(filter.clone(),Some(last_options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage last event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage range unavailable"})));
+        }
+    };
+    let pipeline=vec![
+        doc!{"$match":filter},
+        doc!{"$group":{"_id":"$event_type","count":{"$sum":1}}},
+        doc!{"$sort":{"_id":1}},
+    ];
+    let mut cursor=match s.events.aggregate(pipeline,None).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage event-type aggregation failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage breakdown unavailable"})));
+        }
+    };
+    let mut event_type_counts=BTreeMap::<String,i64>::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document))=>{
+                if let (Ok(kind),Ok(value))=(document.get_str("_id"),document.get_i64("count")) {
+                    event_type_counts.insert(kind.to_owned(),value);
+                }
+            }
+            Ok(None)=>break,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"historical coverage aggregation cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage breakdown read failed"})));
+            }
+        }
+    }
+    let first_ts=first.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok());
+    let last_ts=last.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok());
+    let venues=first.as_ref().and_then(|doc|doc.get_str("venue").ok()).map(str::to_owned)
+        .into_iter().chain(last.as_ref().and_then(|doc|doc.get_str("venue").ok()).map(str::to_owned))
+        .collect::<std::collections::BTreeSet<_>>();
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,"venue":q.venue,"historical_only":true,"historical_event_count":count,
+        "first_event_ts_ms":first_ts,"last_event_ts_ms":last_ts,
+        "event_type_counts":event_type_counts,"boundary_venues":venues,
+        "status":if count>0{"available"}else{"empty"}
+    })))
+}
+
 pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<BacktestQuery>) -> impl IntoResponse {
     let symbol = q.symbol.unwrap_or_else(|| "BTCUSDT".to_string());
     if symbol.trim().is_empty() {
