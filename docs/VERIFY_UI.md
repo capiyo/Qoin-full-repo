@@ -166,6 +166,19 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 - `62fbdc34` — remove obsolete market-vector state from instrument routes: run the same six commands listed for `5f6490d7`.
 - `0a45ad48` — extend this verification ledger: documentation-only; no code verification command.
+- `6dfe0052` — type optional spacing and dynamic composition payload fields:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `8c071c7c` — centralize vector hit testing and selection targeting:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/react-web build`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `6aea254b` — pin shared positions with a golden fixture:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `aa34bf79` — expand the per-commit verification ledger: documentation-only; no code verification command.
+
 - `6ea5dfb9` — scale labels for larger payloads:
   - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
   - `pnpm --filter @qoin/react-web build`
