@@ -173,6 +173,21 @@ export const QOIN_FEATURE_NAMES = [
 ] as const;
 
 /** Fetches the latest persisted market-state snapshot for a symbol. */
+export type QoinMarketDataCoverage = {
+  symbol: string;
+  venue?: string | null;
+  historical_only: boolean;
+  historical_event_count: number;
+  first_event_ts_ms?: number | null;
+  last_event_ts_ms?: number | null;
+  event_type_counts: Record<string, number>;
+  boundary_venues?: string[];
+  status: "available" | "empty" | string;
+};
+export function getQoinMarketDataCoverage(symbol: string, venue?: string): Promise<QoinMarketDataCoverage> {
+  return request<QoinMarketDataCoverage>("/api/v1/market-data/coverage?symbol=" + encodeURIComponent(symbol) + (venue ? "&venue=" + encodeURIComponent(venue) : ""));
+}
+
 export function getQoinMarketState(symbol: string, venue?: string): Promise<QoinMarketState> {
   return request<QoinMarketState>(`/api/v1/state?symbol=${encodeURIComponent(symbol)}${venue ? `&venue=${encodeURIComponent(venue)}` : ""}`);
 }
