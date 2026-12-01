@@ -38,6 +38,32 @@ services:
         sync: false
       - key: QOIN_BROKER_EXNESS_BASE_URL
         sync: false
+      - key: QOIN_BROKER_HFM_API_TOKEN
+        sync: false
+      - key: QOIN_BROKER_HFM_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_HFM_BASE_URL
+        sync: false
+      - key: QOIN_BROKER_XM_API_TOKEN
+        sync: false
+      - key: QOIN_BROKER_XM_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_XM_BASE_URL
+        sync: false
+      - key: QOIN_BROKER_FXPESA_API_TOKEN
+        sync: false
+      - key: QOIN_BROKER_FXPESA_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_FXPESA_BASE_URL
+        sync: false
+      - key: QOIN_BROKER_FXTM_API_TOKEN
+        sync: false
+      - key: QOIN_BROKER_FXTM_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_FXTM_BASE_URL
+        sync: false
+      - key: QOIN_EXNESS_STREAM_ENABLED
+        value: "false"
       - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
       - key: QOIN_COINBASE_STREAM_ENABLED
