@@ -142,3 +142,14 @@ This imports historical funding settlements from `/fapi/v1/fundingRate` and open
 The web backtest chart now queries `GET /api/v1/market-data/candles` and renders OHLCV bars from the exact `historical_only=true` event store used by replay. It is no longer a TradingView live-reference iframe in backtest mode. The live mode chart remains an external TradingView reference, while the Mechanics data panel displays Qoin's own live stream values.
 
 The backtest panel calls `GET /api/v1/market-data/coverage?symbol=...&venue=...` to show the imported historical event count, event types and time range before replay. The historical chart endpoint supports 1m, 5m, 15m, 1h, 4h and 1d aggregation; it derives OHLC from trade prices or book midpoints and sums provider size only for trade events. This makes the data-source boundary explicit: MT5 tick volume may not be exchange-traded volume, and historical book midpoint observations do not represent historical depth.
+
+
+## Activating account-scoped broker feeds
+
+The public Binance, Kraken and Coinbase market streams are configured separately from broker-account feeds. Account feeds remain opt-in because they require an eligible, connected account and a live bridge/API entitlement.
+
+- For HFM, XM, FXPesa and FXTM, run one secured Windows MT5 bridge per connected terminal/account, configure the matching `QOIN_BROKER_<BROKER>_API_TOKEN`, `QOIN_BROKER_<BROKER>_ACCOUNT_IDS` and `QOIN_BROKER_<BROKER>_BASE_URL` secrets on `qoin-axum`, then set `QOIN_MT5_STREAM_ENABLED=true` and `QOIN_MT5_STREAM_SYMBOLS` to the exact broker symbols (for example `EURUSD,XAUUSD`). The bridge is still fail-closed when the terminal/account is not allowlisted.
+- For Exness, configure `QOIN_BROKER_EXNESS_API_KEY`, `QOIN_BROKER_EXNESS_API_SECRET`, `QOIN_BROKER_EXNESS_ACCOUNT_IDS` and `QOIN_BROKER_EXNESS_BASE_URL`, then set `QOIN_EXNESS_STREAM_ENABLED=true`. The native stream is account-scoped bid/ask ticks; it does not provide centralized L2 depth or aggressor trade volume through this adapter.
+- Do not enable either feed until the exact Kenyan contracting entity, account ownership, bridge HTTPS endpoint, and credentials have been verified. The Render blueprint leaves both flags false by default.
+
+The web Mechanics and mobile Mechanics screens consume the same Qoin event stream state. The mobile dashboard additionally builds minute candles from actual trade events; it no longer advances random-walk candles. The web backtest chart and replay panel consume the isolated historical-only event store.
