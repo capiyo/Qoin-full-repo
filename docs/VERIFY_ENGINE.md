@@ -78,7 +78,7 @@ Bash:
 bash scripts/run-adaptive-evaluation.sh data/immutable-events.json reports/adaptive-readiness.json
 ```
 
-Input must be a JSON array of persisted `ReplayEvent` objects for one venue and one canonical symbol, with chronological timestamps. The ignored harness evaluates an expanding-prefix training/validation split, freezes each selected configuration before its next held-out block, compares V1, buy-and-hold, one-variable order-flow, and no-trade baselines, and runs 0%/20% learned-weight, no-interaction, and remove-each-qualified-variable ablations. It counts every replay configuration. The harness uses fresh-reset episodes in each held-out fold; carry-over/informed-prior comparisons remain a separate experiment. Sharpe/Sortino remain null because the current replay result does not expose an equity time series.
+Input must be a JSON array of persisted `ReplayEvent` objects for one venue and one canonical symbol, with chronological timestamps. The ignored harness evaluates an expanding-prefix training/validation split, freezes each selected configuration before its next held-out block, compares V1, buy-and-hold, one-variable order-flow, no-trade, and a fixed missing-aware linear OFI/liquidity baseline, and runs 0%/20% learned-weight, no-interaction, and remove-each-qualified-variable ablations. It counts every replay configuration. The harness uses fresh-reset episodes in each held-out fold; carry-over/informed-prior comparisons remain a separate experiment. Sharpe/Sortino remain null because the current replay result does not expose an equity time series.
 
 Run the harness only on immutable research data. Its result JSON is evidence for filling `docs/READINESS.md`; it does not automatically approve learned influence.
 
