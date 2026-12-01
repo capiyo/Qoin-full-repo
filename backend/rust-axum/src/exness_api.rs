@@ -407,6 +407,10 @@ impl ExnessApiClient {
         for (name, value) in headers.iter() {
             request.headers_mut().insert(name.clone(), value.clone());
         }
+        request.headers_mut().insert(
+            http::header::SEC_WEBSOCKET_PROTOCOL,
+            HeaderValue::from_static("exness-ws-protocol"),
+        );
         let (mut socket, _) = connect_async(request).await
             .map_err(|error| format!("Exness tick WebSocket connection failed: {error}"))?;
         let subscription = serde_json::json!({
