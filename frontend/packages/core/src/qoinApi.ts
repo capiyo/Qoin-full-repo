@@ -117,6 +117,28 @@ export type QoinVectorDecision = {
   strategy_version?: string;
   raw_inputs?: Record<string, number | null>;
   feature_trace?: QoinFeatureTrace[];
+  feature_names?: string[];
+  variable_positions?: Record<string, { x: number; y: number }>;
+  adaptive_v2?: {
+    status?: string;
+    mode?: string;
+    live_score?: number;
+    learned_score?: number;
+    composition?: {
+      live_weight?: number; learned_weight?: number; live_component?: number; learned_component?: number;
+      candidate_composed_score?: number; effective_score?: number; learned_influence_enabled?: boolean; mode?: string;
+    };
+    variable_weights?: Record<string, number>;
+    variable_positions?: Record<string, { x: number; y: number }>;
+    matrix?: Array<{
+      source?: string; target?: string; weight?: number; observation_count?: number;
+      contemporaneous_association_mean?: number;
+      source_leads_target_lagged_association_mean?: number;
+      target_leads_source_lagged_association_mean?: number;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  };
   strategy_parameters?: QoinStrategySnapshot | Record<string, unknown>;
   features?: Record<string, number>;
   attention?: number[][];

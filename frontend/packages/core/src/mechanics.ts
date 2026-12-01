@@ -1,0 +1,252 @@
+import type { QoinVectorDecision } from "./qoinApi";
+
+export const QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF = 0.18;
+export const QOIN_MECHANICS_MOTION_DURATION_MS = 180;
+
+export type MechanicsPoint = { x: number; y: number };
+export type MechanicsVector = {
+  name: string;
+  rawValue: number | null;
+  normalizedValue: number | null;
+  clampedValue: number | null;
+  scale: number | null;
+  direction: number | null;
+  magnitude: number | null;
+  weight: number | null;
+  spacing: number | null;
+  origin: MechanicsPoint;
+  end: MechanicsPoint;
+};
+export type MechanicsWire = { from: string; to: string; weight: number };
+export type MechanicsFrame = { vectors: MechanicsVector[]; wires: MechanicsWire[] };
+export type MechanicsSelection = { selectedId: string | null; modalOpen: boolean };
+export type MechanicsMotionState = {
+  from: MechanicsFrame | null;
+  to: MechanicsFrame | null;
+  startedAt: number;
+  duration: number;
+  stale: boolean;
+  signature: string;
+};
+
+type AdaptiveRelationship = {
+  source?: string;
+  target?: string;
+  weight?: number;
+  contemporaneous_association_mean?: number;
+  source_leads_target_lagged_association_mean?: number;
+  target_leads_source_lagged_association_mean?: number;
+};
+type AdaptivePayload = {
+  status?: string;
+  mode?: string;
+  live_score?: number;
+  learned_score?: number;
+  composition?: {
+    live_weight?: number;
+    learned_weight?: number;
+    live_component?: number;
+    learned_component?: number;
+    candidate_composed_score?: number;
+    effective_score?: number;
+    learned_influence_enabled?: boolean;
+    mode?: string;
+  };
+  variable_weights?: Record<string, number>;
+  variable_positions?: Record<string, MechanicsPoint>;
+  matrix?: AdaptiveRelationship[];
+};
+type MechanicsDecision = QoinVectorDecision & {
+  feature_names?: string[];
+  variable_positions?: Record<string, MechanicsPoint>;
+  adaptive_v2?: AdaptivePayload;
+};
+
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const unique = (values: string[]) => [...new Set(values.filter((value) => typeof value === "string" && value.length > 0))];
+
+function stableHash(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function payloadNames(decision: MechanicsDecision): string[] {
+  const traceNames = decision.feature_trace?.map((item) => item.name) ?? [];
+  const matrixNames = (decision.adaptive_v2?.matrix ?? []).flatMap((item) => [item.source ?? "", item.target ?? ""]);
+  const names = decision.feature_names?.length
+    ? decision.feature_names
+    : unique([...traceNames, ...Object.keys(decision.adaptive_v2?.variable_weights ?? {}), ...matrixNames,
+      ...Object.keys(decision.features ?? {}), ...Object.keys(decision.raw_inputs ?? {})]).sort();
+  return unique(names);
+}
+
+function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
+  const ordered = [...names].sort((a, b) => a.localeCompare(b));
+  const result = new Map<string, MechanicsPoint>();
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  ordered.forEach((name, index) => {
+    const radius = 0.08 + 0.34 * Math.sqrt((index + 0.5) / Math.max(ordered.length, 1));
+    const angle = index * goldenAngle + (stableHash(name) / 0xffffffff) * 0.35;
+    result.set(name, { x: 0.5 + Math.cos(angle) * radius, y: 0.5 + Math.sin(angle) * radius });
+  });
+  return result;
+}
+
+function validPosition(value: unknown): value is MechanicsPoint {
+  if (!value || typeof value !== "object") return false;
+  const point = value as Partial<MechanicsPoint>;
+  return finite(point.x) && finite(point.y);
+}
+
+export function buildMechanicsFrame(input: QoinVectorDecision | null): MechanicsFrame {
+  if (!input) return { vectors: [], wires: [] };
+  const decision = input as MechanicsDecision;
+  const names = payloadNames(decision);
+  const fallbackPositions = deterministicPositions(names);
+  const traces = new Map((decision.feature_trace ?? []).map((item) => [item.name, item]));
+  const vectors = names.map((name, index): MechanicsVector => {
+    const trace = traces.get(name);
+    const raw = finite(trace?.raw_value) ? trace.raw_value
+      : finite(decision.features?.[name]) ? decision.features[name]
+      : finite(decision.raw_inputs?.[name]) ? decision.raw_inputs[name] : null;
+    const normalized = finite(trace?.normalized_value) ? trace.normalized_value
+      : finite(trace?.clamped_value) ? trace.clamped_value
+      : finite(decision.attended_features?.[index]) ? decision.attended_features[index] : null;
+    const clamped = finite(trace?.clamped_value) ? trace.clamped_value : null;
+    const contribution = finite(trace?.directional_contribution) ? trace.directional_contribution : null;
+    const magnitude = normalized == null ? (contribution == null ? null : Math.abs(contribution)) : Math.abs(normalized);
+    const suppliedPosition = decision.variable_positions?.[name] ?? decision.adaptive_v2?.variable_positions?.[name];
+    const origin = validPosition(suppliedPosition) ? suppliedPosition : fallbackPositions.get(name)!;
+    const dx = origin.x - 0.5;
+    const dy = origin.y - 0.5;
+    const baseDirection = Math.atan2(dy, dx);
+    const signedValue = normalized ?? contribution;
+    const direction = signedValue == null ? null : (signedValue < 0 ? baseDirection + Math.PI : baseDirection);
+    const length = magnitude == null ? 0 : magnitude * 0.18;
+    const end = direction == null ? origin : { x: origin.x + Math.cos(direction) * length, y: origin.y + Math.sin(direction) * length };
+    const weight = finite(decision.adaptive_v2?.variable_weights?.[name]) ? decision.adaptive_v2.variable_weights[name]
+      : finite(trace?.directional_weight) ? trace.directional_weight : null;
+    return {
+      name, rawValue: raw, normalizedValue: normalized, clampedValue: clamped,
+      scale: finite(trace?.scale) ? trace.scale : null, direction, magnitude, weight,
+      spacing: finite((trace as (typeof trace & { spacing?: number }) | undefined)?.spacing)
+        ? (trace as (typeof trace & { spacing?: number })).spacing! : null,
+      origin, end,
+    };
+  });
+  const vectorNames = new Set(names);
+  const wires: MechanicsWire[] = [];
+  const matrix = decision.attention;
+  if (Array.isArray(matrix)) {
+    matrix.forEach((row, fromIndex) => row.forEach((weight, toIndex) => {
+      const from = names[fromIndex];
+      const to = names[toIndex];
+      if (from && to && from !== to && finite(weight) && Math.abs(weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF) {
+        wires.push({ from, to, weight });
+      }
+    }));
+  }
+  for (const relation of decision.adaptive_v2?.matrix ?? []) {
+    const from = relation.source;
+    const to = relation.target;
+    const weight = finite(relation.weight) ? relation.weight
+      : finite(relation.contemporaneous_association_mean) ? relation.contemporaneous_association_mean : null;
+    if (from && to && from !== to && vectorNames.has(from) && vectorNames.has(to)
+      && weight != null && Math.abs(weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF
+      && !wires.some((wire) => wire.from === from && wire.to === to)) {
+      wires.push({ from, to, weight });
+    }
+  }
+  wires.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  return { vectors, wires };
+}
+
+export function createMechanicsSelection(): MechanicsSelection {
+  return { selectedId: null, modalOpen: false };
+}
+export function selectMechanicsVector(state: MechanicsSelection, name: string): MechanicsSelection {
+  return { selectedId: name, modalOpen: true };
+}
+export function selectMechanicsDecision(): MechanicsSelection {
+  return { selectedId: null, modalOpen: true };
+}
+export function dismissMechanicsSelection(): MechanicsSelection {
+  return createMechanicsSelection();
+}
+
+export function createMechanicsMotionState(): MechanicsMotionState {
+  return { from: null, to: null, startedAt: 0, duration: 0, stale: false, signature: "" };
+}
+
+function easeOutCubic(value: number): number {
+  return 1 - Math.pow(1 - value, 3);
+}
+
+function interpolateNumber(from: number, to: number, amount: number): number {
+  return from + (to - from) * amount;
+}
+
+export function interpolateMechanicsFrame(from: MechanicsFrame, to: MechanicsFrame, amount: number): MechanicsFrame {
+  const t = easeOutCubic(Math.max(0, Math.min(1, amount)));
+  const previous = new Map(from.vectors.map((vector) => [vector.name, vector]));
+  const vectors = to.vectors.map((target) => {
+    const source = previous.get(target.name);
+    if (!source) return target;
+    const mix = (a: number | null, b: number | null) => a == null || b == null ? b : interpolateNumber(a, b, t);
+    return {
+      ...target,
+      magnitude: mix(source.magnitude, target.magnitude),
+      weight: mix(source.weight, target.weight),
+      origin: { x: interpolateNumber(source.origin.x, target.origin.x, t), y: interpolateNumber(source.origin.y, target.origin.y, t) },
+      end: { x: interpolateNumber(source.end.x, target.end.x, t), y: interpolateNumber(source.end.y, target.end.y, t) },
+    };
+  });
+  const previousWires = new Map(from.wires.map((wire) => [wire.from + "\u0000" + wire.to, wire]));
+  const wires = to.wires.map((target) => {
+    const source = previousWires.get(target.from + "\u0000" + target.to);
+    return source ? { ...target, weight: interpolateNumber(source.weight, target.weight, t) } : target;
+  });
+  return { vectors, wires };
+}
+
+export function updateMechanicsMotion(
+  state: MechanicsMotionState,
+  frame: MechanicsFrame,
+  now: number,
+  duration = QOIN_MECHANICS_MOTION_DURATION_MS,
+): MechanicsMotionState {
+  const signature = JSON.stringify(frame);
+  if (state.stale || signature === state.signature) return state;
+  const current = state.to && state.from
+    ? getMechanicsMotionFrame(state, now)
+    : null;
+  return {
+    from: current ?? frame,
+    to: frame,
+    startedAt: now,
+    duration: current ? Math.max(0, duration) : 0,
+    stale: false,
+    signature,
+  };
+}
+
+export function markMechanicsStale(state: MechanicsMotionState, now: number): MechanicsMotionState {
+  if (state.stale) return state;
+  const frozen = getMechanicsMotionFrame(state, now);
+  return { ...state, from: frozen, to: frozen, duration: 0, startedAt: now, stale: true };
+}
+
+export function resumeMechanicsMotion(state: MechanicsMotionState): MechanicsMotionState {
+  return { ...state, stale: false };
+}
+
+export function getMechanicsMotionFrame(state: MechanicsMotionState, now: number): MechanicsFrame {
+  if (!state.to) return { vectors: [], wires: [] };
+  if (state.stale || !state.from || state.duration <= 0) return state.to;
+  const progress = Math.max(0, Math.min(1, (now - state.startedAt) / state.duration));
+  return interpolateMechanicsFrame(state.from, state.to, progress);
+}

@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
+  dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
+  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
+  updateMechanicsMotion,
+} from "../src/mechanics.ts";
+
+const payload = (count) => {
+  const names = Array.from({ length: count }, (_, index) => "variable_" + index);
+  return {
+    symbol: "TEST",
+    feature_names: names,
+    features: Object.fromEntries(names.map((name, index) => [name, index + 1])),
+    feature_trace: names.map((name, index) => ({
+      name, raw_value: index + 1, transform: "identity", scale: 1,
+      normalized_value: (index + 1) / count, clamped_value: (index + 1) / count,
+      bullish_weight: 1, bearish_weight: 1, bullish_weighted_term: 1, bearish_weighted_term: 1,
+      directional_weight: 0.5, directional_contribution: (index + 1) / count,
+    })),
+    attention: names.map((_, row) => names.map((__, column) => row === column ? 0 : (row + column + 1) / (count * 2))),
+  };
+};
+
+test("layout is deterministic for identical payloads across platform-neutral calls", () => {
+  const frameA = buildMechanicsFrame(payload(20));
+  const frameB = buildMechanicsFrame(payload(20));
+  assert.deepEqual(frameA.vectors.map(({ name, origin }) => ({ name, origin })), frameB.vectors.map(({ name, origin }) => ({ name, origin })));
+});
+
+test("render model supports 7, 20 and 40 payload variables without a fixed count", () => {
+  for (const count of [7, 20, 40]) {
+    const frame = buildMechanicsFrame(payload(count));
+    assert.equal(frame.vectors.length, count);
+    assert.ok(frame.vectors.every((vector) => Number.isFinite(vector.origin.x) && Number.isFinite(vector.origin.y)));
+  }
+});
+
+test("wire filtering uses the named cutoff and retains directed payload entries", () => {
+  const frame = buildMechanicsFrame(payload(7));
+  assert.ok(frame.wires.length > 0);
+  assert.ok(frame.wires.every((wire) => wire.from !== wire.to && Math.abs(wire.weight) >= 0.18));
+});
+
+test("motion changes only when the frame changes", () => {
+  const first = buildMechanicsFrame(payload(7));
+  const state = updateMechanicsMotion(createMechanicsMotionState(), first, 100);
+  assert.equal(updateMechanicsMotion(state, first, 120), state);
+});
+
+test("interpolation settles at the target frame", () => {
+  const first = buildMechanicsFrame(payload(7));
+  const next = buildMechanicsFrame({ ...payload(7), features: { variable_0: 99 } });
+  const state = updateMechanicsMotion(updateMechanicsMotion(createMechanicsMotionState(), first, 0), next, 100, 180);
+  assert.deepEqual(getMechanicsMotionFrame(state, 280), next);
+});
+
+test("stale data freezes and reconnect resumes without changing the payload", () => {
+  const frame = buildMechanicsFrame(payload(7));
+  const state = updateMechanicsMotion(createMechanicsMotionState(), frame, 0);
+  const stale = markMechanicsStale(state, 50);
+  assert.equal(stale.stale, true);
+  assert.deepEqual(getMechanicsMotionFrame(stale, 1000), frame);
+  assert.equal(resumeMechanicsMotion(stale).stale, false);
+});
+
+test("selection opens only after deliberate vector or decision selection", () => {
+  const initial = createMechanicsSelection();
+  assert.deepEqual(initial, { selectedId: null, modalOpen: false });
+  assert.deepEqual(selectMechanicsVector(initial, "volatility"), { selectedId: "volatility", modalOpen: true });
+  assert.equal(selectMechanicsDecision().modalOpen, true);
+  assert.deepEqual(dismissMechanicsSelection(), initial);
+});
+
+test("first-load state renders no modal or onboarding surface", () => {
+  const initial = createMechanicsSelection();
+  assert.equal(initial.modalOpen, false);
+  assert.equal(initial.selectedId, null);
+});

@@ -8,3 +8,4 @@ export * from "./firebaseAuth";
 
 export * from "./marketVector";
 export * from "./demoContent";
+export * from "./mechanics";
