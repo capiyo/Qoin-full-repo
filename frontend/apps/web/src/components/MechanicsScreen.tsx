@@ -6,7 +6,6 @@ import {
   updateMechanicsMotion, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision } from "@qoin/core";
-import "./mechanics.css";
 
 type Props = { decision: QoinVectorDecision | null; streamStatus: string };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
@@ -26,12 +25,12 @@ function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: str
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   for(const wire of frame.wires){const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
     const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
-    ctx.globalAlpha=selectedId==null?.12+Math.min(1,Math.abs(wire.weight))*.45:active?.82:.045;
+    ctx.globalAlpha = selectedId == null ? .12 + Math.min(1, Math.abs(wire.weight)) * .45 : active ? .82 : .045;
     arrow(ctx,xy(a.origin),xy(b.origin),"#D6A85C",.8+Math.min(1,Math.abs(wire.weight))*2);
   }
   ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
   for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
-    ctx.globalAlpha=muted?.22:1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#D5EBDD";ctx.fill();
+    ctx.globalAlpha = muted ? .22 : 1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#D5EBDD";ctx.fill();
     if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,active?"#FFFFFF":"#9DE4B0",v.weight==null?1.3:1.1+Math.min(1,Math.abs(v.weight))*4);
     ctx.font=active?"600 18px 'DM Sans',sans-serif":"500 15px 'DM Sans',sans-serif";ctx.textAlign="center";ctx.textBaseline="top";ctx.fillStyle=active?"#FFFFFF":"#B4C5B8";
     ctx.fillText(v.name.replaceAll("_"," "),o.x,o.y+11,Math.max(48,cellW-8));
