@@ -3635,13 +3635,15 @@ pub(crate) async fn spawn_exness_stream(
                     "Exness instrument set exceeds the safe per-connection subscription size; stream not started");
                 return;
             }
-            for instrument_chunk in instruments.chunks(chunk_size.max(1)) {
+            for (chunk_index, instrument_chunk) in instruments.chunks(chunk_size.max(1)).enumerate() {
+                let launch_delay = Duration::from_secs(min_reconnect_seconds.saturating_mul(chunk_index as u64));
                 let stream_symbols = instrument_chunk.to_vec();
                 let stream_client_base = client.clone();
                 let stream_endpoint = stream_endpoint.clone();
                 let stream_http = stream_http.clone();
                 let stream_account_id = stream_account_id.clone();
                 tokio::spawn(async move {
+                    tokio::time::sleep(launch_delay).await;
                     let mut backoff = min_reconnect_seconds;
                     loop {
                         let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
