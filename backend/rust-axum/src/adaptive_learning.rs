@@ -248,8 +248,10 @@ pub(super) async fn update_adaptive_state(
 
     // A cached state is already at the prior frame; a database-recovered state
     // has replayed through the current frame; a new state starts at this frame.
-    if state.last_vector_id != vector.vector_id {
-        state.observe(vector, &config).map_err(|error| error.to_string())?;
+    if !did_resume || state.last_vector_id != vector.vector_id {
+        if state.last_vector_id != vector.vector_id {
+            state.observe(vector, &config).map_err(|error| error.to_string())?;
+        }
         attach_matured_labels(events, &mut state, vector.event_time_cutoff_ms, &config).await?;
         if let Some(price) = reference_price.filter(|price| price.is_finite() && *price > 0.0) {
             state.record_decision(decision_id, vector.event_time_cutoff_ms, price, &config)
