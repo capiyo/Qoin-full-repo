@@ -4,7 +4,7 @@ use mongodb::{bson::doc,options::{FindOneOptions,FindOptions}};
 use qoin_market_space::MarketVector;
 use serde::Deserialize;
 use serde_json::{json,Value};
-use crate::handlers::{ensure_user_record, firebase_uid_from_headers};
+use crate::handlers::{ensure_user_record, qoin_uid_from_headers};
 use crate::models::AppState;
 
 #[derive(Debug,Deserialize)]
@@ -17,7 +17,7 @@ pub(super) struct MarketVectorQuery {
 pub(super) async fn get_latest(
     State(s):State<AppState>, headers:HeaderMap, Query(q):Query<MarketVectorQuery>
 )->Result<Json<Value>,StatusCode>{
-    let uid=firebase_uid_from_headers(s.firebase_verifier.as_ref(),&headers).await?;
+    let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
     ensure_user_record(&s.users,&uid).await?;
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
     if symbol.is_empty()||symbol.len()>96{return Err(StatusCode::BAD_REQUEST);}
@@ -38,7 +38,7 @@ pub(super) async fn get_latest(
 pub(super) async fn get_history(
     State(s):State<AppState>, headers:HeaderMap, Query(q):Query<MarketVectorQuery>
 )->Result<Json<Value>,StatusCode>{
-    let uid=firebase_uid_from_headers(s.firebase_verifier.as_ref(),&headers).await?;
+    let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
     ensure_user_record(&s.users,&uid).await?;
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
     if symbol.is_empty()||symbol.len()>96{return Err(StatusCode::BAD_REQUEST);}
