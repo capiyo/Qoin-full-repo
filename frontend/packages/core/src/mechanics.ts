@@ -249,6 +249,11 @@ export function resumeMechanicsMotion(state: MechanicsMotionState): MechanicsMot
   return { ...state, stale: false };
 }
 
+export function mechanicsMotionIsActive(state: MechanicsMotionState, now: number): boolean {
+  return !state.stale && state.from !== null && state.to !== null && state.duration > 0
+    && now < state.startedAt + state.duration;
+}
+
 export function getMechanicsMotionFrame(state: MechanicsMotionState, now: number): MechanicsFrame {
   if (!state.to) return { vectors: [], wires: [] };
   if (state.stale || !state.from || state.duration <= 0) return state.to;

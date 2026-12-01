@@ -5,7 +5,7 @@ import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
-  updateMechanicsMotion, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
+  updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision } from "@qoin/core";
 
@@ -76,7 +76,7 @@ export default function MobileMechanicsScreen({decision,streamStatus,mode,onNavi
   useEffect(()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);const now=clock();
     if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);setFrameTick(v=>v+1);return;}
     motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reducedMotion?0:undefined);
-    const draw=(timestamp:number)=>{setFrameTick(v=>v+1);if(!motion.current.stale&&timestamp<motion.current.startedAt+motion.current.duration)raf.current=requestAnimationFrame(draw);else raf.current=null;};
+    const draw=(timestamp:number)=>{setFrameTick(v=>v+1);if(mechanicsMotionIsActive(motion.current,timestamp))raf.current=requestAnimationFrame(draw);else raf.current=null;};
     setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);

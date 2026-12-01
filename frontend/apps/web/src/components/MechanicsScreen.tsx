@@ -3,7 +3,7 @@ import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
-  updateMechanicsMotion, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
+  updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision } from "@qoin/core";
 
@@ -65,7 +65,7 @@ export default function MechanicsScreen({decision,streamStatus}:Props){
     const now=performance.now(),reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);paint(el,getMechanicsMotionFrame(motion.current,now),selection.selectedId);return;}
     motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reduced?0:undefined);
-    const draw=()=>{const t=performance.now();paint(el,getMechanicsMotionFrame(motion.current,t),selection.selectedId);if(!motion.current.stale&&t<motion.current.startedAt+motion.current.duration)raf.current=requestAnimationFrame(draw);else raf.current=null;};
+    const draw=()=>{const t=performance.now();paint(el,getMechanicsMotionFrame(motion.current,t),selection.selectedId);if(mechanicsMotionIsActive(motion.current,t))raf.current=requestAnimationFrame(draw);else raf.current=null;};
     draw();return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,selection.selectedId]);
   useEffect(()=>{const el=canvas.current;if(!el)return;const resize=()=>paint(el,getMechanicsMotionFrame(motion.current,performance.now()),selection.selectedId);window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);},[selection.selectedId]);
