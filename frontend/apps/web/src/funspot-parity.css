@@ -1584,32 +1584,33 @@ a { color: inherit; }
 }
 
 
-/* Clearly separated, non-live demo collections. */
-.qoin-demo-collection{display:grid;gap:12px;margin:24px 0;padding:18px;border:1px solid #263B70;border-radius:16px;background:linear-gradient(145deg,rgba(21,36,73,.72),rgba(16,27,56,.48))}
-.qoin-demo-collection>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.qoin-demo-collection>header h2{margin:3px 0;color:#EAFBFF;font:750 17px Manrope,sans-serif}
-.qoin-demo-collection>header>span,.qoin-demo-instrument-top>span{color:#25D9E8;font-size:8px;font-weight:850;letter-spacing:.1em}
-.qoin-demo-notice{margin:0;color:#9DB8D5;font-size:9px;line-height:1.5}
-.qoin-demo-instrument-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:9px}
-.qoin-demo-instrument{display:flex;min-width:0;flex-direction:column;gap:7px;padding:12px;border:1px solid rgba(38,59,112,.8);border-radius:12px;background:linear-gradient(150deg,rgba(21,36,73,.78),rgba(16,27,56,.58))}
+/* Demo collections use the same green surfaces and single-card feed rhythm
+   as the live Qoin/Funspot-inspired instrument experience. */
+.qoin-demo-collection{display:grid;gap:12px;margin:22px 0;padding:0;border:0;border-radius:0;background:transparent}
+.qoin-demo-collection>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px}
+.qoin-demo-collection>header h2{margin:3px 0;color:#EDF5EF;font:750 17px "DM Sans",sans-serif}
+.qoin-demo-collection>header>span,.qoin-demo-instrument-top>span{color:#9DE4B0;font-size:8px;font-weight:850;letter-spacing:.1em}
+.qoin-demo-notice{margin:0;color:#9AADA0;font-size:9px;line-height:1.5}
+.qoin-demo-instrument-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;scroll-snap-type:y proximity}
+.qoin-demo-instrument{display:flex;min-width:0;min-height:190px;flex-direction:column;gap:10px;padding:16px;border:1px solid #244B33;border-radius:16px;background:linear-gradient(155deg,#17291F 0%,#14231B 58%,#101B14 100%);color:#EDF5EF;box-shadow:0 8px 24px #0002;scroll-snap-align:start}
 .qoin-demo-instrument-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.qoin-demo-instrument-top small{color:#9DB8D5;font-size:8px}
-.qoin-demo-instrument h3{margin:0;color:#EAFBFF;font-size:13px}
-.qoin-demo-instrument>strong{color:#25D9E8;font-size:10px}
-.qoin-demo-instrument>p{min-height:40px;margin:0;color:#9DB8D5;font-size:9px;line-height:1.55}
-.qoin-demo-instrument>footer{display:flex;justify-content:space-between;gap:8px;padding-top:7px;border-top:1px solid rgba(38,59,112,.65);color:#9DB8D5;font-size:8px}
-.qoin-demo-collection .eyebrow{margin:0;color:#25D9E8;font-size:8px;font-weight:850;letter-spacing:.1em}
+.qoin-demo-instrument-top small{color:#9AADA0;font-size:9px}
+.qoin-demo-instrument h3{margin:0;color:#EDF5EF;font-size:16px;font-weight:750}
+.qoin-demo-instrument>strong{color:#9DE4B0;font-size:11px;letter-spacing:.04em}
+.qoin-demo-instrument>p{flex:1;min-height:40px;margin:0;color:#C0D0C4;font-size:11px;line-height:1.6}
+.qoin-demo-instrument>footer{display:flex;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid #244B33;color:#9AADA0;font-size:9px}
+.qoin-demo-collection .eyebrow{margin:0;color:#9DE4B0;font-size:8px;font-weight:850;letter-spacing:.1em}
 .demo-mechanics-chats{display:grid;gap:10px;width:100%;max-height:48vh;overflow:auto;padding:12px 0 8px}
-.demo-mechanics-chats .demo-chat-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:8px}
-.demo-mechanics-chats .demo-chat-item{min-width:0;border:1px solid rgba(38,59,112,.8);border-radius:12px;background:linear-gradient(150deg,rgba(21,36,73,.78),rgba(16,27,56,.58));color:#EAFBFF}
-.demo-mechanics-chats .demo-chat-item summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;cursor:pointer}
-.demo-mechanics-chats .demo-chat-summary strong{color:#EAFBFF;font-size:10px}
-.demo-mechanics-chats .demo-chat-open{color:#25D9E8}
-.demo-mechanics-chats .demo-chat-body{display:grid;gap:7px;padding:0 11px 11px}
-.demo-mechanics-chats .demo-chat-message,.demo-mechanics-chats .demo-chat-followup{margin:0;padding:8px;border-radius:8px;background:rgba(8,13,31,.5);color:#9DB8D5;font-size:9px;line-height:1.5}
+.demo-mechanics-chats .demo-chat-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.demo-mechanics-chats .demo-chat-item{min-width:0;border:1px solid #244B33;border-radius:14px;background:#14231B;color:#EDF5EF}
+.demo-mechanics-chats .demo-chat-item summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px;cursor:pointer}
+.demo-mechanics-chats .demo-chat-summary strong{color:#EDF5EF;font-size:11px}
+.demo-mechanics-chats .demo-chat-open{color:#9DE4B0}
+.demo-mechanics-chats .demo-chat-body{display:grid;gap:8px;padding:0 13px 13px}
+.demo-mechanics-chats .demo-chat-message,.demo-mechanics-chats .demo-chat-followup{margin:0;padding:10px;border-radius:9px;background:#0E1612;color:#B4C5B8;font-size:10px;line-height:1.55}
 .demo-mechanics-chats .demo-chat-message p,.demo-mechanics-chats .demo-chat-followup p{margin:0}
-.demo-mechanics-chats .demo-chat-user{border-left:2px solid #126BE8}
-.demo-mechanics-chats .demo-chat-assistant{border-left:2px solid #8545F5}
+.demo-mechanics-chats .demo-chat-user{border-left:2px solid #477653}
+.demo-mechanics-chats .demo-chat-assistant{border-left:2px solid #9DE4B0}
 .qoin-mechanics-screen{overflow-y:auto;justify-content:flex-start}
 .qoin-mechanics-screen .qoin-mechanics-canvas{flex:0 0 55vh;min-height:360px}
 .qoin-mechanics-screen .qoin-mechanics-decision-strip{flex:0 0 auto}
