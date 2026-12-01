@@ -827,7 +827,7 @@ export default function App() {
           if (pendingAction && nextSymbols !== symbols) {
             void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
           }
-        }).catch((error) => {
+        }).catch(() => {
           if (requestGeneration === generation) setAuthError("Your Archive could not be synchronized. Please try again.");
         });
       });
@@ -1060,7 +1060,7 @@ export default function App() {
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length],
       })));
-    }).catch((error: unknown) => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
+    }).catch(() => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -1117,7 +1117,7 @@ export default function App() {
       } else {
         setVectorError(result.reason || "No persisted engine vector exists for this instrument yet.");
       }
-    }).catch((error: unknown) => {
+    }).catch(() => {
       if (current) setVectorError("Research data is temporarily unavailable. Please try again.");
     }).finally(() => {
       if (current) setVectorLoading(false);
@@ -1134,7 +1134,7 @@ export default function App() {
     setSetLedger(null);
     setSetLedgerStatus("Loading derived set memberships and temporal relations…");
     getQoinMarketState(selected.engineSymbol, selected.engineVenue).then((state) => { if (active) setMarketState(state); }).catch(() => undefined);
-    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch((error: unknown) => { if (active) setSetLedgerStatus("Research relations are temporarily unavailable."); });
+    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch(() => { if (active) setSetLedgerStatus("Research relations are temporarily unavailable."); });
     if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
     getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
     return () => { active = false; };
@@ -1223,7 +1223,7 @@ export default function App() {
             setRawEvents(events.items.slice().reverse());
             setSetLedger(ledger);
             setSetLedgerStatus("Resynchronized · " + new Date().toLocaleTimeString());
-          }).catch((error: unknown) => {
+          }).catch(() => {
             if (active) setSetLedgerStatus("Research relations could not be synchronized. Please try again.");
           });
         }
@@ -1271,7 +1271,7 @@ export default function App() {
     archivedSymbolsRef.current = nextSymbols;
     setInstruments((items) => items.map((item) => item.symbol === symbol ? { ...item, archived: !item.archived } : item));
     setSelected((current) => current?.symbol === symbol ? { ...current, archived: !current.archived } : current);
-    void saveQoinArchivedSymbols(nextSymbols).catch((error) => {
+    void saveQoinArchivedSymbols(nextSymbols).catch(() => {
       if (archivedSymbolsRef.current === nextSymbols) {
         archivedSymbolsRef.current = previousSymbols;
         setInstruments((items) => items.map((item) => ({ ...item, archived: previousSymbols.includes(item.symbol) })));
