@@ -11,7 +11,7 @@ type Props = {
 
 function tradingViewSymbol(symbol: string, market: string): string {
   const raw = symbol.trim().toUpperCase();
-  const compact = raw.replace(/[\\s/_-]/g, "");
+  const compact = raw.replace(/[\s/_-]/g, "");
   const normalizedMarket = market.toLowerCase();
 
   if (normalizedMarket.includes("crypto")) {
