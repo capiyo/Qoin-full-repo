@@ -738,7 +738,8 @@ export type QoinBacktestRequest = {
 /** Replays only persisted, time-ordered raw observations. No orders are submitted. */
 export function runQoinBacktest(input: QoinBacktestRequest): Promise<QoinBacktestResult> {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(input)) if (value !== undefined) query.set(key, String(value));
+  const request = { ...input, historical_only: input.historical_only ?? true };
+  for (const [key, value] of Object.entries(request)) if (value !== undefined) query.set(key, String(value));
   return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString());
 }
 
