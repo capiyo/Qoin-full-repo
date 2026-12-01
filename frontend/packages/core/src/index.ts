@@ -4,7 +4,7 @@ export * from "./domain";
 export * from "./mockData";
 export * from "./qoinApi";
 
-export * from "./firebaseAuth";
+export * from "./qoinAuth";
 
 export * from "./marketVector";
 export * from "./demoContent";
