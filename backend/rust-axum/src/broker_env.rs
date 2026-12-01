@@ -8,7 +8,7 @@ const PROVIDERS: &[&str] = &[
     "binance_usdm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
     "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
-    "forex_com", "cmc_markets",
+    "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
 ];
 
 #[derive(Default)]
