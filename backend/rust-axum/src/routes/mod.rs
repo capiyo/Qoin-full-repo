@@ -160,18 +160,18 @@ pub(crate) async fn run(){
     paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper Mirror event index");
     paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1}).build(),None).await.expect("per-user paper trade history index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
-    let firebase_verifier = env::var("QOIN_FIREBASE_PROJECT_ID").ok()
-        .filter(|project_id| !project_id.trim().is_empty())
-        .map(firebase_identity::FirebaseIdentityVerifier::new)
-        .transpose()
-        .expect("configure a valid Firebase project ID for authenticated trading routes");
+    let auth_secret = env::var("QOIN_AUTH_SECRET").unwrap_or_default();
+    let identity_verifier = if auth_secret.len() >= 32 { Some(firebase_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
+    let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
+    let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
+    let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
         users, notifications, fcm_tokens, market_vectors, algorithm_selections, broker_accounts,
         broker_registry: broker_contract::BrokerRegistry::default(),
         broker_environment,
-        firebase_verifier,
+        identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
         memory:Arc::new(RwLock::new(restored_memory)),
         adaptive_memory:Arc::new(RwLock::new(HashMap::new())),
         symbol_ingest_locks:Arc::new((0..64).map(|_| tokio::sync::Mutex::new(())).collect()),
@@ -184,7 +184,10 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
-    let app=Router::new().route("/health",get(health)).route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
+    let app=Router::new().route("/health",get(health))
+        .route("/auth/request-code",post(qoin_auth::request_code))
+        .route("/auth/verify-code",post(qoin_auth::verify_code))
+        .route("/auth/me",get(qoin_auth::me)).route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
         .route("/internal/users/me",get(get_qoin_me))
         .route("/internal/me/algorithm-selections",get(get_algorithm_selections).post(put_algorithm_selection))
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
