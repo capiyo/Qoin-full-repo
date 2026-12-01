@@ -771,7 +771,7 @@ export default function App() {
   const homeCarouselRef = useRef<HTMLDivElement>(null);
   function reportHomeScroll(source: HTMLElement) {
     const offset = Math.max(0, source.scrollTop);
-    const state = homeScrollStateRef.current.get(source) ?? { lastOffset: offset, downDistance: 0 };
+    const state = homeScrollStateRef.current.get(source) ?? { lastOffset: 0, downDistance: 0 };
     if (offset <= 0) {
       state.lastOffset = 0;
       state.downDistance = 0;
