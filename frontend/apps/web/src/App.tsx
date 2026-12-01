@@ -779,7 +779,6 @@ export default function App() {
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
   const [vectorLoading, setVectorLoading] = useState(false);
   const [vectorError, setVectorError] = useState("");
-  const [registryError, setRegistryError] = useState("");
   const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
   const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
   const [setLedger, setSetLedger] = useState<QoinSetLedger | null>(null);
@@ -1063,15 +1062,13 @@ export default function App() {
       const colors = ["#e6a23c", "#6477df", "#8b72e8", "#4d91d8", "#76a85a", "#8895a7"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
-      const missingVenueCount = items.length - canonicalItems.length;
-      setRegistryError(missingVenueCount ? `${missingVenueCount} registry entries were excluded because they lack a canonical venue ID.` : "");
       setInstruments(canonicalItems.map((item, index) => ({
         symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
         market: item.asset_class, description: item.description, venue: item.venue, engineVenue: item.venue_id,
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length],
       })));
-    }).catch(() => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
+    }).catch(() => { /* Keep the existing collection intact when the registry is unavailable. */ });
     return () => { active = false; };
   }, []);
   useEffect(() => {
