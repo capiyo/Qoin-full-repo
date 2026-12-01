@@ -544,7 +544,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onBacktest: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
+function InstrumentCard({ item, onOpen, onLive, onBacktest, live, onDiscuss, discussionCount, sector, newsItems = [], newsStatus = "loading", archiveFeatures = false }: { item: Instrument; onOpen: () => void; onLive?: () => void; onBacktest: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; discussionCount?: number; sector?: string; newsItems?: QoinNewsItem[]; newsStatus?: string; archiveFeatures?: boolean }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [face, setFace] = useState<"live" | "news">("live");
@@ -597,7 +597,7 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, discussionC
     onPointerCancel={() => { swipeStartRef.current = null; }}
     onClickCapture={(event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } }}>
     <div className="archive-card-face-switch" role="group" aria-label={item.name + " card views"}>
-      <button type="button" className="archive-card-live-action active" onClick={onOpen}><span className="archive-face-live-dot" />Live</button>
+      <button type="button" className="archive-card-live-action active" onClick={onLive || onOpen}><span className="archive-face-live-dot" />Live</button>
       <button type="button" className="archive-card-backtest-button" onClick={onBacktest}>Backtesting</button>
       <button type="button" className={face === "news" ? "active" : ""} aria-pressed={face === "news"} onClick={() => setFace(value => value === "news" ? "live" : "news")}>News <span className="archive-face-news-count">{matchingNews.length || "—"}</span></button>
       <span className="archive-card-swipe-hint" aria-hidden="true">‹ swipe ›</span>
@@ -1427,7 +1427,7 @@ export default function App() {
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />)}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} onBacktest={() => switchInstrumentMode(item, "backtest")} onLive={() => switchInstrumentMode(item, "live")} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} newsItems={marketNews} newsStatus={marketNewsStatus} archiveFeatures />)}</div> : null}
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="qoin-explore-stocks">
