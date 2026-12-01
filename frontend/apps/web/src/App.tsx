@@ -1414,6 +1414,7 @@ export default function App() {
     <div className="qoin-shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>qoin</span></a>
+        <button type="button" className={"header-mechanics-link" + (tab === "Mechanics" ? " active" : "")} aria-current={tab === "Mechanics" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Mechanics"); closeInstrument(); }}>Mechanics</button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{(avatarUrl || firebaseUser?.photoURL) ? <img src={avatarUrl || firebaseUser?.photoURL || ""} alt="" /> : (firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{firebaseUser?.displayName || firebaseUser?.email || "Guest"}</strong><small>{firebaseUser ? "Signed in with Firebase" : "Not signed in"}</small></div>
@@ -1597,7 +1598,6 @@ export default function App() {
       <nav className="floating-navigation" aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
         <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">Explore</span></button>
-        <button type="button" className={tab === "Mechanics" || selected ? "floating-nav-item active" : "floating-nav-item"} aria-label="Mechanics" title="Mechanics" aria-current={tab === "Mechanics" ? "page" : undefined} onClick={() => { setAccountPage(null); setTab("Mechanics"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌘</span><span className="floating-nav-label">Mechanics</span></button>
       </nav>
 
 
