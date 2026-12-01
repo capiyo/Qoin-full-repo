@@ -40,6 +40,18 @@ function TextInput(props: TextInputProps) {
 }
 type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
 const QOIN_FEATURE_SHORT_NAMES = ["OFI", "LQTY", "VOL", "FUND", "OIΔ", "LIQ", "BASIS"] as const;
+const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
+  order_flow_imbalance: "Whether recent trades show more aggressive buying or selling.",
+  liquidity_imbalance: "Whether more visible orders are waiting on the buy side or sell side.",
+  volatility: "How widely the instrument's price has been moving.",
+  funding_pressure: "The recurring funding payment that can influence leveraged positions.",
+  open_interest_change: "Whether outstanding derivatives contracts are rising or falling.",
+  liquidation_pressure: "Forced position closures observed in the market data.",
+  basis: "The price difference between related spot and derivatives markets.",
+};
+function explainQoinFeature(name: string): string {
+  return QOIN_FEATURE_EXPLANATIONS[name] || name.replaceAll("_", " ");
+}
 
 type PercentageWidth = `${number}%`;
 
@@ -50,22 +62,26 @@ function percentageWidth(value: number, total: number): PercentageWidth {
 }
 
 function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
-  const labels = ["OFI", "LIQ", "VOL", "FUND", "OI Δ", "LIQ", "BASIS"];
-  const values = QOIN_FEATURE_NAMES.map((name) => Math.max(-1, Math.min(1, decision?.features?.[name] ?? 0)));
+  const labels = QOIN_FEATURE_SHORT_NAMES;
+  const rawValues = QOIN_FEATURE_NAMES.map((name) => decision?.features?.[name]);
+  const values = rawValues.map((value) => value == null ? null : Math.max(-1, Math.min(1, value / 3)));
   const coordinates = values.map((value, index) => {
+    if (value == null) return null;
     const angle = -Math.PI / 2 + index * Math.PI * 2 / labels.length;
     const radius = 18 + value * 14;
     return (50 + Math.cos(angle) * radius) + "," + (50 + Math.sin(angle) * radius);
-  }).join(" ");
+  });
+  const completeProfile = coordinates.every((point) => point !== null);
   return <View style={styles.featureSpacePanel}>
     <Text style={styles.attentionTitle}>Seven-force feature space</Text>
     <Text style={styles.attentionCaption}>Normalized engine inputs · not a learned embedding</Text>
     <Svg viewBox="0 0 100 100" width="100%" height={190}>
       {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#E5EBF3" strokeWidth=".5" />)}
       {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#E5EBF3" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#7F8DA1" fontSize="4.5" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
-      {decision ? <Polygon points={coordinates} fill="#9DE4B0" fillOpacity=".16" stroke="#9DE4B0" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#7D8BA1" fontSize="5" textAnchor="middle">NO FEATURE VECTOR</SvgText>}
+      {completeProfile ? <Polygon points={coordinates.join(" ")} fill="#9DE4B0" fillOpacity=".16" stroke="#9DE4B0" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#7D8BA1" fontSize="5" textAnchor="middle">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</SvgText>}
     </Svg>
-    <View style={styles.featureValues}>{QOIN_FEATURE_NAMES.map((name,index) => <View key={name} style={styles.featureValue}><Text style={styles.metricLabel}>{labels[index]}</Text><Text style={styles.metricValue}>{values[index].toFixed(3)}</Text></View>)}</View>
+    <View style={styles.featureValues}>{QOIN_FEATURE_NAMES.map((name,index) => <View key={name} style={styles.featureValue}><Text style={styles.metricLabel}>{labels[index]}</Text><Text style={styles.metricValue}>{rawValues[index]?.toFixed(3) ?? "—"}</Text></View>)}</View>
+    <Text style={styles.disclaimer}>OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</Text>
   </View>;
 }
 
@@ -1151,7 +1167,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               {mode==="Explore"?<Pressable onPress={()=>toggle(item.symbol)} style={styles.addButton}><Text style={styles.addText}>＋ Add to archive</Text></Pressable>:null}
             </View>
           </View>;
-        }) : <View style={styles.empty}><Text style={styles.emptyTitle}>Nothing here yet.</Text><Text style={styles.emptyCopy}>{mode==="Archive"?"Explore instruments and add the ones you want to follow.":"Try another name or market."}</Text></View>}
+        }) : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode==="Archive"&&!firebaseUser?"Your private research space":"Nothing here yet."}</Text><Text style={styles.emptyCopy}>{mode==="Archive"&&!firebaseUser?"Your saved instruments and research are kept private to your account. Explore remains open while your collection stays private.":mode==="Archive"?"Explore instruments and save the ones you want to follow.":"Try another name or market."}</Text></View>}
 
         {mode === "Explore" ? <View style={styles.newsSection}>
           <Text style={styles.kicker}>GLOBAL FINANCIAL INTELLIGENCE</Text><Text style={styles.newsTitle}>News & macro events</Text>
