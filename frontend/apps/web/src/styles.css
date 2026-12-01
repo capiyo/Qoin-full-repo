@@ -1142,3 +1142,5 @@ body{background:#0E1612;color:#EDF5EF}
 .demo-profile-top h2{margin:0}
 .demo-profile-columns{grid-template-columns:1fr 1.4fr}
 @media(max-width:640px){.demo-content-section,.demo-profile-section{padding:12px}.demo-instrument-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.desktop-sidebar-profile.profile-surface .desktop-profile-avatar{margin:0}
