@@ -7,10 +7,10 @@ import {
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
-import type { QoinVectorDecision } from "@qoin/core";
+import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
 
 type Tab = "Archive" | "Explore";
-type Props = { decision: QoinVectorDecision | null; streamStatus: string; mode: Tab; onNavigateTab: (tab: Tab) => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; onNavigateTab: (tab: Tab) => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -66,7 +66,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,streamStatus,mode,onNavigateTab}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,onNavigateTab}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
@@ -87,6 +87,17 @@ export default function MobileMechanicsScreen({decision,streamStatus,mode,onNavi
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:8,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)}/>
     </View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
+      {[
+        ["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],["Spread",fmt(marketState?.spread_bps,2)+" bps"],
+        ["Bid depth",fmt(marketState?.bid_depth_size,3)],["Ask depth",fmt(marketState?.ask_depth_size,3)],["Depth imbalance",fmt(marketState?.liquidity_imbalance,3)],
+        ["Base volume",fmt(marketState?.total_trade_size,3)],["Quote volume",fmt(marketState?.total_trade_quote_volume,2)],
+        ["Signed flow",fmt(marketState?.signed_quote_flow,2)],["Trades",marketState?.trade_count?.toLocaleString()??"—"],
+        ["Funding",fmt(marketState?.funding_rate,6)],["Open interest",fmt(marketState?.open_interest,2)],
+      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:9,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
+        <Text style={{color:"#9AADA0",fontSize:8}}>{label}</Text><Text style={{color:"#EDF5EF",fontSize:9,fontWeight:"700"}}>{value}</Text>
+      </View>)}
+    </ScrollView>
     <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
       style={[styles.decisionStrip,{gap:Math.max(5,12-tight*6),padding:Math.max(8,12-tight*4)}]}>
       <Text style={styles.decisionState}>{decision?.decision??decision?.action?.toUpperCase()??"—"}</Text>
