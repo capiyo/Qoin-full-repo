@@ -81,7 +81,7 @@ function payloadNames(decision: MechanicsDecision): string[] {
 }
 
 function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
-  const ordered = [...names].sort((a, b) => a.localeCompare(b));
+  const ordered = [...names].sort();
   const result = new Map<string, MechanicsPoint>();
   const columns = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
   const rows = Math.max(1, Math.ceil(ordered.length / columns));
@@ -168,7 +168,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
       wires.push({ from, to, weight });
     }
   }
-  wires.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  wires.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight) || (a.from < b.from ? -1 : a.from > b.from ? 1 : 0) || (a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
   return { vectors, wires };
 }
 
