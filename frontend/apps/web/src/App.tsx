@@ -1419,7 +1419,7 @@ export default function App() {
 
       <nav className={"floating-navigation " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")} aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
-        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">News</span></button>
+        <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">Explore</span></button>
       </nav>
 
 
