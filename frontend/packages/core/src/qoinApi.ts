@@ -173,6 +173,26 @@ export const QOIN_FEATURE_NAMES = [
 ] as const;
 
 /** Fetches the latest persisted market-state snapshot for a symbol. */
+export type QoinHistoricalCandle = {
+  time: number; time_ms: number; open: number; high: number; low: number; close: number;
+  volume: number; event_count: number;
+};
+export type QoinHistoricalCandles = {
+  symbol: string; venue?: string | null; interval: string; source: string;
+  event_count: number; bar_count: number; first_event_ts_ms?: number | null;
+  last_event_ts_ms?: number | null; truncated: boolean; items: QoinHistoricalCandle[];
+  volume_note?: string;
+};
+export function getQoinHistoricalCandles(
+  symbol: string, venue?: string, interval = "5m", fromTsMs?: number, toTsMs?: number, limit = 50000,
+): Promise<QoinHistoricalCandles> {
+  const query = new URLSearchParams({symbol, interval, limit: String(limit)});
+  if (venue) query.set("venue", venue);
+  if (fromTsMs != null) query.set("from_ts_ms", String(fromTsMs));
+  if (toTsMs != null) query.set("to_ts_ms", String(toTsMs));
+  return request<QoinHistoricalCandles>("/api/v1/market-data/candles?" + query.toString());
+}
+
 export type QoinMarketDataCoverage = {
   symbol: string;
   venue?: string | null;
