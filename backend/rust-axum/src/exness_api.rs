@@ -50,6 +50,7 @@ pub struct ExnessTick {
     pub timestamp: String,
 }
 
+#[derive(Clone)]
 pub struct ExnessApiClient {
     http: reqwest::Client,
     api_key: String,
