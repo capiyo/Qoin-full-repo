@@ -75,7 +75,7 @@ pub fn catalogue() -> Value {
     json!({
         "version": 2,
         "count": items.len(),
-        "max_selected": 25,
+        "max_selected": 20,
         "market_balance": {"crypto": 10, "forex": 15},
         "execution_enabled": false,
         "items": items,
@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(forex, 15);
         assert_eq!(value["market_balance"]["crypto"], 10);
         assert_eq!(value["market_balance"]["forex"], 15);
-        assert_eq!(value["max_selected"], 25);
+        assert_eq!(value["max_selected"], 20);
         assert_eq!(value["execution_enabled"], false);
     }
 }
