@@ -189,6 +189,7 @@ pub(crate) async fn run(){
         .route("/auth/me",get(qoin_auth::me))
         .route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
         .route("/internal/users/me",get(get_qoin_me))
+        .route("/internal/me/preferences",get(get_qoin_user_preferences).put(update_qoin_user_preferences))
         .route("/internal/me/algorithm-selections",get(get_algorithm_selections).post(put_algorithm_selection))
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
         .route("/internal/broker-accounts",get(get_broker_accounts))
