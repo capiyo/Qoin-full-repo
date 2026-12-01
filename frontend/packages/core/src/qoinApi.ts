@@ -1,5 +1,5 @@
 import type { QoinMarketVector } from "./marketVector";
-import { getQoinFirebaseIdToken } from "./firebaseAuth";
+import { getQoinSessionToken } from "./qoinAuth";
 declare const process: { env?: { EXPO_PUBLIC_QOIN_API_URL?: string; EXPO_PUBLIC_QOIN_WS_URL?: string } };
 
 export type MarketForceObservation = {
@@ -318,7 +318,7 @@ export type QoinBrokerEnvironment = {
 };
 
 async function authenticatedQoinRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const idToken = await getQoinFirebaseIdToken();
+  const idToken = getQoinSessionToken();
   return request<T>(path, {
     ...init,
     headers: { ...init?.headers, authorization: `Bearer ${idToken}` },
