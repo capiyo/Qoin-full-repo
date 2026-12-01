@@ -299,3 +299,39 @@ html, body, #root,
   color: #9DE4B0 !important;
   filter: drop-shadow(0 0 5px rgba(157,228,176,.24));
 }
+
+
+/* Keep the full Archive card body above the floating dock and vertically scrollable. */
+@media (max-width: 650px) {
+  .qoin-shell .qoin-home-slide.qoin-list-view {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
+  }
+  .qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list {
+    height: max-content !important;
+    min-height: min-content !important;
+    max-height: none !important;
+    align-items: flex-start !important;
+    padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
+  .qoin-shell .qoin-home-slide.qoin-list-view > .instrument-list > .archive-swipe-card {
+    height: max-content !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    align-self: flex-start !important;
+    flex-shrink: 0 !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-face-viewport,
+  .qoin-shell .archive-swipe-card .archive-card-face-track,
+  .qoin-shell .archive-swipe-card .archive-card-face {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+}
