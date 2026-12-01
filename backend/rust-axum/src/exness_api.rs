@@ -150,7 +150,7 @@ impl ExnessApiClient {
         if account_id.is_empty() || account_id.len() > 20 || !account_id.bytes().all(|b| b.is_ascii_digit()) {
             return Err("Exness account ID must contain 1 to 20 digits".into());
         }
-        if !credentials.account_ids().iter().any(|configured| configured == account_id) {
+        if !credentials.account_ids().iter().any(|configured| configured.as_str() == account_id) {
             return Err("Exness account ID is not in the server-side allowlist".into());
         }
         let api_key = credentials.api_key().ok_or_else(|| "Exness API key identifier is not configured".to_string())?;
