@@ -15,7 +15,10 @@
     "strategy": "capability_filter_then_rank",
     "selection_scope": "per_instrument_and_account",
     "user_preference": "honor_explicit_preference_if_eligible",
-    "mode_order": ["paper", "live"],
+    "mode_order": [
+      "paper",
+      "live"
+    ],
     "filters": [
       "broker.enabled",
       "broker.adapter_status == implemented",
@@ -43,243 +46,652 @@
     "tie_break": "stable_broker_id_ascending",
     "live_routing": "disabled_until_risk_policy_and_human_approval_gates_are_satisfied"
   },
-  "markets": ["forex", "stocks", "crypto", "commodities"],
+  "markets": [
+    "forex",
+    "stocks",
+    "crypto",
+    "commodities"
+  ],
   "brokers": [
     {
       "id": "interactive_brokers",
       "name": "Interactive Brokers",
       "entity": "Confirm the IBKR contracting entity for the account",
-      "jurisdictions": ["KE:eligibility_to_confirm"],
-      "markets": ["stocks", "forex", "commodities"],
-      "instrument_types": ["equities", "ETFs", "listed_futures", "options", "FX"],
-      "api": ["TWS API", "Client Portal / Web API", "FIX subject to eligibility"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:eligibility_to_confirm"
+      ],
+      "markets": [
+        "stocks",
+        "forex",
+        "commodities"
+      ],
+      "instrument_types": [
+        "equities",
+        "ETFs",
+        "listed_futures",
+        "options",
+        "FX"
+      ],
+      "api": [
+        "TWS API",
+        "Client Portal / Web API",
+        "FIX subject to eligibility"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 10,
-      "verification_required": ["Kenya account eligibility", "specific exchange permissions", "market-data subscriptions", "paper account access", "contract margin and fees"],
+      "verification_required": [
+        "Kenya account eligibility",
+        "specific exchange permissions",
+        "market-data subscriptions",
+        "paper account access",
+        "contract margin and fees"
+      ],
       "notes": "Broad multi-market candidate; do not assume every instrument or API is enabled for every account."
     },
     {
       "id": "alpaca",
       "name": "Alpaca",
       "entity": "Confirm contracting entity and international account eligibility",
-      "jurisdictions": ["KE:eligibility_to_confirm"],
-      "markets": ["stocks", "crypto"],
-      "instrument_types": ["US_equities", "ETFs", "supported_crypto_pairs"],
-      "api": ["REST", "WebSocket"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:eligibility_to_confirm"
+      ],
+      "markets": [
+        "stocks",
+        "crypto"
+      ],
+      "instrument_types": [
+        "US_equities",
+        "ETFs",
+        "supported_crypto_pairs"
+      ],
+      "api": [
+        "REST",
+        "WebSocket"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 20,
-      "verification_required": ["Kenya eligibility", "crypto jurisdiction availability", "supported symbols", "paper-account availability", "fees and trading permissions"],
+      "verification_required": [
+        "Kenya eligibility",
+        "crypto jurisdiction availability",
+        "supported symbols",
+        "paper-account availability",
+        "fees and trading permissions"
+      ],
       "notes": "API-first candidate; not a complete listed commodity-futures route."
     },
     {
       "id": "pepperstone_markets_kenya",
       "name": "Pepperstone Markets Kenya",
       "entity": "Pepperstone Markets Kenya Ltd",
-      "jurisdictions": ["KE"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["MT4/MT5 or other API access: verify exact account and entity"],
-      "supported_modes": ["paper", "live"],
-      "regulatory": {"jurisdiction": "KE", "authority": "CMA Kenya", "status": "verify_current_register_and_licence"},
+      "jurisdictions": [
+        "KE"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "MT4/MT5 or other API access: verify exact account and entity"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "regulatory": {
+        "jurisdiction": "KE",
+        "authority": "CMA Kenya",
+        "status": "verify_current_register_and_licence"
+      },
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 30,
-      "verification_required": ["exact legal entity on client agreement", "CMA licence status", "API access", "symbol catalogue", "CFD financing and spreads", "minimum order size"],
+      "verification_required": [
+        "exact legal entity on client agreement",
+        "CMA licence status",
+        "API access",
+        "symbol catalogue",
+        "CFD financing and spreads",
+        "minimum order size"
+      ],
       "notes": "Potential Kenya-regulated FX/CFD route; CFDs are not the same as owning the underlying asset."
     },
     {
       "id": "egm_fx_pesa",
       "name": "EGM Securities / FXPesa",
       "entity": "EGM Securities Ltd",
-      "jurisdictions": ["KE"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
-      "regulatory": {"jurisdiction": "KE", "authority": "CMA Kenya", "status": "verify_current_register_and_licence"},
+      "jurisdictions": [
+        "KE"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "MT4/MT5 Expert Advisor bridge; public retail trading API not verified"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "regulatory": {
+        "jurisdiction": "KE",
+        "authority": "CMA Kenya",
+        "status": "verify_current_register_and_licence"
+      },
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 40,
-      "verification_required": ["API availability", "exact instruments", "execution model", "fees and spreads", "minimum order size"],
-      "notes": "Kenyan CMA-regulated candidate; execution-only CFD service details must be checked."
+      "verification_required": [
+        "API availability",
+        "exact instruments",
+        "execution model",
+        "fees and spreads",
+        "minimum order size"
+      ],
+      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing."
     },
     {
       "id": "scfm_scope",
       "name": "SCFM Ltd / Scope Markets",
       "entity": "SCFM Ltd",
-      "jurisdictions": ["KE"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
-      "regulatory": {"jurisdiction": "KE", "authority": "CMA Kenya", "status": "verify_current_register_and_licence"},
+      "jurisdictions": [
+        "KE"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "regulatory": {
+        "jurisdiction": "KE",
+        "authority": "CMA Kenya",
+        "status": "verify_current_register_and_licence"
+      },
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 50,
-      "verification_required": ["API availability", "exact instruments", "fees", "minimum order size", "paper environment"]
+      "verification_required": [
+        "API availability",
+        "exact instruments",
+        "fees",
+        "minimum order size",
+        "paper environment"
+      ]
     },
     {
       "id": "exinity_capital_east_africa",
       "name": "Exinity Capital East Africa",
       "entity": "Exinity Capital East Africa Ltd",
-      "jurisdictions": ["KE"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
-      "regulatory": {"jurisdiction": "KE", "authority": "CMA Kenya", "status": "verify_current_register_and_licence"},
+      "jurisdictions": [
+        "KE"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "regulatory": {
+        "jurisdiction": "KE",
+        "authority": "CMA Kenya",
+        "status": "verify_current_register_and_licence"
+      },
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 60,
-      "verification_required": ["brand and legal-entity mapping", "API availability", "instruments", "fees", "minimum order size"]
+      "verification_required": [
+        "brand and legal-entity mapping",
+        "API availability",
+        "instruments",
+        "fees",
+        "minimum order size"
+      ]
     },
     {
       "id": "hfm",
       "name": "HFM",
       "entity": "Confirm Kenya contracting entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "MT4/MT5 Expert Advisor bridge; direct public retail REST API not verified"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 70,
-      "verification_required": ["contracting entity", "CMA licence and permissions", "API", "instrument list", "fees"]
+      "verification_required": [
+        "exact Kenya contracting entity and CMA permissions",
+        "approved MT4/MT5 bridge or API access",
+        "account and instrument discovery",
+        "lot minimums, fees and margin"
+      ]
     },
     {
       "id": "windsor",
       "name": "Windsor Brokers",
       "entity": "Confirm Kenya contracting entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 80,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "exness_ke",
       "name": "Exness Kenya",
       "entity": "Confirm exact Exness legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "Official Exness Trader REST API",
+        "Official Exness WebSocket API",
+        "Ed25519 signed requests and account access-point discovery"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 90,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ],
+      "notes": "Native API documented; requires eligible fully verified Exness trading account, API key scopes, account ID, private signing key and dynamic access-point discovery. Confirm exact Kenya contracting entity."
     },
     {
       "id": "ingot_ke",
       "name": "INGOT Kenya",
       "entity": "Confirm exact INGOT legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 100,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "admirals",
       "name": "Admirals",
       "entity": "Confirm Kenya contracting entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 110,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "fp_markets",
       "name": "FP Markets",
       "entity": "Confirm Kenya contracting entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 120,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "ic_markets_ke",
       "name": "IC Markets (Kenya)",
       "entity": "Confirm exact IC Markets legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 130,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "anzo",
       "name": "ANZO Capital",
       "entity": "Confirm exact ANZO legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 140,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "tpxm_global",
       "name": "TPXM Global",
       "entity": "Confirm exact TPXM legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 150,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
     },
     {
       "id": "ava_trade_kenya",
       "name": "AvaTrade Kenya",
       "entity": "Confirm exact AvaTrade legal entity",
-      "jurisdictions": ["KE:entity_and_eligibility_to_confirm"],
-      "markets": ["forex", "commodities", "stocks"],
-      "instrument_types": ["CFDs: verify per symbol"],
-      "api": ["API availability: verify"],
-      "supported_modes": ["paper", "live"],
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "API availability: verify"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
       "adapter_status": "catalog_only",
       "enabled": true,
       "priority": 160,
-      "verification_required": ["contracting entity", "licence status", "API", "instrument list", "fees"]
+      "verification_required": [
+        "contracting entity",
+        "licence status",
+        "API",
+        "instrument list",
+        "fees"
+      ]
+    },
+    {
+      "id": "xm",
+      "name": "XM",
+      "entity": "Confirm exact Kenya contracting entity",
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "MT4/MT5 Expert Advisor bridge; public retail trading API not verified",
+        "XM partner API is affiliate operations only"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "adapter_status": "catalog_only",
+      "enabled": true,
+      "priority": 170,
+      "verification_required": [
+        "Kenya contracting entity and regulatory permissions",
+        "approved MT4/MT5 bridge/API access",
+        "account and instrument discovery",
+        "fees, lot minimums and margin"
+      ]
+    },
+    {
+      "id": "fxtm",
+      "name": "FXTM",
+      "entity": "Confirm exact Kenya contracting entity",
+      "jurisdictions": [
+        "KE:entity_and_eligibility_to_confirm"
+      ],
+      "markets": [
+        "forex",
+        "commodities",
+        "stocks"
+      ],
+      "instrument_types": [
+        "CFDs: verify per symbol"
+      ],
+      "api": [
+        "MT4/MT5 integration path; direct API availability to confirm"
+      ],
+      "supported_modes": [
+        "paper",
+        "live"
+      ],
+      "adapter_status": "catalog_only",
+      "enabled": true,
+      "priority": 180,
+      "verification_required": [
+        "Kenya contracting entity and regulatory permissions",
+        "broker approval for bridge/API",
+        "account and instrument discovery",
+        "fees, lot minimums and margin"
+      ]
     }
   ],
   "selection_result": {
-    "required_fields": ["selected_broker_id", "market", "symbol", "mode", "account_id", "selection_reason", "rejected_candidates"],
+    "required_fields": [
+      "selected_broker_id",
+      "market",
+      "symbol",
+      "mode",
+      "account_id",
+      "selection_reason",
+      "rejected_candidates"
+    ],
     "audit_every_decision": true,
     "mirror_event": "broker.route.selected",
     "never_silently_switch_broker": true
