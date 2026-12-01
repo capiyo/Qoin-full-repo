@@ -189,7 +189,15 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     symbol = order.get("instrument_id", "")
     info = symbol_for(terminal, symbol)
     side = order.get("side")
-    order_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
+    order_type_name = order.get("order_type", "market")
+    if side not in ("buy", "sell"):
+        raise ValueError("side must be buy or sell")
+    if order_type_name == "limit":
+        order_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
+    elif order_type_name == "stop":
+        order_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
+    else:
+        order_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
     price = float(payload.get("reference_price", 0))
     volume = float(order.get("quantity", 0))
     if price <= 0 or volume <= 0:
@@ -346,10 +354,20 @@ def order_by_client_id(broker_id: str, account_id: str, client_id: str):
     state, ticket, receipt_json, comment = row
     if receipt_json:
         return json.loads(receipt_json)
+    if state == "rejected":
+        raise LookupError("client order ID was rejected before an order was accepted")
     terminal, _ = account_for(broker_id, account_id)
     found = _find_by_comment(terminal, comment)
     if found:
-        return _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
+        receipt = _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
+        connection = db()
+        connection.execute(
+            "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+            (str(found.ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+        )
+        connection.commit()
+        connection.close()
+        return receipt
     raise RuntimeError("submission outcome remains unknown; no automatic retry is permitted")
 
 
