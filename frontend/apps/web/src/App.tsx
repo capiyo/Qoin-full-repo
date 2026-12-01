@@ -1375,13 +1375,13 @@ export default function App() {
           {!authCodeSent ? <>
             <label className="qoin-auth-field-label" htmlFor="qoin-auth-email">Email address</label>
             <input id="qoin-auth-email" className="qoin-auth-input" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required />
-            <button type="button" className="google-signin-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy || !authEmail.trim()}>
+            <button type="button" className="qoin-email-auth-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy || !authEmail.trim()}>
               {authBusy ? "Sending code…" : "Continue with email"}
             </button>
           </> : <>
             <label className="qoin-auth-field-label" htmlFor="qoin-auth-code">6-digit verification code</label>
             <input id="qoin-auth-code" className="qoin-auth-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\\D/g, "").slice(0, 6))} placeholder="000000" />
-            <button type="button" className="google-signin-button" onClick={() => void verifyEmailAuthentication()} disabled={authBusy || authCode.length !== 6}>
+            <button type="button" className="qoin-email-auth-button" onClick={() => void verifyEmailAuthentication()} disabled={authBusy || authCode.length !== 6}>
               {authBusy ? "Verifying…" : "Verify email and continue"}
             </button>
             <button type="button" className="qoin-auth-resend" onClick={() => { setAuthCodeSent(false); setAuthCode(""); }} disabled={authBusy}>Use a different email</button>
