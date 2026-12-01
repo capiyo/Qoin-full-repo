@@ -408,7 +408,7 @@ impl ExnessApiClient {
             request.headers_mut().insert(name.clone(), value.clone());
         }
         request.headers_mut().insert(
-            http::header::SEC_WEBSOCKET_PROTOCOL,
+            HeaderName::from_static("sec-websocket-protocol"),
             HeaderValue::from_static("exness-ws-protocol"),
         );
         let (mut socket, _) = connect_async(request).await
