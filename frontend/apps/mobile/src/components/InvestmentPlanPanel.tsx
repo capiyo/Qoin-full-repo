@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
-import type { User } from "firebase/auth";
+import type { QoinUser } from "@qoin/core";
 import {
   getQoinInvestmentPlan,
   saveQoinInvestmentPlan,
@@ -8,7 +8,7 @@ import {
 } from "@qoin/core";
 const palette = { bgPrimary: "#F5F8FC", bgSecondary: "#FFFFFF", border: "#E5EBF3", accentCyan: "#246BDF", textPrimary: "#1B2A41", textMuted: "#7D8BA1" };
 
-export function InvestmentPlanPanel({ user }: { user: User | null }) {
+export function InvestmentPlanPanel({ user }: { user: QoinUser | null }) {
   const [expanded, setExpanded] = useState(false);
   const [goal, setGoal] = useState("");
   const [currency, setCurrency] = useState<QoinInvestmentPlanInput["currency"]>("KES");
