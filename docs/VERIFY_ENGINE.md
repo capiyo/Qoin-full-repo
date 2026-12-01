@@ -264,6 +264,26 @@ Expected evidence: consumed future trade IDs survive serialization and restored 
 
 Status: **NOT RUN — user will execute locally.**
 
+### `feat(research): correct validation selection for multiple testing`
+
+Files:
+- `backend/rust-axum/src/backtest.rs`
+- `docs/DECISIONS.md`
+- `docs/READINESS.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml multiple_testing_penalty_increases_with_configuration_count
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: candidate validation selection uses the same one-sided union-bound penalty for all candidates in a fold, counts cumulative candidate configurations, rejects candidates with fewer than two completed exit orders, and reports the method distinctly from Deflated Sharpe. Fresh-reset and informed-prior OOS variants are included in the total configuration count.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.

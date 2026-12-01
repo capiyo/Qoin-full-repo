@@ -62,7 +62,7 @@ All adaptive calculations consume only observed values from the existing normali
 
 - Outcome-based adaptive learning is an offline research activity.
 - A single completed trade must never update live weights.
-- Experiments must use chronological walk-forward evaluation, purging/embargo, frozen configurations before test windows, complete configuration-trial counts, costs and +50% cost stress, and comparisons to simple baselines.
+- Experiments must use chronological walk-forward evaluation, purging/embargo, frozen configurations before test windows, complete configuration-trial counts, a multiple-testing correction during validation selection, costs and +50% cost stress, and comparisons to simple baselines. The harness uses a one-sided sub-Gaussian union-bound penalty on mean net exit contribution; this is not a Deflated Sharpe ratio, and Sharpe/Sortino remain unreported until mark-to-market equity returns are available.
 - No performance or profitability claim is valid until measured and recorded with the required statistics.
 
 Online ingestion may collect timestamped evidence and matured labels into a non-authoritative shadow ledger. Any online candidate calculation must remain shadow-only and must not mutate the promotable model snapshot. Model fitting, snapshot promotion, and any change to active influence require offline walk-forward evidence and explicit configuration approval. This resolves the requested online shadow observation lifecycle without contradicting the experiment log's offline-learning rule.

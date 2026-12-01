@@ -1403,6 +1403,49 @@ mod adaptive_walk_forward_harness {
     use qoin_vector_engine::EngineConfig;
     use std::collections::{BTreeMap, HashSet};
 
+    fn multiple_testing_adjusted_score(
+        mean_exit_return_pct: f64,
+        standard_error_pct: f64,
+        configuration_trials: usize,
+    ) -> Option<f64> {
+        if configuration_trials == 0
+            || !mean_exit_return_pct.is_finite()
+            || !standard_error_pct.is_finite()
+            || standard_error_pct < 0.0 {
+            return None;
+        }
+        let union_bound_penalty = (2.0 * (configuration_trials as f64).ln()).max(0.0).sqrt();
+        Some(mean_exit_return_pct - standard_error_pct * union_bound_penalty)
+    }
+
+    /// Validation selection statistic: mean net exit contribution in percent
+    /// of initial capital, less a one-sided multiple-testing penalty. This is
+    /// deliberately not presented as an annualized Sharpe or Deflated Sharpe.
+    fn validation_selection_score(result: &ReplayResult, configuration_trials: usize) -> Option<f64> {
+        if !result.initial_capital.is_finite() || result.initial_capital <= 0.0
+            || !result.net_funding_cashflow.is_finite() {
+            return None;
+        }
+        let mut exits = BTreeMap::<String, f64>::new();
+        for fill in &result.fills {
+            if fill.action == "SELL" {
+                let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
+                if !net.is_finite() { return None; }
+                *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
+            }
+        }
+        if exits.len() < 2 { return None; }
+        let funding_per_exit = result.net_funding_cashflow / exits.len() as f64;
+        let returns = exits.values().map(|net| {
+            (net + funding_per_exit) / result.initial_capital * 100.0
+        }).collect::<Vec<_>>();
+        let mean = returns.iter().sum::<f64>() / returns.len() as f64;
+        let variance = returns.iter().map(|value| (value - mean).powi(2)).sum::<f64>()
+            / (returns.len() - 1) as f64;
+        let standard_error = (variance / returns.len() as f64).sqrt();
+        multiple_testing_adjusted_score(mean, standard_error, configuration_trials)
+    }
+
     fn summary(result: &ReplayResult) -> serde_json::Value {
         let mut exits = BTreeMap::<String, f64>::new();
         let mut orders = HashSet::new();
@@ -1479,6 +1522,16 @@ mod adaptive_walk_forward_harness {
         )
     }
 
+    #[test]
+    fn multiple_testing_penalty_increases_with_configuration_count() {
+        let unadjusted = multiple_testing_adjusted_score(1.0, 0.2, 1).unwrap();
+        let corrected = multiple_testing_adjusted_score(1.0, 0.2, 100).unwrap();
+        assert!((unadjusted - 1.0).abs() < 1e-12);
+        assert!(corrected < unadjusted);
+        assert!(multiple_testing_adjusted_score(1.0, -0.1, 10).is_none());
+        assert!(multiple_testing_adjusted_score(f64::NAN, 0.1, 10).is_none());
+    }
+
     /// Run manually with QOIN_ADAPTIVE_DATASET_JSON pointing to an immutable
     /// JSON array of ReplayEvent records. Parameters are selected only on each
     /// fold's expanding historical prefix; the next block is held out.
@@ -1506,6 +1559,7 @@ mod adaptive_walk_forward_harness {
         let block_size = events.len() / 5;
         const PURGE_EMBARGO_MS: i64 = 900_000;
         let mut configuration_trials = 0usize;
+        let mut selection_configuration_trials = 0usize;
         let mut replay_runs = 0usize;
         let mut walk_forward = Vec::new();
         let mut final_test_events = Vec::new();
@@ -1514,6 +1568,9 @@ mod adaptive_walk_forward_harness {
         let mut final_selected_config = AdaptiveConfig::default();
         let mut final_selected_state: Option<AdaptiveModelState> = None;
         let mut final_test_result: Option<ReplayResult> = None;
+        const LEARNING_RATE_CANDIDATES: [f64; 3] = [0.001, 0.005, 0.01];
+        const MIN_BATCH_CANDIDATES: [usize; 2] = [16, 32];
+        const LABEL_HORIZON_CANDIDATES: [i64; 2] = [300_000, 900_000];
 
         for fold in 2..5 {
             let train_end = block_size * fold;
@@ -1533,9 +1590,12 @@ mod adaptive_walk_forward_harness {
             if training.is_empty() || validation.is_empty() || test.is_empty() { continue; }
 
             let mut best: Option<(f64, AdaptiveConfig, serde_json::Value, serde_json::Value, AdaptiveModelState)> = None;
-            for learning_rate in [0.001, 0.005, 0.01] {
-                for min_batch in [16usize, 32usize] {
-                    for horizon in [300_000_i64, 900_000_i64] {
+            let fold_candidate_count = LEARNING_RATE_CANDIDATES.len()
+                * MIN_BATCH_CANDIDATES.len() * LABEL_HORIZON_CANDIDATES.len();
+            let fold_selection_trial_count = selection_configuration_trials + fold_candidate_count;
+            for learning_rate in LEARNING_RATE_CANDIDATES {
+                for min_batch in MIN_BATCH_CANDIDATES {
+                    for horizon in LABEL_HORIZON_CANDIDATES {
                         let mut config = AdaptiveConfig::default();
                         config.enable_learned_influence = true;
                         config.learning_rate = learning_rate;
@@ -1574,7 +1634,12 @@ mod adaptive_walk_forward_harness {
                                 .expect("validation embargo must return adaptive state");
                         }
                         configuration_trials += 1;
-                        let score = validation_result.net_return_pct;
+                        selection_configuration_trials += 1;
+                        let Some(score) = validation_selection_score(
+                            &validation_result, fold_selection_trial_count,
+                        ) else {
+                            continue;
+                        };
                         let training_summary = summary(&training_result);
                         let validation_summary = summary(&validation_result);
                         if best.as_ref().is_none_or(|(best_score, _, _, _, _)| score > *best_score) {
@@ -1604,6 +1669,8 @@ mod adaptive_walk_forward_harness {
                 "selected_config": selected,
                 "training_result": training_summary,
                 "validation_selection_result": validation_summary,
+                "multiple_testing_adjusted_validation_score": score,
+                "selection_trial_count": fold_selection_trial_count,
                 "out_of_sample_result": summary(&test_result),
                 "parameters_frozen_before_test": true,
                 "episode_mode": "carry_over_from_training_and_validation",
@@ -1626,11 +1693,13 @@ mod adaptive_walk_forward_harness {
             final_test_events.clone(), final_selected_config.clone(), None, false, false,
             &engine, fees, slippage, latency, participation, impact,
         ).expect("fresh-reset OOS replay");
+        configuration_trials += 1;
         replay_runs += 1;
         let informed_prior_result = run_adaptive_with_state(
             final_test_events.clone(), final_selected_config.clone(), Some(trained_state.clone()), true, false,
             &engine, fees, slippage, latency, participation, impact,
         ).expect("informed-prior OOS replay");
+        configuration_trials += 1;
         replay_runs += 1;
         let v1 = replay_with_vector_engine(final_test_events.clone(), &engine, "qoin-vector-v1",
             10_000.0, fees, slippage, latency, participation, impact).expect("V1 baseline replay");
@@ -1737,6 +1806,13 @@ mod adaptive_walk_forward_harness {
                 "to_ts_ms": events.last().map(|event| event.ts_ms),
             },
             "configuration_trials": configuration_trials,
+            "selection_configuration_trials": selection_configuration_trials,
+            "multiple_testing_correction": {
+                "method": "one-sided sub-Gaussian union-bound penalty: mean net exit contribution minus standard error times sqrt(2 ln N)",
+                "selection_trials": selection_configuration_trials,
+                "not_deflated_sharpe": true,
+                "sharpe_and_sortino": "not calculated; no mark-to-market equity return series is emitted",
+            },
             "replay_runs": replay_runs,
             "walk_forward": walk_forward,
             "episode_comparison": {

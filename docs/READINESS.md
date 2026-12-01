@@ -64,7 +64,8 @@ No evaluation results are recorded in this template. Every result field is inten
 ## Statistical and calibration checks
 
 - Total tried configurations:
-- Multiple-testing / deflated-Sharpe correction:
+- Multiple-testing correction method (selection penalty; distinguish from Deflated Sharpe):
+- Number of selection configurations included in correction:
 - Bootstrap method and replicates:
 - Regime splits:
 - Probability fields exposed (yes/no):
