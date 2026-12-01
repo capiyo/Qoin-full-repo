@@ -1697,6 +1697,22 @@ pub(crate) async fn get_market_provider_health(
     )
 }
 
+async fn persist_historical_market_event(
+    events: &Collection<Document>,
+    event: &MarketEvent,
+    provider: &str,
+) -> Result<bool,String> {
+    if validate_event(event).is_err() { return Ok(false); }
+    let mut document=mongodb::bson::to_document(event).map_err(|error|error.to_string())?;
+    document.insert("historical_only",true);
+    document.insert("provider",provider);
+    let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
+    let update=doc!{"$setOnInsert":document};
+    let result=events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build()))
+        .await.map_err(|error|error.to_string())?;
+    Ok(result.upserted_id.is_some())
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct BinanceDerivativeBackfillRequest {
     pub(crate) symbol: String,
@@ -1724,9 +1740,11 @@ pub(crate) async fn backfill_binance_derivatives(
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"symbol, range (maximum seven days), and OI period (5m, 15m, 30m, 1h, 2h, 4h, 1d) must be valid; OI range must fit within 500 samples"})));
     }
     let client=&s.http_client;
+    let from_text=request.from_ts_ms.to_string();
+    let to_text=request.to_ts_ms.to_string();
     let funding_response=match client.get("https://fapi.binance.com/fapi/v1/fundingRate")
-        .query(&[("symbol",symbol.as_str()),("startTime",&request.from_ts_ms.to_string()),
-            ("endTime",&request.to_ts_ms.to_string()),("limit","1000")]).send().await {
+        .query(&[("symbol",symbol.as_str()),("startTime",from_text.as_str()),
+            ("endTime",to_text.as_str()),("limit","1000")]).send().await {
         Ok(response) if response.status().is_success()=>response,
         Ok(response)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance funding history provider rejected the request","status":response.status().as_u16()}))),
         Err(error)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance funding history unavailable","detail":error.to_string()}))),
@@ -1735,8 +1753,8 @@ pub(crate) async fn backfill_binance_derivatives(
         Ok(rows)=>rows,Err(_)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance funding history response was invalid"}))),
     };
     let oi_response=match client.get("https://fapi.binance.com/futures/data/openInterestHist")
-        .query(&[("symbol",symbol.as_str()),("period",period),("startTime",&request.from_ts_ms.to_string()),
-            ("endTime",&request.to_ts_ms.to_string()),("limit","500")]).send().await {
+        .query(&[("symbol",symbol.as_str()),("period",period),("startTime",from_text.as_str()),
+            ("endTime",to_text.as_str()),("limit","500")]).send().await {
         Ok(response) if response.status().is_success()=>response,
         Ok(response)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance open-interest history provider rejected the request","status":response.status().as_u16()}))),
         Err(error)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance open-interest history unavailable","detail":error.to_string()}))),
@@ -1749,29 +1767,21 @@ pub(crate) async fn backfill_binance_derivatives(
     let mut inserted=0usize;
     let mut duplicates=0usize;
     let mut invalid=0usize;
-    let mut import=|event:MarketEvent,provider:&str| async {
-        if validate_event(&event).is_err(){invalid+=1;return Ok::<(),String>(());}
-        let mut document=mongodb::bson::to_document(&event).map_err(|error|error.to_string())?;
-        document.insert("historical_only",true);
-        document.insert("provider",provider);
-        let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
-        let update=doc!{"$setOnInsert":document};
-        match s.events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build())).await {
-            Ok(result) if result.upserted_id.is_some()=>inserted+=1,
-            Ok(_)=>duplicates+=1,
-            Err(error)=>return Err(error.to_string()),
-        }
-        Ok(())
-    };
+    let mut inserted=0usize;
+    let mut duplicates=0usize;
+    let mut invalid=0usize;
     for row in &funding_rows {
         let Some(ts_ms)=timestamp(row.get("fundingTime")).filter(|v|*v>=request.from_ts_ms&&*v<=request.to_ts_ms) else {invalid+=1;continue;};
         let Some(rate)=stream_number(row.get("fundingRate")) else {invalid+=1;continue;};
         let event=MarketEvent{event_id:format!("funding:{ts_ms}"),venue:"binance_usdm".into(),symbol:symbol.clone(),
             event_type:"funding".into(),ts_ms,price:stream_number(row.get("markPrice")),size:None,side:None,
             bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:Some(rate),open_interest:None,liquidation_side:None};
-        if let Err(error)=import(event,"binance_usdm_funding").await {
-            tracing::error!(error=%error,symbol=%symbol,"Binance funding history persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding history persistence failed"})));
+        match persist_historical_market_event(&s.events,&event,"binance_usdm_funding").await {
+            Ok(true)=>inserted+=1, Ok(false)=>duplicates+=1,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"Binance funding history persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding history persistence failed"})));
+            }
         }
     }
     for row in &oi_rows {
@@ -1782,9 +1792,12 @@ pub(crate) async fn backfill_binance_derivatives(
             event_type:"open_interest".into(),ts_ms,price:None,size:None,side:None,
             bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
             open_interest:Some(open_interest),liquidation_side:None};
-        if let Err(error)=import(event,"binance_usdm_open_interest_history").await {
-            tracing::error!(error=%error,symbol=%symbol,"Binance open-interest history persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest history persistence failed"})));
+        match persist_historical_market_event(&s.events,&event,"binance_usdm_open_interest_history").await {
+            Ok(true)=>inserted+=1, Ok(false)=>duplicates+=1,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"Binance open-interest history persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest history persistence failed"})));
+            }
         }
     }
     (StatusCode::OK,Json(serde_json::json!({
