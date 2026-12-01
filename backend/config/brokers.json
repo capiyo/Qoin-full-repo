@@ -206,7 +206,9 @@
         "fees and spreads",
         "minimum order size"
       ],
-      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing."
+      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing.",
+      "published_minimum_deposit": "Around $10 (published estimate; confirm current account/payment method)",
+      "kes_200_funding_status": "above_kes_200_target"
     },
     {
       "id": "scfm_scope",
@@ -314,7 +316,9 @@
         "approved MT4/MT5 bridge or API access",
         "account and instrument discovery",
         "lot minimums, fees and margin"
-      ]
+      ],
+      "published_minimum_deposit": "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed",
+      "kes_200_funding_status": "payment_minimum_unconfirmed"
     },
     {
       "id": "windsor",
@@ -383,7 +387,9 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Native API documented; requires eligible fully verified Exness trading account, API key scopes, account ID, private signing key and dynamic access-point discovery. Confirm exact Kenya contracting entity."
+      "notes": "Native API documented; requires eligible fully verified Exness trading account, API key scopes, account ID, private signing key and dynamic access-point discovery. Confirm exact Kenya contracting entity.",
+      "published_minimum_deposit": "$10 (published estimate; confirm current account/payment method)",
+      "kes_200_funding_status": "above_kes_200_target"
     },
     {
       "id": "ingot_ke",
@@ -647,7 +653,9 @@
         "approved MT4/MT5 bridge/API access",
         "account and instrument discovery",
         "fees, lot minimums and margin"
-      ]
+      ],
+      "published_minimum_deposit": "$5 (published estimate; confirm current account/payment method)",
+      "kes_200_funding_status": "above_kes_200_target"
     },
     {
       "id": "fxtm",
@@ -679,7 +687,9 @@
         "broker approval for bridge/API",
         "account and instrument discovery",
         "fees, lot minimums and margin"
-      ]
+      ],
+      "published_minimum_deposit": "$30 (published estimate; confirm current account/payment method)",
+      "kes_200_funding_status": "above_kes_200_target"
     }
   ],
   "selection_result": {
