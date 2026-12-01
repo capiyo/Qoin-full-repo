@@ -3595,6 +3595,24 @@ pub(crate) async fn spawn_exness_stream(
         let stream_account_id = account_id.clone();
         tokio::spawn(async move {
             let mut discovery_backoff = 5_u64;
+            loop {
+                match client.get_account_details().await {
+                    Ok(account) => {
+                        let trade_mode = account.get("settings").and_then(|value| value.get("trade_mode"))
+                            .and_then(serde_json::Value::as_str).unwrap_or("");
+                        if trade_mode == "trading_disabled" {
+                            tracing::warn!(account_id=%stream_account_id,"Exness account has trading_disabled mode; live tick subscription is unavailable");
+                            return;
+                        }
+                        break;
+                    }
+                    Err(error) => {
+                        tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=discovery_backoff,"Exness account preflight failed");
+                        tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
+                        discovery_backoff = (discovery_backoff * 2).min(60);
+                    }
+                }
+            }
             let instruments = loop {
                 match client.get_instruments().await {
                     Ok(values) if !values.is_empty() => break values,
