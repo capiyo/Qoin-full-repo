@@ -286,13 +286,14 @@ impl ExnessApiClient {
             return Err("candle count must be between -1000 and 1000, excluding zero".into());
         }
         let limits = self.get_limits().await?;
-        let candle_limit = limits.get("limits").and_then(|value| value.get("rest"))
+        let candle_method_limits = limits.get("limits").and_then(|value| value.get("rest"))
             .and_then(|value| value.get("methods")).and_then(Value::as_array)
             .and_then(|methods| methods.iter().find(|method| {
                 method.get("path").and_then(Value::as_str)
                     .is_some_and(|path| path.ends_with("/candles"))
             }))
-            .and_then(|method| method.get("limits"))
+            .and_then(|method| method.get("limits"));
+        let candle_limit = candle_method_limits
             .and_then(|value| value.get("max_candles_per_request"))
             .and_then(Value::as_i64)
             .and_then(|value| i32::try_from(value).ok())
@@ -308,6 +309,18 @@ impl ExnessApiClient {
                 .map_err(|_| "to must be an RFC3339 timestamp with timezone")?;
             if to_time <= from_time {
                 return Err("candle from timestamp must be earlier than to".into());
+            }
+            let range_seconds = to_time.timestamp() - from_time.timestamp();
+            let now_seconds = chrono::Utc::now().timestamp();
+            if let Some(max_days) = candle_method_limits.and_then(|value| value.get("history_range_days")).and_then(Value::as_i64) {
+                if range_seconds > max_days.saturating_mul(86_400) {
+                    return Err(format!("requested candle range exceeds the account history range limit of {max_days} days"));
+                }
+            }
+            if let Some(max_age_days) = candle_method_limits.and_then(|value| value.get("history_age_days")).and_then(Value::as_i64) {
+                if now_seconds.saturating_sub(from_time.timestamp()) > max_age_days.saturating_mul(86_400) {
+                    return Err(format!("requested candle history is older than the account limit of {max_age_days} days"));
+                }
             }
             let interval_seconds = match timeframe {
                 "S1" => 1_i64, "S5" => 5, "S15" => 15, "M1" => 60, "M3" => 180,
