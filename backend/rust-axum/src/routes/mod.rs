@@ -207,6 +207,7 @@ pub(crate) async fn run(){
         .route("/internal/brokers/exness/connection",get(exness_api::get_connection))
         .route("/internal/brokers/exness/instrument",get(exness_api::get_instrument_conditions))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
+        .route("/internal/brokers/mt5/connection",get(broker_mt5_bridge::get_mt5_connection))
         .route("/internal/brokers/mt5/instruments",get(broker_mt5_bridge::get_mt5_instruments))
         .route("/internal/brokers/mt5/candles",get(broker_mt5_bridge::get_mt5_candles))
         .route("/internal/notifications",get(notifications::list))
