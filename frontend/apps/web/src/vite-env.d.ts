@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_FIREBASE_VAPID_KEY?: string;
+  readonly VITE_QOIN_API_URL?: string;
 }
 
 interface ImportMeta {
