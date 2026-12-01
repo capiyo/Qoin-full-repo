@@ -124,3 +124,14 @@ Content-Type: application/json
 The request is limited to one configured account, one symbol, seven days and 5,000 rows per call. It writes immutable `historical_only=true` events, idempotently keyed by provider tick attributes. Split larger periods into smaller requests. MT5 tick `volume_real` / `volume` is broker-reported and may be tick volume rather than centralized traded quantity. Historical tick quotes do not recreate historical L2 depth.
 
 Backtests default to `historical_only=true`, so live streaming observations are not mixed into historical backtests. Set `historical_only=false` only when deliberately testing the captured live event log. The same option is exposed through the shared API client.
+
+
+## Binance historical derivatives backfill
+
+Use the operator-only route `POST /api/v1/market-data/backfill/binance-derivatives` with the `X-Qoin-Ledger-Maintenance-Token` header and JSON body:
+
+```json
+{"symbol":"BTCUSDT","from_ts_ms":1764547200000,"to_ts_ms":1764633600000,"oi_period":"1h"}
+```
+
+This imports historical funding settlements from `/fapi/v1/fundingRate` and open-interest observations from `/futures/data/openInterestHist` as immutable `historical_only=true` engine events. The time range is at most seven days and is further bounded so the selected open-interest period fits within Binance's 500-row response cap. Supported periods are 5m, 15m, 30m, 1h, 2h, 4h and 1d. Repeat bounded requests to cover longer periods. Historical forced-liquidation events and historical L2 depth are not supplied by these public endpoints; do not backfill them from current live streams.
