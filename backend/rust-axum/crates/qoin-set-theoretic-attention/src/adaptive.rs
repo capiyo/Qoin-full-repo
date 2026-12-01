@@ -1274,6 +1274,11 @@ mod tests {
         let decision = state.decision(0.0, &config).unwrap();
         assert!(decision.learned_score > 0.0);
         assert_eq!(decision.relationship_weights, state.relationship_weights);
+        state.validate().unwrap();
+        let encoded = serde_json::to_vec(&state).unwrap();
+        let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(restored.relationship_weights, state.relationship_weights);
+        assert_eq!(restored.snapshots, state.snapshots);
     }
 
     #[test]
@@ -1348,11 +1353,15 @@ mod tests {
         ]);
         let mut prior = AdaptiveModelState::new(&first, &config).unwrap();
         prior.shadow_weights.insert(MarketFeature::OrderFlowImbalance, 0.35);
+        let relation_key = relationship_key(MarketFeature::OrderFlowImbalance, MarketFeature::RealizedVolatility);
+        prior.relationship_weights.insert(relation_key.clone(), 0.25);
         prior.version = 3;
         prior.snapshots[0].version = 3;
         prior.snapshots[0].shadow_weights = prior.shadow_weights.clone();
-        prior.snapshots[0].checksum = snapshot_checksum(
-            3, prior.snapshots[0].created_at_ms, prior.config_fingerprint, &prior.shadow_weights,
+        prior.snapshots[0].relationship_weights = prior.relationship_weights.clone();
+        prior.snapshots[0].checksum = snapshot_checksum_with_relationships(
+            3, prior.snapshots[0].created_at_ms, prior.config_fingerprint,
+            &prior.shadow_weights, &prior.relationship_weights,
         );
         let next = vector(2_000, &[
             (MarketFeature::OrderFlowImbalance, 0.3),
@@ -1360,6 +1369,7 @@ mod tests {
         ]);
         let informed = AdaptiveModelState::informed_prior(&prior, &next, &config).unwrap();
         assert_eq!(informed.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.35);
+        assert_eq!(informed.relationship_weights[&relation_key], 0.25);
         assert_eq!(informed.version, 3);
         assert!(informed.relationships.is_empty());
         assert_eq!(informed.warmup.started_at_ms, next.event_time_cutoff_ms);
