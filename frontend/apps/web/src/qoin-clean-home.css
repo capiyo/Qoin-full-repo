@@ -472,3 +472,60 @@
   .qoin-shell .archive-inline-chart .qoin-trading-chart-frame { min-height:160px!important; }
   .qoin-shell .archive-broker-item strong { font-size:8px!important; }
 }
+
+
+/* Explore uses the same restrained forest palette as Archive, with a social preview. */
+.qoin-shell .explore-social-card {
+  padding:13px 0!important;
+  gap:9px!important;
+  border-bottom:1px solid #ffffff12!important;
+  background:transparent!important;
+}
+.qoin-shell .explore-social-card .card-main { min-height:40px!important; }
+.qoin-shell .explore-social-card .asset-copy strong { color:#edf4ee!important; }
+.qoin-shell .explore-social-card .asset-copy small { color:#9aada0!important; }
+.qoin-shell .explore-social-card .open-arrow {
+  display:grid!important; width:27px!important; height:27px!important;
+  place-items:center!important; border:1px solid #244b33!important;
+  border-radius:50%!important; background:#101b14!important; color:#9de4b0!important;
+}
+.qoin-shell .explore-social-description {
+  margin:0 0 0 42px!important; color:#a8b9ad!important;
+  font-size:10px!important; line-height:1.55!important;
+}
+.qoin-shell .explore-comment-preview {
+  display:flex!important; min-width:0!important; flex-direction:column!important;
+  align-items:flex-start!important; gap:3px!important; margin-left:42px!important;
+  padding:8px 10px!important; border:1px solid #244b33!important;
+  border-radius:10px!important; background:#101b14!important; text-align:left!important;
+  cursor:pointer!important;
+}
+.qoin-shell .explore-comment-author {
+  color:#9de4b0!important; font-size:9px!important; font-weight:800!important;
+}
+.qoin-shell .explore-comment-body,.qoin-shell .explore-comment-empty {
+  display:-webkit-box!important; overflow:hidden!important; color:#d5e2d8!important;
+  font-size:10px!important; line-height:1.45!important;
+  -webkit-box-orient:vertical!important; -webkit-line-clamp:2!important;
+}
+.qoin-shell .explore-comment-empty { color:#82988a!important; }
+.qoin-shell .explore-social-actions {
+  display:flex!important; align-items:center!important; gap:18px!important;
+  margin-left:42px!important; padding-top:2px!important;
+}
+.qoin-shell .explore-social-actions button {
+  display:inline-flex!important; align-items:center!important; gap:6px!important;
+  padding:3px 0!important; border:0!important; background:transparent!important;
+  color:#9aada0!important; font-size:9px!important; font-weight:700!important;
+  cursor:pointer!important;
+}
+.qoin-shell .explore-social-actions button span {
+  color:#718879!important; font-size:9px!important; font-variant-numeric:tabular-nums!important;
+}
+.qoin-shell .explore-social-actions .explore-social-like.liked { color:#9de4b0!important; }
+@media(max-width:650px) {
+  .qoin-shell .explore-social-card { padding:12px 0!important; }
+  .qoin-shell .explore-social-description,
+  .qoin-shell .explore-comment-preview,
+  .qoin-shell .explore-social-actions { margin-left:42px!important; }
+}
