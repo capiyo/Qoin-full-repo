@@ -1,4 +1,4 @@
-import { DEMO_MECHANICS_CHATS, DEMO_CONTENT_NOTICE } from "@qoin/core";
+import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, Image } from "react-native";
