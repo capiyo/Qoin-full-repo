@@ -1115,3 +1115,9 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-shell .qoin-home-columns>.archive-column.mobile-tab-active,
  .qoin-shell .qoin-home-columns>.explore-column.mobile-tab-active{display:block!important}
 }
+
+
+/* Remove the redundant desktop profile/sidebar layout; account actions stay in the avatar menu. */
+.qoin-workspace>.desktop-profile-sidebar{display:none!important}
+html[data-qoin-platform="desktop"] .qoin-workspace>.desktop-profile-sidebar{display:none!important}
+.qoin-workspace>.home-columns{flex:1;min-width:0;width:100%}
