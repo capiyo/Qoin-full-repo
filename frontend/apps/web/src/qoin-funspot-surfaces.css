@@ -578,3 +578,140 @@ html, body, #root,
     min-height: 246px !important;
   }
 }
+
+/* Archive and Explore follow the Funspot ChatCard / FeedItem rhythm:
+   canvas-coloured, unboxed rows with matching type scale and spacing. */
+.qoin-shell .explore-social-card,
+.qoin-shell .explore-compact-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .instrument-card.qoin-instrument-card.archive-swipe-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: var(--qoin-bg) !important;
+  color: var(--qoin-text) !important;
+  line-height: 1.25 !important;
+}
+.qoin-shell .explore-social-card:hover,
+.qoin-shell .archive-swipe-card:hover {
+  background: var(--qoin-bg) !important;
+}
+.qoin-shell .explore-social-card .card-main,
+.qoin-shell .archive-card-live-face .card-main {
+  display: flex !important;
+  min-height: 24px !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-text) !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-card .asset-copy strong,
+.qoin-shell .archive-card-live-face .asset-copy strong {
+  color: var(--qoin-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+}
+.qoin-shell .explore-social-card .asset-copy small,
+.qoin-shell .archive-card-live-face .asset-copy small {
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+}
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-comment-body,
+.qoin-shell .explore-comment-empty {
+  color: var(--qoin-muted) !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+}
+.qoin-shell .explore-social-description {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview {
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  margin: 0 !important;
+  padding: 0 0 10px !important;
+}
+.qoin-shell .explore-social-actions button {
+  min-height: 28px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-card-face-viewport {
+  background: var(--qoin-bg) !important;
+  touch-action: pan-x pan-y !important;
+}
+.qoin-shell .archive-card-face-track,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face {
+  background: var(--qoin-bg) !important;
+  touch-action: pan-x pan-y !important;
+}
+.qoin-shell .archive-card-live-face {
+  padding: 12px 12px 10px !important;
+  gap: 8px !important;
+}
+.qoin-shell .archive-card-face-heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--qoin-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.25 !important;
+}
+.qoin-shell .archive-card-face-heading span {
+  overflow: hidden !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 400 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.qoin-shell .archive-card-chart-face {
+  padding: 12px !important;
+  background: var(--qoin-bg) !important;
+}
+.qoin-shell .archive-chart-stage .qoin-trading-chart-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--qoin-bg) !important;
+}
