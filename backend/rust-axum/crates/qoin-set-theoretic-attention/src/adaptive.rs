@@ -925,6 +925,17 @@ mod tests {
     }
 
     #[test]
+    fn composition_and_execution_mode_do_not_change_model_identity() {
+        let base = AdaptiveConfig::default();
+        let mut ablation = base.clone();
+        ablation.live_weight = 1.0;
+        ablation.learned_weight = 0.0;
+        ablation.offline_training_mode = true;
+        ablation.enable_learned_influence = true;
+        assert_eq!(base.model_fingerprint(), ablation.model_fingerprint());
+    }
+
+    #[test]
     fn learned_component_is_shadow_only_until_explicitly_enabled() {
         let config = AdaptiveConfig::default();
         let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
