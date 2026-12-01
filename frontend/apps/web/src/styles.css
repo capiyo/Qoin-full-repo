@@ -1490,3 +1490,7 @@ body{background:#0E1612;color:#EDF5EF}
  .qoin-news-card>p{margin:8px 13px 0;font-size:11px}
  .qoin-news-discuss{margin:13px}
 }
+
+.qoin-news-card{cursor:pointer;transition:border-color .16s,background .16s}
+.qoin-news-card:hover,.qoin-news-card:focus-visible{border-color:#5D966A;outline:none;background:#17291F}
+@media(min-width:651px){.qoin-home-carousel{height:calc(100dvh - 76px)}}
