@@ -24,10 +24,16 @@ const payload = (count) => {
   };
 };
 
-test("layout is deterministic for identical payloads across platform-neutral calls", () => {
-  const frameA = buildMechanicsFrame(payload(20));
-  const frameB = buildMechanicsFrame(payload(20));
-  assert.deepEqual(frameA.vectors.map(({ name, origin }) => ({ name, origin })), frameB.vectors.map(({ name, origin }) => ({ name, origin })));
+test("golden positions are identical for web, mobile and desktop renderers", () => {
+  const frame = buildMechanicsFrame(payload(7));
+  const golden = [
+    ["variable_0", { x: 0.185, y: 0.29 }], ["variable_1", { x: 0.395, y: 0.29 }],
+    ["variable_2", { x: 0.605, y: 0.29 }], ["variable_3", { x: 0.815, y: 0.29 }],
+    ["variable_4", { x: 0.185, y: 0.71 }], ["variable_5", { x: 0.395, y: 0.71 }],
+    ["variable_6", { x: 0.605, y: 0.71 }],
+  ];
+  assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), golden);
+  assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), buildMechanicsFrame(payload(7)).vectors.map(({ name, origin }) => [name, origin]));
 });
 
 test("render model supports 7, 20 and 40 payload variables without a fixed count", () => {
