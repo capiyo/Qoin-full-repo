@@ -362,6 +362,7 @@ impl AdaptiveModelState {
             version: 0,
             config: config.clone(),
             config_fingerprint,
+            last_vector_id: vector.vector_id.clone(),
             last_event_time_ms: vector.event_time_cutoff_ms,
             last_available_at_ms: vector.available_at_ms,
             previous_values,
