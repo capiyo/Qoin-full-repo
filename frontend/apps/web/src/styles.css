@@ -852,3 +852,68 @@ body{background:#0E1612;color:#EDF5EF}
 .explore-intro h1{max-width:760px;margin:0;color:#EDF5EF;font:800 clamp(25px,3.2vw,38px)/1.08 Manrope,sans-serif;letter-spacing:-.055em}
 .explore-intro>p:last-child{max-width:680px;margin:10px 0 0;color:#B4C5B8;font-size:12px;line-height:1.7}
 @media(max-width:580px){.explore-intro{padding:16px}.explore-intro h1{font-size:27px}}
+
+
+/* Qoin research-first instrument pages */
+.instrument-page-shell{width:100%;min-width:0;max-width:1440px;margin:0 auto;padding:18px clamp(14px,3vw,34px) 110px;flex:1;overflow:auto;background:#0E1612}
+.instrument-page.vector-modal{width:100%;max-width:1180px;max-height:none;overflow:visible;margin:0 auto;border:1px solid #244B33;border-radius:22px;background:#14231B;color:#EDF5EF;box-shadow:0 18px 60px #0004}
+.instrument-page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:24px clamp(18px,3vw,34px);border-bottom:1px solid #244B33;background:#14231B}
+.instrument-page-header h1{margin:8px 0 4px;color:#EDF5EF;font:800 clamp(28px,4vw,42px)/1.06 Manrope,sans-serif;letter-spacing:-.055em}
+.instrument-page-header p:not(.eyebrow){margin:0;color:#9AADA0;font-size:12px}
+.instrument-back-link{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:#9DE4B0;font:700 11px/1.4 inherit;cursor:pointer;padding:0 0 7px}
+.instrument-page-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.instrument-mode-switch{display:flex;gap:3px;padding:4px;border:1px solid #244B33;border-radius:999px;background:#0E1612}
+.instrument-mode-switch button{border:0;border-radius:999px;padding:9px 13px;background:transparent;color:#9AADA0;font-size:11px;font-weight:700;cursor:pointer}
+.instrument-mode-switch button.active{background:#9DE4B0;color:#102016}
+.instrument-save-button{border:1px solid #477653;border-radius:11px;padding:10px 14px;background:#1B3827;color:#D7EBDD;font-size:11px;font-weight:750;cursor:pointer}
+.instrument-page-body{padding:clamp(14px,2.5vw,28px);background:#0E1612;color:#EDF5EF}
+.instrument-page .instrument-overview-summary{margin-bottom:20px}
+.instrument-page .vector-intro{margin:18px 0 10px}
+.instrument-page .vector-intro strong,.instrument-page .attention-heading strong,.instrument-page .live-state-heading strong{color:#EDF5EF}
+.instrument-page .vector-intro p{color:#9AADA0}
+.instrument-page .preview-tag{background:#1B3827;color:#9DE4B0}
+.instrument-page .modal-body{padding:0}
+.instrument-page-footer{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:17px clamp(18px,3vw,34px);border-top:1px solid #244B33;background:#14231B}
+.instrument-page-footer p{margin:0;color:#9AADA0;font-size:10px;line-height:1.6}
+.instrument-page .mechanics-tabs{position:sticky;top:0;z-index:4;background:#14231B;border-color:#244B33}
+.instrument-page .mechanics-tabs button{color:#9AADA0}
+.instrument-page .mechanics-tabs button.active{background:#1B3827;color:#9DE4B0}
+.instrument-page .attention-cell{border:1px solid #244B33}
+.instrument-page .attention-axis{color:#9AADA0}
+.instrument-page .attention-corner{background:#14231B}
+.instrument-page .raw-tape-toggle{border:1px solid #244B33}
+.instrument-page .disclaimer{color:#9AADA0}
+.instrument-page .qoin-technical-detail{border-color:#244B33}
+.qoin-approach-name{margin:8px 0 5px;color:#EDF5EF;font:750 17px/1.2 Manrope,sans-serif;letter-spacing:-.025em}
+.qoin-approach-purpose{margin:0 0 12px;color:#B4C5B8;font-size:11px;line-height:1.6}
+.qoin-card-evidence,.qoin-card-risk{margin-top:12px;padding:11px 12px;border:1px solid #244B33;border-radius:12px;background:#0E1612}
+.qoin-card-section-title{margin-bottom:7px;color:#9DE4B0;font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.qoin-card-contributor{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid #ffffff0d}
+.qoin-card-contributor:first-of-type{border-top:0}
+.qoin-card-contributor span{color:#C7D7CC;font-size:10px;line-height:1.45}
+.qoin-card-contributor strong{color:#EDF5EF;font-size:10px;font-variant-numeric:tabular-nums;text-align:right}
+.qoin-card-muted{margin:0;color:#9AADA0;font-size:10px;line-height:1.5}
+.qoin-mechanics-action{display:inline-flex;align-items:center;gap:8px;border:1px solid #477653;border-radius:10px;padding:9px 11px;background:#1B3827;color:#9DE4B0;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap}
+.qoin-algorithm-picker{background:#0E1612;border-color:#244B33}
+.qoin-algorithm-picker span{color:#9AADA0}
+.qoin-algorithm-picker select{color:#9DE4B0}
+.qoin-card-footer{flex-wrap:wrap}
+@media(max-width:760px){
+ .instrument-page-shell{padding:8px 8px 100px}
+ .instrument-page.vector-modal{border-radius:16px}
+ .instrument-page-header{align-items:flex-start;flex-direction:column;padding:17px;gap:15px}
+ .instrument-page-header-actions{width:100%;justify-content:space-between}
+ .instrument-page-body{padding:12px}
+ .instrument-page-footer{align-items:flex-start;flex-direction:column;padding:14px 17px}
+ .instrument-page .instrument-overview-summary{grid-template-columns:1fr}
+ .instrument-page .instrument-overview-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .instrument-page .mechanics-tabs{top:0}
+ .qoin-card-footer{align-items:stretch}
+ .qoin-mechanics-action{justify-content:center}
+}
+@media(max-width:430px){
+ .instrument-mode-switch{flex:1}
+ .instrument-mode-switch button{flex:1;padding:9px 8px}
+ .instrument-save-button{padding:9px}
+ .instrument-page .instrument-overview-facts{grid-template-columns:1fr 1fr}
+}
