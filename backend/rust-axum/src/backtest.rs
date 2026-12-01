@@ -1301,6 +1301,65 @@ mod vector_engine_replay_tests {
     }
 
     #[test]
+    fn adaptive_replay_returns_state_for_carryover_and_informed_prior() {
+        let engine = EngineConfig::default();
+        let training = vec![
+            ReplayEvent {
+                event_id: "train-book".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "book".into(), ts_ms: 1_000, price: None, size: None, side: None,
+                bid: Some(99.99), ask: Some(100.01), bid_size: Some(5.0), ask_size: Some(4.0),
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+            ReplayEvent {
+                event_id: "train-trade-1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 2_000, price: Some(100.0), size: Some(1.0), side: Some("buy".into()),
+                bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+            ReplayEvent {
+                event_id: "train-trade-2".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 3_000, price: Some(100.1), size: Some(1.0), side: Some("sell".into()),
+                bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+        ];
+        let trained = replay_with_adaptive_v2(
+            training, &engine, "seeded-test-v2", AdaptiveConfig::default(),
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).unwrap();
+        let prior = trained.adaptive_v2_state.expect("training must return adaptive state");
+        let test_events = vec![
+            ReplayEvent {
+                event_id: "test-trade-1".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 4_000, price: Some(100.2), size: Some(1.0), side: Some("buy".into()),
+                bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+            ReplayEvent {
+                event_id: "test-trade-2".into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+                event_type: "trade".into(), ts_ms: 5_000, price: Some(100.3), size: Some(1.0), side: Some("buy".into()),
+                bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            },
+        ];
+        let carry = replay_with_adaptive_v2_from_state(
+            test_events.clone(), &engine, "seeded-test-v2", AdaptiveConfig::default(),
+            Some(prior.clone()), false, 1_000.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).unwrap();
+        let carry_state = carry.adaptive_v2_state.unwrap();
+        assert_eq!(carry_state.warmup.started_at_ms, prior.warmup.started_at_ms);
+        assert_eq!(carry_state.version, prior.version);
+
+        let informed = replay_with_adaptive_v2_from_state(
+            test_events, &engine, "seeded-test-v2", AdaptiveConfig::default(),
+            Some(prior.clone()), true, 1_000.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).unwrap();
+        let informed_state = informed.adaptive_v2_state.unwrap();
+        assert_eq!(informed_state.warmup.started_at_ms, 4_000);
+        assert_eq!(informed_state.version, prior.version);
+    }
+
+    #[test]
     fn historical_replay_uses_the_same_vector_engine_and_rejects_stale_quotes() {
         let events = vec![
             ReplayEvent {
