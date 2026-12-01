@@ -1,5 +1,5 @@
 use super::*;
-use crate::handlers::{ensure_user_record, execution_token_authorized, firebase_uid_from_headers};
+use crate::handlers::{ensure_user_record, execution_token_authorized, qoin_uid_from_headers};
 
 #[derive(Deserialize)]
 pub(super) struct BrokerReadinessQuery { brokers: Option<String> }
@@ -9,9 +9,9 @@ pub(super) async fn get_broker_readiness(
     Query(query): Query<BrokerReadinessQuery>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.firebase_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -64,7 +64,7 @@ pub(super) async fn get_broker_readiness(
         "Live dispatch remains disabled until provider conformance, account mapping, and per-user risk controls pass.".to_string(),
     ];
     if s.firebase_verifier.is_none() {
-        blockers.push("QOIN_FIREBASE_PROJECT_ID is not configured; server-side Firebase identity verification is unavailable.".into());
+        blockers.push("QOIN_AUTH_SECRET is not configured; server-side Qoin session identity verification is unavailable.".into());
     }
     if configured.is_empty() {
         blockers.push("No provider adapters are registered in this runtime.".into());
@@ -86,9 +86,9 @@ pub(super) async fn get_broker_readiness(
 
 
 pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let owner_uid = match firebase_uid_from_headers(s.firebase_verifier.as_ref(), &headers).await {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in is required"}))),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
@@ -159,7 +159,7 @@ pub(super) async fn provision_broker_account(
             "status":"active","trading_enabled":request.trading_enabled
         }))),
         Err(error) if error.to_string().contains("E11000") => {
-            (StatusCode::CONFLICT, Json(serde_json::json!({"error":"broker subaccount is already assigned to a Firebase user"})))
+            (StatusCode::CONFLICT, Json(serde_json::json!({"error":"broker subaccount is already assigned to a Qoin user"})))
         }
         Err(error) => {
             tracing::error!(error=%error, "broker account provisioning failed");
