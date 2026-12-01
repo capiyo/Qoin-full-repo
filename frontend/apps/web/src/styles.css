@@ -1611,3 +1611,24 @@ body{background:#0E1612;color:#EDF5EF}
     min-height:260px;
   }
 }
+
+
+/* Archive price charts sit inside their instrument row and load only when requested. */
+.instrument-card.qoin-instrument-card.has-inline-chart{padding-bottom:12px}
+.card-main-row{display:flex;align-items:center;gap:9px;width:100%}
+.card-main-row>.card-main{flex:1;min-width:0}
+.archive-chart-toggle{display:flex;flex:0 0 auto;align-items:center;gap:5px;padding:7px 9px;border:1px solid #244B33;border-radius:9px;background:#14231B;color:#9DE4B0;cursor:pointer}
+.archive-chart-toggle>span{font-size:17px;line-height:1}
+.archive-chart-toggle small{font-size:9px;font-weight:700}
+.archive-inline-chart{margin:9px 0 0 42px;padding:8px;border:1px solid #20372A;border-radius:12px;background:#101B14}
+.archive-inline-chart .qoin-trading-chart-panel{height:220px;min-height:190px;flex:none;border:0;border-radius:8px;background:transparent}
+.archive-inline-chart .qoin-trading-chart-heading{min-height:30px;padding:4px 7px;border:0;border-radius:7px}
+.archive-inline-chart .qoin-trading-chart-heading>small{font-size:7px}
+.archive-inline-chart .qoin-trading-chart-frame{min-height:160px}
+.qoin-mechanics-chart-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;color:#819789;font-size:8px;font-weight:800;letter-spacing:.1em}
+.qoin-mechanics-chart-toolbar button{padding:6px 10px;border:1px solid #244B33;border-radius:9px;background:#14231B;color:#9DE4B0;font-size:9px;font-weight:700;cursor:pointer}
+@media(max-width:650px){
+ .archive-inline-chart{margin-left:0;padding:6px}
+ .archive-inline-chart .qoin-trading-chart-panel{height:205px;min-height:180px}
+ .qoin-mechanics-chart-toolbar{min-height:25px}
+}
