@@ -3577,7 +3577,9 @@ pub(crate) async fn spawn_exness_stream(
                 1
             }
         };
-        let chunk_size = (instruments.len() + max_connections - 1) / max_connections;
+        let needed_connections = (instruments.len() + 99) / 100;
+        let connection_count = max_connections.min(needed_connections).max(1);
+        let chunk_size = (instruments.len() + connection_count - 1) / connection_count;
         if chunk_size > 100 {
             tracing::warn!(account_id=%account_id,instruments=instruments.len(),max_connections,
                 "Exness instrument set exceeds the safe per-connection subscription size");
