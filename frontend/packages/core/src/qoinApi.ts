@@ -58,6 +58,7 @@ export type QoinFeatureTrace = {
   directional_weight?: number;
   directional_contribution?: number;
   interaction_contribution?: number;
+  spacing?: number;
 };
 export type QoinDecisionDiagnostics = {
   spread_present: boolean;
@@ -127,6 +128,7 @@ export type QoinVectorDecision = {
     composition?: {
       live_weight?: number; learned_weight?: number; live_component?: number; learned_component?: number;
       candidate_composed_score?: number; effective_score?: number; learned_influence_enabled?: boolean; mode?: string;
+      [key: string]: unknown;
     };
     variable_weights?: Record<string, number>;
     variable_positions?: Record<string, { x: number; y: number }>;

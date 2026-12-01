@@ -51,6 +51,7 @@ type AdaptivePayload = {
     effective_score?: number;
     learned_influence_enabled?: boolean;
     mode?: string;
+    [key: string]: unknown;
   };
   variable_weights?: Record<string, number>;
   variable_positions?: Record<string, MechanicsPoint>;
@@ -135,7 +136,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     const traceWeight = trace?.directional_weight;
     const weight = finite(adaptiveWeight) ? adaptiveWeight : finite(traceWeight) ? traceWeight : null;
     const traceScale = trace?.scale;
-    const traceSpacing = (trace as (typeof trace & { spacing?: number }) | undefined)?.spacing;
+    const traceSpacing = trace?.spacing;
     return {
       name, rawValue: raw, normalizedValue: normalized, clampedValue: clamped,
       scale: finite(traceScale) ? traceScale : null, direction, magnitude, weight,
