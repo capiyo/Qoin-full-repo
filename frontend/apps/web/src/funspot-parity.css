@@ -1367,3 +1367,54 @@ a { color: inherit; }
     border-radius:9px; background:#17291f; color:#7df162;
   }
 }
+
+
+/* AUTHORITATIVE QOIN NAVIGATION — keep desktop and mobile information architecture aligned.
+   Desktop: persistent Profile rail + simultaneous Archive and Explore panes.
+   Phone: Archive/Explore floating switcher.
+   Mechanics is rendered only after opening an instrument card; never as a home pane. */
+@media (min-width: 651px) {
+  .qoin-shell .desktop-header-navigation {
+    display: flex !important;
+    visibility: visible !important;
+  }
+  .qoin-shell > .floating-navigation {
+    display: none !important;
+  }
+  .qoin-workspace > .desktop-profile-sidebar {
+    display: flex !important;
+  }
+  .qoin-home-columns {
+    display: grid !important;
+    grid-template-columns: minmax(260px, 0.78fr) minmax(0, 1.22fr) !important;
+    align-items: stretch;
+    gap: 0 !important;
+    width: auto !important;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+  .qoin-home-columns > .home-column,
+  .qoin-home-columns > .home-column.mobile-tab-active,
+  .qoin-home-columns > .home-column.mobile-tab-hidden {
+    display: block !important;
+    width: auto !important;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: initial !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .qoin-home-columns > .archive-column {
+    border-right: 1px solid #ffffff12 !important;
+  }
+  .qoin-home-columns > .explore-column {
+    border: 0 !important;
+  }
+}
+
+/* Mechanics is an instrument-level route, never a third destination. */
+.qoin-workspace.research-route-active {
+  display: none !important;
+}
