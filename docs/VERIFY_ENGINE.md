@@ -224,6 +224,28 @@ Expected evidence: the production Mongo query and the unit test share one sort-d
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(attention): deduplicate outcome events across fitted batches`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+- `docs/DECISIONS.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: one future trade ID cannot contribute to two fitted batches, including after the first batch is cleared; the consumed-ID ledger survives serialization/restart and is bounded to the most recent 100,000 IDs.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.

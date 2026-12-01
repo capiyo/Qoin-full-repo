@@ -14,6 +14,7 @@ pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
 pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
 pub const MAX_SHADOW_LABEL_BUFFER: usize = 2_048;
+pub const MAX_CONSUMED_OUTCOME_IDS: usize = 100_000;
 pub const DEFAULT_WARMUP_MS: i64 = 60 * 60 * 1_000;
 pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
 pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
@@ -306,6 +307,9 @@ pub struct AdaptiveModelState {
     pub relationships: Vec<RelationshipCell>,
     pub pending_outcomes: Vec<PendingOutcome>,
     pub labeled_batch: Vec<PendingOutcome>,
+    /// Recent future trade IDs already consumed by a matured label, across batches.
+    #[serde(default)]
+    pub consumed_outcome_event_ids: BTreeMap<String, i64>,
     pub snapshots: Vec<AdaptiveSnapshot>,
     pub version: u64,
     pub config: AdaptiveConfig,
@@ -438,6 +442,7 @@ impl AdaptiveModelState {
             relationships: Vec::new(),
             pending_outcomes: Vec::new(),
             labeled_batch: Vec::new(),
+            consumed_outcome_event_ids: BTreeMap::new(),
             snapshots: vec![initial_snapshot],
             version: 0,
             config: config.clone(),
@@ -497,6 +502,10 @@ impl AdaptiveModelState {
                         .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
             })
             || self.labeled_batch.len() > MAX_SHADOW_LABEL_BUFFER
+            || self.consumed_outcome_event_ids.len() > MAX_CONSUMED_OUTCOME_IDS
+            || self.consumed_outcome_event_ids.iter().any(|(id, ts)| {
+                id.trim().is_empty() || *ts <= 0 || *ts > self.last_available_at_ms
+            })
             || self.labeled_batch.iter().filter_map(|sample| sample.outcome_event_id.as_deref())
                 .collect::<std::collections::BTreeSet<_>>().len() != self.labeled_batch.len()
             || self.labeled_batch.iter().any(|sample| {
@@ -771,15 +780,29 @@ impl AdaptiveModelState {
         {
             return Err(AdaptiveError::PrematureOutcome);
         }
-        let mut labeled = self.pending_outcomes.remove(index);
-        // One future trade can label many overlapping decision snapshots. Count
-        // that trade once only, so a single completed trade cannot trigger a batch.
-        if self.labeled_batch.iter().any(|sample| sample.outcome_event_id.as_deref() == Some(outcome_event_id)) {
+        // One future trade can label many overlapping decision snapshots, even
+        // when an earlier batch has already been fitted and cleared. Persist the
+        // dedupe ledger across batches and restarts.
+        if self.consumed_outcome_event_ids.contains_key(outcome_event_id)
+            || self.labeled_batch.iter().any(|sample| sample.outcome_event_id.as_deref() == Some(outcome_event_id)) {
+            self.pending_outcomes.remove(index);
             return Ok(false);
         }
+        let mut labeled = self.pending_outcomes.remove(index);
         labeled.realized_return_bps = Some(realized_return_bps.clamp(-10_000.0, 10_000.0));
         labeled.evaluated_at_ms = Some(evaluated_at_ms);
         labeled.outcome_event_id = Some(outcome_event_id.to_owned());
+        self.consumed_outcome_event_ids.insert(outcome_event_id.to_owned(), evaluated_at_ms);
+        while self.consumed_outcome_event_ids.len() > MAX_CONSUMED_OUTCOME_IDS {
+            let oldest = self.consumed_outcome_event_ids.iter()
+                .min_by_key(|(_, timestamp)| *timestamp)
+                .map(|(id, _)| id.clone());
+            if let Some(oldest_id) = oldest {
+                self.consumed_outcome_event_ids.remove(&oldest_id);
+            } else {
+                break;
+            }
+        }
         self.labeled_batch.push(labeled);
         if self.labeled_batch.len() < config.min_outcome_batch {
             return Ok(false);
@@ -1393,6 +1416,38 @@ mod tests {
         assert!(!state.label_outcome("two", third.event_time_cutoff_ms, "same-outcome-trade", 100.0, &config).unwrap());
         assert_eq!(state.labeled_batch.len(), 1);
         assert_eq!(state.version, 0);
+    }
+
+    #[test]
+    fn one_future_trade_cannot_update_multiple_batches() {
+        let mut config = AdaptiveConfig::default();
+        config.offline_training_mode = true;
+        config.min_outcome_batch = 2;
+        config.drift_guard = 1.0;
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.record_decision("one", 1_000, 100.0, &config).unwrap();
+        state.record_decision("two", 1_000, 100.0, &config).unwrap();
+        state.record_decision("three", 1_000, 100.0, &config).unwrap();
+
+        let future = vector(1_000 + config.label_horizon_ms, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        state.observe(&future, &config).unwrap();
+        assert!(!state.label_outcome(
+            "one", future.event_time_cutoff_ms, "trade-a", 100.0, &config,
+        ).unwrap());
+        assert!(state.label_outcome(
+            "two", future.event_time_cutoff_ms, "trade-b", 100.0, &config,
+        ).unwrap());
+        // The first batch has been fitted and cleared. The same future trade
+        // must still be rejected for the third overlapping decision snapshot.
+        assert!(!state.label_outcome(
+            "three", future.event_time_cutoff_ms, "trade-a", 100.0, &config,
+        ).unwrap());
+        assert_eq!(state.version, 1);
+        assert!(state.labeled_batch.is_empty());
+        assert!(!state.pending_outcomes.iter().any(|sample| sample.decision_id == "three"));
+        assert_eq!(state.consumed_outcome_event_ids.len(), 2);
+        state.validate().unwrap();
     }
 
     #[test]
