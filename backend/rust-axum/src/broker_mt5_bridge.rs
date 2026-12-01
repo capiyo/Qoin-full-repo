@@ -135,6 +135,15 @@ impl Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Broker("MT5 historical candles missing".into()))
     }
 
+    pub async fn latest_market_tick(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<Value, ContractError> {
+        let symbol = Self::symbol_from_instrument_id(instrument_id)?;
+        let suffix = Self::symbol_suffix(&symbol, "tick")?;
+        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 live tick response missing".into()))
+    }
+
     pub async fn market_depth(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<Value, ContractError> {
