@@ -55,6 +55,9 @@ pub(crate) async fn run(){
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("market vector idempotency index");
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("venue scoped market vector history index");
+    market_vectors.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":1,"available_at_ms":1,"vector_id":1})
+        .build(),None).await.expect("deterministic adaptive vector replay order index");
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).partial_filter_expression(doc!{"event_id":{"$type":"string"}}).build()).build(),None)
         .await.expect("per-user notification event idempotency index");

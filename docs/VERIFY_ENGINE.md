@@ -187,6 +187,25 @@ Expected evidence: rollback truncates corrupt/newer snapshots, restores the last
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(recovery): replay adaptive vectors in deterministic event-time order`
+
+Files:
+- `backend/rust-axum/src/adaptive_learning.rs`
+- `backend/rust-axum/src/routes/mod.rs`
+- `docs/DECISIONS.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: recovery replays vectors in the stable tuple order `(event_time_cutoff_ms, available_at_ms, vector_id)`; the matching compound MongoDB index supports the venue/symbol/time filter and sort; the recovery integration test reconstructs the same state from the same recorded stream regardless of insertion order.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.
@@ -194,7 +213,7 @@ Use a disposable MongoDB database and keep real-money execution disabled.
 1. Ingest one instrument's chronological market events until a market vector is emitted.
 2. Confirm an \`adaptive_model_snapshot\` record is appended to \`relationship_ledger_events\` with venue, symbol, event-time boundary, availability timestamp, schema version 3, and serialized state.
 3. Confirm ordinary frames update the in-process per-instrument cache without writing a Mongo snapshot each frame. Confirm a snapshot is written at \`QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS\` and immediately on warm-up phase or learned-state version changes.
-4. Restart Axum and continue the same event stream. Confirm the latest valid snapshot resumes rather than starting a second warm-up. Confirm vectors after the snapshot are replayed in Mongo insertion order, including source trade IDs/prices needed to reconstruct pending labels.
+4. Restart Axum and continue the same event stream. Confirm the latest valid snapshot resumes rather than starting a second warm-up. Confirm vectors after the snapshot are replayed in ascending `(event_time_cutoff_ms, available_at_ms, vector_id)` order, including source trade IDs/prices needed to reconstruct pending labels.
 5. Corrupt a disposable latest snapshot and confirm recovery chooses an earlier valid snapshot; if none is resumable, confirm a fresh 60-minute warm-up starts.
 6. Advance event time beyond \`QOIN_ADAPTIVE_RESUME_GAP_MS\` and confirm re-warm.
 7. Confirm online mode records matured labels in the bounded shadow-evidence buffer while weights and learned-state version remain unchanged.

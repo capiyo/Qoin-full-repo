@@ -146,7 +146,11 @@ async fn replay_vectors_after_snapshot(
         "symbol": &state.symbol,
         "event_time_cutoff_ms": { "$gte": state.last_event_time_ms },
     };
-    let options = FindOptions::builder().sort(doc! { "_id": 1 }).build();
+    let options = FindOptions::builder().sort(doc! {
+        "event_time_cutoff_ms": 1,
+        "available_at_ms": 1,
+        "vector_id": 1,
+    }).build();
     let mut cursor = vectors.find(filter, Some(options)).await.map_err(|error| error.to_string())?;
     let mut found_anchor = false;
     let mut found_current = false;
