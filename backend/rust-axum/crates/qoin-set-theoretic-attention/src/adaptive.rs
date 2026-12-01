@@ -933,6 +933,26 @@ mod tests {
     }
 
     #[test]
+    fn interaction_and_variable_ablations_are_explicit() {
+        let mut config = AdaptiveConfig::default();
+        config.enable_interactions = false;
+        config.excluded_features = vec![MarketFeature::RealizedVolatility];
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.3),
+            (MarketFeature::RealizedVolatility, 0.4),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        assert_eq!(state.variables, vec![MarketFeature::OrderFlowImbalance]);
+        let next = vector(2_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.8),
+        ]);
+        state.observe(&next, &config).unwrap();
+        assert!(state.relationships.is_empty());
+        assert!(!state.variables.contains(&MarketFeature::RealizedVolatility));
+    }
+
+    #[test]
     fn replaying_the_same_timestamped_stream_is_deterministic() {
         let config = AdaptiveConfig::default();
         let first = vector(1_000, &[
