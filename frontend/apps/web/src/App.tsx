@@ -4,6 +4,7 @@ import MechanicsScreen from "./components/MechanicsScreen";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import type { ChangeEvent } from "react";
+import type { QoinDemoInstrument } from "@qoin/core";
 import { signInQoinWithGoogle, signOutQoinUser, subscribeQoinAuth, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, registerQoinPushToken, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
 
@@ -928,6 +929,23 @@ export default function App() {
     setMechanicsTab("vector");
     navigateToInstrument(item, cardModeBySymbol[item.symbol] || "live");
   }
+  function openDemoInstrument(item: QoinDemoInstrument) {
+    const market = item.assetClass === "fx" ? "forex" : item.assetClass;
+    openInstrument({
+      symbol: item.symbol,
+      name: item.name,
+      market: market as Instrument["market"],
+      engineSymbol: item.symbol.replace("/", "-").toUpperCase(),
+      description: item.thesis,
+      venue: item.venue,
+      engineVenue: item.venue,
+      provider: "demo",
+      providerStatus: "Sample data",
+      quoteCurrency: item.quote,
+      archived: false,
+      color: "#244B33",
+    });
+  }
   function switchInstrumentMode(item: Instrument, mode: InstrumentMode) {
     rememberCardMode(item.symbol, mode);
     const path = instrumentRoute(item, mode);
@@ -1325,9 +1343,9 @@ export default function App() {
         </section>
       </main>) : <main className="qoin-home-lists" aria-label="Qoin collections">
           {tab === "Archive" ? <section className="qoin-list-view" aria-label="Archive">
-            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">Your Archive is empty.</p>}<DemoArchiveCollection />
+            {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">Your Archive is empty.</p>}<DemoArchiveCollection onOpen={openDemoInstrument} />
           </section> : <section className="qoin-list-view" aria-label="Explore">
-            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}<DemoExploreCollection />
+            {instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).length ? <div className="instrument-list">{instruments.filter((item) => ["equity", "equities", "stocks"].includes(item.market.toLowerCase())).map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : <p className="qoin-list-empty">{registryError || "No listed equities are currently available."}</p>}<DemoExploreCollection onOpen={openDemoInstrument} />
           </section>}
         </main>}
         <aside className="desktop-funspot-profile" aria-label="Profile">
