@@ -1117,7 +1117,28 @@ body{background:#0E1612;color:#EDF5EF}
 }
 
 
-/* Remove the redundant desktop profile/sidebar layout; account actions stay in the avatar menu. */
-.qoin-workspace>.desktop-profile-sidebar{display:none!important}
-html[data-qoin-platform="desktop"] .qoin-workspace>.desktop-profile-sidebar{display:none!important}
-.qoin-workspace>.home-columns{flex:1;min-width:0;width:100%}
+
+
+/* Restore the desktop profile rail without extra navigation labels. */
+@media(min-width:1100px){.qoin-workspace>.desktop-profile-sidebar{display:flex!important}}
+.desktop-sidebar-profile.profile-surface{display:flex;align-items:center;gap:12px;width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
+.desktop-sidebar-profile.profile-surface .desktop-profile-avatar{flex:0 0 46px;width:46px;height:46px}
+.desktop-sidebar-profile.profile-surface>strong{overflow:hidden;color:#EDF5EF;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.demo-content-section,.demo-profile-section{border:0;background:transparent;padding:0;margin:18px 0}
+.demo-content-heading,.demo-eyebrow,.demo-count,.demo-instrument-top,.demo-instrument-meta,.demo-instrument-foot,.demo-instrument-index,.demo-pill,.demo-instrument-card>small,.demo-content-notice,.demo-chat-summary small,.demo-chat-number,.demo-chat-message span,.demo-chat-method{display:none!important}
+.demo-instrument-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.demo-instrument-card{padding:14px;border:1px solid #244B33;border-radius:13px;background:#14231B}
+.demo-instrument-name{margin:0;gap:4px}
+.demo-instrument-name strong{font-size:15px}
+.demo-instrument-name span{font-size:10px}
+.demo-instrument-card p{min-height:0;margin:8px 0 0;font-size:10px;line-height:1.55}
+.demo-chat-list{gap:6px}
+.demo-chat-item{border-radius:12px}
+.demo-chat-item summary{padding:13px}
+.demo-chat-summary strong{font-size:11px}
+.demo-chat-body{gap:8px}
+.demo-chat-message p,.demo-chat-followup p{margin:0;font-size:10px}
+.demo-profile-section{padding:15px;border:1px solid #244B33;border-radius:14px;background:#101B14}
+.demo-profile-top h2{margin:0}
+.demo-profile-columns{grid-template-columns:1fr 1.4fr}
+@media(max-width:640px){.demo-content-section,.demo-profile-section{padding:12px}.demo-instrument-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
