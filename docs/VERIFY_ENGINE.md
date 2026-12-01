@@ -166,6 +166,27 @@ Expected evidence: newly observed variables do not mutate the prior snapshot's l
 
 Status: **NOT RUN — user will execute locally.**
 
+### `fix(attention): discard corrupt snapshots during rollback`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: rollback truncates corrupt/newer snapshots, restores the last checksum-valid coefficient state and persisted version, and leaves a state that passes its own structural validation; non-positive snapshot intervals are rejected.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.

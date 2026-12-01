@@ -121,7 +121,8 @@ impl AdaptiveConfig {
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
-        if self.warmup_ms < DEFAULT_WARMUP_MS || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
+        if self.warmup_ms < DEFAULT_WARMUP_MS || self.resume_gap_ms <= 0
+            || self.snapshot_interval_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.min_outcome_batch > MAX_SHADOW_LABEL_BUFFER
             || self.minimum_stable_observations == 0
             || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
@@ -865,9 +866,12 @@ impl AdaptiveModelState {
     /// Restore the latest valid snapshot; if it is corrupt, roll back to the
     /// immediately preceding retained snapshot. No active decision weights move.
     pub fn rollback_last_good(&mut self) -> Result<(), AdaptiveError> {
-        let snapshot = self.snapshots.iter().rev().find(|snapshot| {
+        let snapshot_index = self.snapshots.iter().rposition(|snapshot| {
             snapshot.schema_version == ADAPTIVE_SCHEMA_VERSION
+                && snapshot.version <= self.version
+                && snapshot.created_at_ms <= self.last_available_at_ms
                 && snapshot.config_fingerprint == self.config_fingerprint
+                && snapshot.config.validate().is_ok()
                 && (snapshot.checksum == snapshot_checksum_with_relationships(
                     snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint,
                     &snapshot.shadow_weights, &snapshot.relationship_weights,
@@ -876,10 +880,15 @@ impl AdaptiveModelState {
                         snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights,
                     )))
         }).ok_or(AdaptiveError::InvalidState)?;
+        let snapshot = self.snapshots[snapshot_index].clone();
+        // Discard corrupt/newer snapshots so the restored state validates and
+        // cannot accidentally persist a known-bad candidate again.
+        self.snapshots.truncate(snapshot_index + 1);
         self.shadow_weights = snapshot.shadow_weights.clone();
         self.relationship_weights = snapshot.relationship_weights.clone();
         self.config = snapshot.config.clone();
         self.version = snapshot.version;
+        self.persisted_version = snapshot.version;
         Ok(())
     }
 
@@ -1409,6 +1418,43 @@ mod tests {
         assert_eq!(state.version, 0);
         assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
         assert!(state.relationship_weights.is_empty());
+    }
+
+    #[test]
+    fn rollback_discards_a_corrupt_latest_snapshot_and_restores_valid_state() {
+        let config = AdaptiveConfig::default();
+        let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.shadow_weights.insert(MarketFeature::OrderFlowImbalance, 0.2);
+        state.version = 1;
+        let checksum = snapshot_checksum_with_relationships(
+            1, first.available_at_ms, state.config_fingerprint,
+            &state.shadow_weights, &state.relationship_weights,
+        );
+        state.snapshots.push(AdaptiveSnapshot {
+            schema_version: ADAPTIVE_SCHEMA_VERSION,
+            version: 1,
+            created_at_ms: first.available_at_ms,
+            shadow_weights: state.shadow_weights.clone(),
+            relationship_weights: state.relationship_weights.clone(),
+            config: config.clone(),
+            config_fingerprint: state.config_fingerprint,
+            checksum,
+        });
+        state.snapshots.last_mut().unwrap().checksum = "corrupt".into();
+
+        state.rollback_last_good().unwrap();
+        assert_eq!(state.version, 0);
+        assert_eq!(state.persisted_version, 0);
+        assert_eq!(state.snapshots.len(), 1);
+        state.validate().unwrap();
+    }
+
+    #[test]
+    fn invalid_snapshot_interval_is_rejected() {
+        let mut config = AdaptiveConfig::default();
+        config.snapshot_interval_ms = 0;
+        assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
     }
 
     #[test]
