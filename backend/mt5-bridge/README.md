@@ -70,3 +70,14 @@ Account and symbol paths are scoped and validated.
 Live order routing remains globally disabled in Qoin. The bridge's presence is not
 proof of broker API approval, Kenyan regulatory eligibility, or a KSh 200 minimum.
 Instrument volume, margin, fees and stop distances are checked per account.
+
+
+## Connect the bridge to Qoin
+
+For an HFM test account, the bridge host must have `QOIN_MT5_ACCOUNT_MAP={"hfm":["123456789"]}` and a random `QOIN_MT5_BRIDGE_TOKEN`. In the Qoin Render `qoin-axum` service, set:
+
+- `QOIN_BROKER_HFM_API_TOKEN`: the exact same bridge token
+- `QOIN_BROKER_HFM_ACCOUNT_IDS`: `123456789`
+- `QOIN_BROKER_HFM_BASE_URL`: the bridge's public HTTPS origin
+
+Repeat with `XM`, `FXPESA`, or `FXTM` and their corresponding `QOIN_BROKER_<ID>_...` settings. The MT5 terminal must be logged into that exact broker account. The current Qoin environment supports one bridge URL/token per provider, so run one isolated bridge service per provider/account. Do not expose the bridge over plain HTTP to the public internet.
