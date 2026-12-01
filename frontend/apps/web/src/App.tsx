@@ -734,15 +734,48 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Archive");
+  const [homeChromeVisible, setHomeChromeVisible] = useState(true);
+  const homeScrollStateRef = useRef(new WeakMap<HTMLElement, { lastOffset: number; downDistance: number }>());
   const homeCarouselRef = useRef<HTMLDivElement>(null);
+  function reportHomeScroll(source: HTMLElement) {
+    const offset = Math.max(0, source.scrollTop);
+    const state = homeScrollStateRef.current.get(source) ?? { lastOffset: offset, downDistance: 0 };
+    if (offset <= 0) {
+      state.lastOffset = 0;
+      state.downDistance = 0;
+      setHomeChromeVisible(true);
+    } else {
+      const delta = offset - state.lastOffset;
+      if (delta > 0) {
+        state.downDistance += delta;
+        if (state.downDistance >= 6) setHomeChromeVisible(false);
+      } else if (delta < 0) {
+        state.downDistance = 0;
+        setHomeChromeVisible(true);
+      }
+      state.lastOffset = offset;
+    }
+    homeScrollStateRef.current.set(source, state);
+  }
   function goToHomeSlide(nextTab: Tab) {
     setTab(nextTab);
+    setHomeChromeVisible(true);
+    homeScrollStateRef.current = new WeakMap();
     const track = homeCarouselRef.current;
     if (track) track.scrollTo({ left: nextTab === "Archive" ? 0 : track.clientWidth, behavior: "smooth" });
   }
   function syncHomeSlide() {
     const track = homeCarouselRef.current;
-    if (track) setTab(track.scrollLeft >= track.clientWidth * 0.5 ? "Explore" : "Archive");
+    if (track) {
+      const nextTab = track.scrollLeft >= track.clientWidth * 0.5 ? "Explore" : "Archive";
+      setTab((current) => {
+        if (current !== nextTab) {
+          setHomeChromeVisible(true);
+          homeScrollStateRef.current = new WeakMap();
+        }
+        return nextTab;
+      });
+    }
   }
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -1291,7 +1324,7 @@ export default function App() {
 
   return (
     <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
-      <header className="topbar">
+      <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <a className="brand" href="/" aria-label="Qoin home"><span className="brand-mark">q</span><span>Qoin</span></a>
         <nav className="desktop-header-navigation" aria-label="Primary navigation">
           <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
@@ -1351,11 +1384,11 @@ export default function App() {
         </section>
       </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
-            <section className="qoin-home-slide qoin-list-view" aria-label="Archive">
+            <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               {archived.length ? <div className="instrument-list">{archived.map((item) => <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />)}</div> : null}
               <DemoArchiveCollection onOpen={openDemoInstrument} />
             </section>
-            <section className="qoin-home-slide qoin-news-slide" aria-label="News">
+            <section className="qoin-home-slide qoin-news-slide" aria-label="News" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="qoin-news-feed">
                 {news.length ? news.map((item) => {
                   const id = String(item.id);
@@ -1399,7 +1432,7 @@ export default function App() {
       </div>
 
 
-      <nav className="floating-navigation" aria-label="Primary navigation">
+      <nav className={"floating-navigation " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")} aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" title="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">◈</span><span className="floating-nav-label">Archive</span></button>
         <button type="button" className={tab === "Explore" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Explore" title="Explore" aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}><span className="floating-nav-icon" aria-hidden="true">⌕</span><span className="floating-nav-label">News</span></button>
       </nav>
