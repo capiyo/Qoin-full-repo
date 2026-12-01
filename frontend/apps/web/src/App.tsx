@@ -524,19 +524,26 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
 function InstrumentCard({ item, onOpen, live }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] } }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
-  return <article className="instrument-card qoin-instrument-card">
-    <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
-      <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
-      <span className="asset-copy">
-        <strong>{item.name}</strong>
-        <small>{item.symbol} <i>·</i> {item.market}</small>
-      </span>
-      <span className="instrument-list-value">
-        <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
-        <small>{action ? action.toUpperCase() : "—"}</small>
-      </span>
-      <span className="open-arrow" aria-hidden="true">›</span>
-    </button>
+  const [chartOpen, setChartOpen] = useState(false);
+  return <article className={"instrument-card qoin-instrument-card" + (chartOpen ? " has-inline-chart" : "")}>
+    <div className="card-main-row">
+      <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
+        <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+        <span className="asset-copy">
+          <strong>{item.name}</strong>
+          <small>{item.symbol} <i>·</i> {item.market}</small>
+        </span>
+        <span className="instrument-list-value">
+          <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
+          <small>{action ? action.toUpperCase() : "—"}</small>
+        </span>
+        <span className="open-arrow" aria-hidden="true">›</span>
+      </button>
+      <button className="archive-chart-toggle" type="button" aria-expanded={chartOpen} aria-label={chartOpen ? "Hide price chart" : "Show price chart"} onClick={() => setChartOpen(value => !value)}>
+        <span aria-hidden="true">⌁</span><small>{chartOpen ? "Hide chart" : "Chart"}</small>
+      </button>
+    </div>
+    {chartOpen ? <div className="archive-inline-chart"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : null}
   </article>;
 }
 
