@@ -25,6 +25,11 @@ pub fn catalogue() -> Value {
         ("ic_markets","IC Markets","forex_broker","forex_cfds","cTrader Open API / platform integration","adapter_scaffolded",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
+        ("hfm","HFM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; no public retail REST API verified","adapter_scaffolded",true),
+        ("xm","XM","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; partner API is not trading API","adapter_scaffolded",true),
+        ("exness","Exness","forex_broker","forex_cfds","Official REST + WebSocket Trader API; Ed25519 signed requests","adapter_scaffolded",true),
+        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT4/MT5 Expert Advisor bridge; public trading API unverified","adapter_scaffolded",true),
+        ("fxtm","FXTM","forex_broker","forex_cfds","MT4/MT5 integration path; direct API access to confirm","adapter_scaffolded",true),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -49,20 +54,25 @@ pub fn catalogue() -> Value {
             "ic_markets" => "https://openapi.ctrader.com/",
             "forex_com" => "https://www.forex.com/en-us/developer/",
             "cmc_markets" => "https://www.cmcmarkets.com/en/platforms/api",
+            "hfm" => "https://www.hfm.com/int/en/platforms/trading-platforms-comparison",
+            "xm" => "https://www.xm.com/platforms",
+            "exness" => "https://www.exness-api.com/trading/get-started",
+            "fxpesa" => "https://www.fxpesa.com/ke-en/platforms/",
+            "fxtm" => "https://www.forextime.com/",
             _ => ""
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
         "note": if *id == "binance_usdm" {
             "Qoin exposes a broker-neutral execution contract and runtime adapter registry. No provider adapter is currently registered or execution-ready."
         } else {
-            "A fail-closed Rust adapter scaffold exists; provider API calls, credentials, account mapping and conformance tests are not implemented or verified."
+            "Provider-specific adapter remains fail-closed until its documented API or approved MT4/MT5 bridge is implemented and conformance-tested."
         }
     })).collect();
     json!({
         "version": 2,
         "count": items.len(),
-        "max_selected": 20,
-        "market_balance": {"crypto": 10, "forex": 10},
+        "max_selected": 25,
+        "market_balance": {"crypto": 10, "forex": 15},
         "execution_enabled": false,
         "items": items,
         "warning": "Directory entries are selectable connection preferences, not proof of account connectivity or execution readiness. Qoin is research-only."
@@ -80,7 +90,7 @@ mod tests {
     fn directory_is_balanced_and_has_no_false_readiness() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
-        assert_eq!(items.len(), 20);
+        assert_eq!(items.len(), 25);
         let mut ids = std::collections::HashSet::new();
         let mut crypto = 0;
         let mut forex = 0;
@@ -96,10 +106,10 @@ mod tests {
             }
         }
         assert_eq!(crypto, 10);
-        assert_eq!(forex, 10);
+        assert_eq!(forex, 15);
         assert_eq!(value["market_balance"]["crypto"], 10);
-        assert_eq!(value["market_balance"]["forex"], 10);
-        assert_eq!(value["max_selected"], 20);
+        assert_eq!(value["market_balance"]["forex"], 15);
+        assert_eq!(value["max_selected"], 25);
         assert_eq!(value["execution_enabled"], false);
     }
 }
