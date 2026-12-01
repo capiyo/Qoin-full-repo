@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, Image } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import type { User } from "firebase/auth";
-import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -543,6 +543,8 @@ function DemoMechanicsChatLibrary() {
 }
 
 export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
+  const { height: windowHeight } = useWindowDimensions();
+  const instrumentCardHeight = Math.max(420, windowHeight - 250);
   const lastScrollYRef = useRef(0);
   const downScrollDistanceRef = useRef(0);
   useEffect(() => {
@@ -1035,20 +1037,30 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
-            return <View key={item.symbol} style={styles.instrumentListRow}>
-              <Pressable onPress={() => openInstrument(item)} style={styles.instrumentListMain}>
-                <View style={[styles.assetMark, { backgroundColor: item.tint }]}><Text style={styles.assetMarkText}>{item.symbol.slice(0,1)}</Text></View>
-                <View style={styles.instrumentListCopy}>
-                  <Text numberOfLines={1} style={styles.assetName}>{item.name}</Text>
-                  <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
+            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 1, borderColor: "#244B33", borderRadius: 16, backgroundColor: "#14231B" }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
+                  <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#1B3827" }]}><Text style={[styles.assetMarkText, { color: "#9DE4B0", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
+                  <View style={styles.instrumentListCopy}>
+                    <Text numberOfLines={2} style={[styles.assetName, { fontSize: 16 }]}>{item.name}</Text>
+                    <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
+                  </View>
                 </View>
-                <View style={styles.instrumentListValue}>
-                  <Text style={styles.cardLivePrice}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
-                  <Text style={styles.cardLiveDecision}>{decision?.action?.toUpperCase() || "—"}</Text>
+                {mode === "Explore" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#1B3827" }]}><Text style={[styles.addText, { color: "#9DE4B0" }]}>＋</Text></Pressable> : null}
+              </View>
+              <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
+                <Text style={{ color: "#9AADA0", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
+                <Text style={{ color: "#EDF5EF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
+                <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#0E1612", gap: 7 }}>
+                  <Text style={{ color: "#9AADA0", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>LATEST OBSERVATION</Text>
+                  <Text style={{ color: "#EDF5EF", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
+                  <Text style={{ color: "#9DE4B0", fontSize: 9, fontWeight: "800" }}>{decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA"}</Text>
                 </View>
-                <Text style={styles.arrow}>›</Text>
               </Pressable>
-              {mode === "Explore" ? <Pressable accessibilityRole="button" onPress={() => toggle(item.symbol)} style={styles.listAdd}><Text style={styles.addText}>＋</Text></Pressable> : null}
+              <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#9DE4B0" }}>
+                <Text style={{ color: "#0E1612", fontSize: 10, fontWeight: "900", letterSpacing: .5 }}>OPEN MECHANICS</Text>
+                <Text style={{ color: "#0E1612", fontSize: 20, fontWeight: "800" }}>›</Text>
+              </Pressable>
             </View>;
           })}
         </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "Your Archive is empty." : "No listed equities are available."}</Text></View>}
@@ -1544,7 +1556,7 @@ const styles = StyleSheet.create({
 
 
   instrumentList: { width: "100%", gap: 0 },
-  instrumentListRow: { flexDirection: "row", alignItems: "center", minHeight: 54, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF1F" },
+  instrumentListRow: { flexDirection: "column", justifyContent: "space-between", minWidth: 0, overflow: "hidden" },
   instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 10 },
   instrumentListCopy: { flex: 1, minWidth: 0, gap: 3 },
   instrumentListValue: { minWidth: 76, alignItems: "flex-end", gap: 3 },
