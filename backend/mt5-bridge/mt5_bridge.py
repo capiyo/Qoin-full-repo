@@ -122,8 +122,9 @@ def snapshot(broker_id: str, account_id: str):
     for position in positions:
         info = terminal.symbol_info(position.symbol)
         if info:
+            quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
             gross += abs(Decimal(str(position.volume)) * Decimal(str(position.price_open)) *
-                         Decimal(str(info.trade_contract_size)))
+                         Decimal(str(info.trade_contract_size)) * quote_to_account)
     return {
         "broker_id": broker_id, "account_id": str(account_id),
         "account_currency": account.currency,
