@@ -48,7 +48,7 @@ Qoin-full-repo/
 1. Web, mobile and desktop use shared TypeScript contracts and never implement authoritative trading decisions.
 2. Rust/Axum owns event ingestion, state estimation, vector decisions, strategy state, the shared `POST /v1/signal` research endpoint and the domain-neutral core contracts.
 3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated Archive, Explore, operating-cycle and paper-session API operations; provider ingestion and strategy mutation remain internal.
-4. MongoDB stores raw observations, state snapshots, decisions, strategy configuration, and Firebase-UID-scoped operating-cycle and paper-session ledgers.
+4. MongoDB stores raw observations, state snapshots, decisions, strategy configuration, and Qoin-account-scoped operating-cycle and paper-session ledgers.
 5. Provider adapters normalize source observations into venue-scoped events. Current feeds include Binance USD-M, Coinbase Advanced Trade, Kraken Spot and optional Finnhub. See [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md) for coverage and limitations.
 6. Domain-specific algorithms and safety policies sit above the domain-neutral contracts. The core does not assume financial instruments, trades, portfolios or orders.
 7. Version 2 set-theoretic attention and its relationship/evidence ledger are implemented as an independent research track; Version 1 remains the sole authoritative vector decision engine.
@@ -86,9 +86,9 @@ MongoDB authentication and a least-privilege application account are configured 
 
 For manual development outside Compose, provide a reachable MongoDB URI and set `QOIN_AXUM_ADDR`, `QOIN_AXUM_INTERNAL_ADDR`, `QOIN_AXUM_URL`, `QOIN_AXUM_WS_URL` and `QOIN_DROGON_HOST` consistently. The default non-container Axum and Drogon listeners bind to loopback. Never expose Axum directly to the public internet.
 
-## Firebase account setup
+## Qoin account authentication
 
-Web, mobile and desktop use shared Firebase Authentication, private Firestore profiles and Firebase Storage avatars. See [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md) for Console configuration, environment variables and security-rule deployment. Firestore rules restrict each user to their own supported profile and Archive fields.
+Web and mobile use Qoin-owned email verification and signed sessions. Configure `QOIN_AUTH_SECRET`, `QOIN_RESEND_API_KEY` and `QOIN_AUTH_EMAIL_FROM` on the Axum service. See [docs/QOIN_EMAIL_AUTH.md](docs/QOIN_EMAIL_AUTH.md) for setup, session behavior and current limitations.
 
 ## Frontend commands
 
@@ -109,6 +109,6 @@ python3 -m unittest discover -s backend/tests -v
 bash scripts/smoke.sh
 ```
 
-The Compose build, Firebase rules emulator, Rust, Drogon, web, mobile, desktop and Axum–Drogon–MongoDB integration checks must all pass on the exact release commit.
+The Compose build, Rust, Drogon, web, mobile, desktop and Axum–Drogon–MongoDB integration checks must all pass on the exact release commit.
 
 Qoin remains research/paper-only. Live order submission is not wired into the API and must remain disabled until the controls in [docs/RISK_POLICY.md](docs/RISK_POLICY.md) are implemented and independently verified.
