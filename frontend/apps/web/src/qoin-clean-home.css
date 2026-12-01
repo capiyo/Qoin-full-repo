@@ -419,3 +419,56 @@
     overscroll-behavior-y:contain;
   }
 }
+
+
+/* Archive cards own the full instrument experience; Explore stays a clean discovery list. */
+.qoin-shell .archive-swipe-card { padding:14px 0!important; gap:10px!important; }
+.qoin-shell .archive-card-face-switch { display:flex!important; align-items:center!important; gap:6px!important; }
+.qoin-shell .archive-card-face-switch>button { min-height:30px!important; }
+.qoin-shell .archive-card-live-action { border-color:#477653!important; background:#1b3827!important; color:#9de4b0!important; }
+.qoin-shell .archive-inline-chart {
+  display:block!important; width:100%!important; min-width:0!important;
+  margin:9px 0 0!important; padding:7px!important;
+  border:1px solid #244b33!important; border-radius:12px!important;
+  background:#101b14!important;
+}
+.qoin-shell .archive-inline-chart .qoin-trading-chart-panel {
+  display:flex!important; width:100%!important; height:220px!important;
+  min-height:190px!important; flex:none!important; border:0!important;
+  border-radius:8px!important; background:transparent!important;
+}
+.qoin-shell .archive-inline-chart .qoin-trading-chart-heading {
+  min-height:30px!important; padding:4px 7px!important;
+  border:0!important; border-radius:7px!important;
+}
+.qoin-shell .archive-inline-chart .qoin-trading-chart-heading>small { font-size:7px!important; }
+.qoin-shell .archive-inline-chart .qoin-trading-chart-frame {
+  min-height:175px!important; flex:1 1 auto!important;
+}
+.qoin-shell .archive-broker-section {
+  display:flex!important; flex-direction:column!important; gap:7px!important;
+  margin-top:9px!important; padding:9px!important;
+  border:1px solid #244b33!important; border-radius:11px!important;
+  background:#101b14!important;
+}
+.qoin-shell .archive-broker-heading {
+  display:flex!important; align-items:center!important; justify-content:space-between!important; gap:8px!important;
+}
+.qoin-shell .archive-broker-heading strong { color:#edf4ee!important; font-size:10px!important; }
+.qoin-shell .archive-broker-heading span { color:#9aada0!important; font-size:7px!important; font-weight:800!important; letter-spacing:.06em!important; }
+.qoin-shell .archive-broker-list { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:6px!important; }
+.qoin-shell .archive-broker-item {
+  display:flex!important; min-width:0!important; flex-direction:column!important; gap:3px!important;
+  padding:7px!important; border:1px solid #ffffff12!important; border-radius:8px!important;
+  background:#14231b!important;
+}
+.qoin-shell .archive-broker-item strong { overflow:hidden!important; color:#edf4ee!important; font-size:9px!important; text-overflow:ellipsis!important; white-space:nowrap!important; }
+.qoin-shell .archive-broker-item span { color:#9aada0!important; font-size:7px!important; }
+.qoin-shell .explore-compact-card { padding:11px 0!important; }
+.qoin-shell .explore-compact-card .card-main { min-height:42px!important; }
+.qoin-shell .explore-compact-card .instrument-list-value { min-width:0!important; }
+@media(max-width:650px) {
+  .qoin-shell .archive-inline-chart .qoin-trading-chart-panel { height:205px!important; min-height:180px!important; }
+  .qoin-shell .archive-inline-chart .qoin-trading-chart-frame { min-height:160px!important; }
+  .qoin-shell .archive-broker-item strong { font-size:8px!important; }
+}
