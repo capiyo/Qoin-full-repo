@@ -1,0 +1,514 @@
+"""Qoin's provider-neutral MetaTrader 5 bridge.
+
+Run on a Windows host where the broker's MT5 terminal is installed and logged in.
+The service is localhost-only by default. Remote exposure requires HTTPS and a
+long random bearer token. It never accepts broker passwords over HTTP.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import ssl
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+try:
+    import MetaTrader5 as mt5
+except ImportError:  # Keep health/config diagnostics available before terminal setup.
+    mt5 = None
+
+HOST = os.getenv("QOIN_MT5_BRIDGE_HOST", "127.0.0.1")
+PORT = int(os.getenv("QOIN_MT5_BRIDGE_PORT", "8765"))
+TOKEN = os.getenv("QOIN_MT5_BRIDGE_TOKEN", "")
+DB_PATH = os.getenv("QOIN_MT5_IDEMPOTENCY_DB", "qoin_mt5_bridge.sqlite3")
+ACCOUNT_MAP = json.loads(os.getenv("QOIN_MT5_ACCOUNT_MAP", "{}") or "{}")
+LOCK = threading.RLock()
+MAX_BODY = 1_000_000
+MAGIC = 26012026
+
+
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def decimal_text(value) -> str:
+    return format(Decimal(str(value)), "f")
+
+
+def comment_for(client_order_id: str) -> str:
+    # MT5 order comments are short and broker-side truncation is common.
+    return "Q" + hashlib.sha256(client_order_id.encode("utf-8")).hexdigest()[:24]
+
+
+def db():
+    connection = sqlite3.connect(DB_PATH, timeout=15)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS broker_order_keys (
+            broker_id TEXT NOT NULL,
+            account_id TEXT NOT NULL,
+            client_order_id TEXT NOT NULL,
+            broker_comment TEXT NOT NULL,
+            state TEXT NOT NULL,
+            ticket TEXT,
+            receipt_json TEXT,
+            updated_at_ms INTEGER NOT NULL,
+            PRIMARY KEY (broker_id, account_id, client_order_id),
+            UNIQUE (broker_id, account_id, broker_comment)
+        )
+    """)
+    connection.commit()
+    return connection
+
+
+def require_terminal():
+    if mt5 is None:
+        raise RuntimeError("MetaTrader5 Python package is not installed on this Windows bridge host")
+    if not mt5.initialize():
+        raise RuntimeError("MT5 terminal initialization failed; open the terminal and sign in")
+    return mt5
+
+
+def account_for(broker_id: str, account_id: str):
+    allowed = ACCOUNT_MAP.get(broker_id, [])
+    if str(account_id) not in {str(value) for value in allowed}:
+        raise PermissionError("broker account is not allowlisted on this bridge")
+    terminal = require_terminal()
+    account = terminal.account_info()
+    if account is None or str(account.login) != str(account_id):
+        raise PermissionError("active MT5 terminal account does not match requested account")
+    if not account.server:
+        raise RuntimeError("MT5 terminal has no connected trade server")
+    return terminal, account
+
+
+def symbol_for(terminal, symbol: str):
+    if not symbol or len(symbol) > 32 or not all(c.isalnum() or c in "._-" for c in symbol):
+        raise ValueError("invalid MT5 symbol")
+    info = terminal.symbol_info(symbol)
+    if info is None:
+        raise LookupError("symbol is not available on the connected broker account")
+    if not info.visible and not terminal.symbol_select(symbol, True):
+        raise RuntimeError("MT5 could not select the requested symbol")
+    return info
+
+
+def conversion_rate(terminal, from_currency: str, to_currency: str) -> Decimal:
+    if from_currency == to_currency:
+        return Decimal("1")
+    direct = from_currency + to_currency
+    inverse = to_currency + from_currency
+    for symbol, reverse in ((direct, False), (inverse, True)):
+        info = terminal.symbol_info(symbol)
+        tick = terminal.symbol_info_tick(symbol) if info else None
+        if tick and tick.bid > 0 and tick.ask >= tick.bid:
+            mid = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
+            return Decimal("1") / mid if reverse else mid
+    raise ValueError(f"no live conversion quote for {from_currency}/{to_currency}")
+
+
+def snapshot(broker_id: str, account_id: str):
+    terminal, account = account_for(broker_id, account_id)
+    positions = terminal.positions_get()
+    if positions is None:
+        raise RuntimeError("MT5 positions query failed")
+    gross = Decimal("0")
+    for position in positions:
+        info = terminal.symbol_info(position.symbol)
+        if info:
+            gross += abs(Decimal(str(position.volume)) * Decimal(str(position.price_open)) *
+                         Decimal(str(info.trade_contract_size)))
+    return {
+        "broker_id": broker_id, "account_id": str(account_id),
+        "account_currency": account.currency,
+        "account_healthy": bool(account.connected),
+        "trading_enabled": bool(account.trade_allowed and account.trade_expert),
+        "equity": decimal_text(account.equity),
+        "available_margin": decimal_text(max(0.0, account.margin_free)),
+        "gross_exposure": decimal_text(gross),
+        "daily_realized_pnl": "0",
+        "daily_unrealized_pnl": "0",
+        "open_positions": len(positions),
+        "observed_at_ms": now_ms(),
+    }
+
+
+def instrument_spec(broker_id: str, account_id: str, symbol: str):
+    terminal, account = account_for(broker_id, account_id)
+    info = symbol_for(terminal, symbol)
+    path = (getattr(info, "path", "") or "").lower()
+    if "commodit" in path or "metal" in path or "energy" in path:
+        asset_class = "commodity"
+    elif "stock" in path or "equity" in path:
+        asset_class = "equity"
+    elif "index" in path:
+        asset_class = "index"
+    else:
+        asset_class = "forex"
+    quote_currency = info.currency_profit or account.currency
+    rate = conversion_rate(terminal, quote_currency, account.currency)
+    tick_size = info.trade_tick_size or info.point
+    if not info.trade_contract_size or not tick_size or not info.volume_step or not info.volume_min:
+        raise ValueError("broker symbol metadata is incomplete")
+    return {
+        "instrument_id": symbol, "broker_id": broker_id, "venue_id": account.server,
+        "broker_symbol": symbol, "asset_class": asset_class,
+        "base_currency": info.currency_base or None,
+        "quote_currency": quote_currency, "settlement_currency": account.currency,
+        "quantity_unit": "lots", "contract_multiplier": decimal_text(info.trade_contract_size),
+        "tick_size": decimal_text(tick_size), "quantity_step": decimal_text(info.volume_step),
+        "minimum_quantity": decimal_text(info.volume_min), "minimum_notional": None,
+        "price_currency_to_account_rate": decimal_text(rate),
+        "conversion_rate_observed_at_ms": now_ms(),
+    }
+
+
+def quote(broker_id: str, account_id: str, symbol: str):
+    terminal, _ = account_for(broker_id, account_id)
+    symbol_for(terminal, symbol)
+    tick = terminal.symbol_info_tick(symbol)
+    if tick is None or tick.bid <= 0 or tick.ask < tick.bid:
+        raise RuntimeError("MT5 returned no valid bid/ask quote")
+    return {
+        "broker_id": broker_id, "account_id": str(account_id), "instrument_id": symbol,
+        "bid": decimal_text(tick.bid), "ask": decimal_text(tick.ask),
+        "observed_at_ms": int(tick.time_msc or now_ms()),
+    }
+
+
+def order_margin(broker_id: str, account_id: str, payload: dict):
+    terminal, _ = account_for(broker_id, account_id)
+    order = payload.get("order") or {}
+    symbol = order.get("instrument_id", "")
+    info = symbol_for(terminal, symbol)
+    side = order.get("side")
+    order_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
+    price = float(payload.get("reference_price", 0))
+    volume = float(order.get("quantity", 0))
+    if price <= 0 or volume <= 0:
+        raise ValueError("positive reference price and quantity are required")
+    margin = terminal.order_calc_margin(order_type, symbol, volume, price)
+    if margin is None or margin < 0:
+        raise RuntimeError("MT5 could not calculate required margin")
+    return {"margin": decimal_text(margin), "currency": terminal.account_info().currency}
+
+
+def _find_by_comment(terminal, comment: str):
+    active = terminal.orders_get()
+    if active:
+        for order in active:
+            if order.comment == comment:
+                return order
+    history = terminal.history_orders_get(datetime.now(timezone.utc) - timedelta(days=90), datetime.now(timezone.utc))
+    if history:
+        for order in history:
+            if order.comment == comment:
+                return order
+    return None
+
+
+def _receipt(broker_id: str, account_id: str, client_order_id: str, ticket, status: str, raw=None):
+    return {
+        "broker_id": broker_id, "account_id": str(account_id),
+        "client_order_id": client_order_id, "broker_order_id": str(ticket),
+        "status": status, "accepted_at_ms": now_ms(), "raw_status": str(raw) if raw is not None else None,
+    }
+
+
+def submit_order(broker_id: str, account_id: str, payload: dict):
+    terminal, account = account_for(broker_id, account_id)
+    order = payload.get("order") or {}
+    client_id = str(order.get("client_order_id", "")).strip()
+    if not client_id or len(client_id) > 128:
+        raise ValueError("stable client_order_id is required")
+    if bool(order.get("reduce_only")):
+        raise ValueError("reduce_only is not supported until an explicit position ticket is supplied")
+    protective_stop = payload.get("protective_stop_price")
+    if protective_stop is None or Decimal(str(protective_stop)) <= 0:
+        raise ValueError("opening orders require a native protective stop")
+    symbol = str(order.get("instrument_id", ""))
+    info = symbol_for(terminal, symbol)
+    volume = float(order.get("quantity", 0))
+    if volume < info.volume_min or volume > info.volume_max:
+        raise ValueError("quantity is outside broker volume limits")
+    step = Decimal(str(info.volume_step))
+    units = Decimal(str(order.get("quantity"))) / step
+    if units != units.to_integral_value():
+        raise ValueError("quantity does not match broker volume step")
+    side = order.get("side")
+    if side not in ("buy", "sell"):
+        raise ValueError("side must be buy or sell")
+    order_type = order.get("order_type")
+    if order_type == "stop_limit":
+        raise ValueError("MT5 stop-limit is not mapped by this bridge yet")
+    if order_type == "market":
+        action = terminal.TRADE_ACTION_DEAL
+        native_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
+        tick = terminal.symbol_info_tick(symbol)
+        if tick is None:
+            raise RuntimeError("no current tick for market order")
+        price = tick.ask if side == "buy" else tick.bid
+    elif order_type in ("limit", "stop"):
+        action = terminal.TRADE_ACTION_PENDING
+        if order_type == "limit":
+            native_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
+        else:
+            native_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
+        price = float(order.get("limit_price") if order_type == "limit" else order.get("stop_price") or 0)
+        if price <= 0:
+            raise ValueError("pending order requires a valid limit/stop price")
+    else:
+        raise ValueError("unsupported order type")
+    comment = comment_for(client_id)
+    with LOCK:
+        connection = db()
+        row = connection.execute(
+            "SELECT state,ticket,receipt_json,broker_comment FROM broker_order_keys WHERE broker_id=? AND account_id=? AND client_order_id=?",
+            (broker_id, str(account_id), client_id),
+        ).fetchone()
+        if row:
+            state, ticket, receipt_json, stored_comment = row
+            if receipt_json:
+                connection.close()
+                return json.loads(receipt_json)
+            found = _find_by_comment(terminal, stored_comment)
+            if found:
+                receipt = _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
+                connection.execute(
+                    "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+                    (str(found.ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+                )
+                connection.commit()
+                connection.close()
+                return receipt
+            connection.close()
+            raise RuntimeError("submission outcome is unknown; reconcile manually, never resubmit automatically")
+        connection.execute(
+            "INSERT INTO broker_order_keys(broker_id,account_id,client_order_id,broker_comment,state,updated_at_ms) VALUES(?,?,?,?,?,?)",
+            (broker_id, str(account_id), client_id, comment, "submitting", now_ms()),
+        )
+        connection.commit()
+        request = {
+            "action": action, "symbol": symbol, "volume": volume, "type": native_type,
+            "price": price, "sl": float(protective_stop), "deviation": 20,
+            "magic": MAGIC, "comment": comment,
+            "type_time": terminal.ORDER_TIME_GTC,
+            "type_filling": info.filling_mode,
+        }
+        check = terminal.order_check(request)
+        if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
+            connection.execute(
+                "UPDATE broker_order_keys SET state='rejected',updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+                (now_ms(), broker_id, str(account_id), client_id),
+            )
+            connection.commit()
+            connection.close()
+            raise ValueError("MT5 order_check rejected the order")
+        result = terminal.order_send(request)
+        if result is None:
+            connection.close()
+            raise RuntimeError("MT5 order_send returned no result; idempotency record retained for reconciliation")
+        if result.retcode not in (terminal.TRADE_RETCODE_DONE, terminal.TRADE_RETCODE_PLACED, terminal.TRADE_RETCODE_DONE_PARTIAL):
+            connection.execute(
+                "UPDATE broker_order_keys SET state='rejected',ticket=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+                (str(result.order or ""), now_ms(), broker_id, str(account_id), client_id),
+            )
+            connection.commit()
+            connection.close()
+            raise ValueError("broker rejected order with retcode " + str(result.retcode))
+        ticket = result.order or result.deal
+        receipt = _receipt(broker_id, account_id, client_id, ticket, "accepted", result.retcode)
+        connection.execute(
+            "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
+            (str(ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+        )
+        connection.commit()
+        connection.close()
+        return receipt
+
+
+def order_by_client_id(broker_id: str, account_id: str, client_id: str):
+    connection = db()
+    row = connection.execute(
+        "SELECT state,ticket,receipt_json,broker_comment FROM broker_order_keys WHERE broker_id=? AND account_id=? AND client_order_id=?",
+        (broker_id, str(account_id), client_id),
+    ).fetchone()
+    connection.close()
+    if not row:
+        raise LookupError("client order ID was not submitted through this bridge")
+    state, ticket, receipt_json, comment = row
+    if receipt_json:
+        return json.loads(receipt_json)
+    terminal, _ = account_for(broker_id, account_id)
+    found = _find_by_comment(terminal, comment)
+    if found:
+        return _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
+    raise RuntimeError("submission outcome remains unknown; no automatic retry is permitted")
+
+
+def order_status(broker_id: str, account_id: str, ticket: str):
+    terminal, _ = account_for(broker_id, account_id)
+    active = terminal.orders_get(ticket=int(ticket))
+    if active:
+        order = active[0]
+        return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
+                "status":"accepted","raw_status":str(order.state),"accepted_at_ms":now_ms()}
+    history = terminal.history_orders_get(datetime.now(timezone.utc)-timedelta(days=90), datetime.now(timezone.utc))
+    if history:
+        for order in history:
+            if str(order.ticket) == str(ticket):
+                status = "filled" if order.state == terminal.ORDER_STATE_FILLED else "cancelled" if order.state == terminal.ORDER_STATE_CANCELED else "rejected"
+                return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
+                        "status":status,"raw_status":str(order.state),"accepted_at_ms":now_ms()}
+    raise LookupError("broker order not found in active or retained history")
+
+
+def cancel_order(broker_id: str, account_id: str, ticket: str):
+    terminal, _ = account_for(broker_id, account_id)
+    result = terminal.order_send({"action":terminal.TRADE_ACTION_REMOVE,"order":int(ticket)})
+    if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+        raise RuntimeError("MT5 cancellation was not confirmed")
+    return {"broker_id":broker_id,"account_id":str(account_id),"broker_order_id":str(ticket),
+            "status":"cancelled","raw_status":str(result.retcode),"accepted_at_ms":now_ms()}
+
+
+def candles(broker_id: str, account_id: str, symbol: str, timeframe: str, start_ms: int, end_ms: int):
+    terminal, _ = account_for(broker_id, account_id)
+    symbol_for(terminal, symbol)
+    tf_map = {
+        "M1": terminal.TIMEFRAME_M1, "M5": terminal.TIMEFRAME_M5, "M15": terminal.TIMEFRAME_M15,
+        "M30": terminal.TIMEFRAME_M30, "H1": terminal.TIMEFRAME_H1, "H4": terminal.TIMEFRAME_H4,
+        "D1": terminal.TIMEFRAME_D1, "W1": terminal.TIMEFRAME_W1, "MN1": terminal.TIMEFRAME_MN1,
+    }
+    if timeframe not in tf_map or start_ms <= 0 or end_ms <= start_ms:
+        raise ValueError("invalid MT5 candle range or timeframe")
+    rates = terminal.copy_rates_range(symbol, tf_map[timeframe],
+        datetime.fromtimestamp(start_ms / 1000, timezone.utc),
+        datetime.fromtimestamp(end_ms / 1000, timezone.utc))
+    if rates is None:
+        raise RuntimeError("MT5 historical candle query failed")
+    return [{"time_ms":int(row["time"])*1000,"open":float(row["open"]),"high":float(row["high"]),
+             "low":float(row["low"]),"close":float(row["close"]),"volume":float(row["tick_volume"])}
+            for row in rates]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "QoinMT5Bridge/1.0"
+
+    def log_message(self, fmt, *args):
+        # Avoid logging query strings, authorization headers or order bodies.
+        print("qoin-mt5-bridge", self.command, self.path.split("?")[0], fmt % args)
+
+    def send_json(self, status: int, payload):
+        body = json.dumps(payload, separators=(",", ":"), default=str).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authorize(self):
+        supplied = self.headers.get("Authorization", "")
+        expected = "Bearer " + TOKEN
+        if not TOKEN or not hmac.compare_digest(supplied, expected):
+            self.send_json(401, {"error":"unauthorized"})
+            return False
+        return True
+
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > MAX_BODY:
+            raise ValueError("request body exceeds limit")
+        raw = self.rfile.read(length) if length else b"{}"
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise ValueError("JSON request must be an object")
+        return value
+
+    def dispatch(self):
+        if not self.authorize():
+            return
+        parsed = urlparse(self.path)
+        parts = [unquote(part) for part in parsed.path.split("/") if part]
+        try:
+            if parts == ["health"] and self.command == "GET":
+                self.send_json(200, {"service":"qoin-mt5-bridge","mt5_package":mt5 is not None,"ready":mt5 is not None})
+                return
+            if len(parts) < 4 or parts[0:2] != ["v1","accounts"]:
+                self.send_json(404, {"error":"not_found"}); return
+            account_id = parts[2]
+            broker_id = self.headers.get("X-Qoin-Broker-ID", "").strip().lower()
+            if broker_id not in ("hfm","xm","fxpesa","fxtm"):
+                self.send_json(403, {"error":"unsupported_broker"}); return
+            if parts[3] == "snapshot" and self.command == "GET":
+                result = snapshot(broker_id, account_id)
+            elif parts[3] == "symbols" and self.command == "GET":
+                terminal, _ = account_for(broker_id, account_id)
+                result = [item.name for item in (terminal.symbols_get() or [])]
+            elif len(parts) >= 6 and parts[3] == "instruments":
+                symbol = parts[4]
+                if parts[5] == "spec" and self.command == "GET":
+                    result = instrument_spec(broker_id, account_id, symbol)
+                elif parts[5] == "quote" and self.command == "GET":
+                    result = quote(broker_id, account_id, symbol)
+                elif parts[5] == "candles" and self.command == "GET":
+                    q = parse_qs(parsed.query)
+                    result = candles(broker_id, account_id, symbol, q.get("timeframe",["M1"])[0],
+                        int(q.get("from_ms",["0"])[0]), int(q.get("to_ms",["0"])[0]))
+                else:
+                    self.send_json(404, {"error":"not_found"}); return
+            elif parts[3] == "margin" and self.command == "POST":
+                result = order_margin(broker_id, account_id, self.read_json())
+            elif parts[3] == "orders" and self.command == "POST":
+                result = submit_order(broker_id, account_id, self.read_json())
+            elif len(parts) == 5 and parts[3] == "orders" and parts[4] == "by-client-id" and self.command == "GET":
+                self.send_json(400, {"error":"client_order_id_required"}); return
+            elif len(parts) == 6 and parts[3:5] == ["orders","by-client-id"] and self.command == "GET":
+                result = order_by_client_id(broker_id, account_id, parts[5])
+            elif len(parts) == 5 and parts[3] == "orders" and self.command == "GET":
+                result = order_status(broker_id, account_id, parts[4])
+            elif len(parts) == 5 and parts[3] == "orders" and self.command == "DELETE":
+                result = cancel_order(broker_id, account_id, parts[4])
+            else:
+                self.send_json(404, {"error":"not_found"}); return
+            self.send_json(200, result)
+        except PermissionError as error:
+            self.send_json(403, {"error":str(error)})
+        except LookupError as error:
+            self.send_json(404, {"error":str(error)})
+        except ValueError as error:
+            self.send_json(400, {"error":str(error)})
+        except Exception as error:
+            self.send_json(503, {"error":str(error)})
+
+    do_GET = dispatch
+    do_POST = dispatch
+    do_DELETE = dispatch
+
+
+def main():
+    if len(TOKEN) < 32:
+        raise SystemExit("QOIN_MT5_BRIDGE_TOKEN must be a random secret of at least 32 characters")
+    if HOST not in ("127.0.0.1", "::1", "localhost"):
+        cert = os.getenv("QOIN_MT5_BRIDGE_TLS_CERT")
+        key = os.getenv("QOIN_MT5_BRIDGE_TLS_KEY")
+        if not cert or not key:
+            raise SystemExit("non-loopback bridge binding requires TLS certificate and key")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    if HOST not in ("127.0.0.1", "::1", "localhost"):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(os.environ["QOIN_MT5_BRIDGE_TLS_CERT"], os.environ["QOIN_MT5_BRIDGE_TLS_KEY"])
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    print(f"Qoin MT5 bridge listening on {HOST}:{PORT}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
