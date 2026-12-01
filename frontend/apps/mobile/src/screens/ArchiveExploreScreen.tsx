@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, uploadQoinAvatar, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -643,7 +643,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     try {
       const unsubscribe = subscribeQoinAuth((user) => {
         const requestGeneration = ++generation;
-        setFirebaseUser(user);
+        setQoinUser(user);
         archivedSymbolsRef.current = null;
         if (!user) {
           setItems((current) => current.map((item) => ({ ...item, archived: false })));
@@ -680,24 +680,24 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   }, []);
   useEffect(()=>{
     let active=true;
-    if(!firebaseUser){setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
+    if(!qoinUser){setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
     setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});
     getQoinAlgorithmSelections().then(({items})=>{
       if(active)setSelectedAlgorithmBySymbol(Object.fromEntries(items.map((item)=>[item.symbol,item.algorithm_id==="qoin-flow-momentum"?"qoin-vector-baseline":item.algorithm_id])));
     }).catch((error:unknown)=>{if(active)Alert.alert("Algorithm selections unavailable",error instanceof Error?error.message:"Could not load saved algorithms.");});
     return()=>{active=false;};
-  },[firebaseUser?.uid]);
+  },[qoinUser?.uid]);
   useEffect(()=>{
-    if(!firebaseUser||!items.length){setAlgorithmDecisions({});return;}
+    if(!qoinUser||!items.length){setAlgorithmDecisions({});return;}
     let active=true;
     const load=()=>{void Promise.all(items.map(async(item)=>{
       try{return [item.symbol,await getQoinAlgorithmDecision(item.engineSymbol)] as const;}catch{return null;}
     })).then((results)=>{if(active)setAlgorithmDecisions((current)=>({...current,...Object.fromEntries(results.filter((entry):entry is NonNullable<typeof entry>=>entry!==null))}));});};
     load();const timer=setInterval(load,10000);
     return()=>{active=false;clearInterval(timer);};
-  },[firebaseUser?.uid,items,selectedAlgorithmBySymbol]);
+  },[qoinUser?.uid,items,selectedAlgorithmBySymbol]);
   const selectCardAlgorithm=async(item:Instrument,algorithmId:string)=>{
-    if(!firebaseUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
+    if(!qoinUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -714,14 +714,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     }
   };
   useEffect(()=>{
-    if(!firebaseUser||!pendingAlgorithmActionRef.current||!catalogue?.algorithms.length)return;
+    if(!qoinUser||!pendingAlgorithmActionRef.current||!catalogue?.algorithms.length)return;
     const pending=pendingAlgorithmActionRef.current;
     const item=items.find((candidate)=>candidate.symbol===pending.symbol);
     const ready=catalogue.algorithms.some((candidate)=>candidate.algorithm_id===pending.algorithmId&&candidate.status==="active");
     if(!item||!ready)return;
     pendingAlgorithmActionRef.current=null;
     void selectCardAlgorithm(item,pending.algorithmId);
-  },[firebaseUser?.uid,items,catalogue?.algorithms]);
+  },[qoinUser?.uid,items,catalogue?.algorithms]);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
   const unreadNotifications = notifications.filter((item) => !item.read).length;
@@ -732,14 +732,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       .catch(() => { /* Keep the local live alert available during API outages. */ });
   };
   useEffect(() => {
-    if (!firebaseUser) { setNotifications([]); return; }
+    if (!qoinUser) { setNotifications([]); return; }
     let active = true;
     void getQoinNotifications().then((result) => { if (active) setNotifications(result.notifications); })
       .catch(() => { /* Keep local stream notifications available if history is offline. */ });
     return () => { active = false; };
-  }, [firebaseUser?.uid]);
+  }, [qoinUser?.uid]);
   useEffect(() => {
-    if (!firebaseUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
+    if (!qoinUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
     let active = true;
     setNotificationPreferencesStatus("Loading preferences…");
     void getQoinNotificationPreferences().then((preferences) => {
@@ -748,7 +748,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setNotificationPreferencesStatus("Preferences synced to your Qoin account.");
     }).catch(() => { if (active) setNotificationPreferencesStatus("Notification preferences are unavailable right now."); });
     return () => { active = false; };
-  }, [firebaseUser?.uid]);
+  }, [qoinUser?.uid]);
   const changeNotificationPreference = async (key: keyof QoinNotificationPreferences, checked: boolean) => {
     if (!notificationPreferences) return;
     const previous = notificationPreferences;
@@ -778,7 +778,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const toggle = (symbol: string) => {
     const target = items.find((item) => item.symbol === symbol);
     if (!target) return;
-    if (!firebaseUser) {
+    if (!qoinUser) {
       pendingArchiveActionRef.current = { symbol, archived: !target.archived };
       requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
       return;
@@ -871,7 +871,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setVector(null);
     setVectorError("");
     setVectorLoading(true);
-    (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
+    (qoinUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
       if (!current) return;
       if (result.action || result.decision_vector) {
         setVector(result);
@@ -885,7 +885,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
   useEffect(() => {
     if (!selected) { setVectorHistory([]); setRawEvents([]); setSetLedger(null); setSetLedgerStatus("Select an instrument to inspect V2 sets."); setMarketState(null); setLastEvent(null); return; }
     let active = true;
@@ -898,7 +898,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
     getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
     return () => { active = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, firebaseUser?.uid]);
+  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
 
   useEffect(() => {
     const symbols = items.map((item) => item.engineSymbol);
@@ -978,7 +978,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         if (selected) {
           setSetLedgerStatus("Stream gap · restoring authoritative snapshots…");
           void Promise.all([
-            (firebaseUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)),
+            (qoinUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)),
             getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue),
             getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue),
             getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue),
@@ -1015,7 +1015,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
-        <View style={styles.topline}><Text style={styles.brand}>qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.avatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</Pressable></View></View>
+        <View style={styles.topline}><Text style={styles.brand}>qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
                 
         {mode === "Explore" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {data.length ? <View style={styles.instrumentList}>
@@ -1055,8 +1055,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
       <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
         <Pressable style={styles.accountShade} onPress={() => setAccountOpen(false)}><Pressable style={styles.accountSheet} onPress={(event) => event.stopPropagation()}>
-          <View style={styles.accountIdentity}><View style={styles.accountAvatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.accountAvatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</View><View style={{ flex: 1 }}><Text style={styles.accountName}>{firebaseUser?.displayName || (firebaseUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{firebaseUser?.email || (firebaseUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
-          {firebaseUser ? <>
+          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
+          {qoinUser ? <>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setProfileOpen(true); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setNotificationsOpen(true); }}><Text style={styles.accountActionText}>Notifications {unreadNotifications ? "· " + unreadNotifications + " unread" : ""}</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
@@ -1069,8 +1069,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       <Modal visible={profileOpen} transparent animationType="fade" onRequestClose={() => setProfileOpen(false)}>
         <View style={styles.modalShade}><View style={styles.profileModal}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
-          <View style={styles.profileIdentity}><View style={styles.profileAvatar}>{(avatarUrl || firebaseUser?.photoURL) ? <Image source={{ uri: avatarUrl || firebaseUser?.photoURL || "" }} style={styles.accountAvatarImage} /> : <Text style={styles.avatarText}>{(firebaseUser?.displayName || firebaseUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</View><View style={{ flex: 1 }}><Text style={styles.accountName}>{firebaseUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{firebaseUser?.email || ""}</Text></View></View>
-          <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{firebaseUser?.uid || ""}</Text>
+          <View style={styles.profileIdentity}><View style={styles.profileAvatar}>{(avatarUrl || qoinUser?.photoURL) ? <Image source={{ uri: avatarUrl || qoinUser?.photoURL || "" }} style={styles.accountAvatarImage} /> : <Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text>}</View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
+          <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
           <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:12,borderWidth:1,borderColor:"#244B33",backgroundColor:"#101B14",gap:9}}>
             <Text style={{color:"#9DE4B0",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color:"#EDF5EF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color:"#9AADA0",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
             <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor:"#14231B"}}><Text style={{color:"#9DE4B0",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color:"#9AADA0",fontSize:7}}>{item.label}</Text></View>)}</View>
