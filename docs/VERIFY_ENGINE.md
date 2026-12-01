@@ -61,6 +61,26 @@ Defaults:
 
 The weight values must sum to 1.0. Do not set the influence, validation, or risk flags true merely to make a test pass. Learned influence requires a completed offline walk-forward review and an explicit approval.
 
+## Walk-forward evaluation harness
+
+The harness uses the existing replay execution simulator, including fees, slippage, funding settlements, latency, participation caps, partial fills, and market impact. Its 1.5x cost scenario is a cost-only estimate and does not recompute fills.
+
+PowerShell:
+
+```powershell
+.\scripts\run-adaptive-evaluation.ps1 -DatasetPath .\data\immutable-events.json -ReportPath .\reports\adaptive-readiness.json
+```
+
+Bash:
+
+```sh
+bash scripts/run-adaptive-evaluation.sh data/immutable-events.json reports/adaptive-readiness.json
+```
+
+Input must be a JSON array of persisted `ReplayEvent` objects for one venue and one canonical symbol, with chronological timestamps. The ignored harness evaluates an expanding-prefix training/validation split, freezes each selected configuration before its next held-out block, compares V1, buy-and-hold, one-variable order-flow, and no-trade baselines, and runs 0%/20% learned-weight, no-interaction, and remove-each-qualified-variable ablations. It counts every replay configuration. The harness uses fresh-reset episodes in each held-out fold; carry-over/informed-prior comparisons remain a separate experiment. Sharpe/Sortino remain null because the current replay result does not expose an equity time series.
+
+Run the harness only on immutable research data. Its result JSON is evidence for filling `docs/READINESS.md`; it does not automatically approve learned influence.
+
 ## Verification record
 
 | Commit | Commands run by user | Result | Evidence |
