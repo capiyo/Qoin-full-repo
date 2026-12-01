@@ -1583,6 +1583,19 @@ export default function App() {
               <div><span>Last source event</span><strong>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</strong></div>
             </div>
           </section>
+          <section className="research-approaches" aria-label="Research approaches for this instrument">
+            <div className="research-approaches-heading"><div><p className="eyebrow">COMPARE THE APPROACHES</p><h2>How should we examine this market?</h2><p>Each approach studies the same instrument from a different research perspective. A catalogue entry describes its method, not its proven performance.</p></div><span>{catalogue?.algorithms?.filter((algorithm)=>algorithm.status==="active").length ?? 0} ACTIVE APPROACHES</span></div>
+            {catalogue?.algorithms?.filter((algorithm)=>algorithm.status==="active" && (algorithm.supported_asset_classes.length===0 || algorithm.supported_asset_classes.includes(selected.market))).length ? <div className="research-approach-grid">
+              {catalogue.algorithms.filter((algorithm)=>algorithm.status==="active" && (algorithm.supported_asset_classes.length===0 || algorithm.supported_asset_classes.includes(selected.market))).map((algorithm)=> <article className={"research-approach-card "+(selectedAlgorithmId===algorithm.algorithm_id?"is-selected":"")} key={algorithm.algorithm_id+":"+algorithm.version}>
+                <div className="research-approach-card-top"><span>RESEARCH METHOD</span><small>{algorithm.status}</small></div>
+                <h3>{algorithm.display_name}</h3>
+                <p>{algorithm.description || "A published explanation is not available for this approach."}</p>
+                <dl><div><dt>Risk profile</dt><dd>{algorithm.risk_profile || "Not declared"}</dd></div><div><dt>Validation</dt><dd>{algorithm.evaluation_status.replaceAll("_"," ")}</dd></div><div><dt>Required inputs</dt><dd>{algorithm.required_features.length ? algorithm.required_features.map(explainQoinFeature).join(", ") : "Not declared"}</dd></div></dl>
+                <div className="research-approach-card-actions"><button type="button" disabled={selectedAlgorithmId===algorithm.algorithm_id} onClick={()=>void selectCardAlgorithm(selected,algorithm.algorithm_id)}>{selectedAlgorithmId===algorithm.algorithm_id?"Current approach":"Select approach"}</button><span>{algorithm.version}</span></div>
+              </article>)}
+            </div> : <p className="disclaimer">{catalogueStatus==="loading"?"Loading published research approaches…":"No active research approach is currently published for this instrument’s market."}</p>}
+            <p className="research-approaches-note">Selecting a personal default is an account action. You can inspect the currently active approach below without signing in.</p>
+          </section>
           {selectedMode === "live" && <div className="mechanics-tabs" role="tablist" aria-label="Instrument mechanics">{selectedAlgorithmId==="qoin-measure-ledger-v2" ? <button type="button" role="tab" aria-selected className="active">V2 · Measure &amp; Ledger</button> : <><button type="button" role="tab" aria-selected={mechanicsTab === "vector"} className={mechanicsTab === "vector" ? "active" : ""} onClick={() => setMechanicsTab("vector")}>V1 · Vector</button><button type="button" role="tab" aria-selected={mechanicsTab === "sets"} className={mechanicsTab === "sets" ? "active" : ""} onClick={() => setMechanicsTab("sets")}>Measure Ledger</button></>}</div>}
           {selectedMode === "backtest" ? <section className="backtest-arena" style={{ display: "grid", gap: 16 }}>
             <div className="vector-intro"><div><strong>Backtest mechanics</strong><p>Replay the algorithm selected on this instrument's card, pinned to its exact version. Every simulated decision and fill remains inspectable.</p></div><span className="preview-tag">RESEARCH ONLY</span></div>
