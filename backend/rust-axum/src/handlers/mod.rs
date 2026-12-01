@@ -3790,6 +3790,29 @@ pub(crate) async fn spawn_mt5_stream(
                                 if validate_event(&event).is_ok() {
                                     submit_market_event(&stream_http, &stream_endpoint, &event, stream_broker_id).await;
                                 }
+                                if let Ok(tick)=adapter.latest_market_tick("qoin-market-data-worker",&stream_account_id,symbol).await {
+                                    let tick_ts=tick.get("time_msc").and_then(|v|v.as_i64()).unwrap_or(quote.observed_at_ms);
+                                    let last=stream_number(tick.get("last"));
+                                    let volume=stream_number(tick.get("volume_real")).filter(|v|*v>0.0)
+                                        .or_else(||stream_number(tick.get("volume")).filter(|v|*v>0.0));
+                                    let side=tick.get("side").and_then(|v|v.as_str()).filter(|v|matches!(*v,"buy"|"sell"));
+                                    if let (Some(price),Some(size))=(last,volume) {
+                                        if price>0.0&&size>0.0 {
+                                            let trade=MarketEvent{
+                                                event_id:format!("mt5_trade:{}:{}:{}:{}:{}:{}",stream_broker_id,symbol,tick_ts,
+                                                    tick.get("flags").map(|v|v.to_string()).unwrap_or_default(),price,size),
+                                                venue:stream_broker_id.into(),
+                                                symbol:format!("{}_{}",symbol,stream_broker_id.to_ascii_uppercase()),
+                                                event_type:"trade".into(),ts_ms:tick_ts,price:Some(price),size:Some(size),
+                                                side:side.map(str::to_owned),bid:None,ask:None,bid_size:None,ask_size:None,
+                                                funding_rate:None,open_interest:None,liquidation_side:None,
+                                            };
+                                            if validate_event(&trade).is_ok(){
+                                                submit_market_event(&stream_http,&stream_endpoint,&trade,stream_broker_id).await;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Err(error) => {
                                 quote_failures += 1;
