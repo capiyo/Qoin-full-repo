@@ -301,7 +301,7 @@ pub fn replay_with_adaptive_v2(
                     if let Some(future) = future {
                         let future_price = future.price.unwrap_or(pending.reference_price);
                         let realized = (future_price / pending.reference_price - 1.0) * 10_000.0;
-                        match model.label_outcome(&pending.decision_id, future.ts_ms, realized, &adaptive_config) {
+                        match model.label_outcome(&pending.decision_id, future.ts_ms, &future.event_id, realized, &adaptive_config) {
                             Ok(_) => {}
                             Err(qoin_set_theoretic_attention::AdaptiveError::InvalidState) => {
                                 model.rollback_last_good().map_err(|error| error.to_string())?;
