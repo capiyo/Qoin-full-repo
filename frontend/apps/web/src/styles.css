@@ -1950,3 +1950,39 @@ body{background:#0E1612;color:#EDF5EF}
     height:0!important;
   }
 }
+
+/* When mobile chrome is hidden, remove its layout height without removing
+   the workspace or its Archive/Explore carousel from the flex layout. */
+@media(max-width:650px){
+  .qoin-shell>.topbar.home-chrome-hidden{
+    position:absolute!important;
+    top:0!important;
+    left:0!important;
+    z-index:1!important;
+    display:flex!important;
+    width:100%!important;
+    height:0!important;
+    min-height:0!important;
+    max-height:0!important;
+    flex:0 0 0!important;
+    padding:0!important;
+    margin:0!important;
+    overflow:hidden!important;
+    border:0!important;
+    background:transparent!important;
+    opacity:0!important;
+    transform:translateY(-100%)!important;
+    pointer-events:none!important;
+  }
+  .qoin-shell>.topbar.home-chrome-visible{
+    position:relative!important;
+    height:48px!important;
+    min-height:48px!important;
+    max-height:48px!important;
+    flex:0 0 48px!important;
+  }
+  .qoin-shell>.topbar.home-chrome-hidden~.qoin-workspace{
+    height:100dvh!important;
+    min-height:100dvh!important;
+  }
+}
