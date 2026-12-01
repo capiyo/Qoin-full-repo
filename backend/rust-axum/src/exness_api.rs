@@ -1,0 +1,376 @@
+//! Native Exness Trader API client.
+//!
+//! Implements the documented Ed25519 request-signing protocol, account access-point
+//! discovery, account/configuration reads, candle history and the dedicated ticks
+//! WebSocket. It deliberately does not submit or modify orders: execution remains
+//! disabled until the async transaction-event lifecycle is implemented and audited.
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use ed25519_dalek::{Signer, SigningKey};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{collections::HashMap, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use tokio::sync::{mpsc, Mutex};
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Message};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+use crate::broker_env::BrokerCredentials;
+
+const EMPTY_BODY_HASH: &str = "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU";
+const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Serialize)]
+struct SignedPayload<'a> {
+    api_key: &'a str,
+    idempotency_key: &'a str,
+    timestamp: i64,
+    sign_version: u8,
+    method: &'a str,
+    path: &'a str,
+    body_hash: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExnessCandle {
+    pub time: String,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    #[serde(default)]
+    pub volume: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExnessTick {
+    pub instrument: String,
+    pub bid: f64,
+    pub ask: f64,
+    pub timestamp: String,
+}
+
+pub struct ExnessApiClient {
+    http: reqwest::Client,
+    api_key: String,
+    signing_key: SigningKey,
+    account_id: String,
+    discovery_base_url: String,
+    access_points: Arc<Mutex<HashMap<String, String>>>,
+}
+
+fn timestamp_ms() -> Result<i64, String> {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|_| "system clock is before Unix epoch".to_string())?;
+    i64::try_from(elapsed.as_millis()).map_err(|_| "system timestamp overflow".into())
+}
+
+fn b64url(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn parse_signing_key(raw: &str) -> Result<SigningKey, String> {
+    let compact = raw.trim();
+    if compact.len() != 128 || !compact.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Exness private signing key must be the 128-character hex key supplied by Key Management".into());
+    }
+    let mut bytes = [0u8; 64];
+    for (index, chunk) in compact.as_bytes().chunks_exact(2).enumerate() {
+        let pair = std::str::from_utf8(chunk).map_err(|_| "invalid Exness private key encoding")?;
+        bytes[index] = u8::from_str_radix(pair, 16).map_err(|_| "invalid Exness private key encoding")?;
+    }
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&bytes[..32]);
+    let key = SigningKey::from_bytes(&seed);
+    if key.verifying_key().to_bytes() != bytes[32..] {
+        return Err("Exness private signing key public half does not match its seed".into());
+    }
+    Ok(key)
+}
+
+fn validate_origin(raw: &str, label: &str) -> Result<String, String> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|_| format!("{label} must be an absolute HTTPS origin"))?;
+    if parsed.scheme() != "https" || parsed.host_str().is_none()
+        || !parsed.username().is_empty() || parsed.password().is_some()
+        || !matches!(parsed.path(), "" | "/") || parsed.query().is_some() || parsed.fragment().is_some()
+    {
+        return Err(format!("{label} must be HTTPS without credentials, path, query or fragment"));
+    }
+    Ok(parsed.origin().ascii_serialization())
+}
+
+impl ExnessApiClient {
+    pub fn from_credentials(
+        credentials: &BrokerCredentials,
+        account_id: &str,
+        http: reqwest::Client,
+    ) -> Result<Self, String> {
+        let account_id = account_id.trim();
+        if account_id.is_empty() || account_id.len() > 20 || !account_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Exness account ID must contain 1 to 20 digits".into());
+        }
+        if !credentials.account_ids().iter().any(|configured| configured == account_id) {
+            return Err("Exness account ID is not in the server-side allowlist".into());
+        }
+        let api_key = credentials.api_key().ok_or_else(|| "Exness API key identifier is not configured".to_string())?;
+        let private_key = credentials.api_secret().ok_or_else(|| "Exness private signing key is not configured".to_string())?;
+        let gateway = credentials.base_url().ok_or_else(|| "Exness Gateway host from the Key Management DNS widget is not configured".to_string())?;
+        if api_key.trim().is_empty() {
+            return Err("Exness API key identifier is empty".into());
+        }
+        Ok(Self {
+            http,
+            api_key: api_key.to_owned(),
+            signing_key: parse_signing_key(private_key)?,
+            account_id: account_id.to_owned(),
+            discovery_base_url: validate_origin(gateway, "Exness discovery base URL")?,
+            access_points: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+
+    fn signed_get_headers(&self, path: &str) -> Result<reqwest::header::HeaderMap, String> {
+        let timestamp = timestamp_ms()?;
+        let payload = SignedPayload {
+            api_key: &self.api_key,
+            idempotency_key: "",
+            timestamp,
+            sign_version: 1,
+            method: "GET",
+            path,
+            body_hash: EMPTY_BODY_HASH,
+        };
+        // Serialize once; EXN-SIGN covers these exact UTF-8 bytes.
+        let payload_bytes = serde_json::to_vec(&payload)
+            .map_err(|_| "could not serialize Exness signed request".to_string())?;
+        let data = b64url(&payload_bytes);
+        let signature = b64url(&self.signing_key.sign(&payload_bytes).to_bytes());
+        let mut headers = reqwest::header::HeaderMap::new();
+        for (name, value) in [
+            ("EXN-API-KEY", self.api_key.clone()),
+            ("EXN-IDEMPOTENCY-KEY", String::new()),
+            ("EXN-TIMESTAMP", timestamp.to_string()),
+            ("EXN-SIGN-VERSION", "1".into()),
+            ("EXN-DATA", data),
+            ("EXN-SIGN", signature),
+        ] {
+            headers.insert(
+                reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|_| "invalid Exness header name")?,
+                reqwest::header::HeaderValue::from_str(&value).map_err(|_| "invalid Exness signed header value")?,
+            );
+        }
+        Ok(headers)
+    }
+
+    async fn get_json_at(&self, origin: &str, path: &str) -> Result<Value, String> {
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Err("Exness request path must be an absolute API path".into());
+        }
+        let headers = self.signed_get_headers(path)?;
+        let url = format!("{}{}", origin.trim_end_matches('/'), path);
+        let response = self.http.get(&url).headers(headers).send().await
+            .map_err(|error| format!("Exness request transport failed: {error}"))?;
+        let status = response.status();
+        let bytes = response.bytes().await
+            .map_err(|error| format!("Exness response read failed: {error}"))?;
+        if bytes.len() > MAX_RESPONSE_BYTES {
+            return Err("Exness response exceeded the 8 MiB safety limit".into());
+        }
+        if !status.is_success() {
+            let detail: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let code = detail.get("error_message").and_then(Value::as_str)
+                .or_else(|| detail.get("code").and_then(Value::as_i64).map(|_| "provider_error"));
+            return Err(format!("Exness API returned HTTP {} ({})", status.as_u16(), code.unwrap_or("unknown_error")));
+        }
+        serde_json::from_slice(&bytes).map_err(|_| "Exness API returned invalid JSON".into())
+    }
+
+    async fn resolve_access_point(&self) -> Result<String, String> {
+        if let Some(found) = self.access_points.lock().await.get(&self.account_id).cloned() {
+            return Ok(found);
+        }
+        let path = format!("/v1/trading/access-point?account_id={}", self.account_id);
+        let response = self.get_json_at(&self.discovery_base_url, &path).await?;
+        let raw = response.get("access_point").and_then(Value::as_str)
+            .ok_or_else(|| "Exness access-point discovery response omitted access_point".to_string())?;
+        let access_point = validate_origin(raw, "Exness account access point")?;
+        self.access_points.lock().await.insert(self.account_id.clone(), access_point.clone());
+        Ok(access_point)
+    }
+
+    pub async fn get_account_details(&self) -> Result<Value, String> {
+        let origin = self.resolve_access_point().await?;
+        self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/account", self.account_id)).await
+    }
+
+    pub async fn get_snapshot(&self) -> Result<Value, String> {
+        let origin = self.resolve_access_point().await?;
+        self.get_json_at(&origin, &format!("/v1/trading/accounts/{}/snapshot", self.account_id)).await
+    }
+
+    pub async fn get_instruments(&self) -> Result<Vec<String>, String> {
+        let origin = self.resolve_access_point().await?;
+        let response = self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/instruments", self.account_id)).await?;
+        let values = response.get("instruments").and_then(Value::as_array)
+            .ok_or_else(|| "Exness instrument response omitted instruments".to_string())?;
+        let mut instruments = Vec::with_capacity(values.len());
+        for value in values {
+            let symbol = value.as_str().ok_or_else(|| "Exness instrument list contains a non-string value".to_string())?;
+            if symbol.is_empty() || symbol.len() > 11
+                || !symbol.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            {
+                return Err("Exness instrument list contains an invalid symbol".into());
+            }
+            instruments.push(symbol.to_owned());
+        }
+        instruments.sort();
+        instruments.dedup();
+        Ok(instruments)
+    }
+
+    pub async fn get_instrument_conditions(&self, instrument: &str) -> Result<Value, String> {
+        validate_instrument(instrument)?;
+        let origin = self.resolve_access_point().await?;
+        self.get_json_at(&origin, &format!(
+            "/v1/configuration/accounts/{}/instruments/{}/conditions", self.account_id, instrument
+        )).await
+    }
+
+    pub async fn get_candles(
+        &self,
+        instrument: &str,
+        timeframe: &str,
+        from: &str,
+        to: Option<&str>,
+        count: Option<i32>,
+        price_type: &str,
+    ) -> Result<Vec<Value>, String> {
+        validate_instrument(instrument)?;
+        if !matches!(timeframe, "S1"|"S5"|"S15"|"M1"|"M3"|"M5"|"M10"|"M15"|"M30"|"H1"|"H2"|"H4"|"D1"|"W1"|"MN") {
+            return Err("unsupported Exness candle timeframe".into());
+        }
+        if !matches!(price_type, "bid"|"ask"|"both") {
+            return Err("price_type must be bid, ask, or both".into());
+        }
+        if from.trim().is_empty() || from.len() > 40 || to.is_some_and(|value| value.len() > 40) {
+            return Err("candle range timestamps are required and must be bounded".into());
+        }
+        if to.is_some() == count.is_some() {
+            return Err("specify exactly one of to or count".into());
+        }
+        if count.is_some_and(|value| value == 0 || value.abs() > 1000) {
+            return Err("candle count must be between -1000 and 1000, excluding zero".into());
+        }
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("instrument", instrument);
+        query.append_pair("price_type", price_type);
+        query.append_pair("timeframe", timeframe);
+        query.append_pair("from", from);
+        if let Some(to) = to { query.append_pair("to", to); }
+        if let Some(count) = count { query.append_pair("count", &count.to_string()); }
+        let path = format!("/v1/market-data/accounts/{}/candles?{}", self.account_id, query.finish());
+        let origin = self.resolve_access_point().await?;
+        let response = self.get_json_at(&origin, &path).await?;
+        response.get("candles").and_then(Value::as_array).cloned()
+            .ok_or_else(|| "Exness candle response omitted candles".into())
+    }
+
+    pub async fn stream_ticks_once(
+        &self,
+        instruments: &[String],
+        sender: mpsc::Sender<ExnessTick>,
+    ) -> Result<(), String> {
+        if instruments.is_empty() || instruments.len() > 100 {
+            return Err("Exness tick subscription requires 1 to 100 instruments".into());
+        }
+        for instrument in instruments { validate_instrument(instrument)?; }
+        let origin = self.resolve_access_point().await?;
+        let account_path = format!("/v1/server-events/accounts/{}/ws/ticks", self.account_id);
+        let headers = self.signed_get_headers(&account_path)?;
+        let mut ws_url = url::Url::parse(&origin).map_err(|_| "invalid Exness access point")?;
+        ws_url.set_scheme("wss").map_err(|_| "could not set secure WebSocket scheme")?;
+        ws_url.set_path(&account_path);
+        ws_url.set_query(None);
+        let mut request = ws_url.as_str().into_client_request()
+            .map_err(|_| "could not construct Exness WebSocket request")?;
+        for (name, value) in headers.iter() {
+            request.headers_mut().insert(name.clone(), value.clone());
+        }
+        let (mut socket, _) = connect_async(request).await
+            .map_err(|error| format!("Exness tick WebSocket connection failed: {error}"))?;
+        let subscription = serde_json::json!({
+            "id": format!("qoin-ticks-{}", timestamp_ms()?),
+            "subscribe": {"event":"ticks","instruments":instruments}
+        });
+        socket.send(Message::Text(subscription.to_string().into())).await
+            .map_err(|error| format!("Exness tick subscription failed: {error}"))?;
+        while let Some(message) = socket.next().await {
+            match message.map_err(|error| format!("Exness tick stream failed: {error}"))? {
+                Message::Text(text) => {
+                    let value: Value = serde_json::from_str(&text)
+                        .map_err(|_| "Exness tick stream returned invalid JSON".to_string())?;
+                    if let (Some(instrument), Some(bid), Some(ask), Some(timestamp)) = (
+                        value.get("instrument").and_then(Value::as_str),
+                        value.get("bid").and_then(Value::as_f64),
+                        value.get("ask").and_then(Value::as_f64),
+                        value.get("timestamp").and_then(Value::as_str),
+                    ) {
+                        if bid > 0.0 && ask >= bid && !instrument.is_empty() {
+                            sender.send(ExnessTick {
+                                instrument: instrument.to_owned(), bid, ask, timestamp: timestamp.to_owned()
+                            }).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
+                        }
+                    }
+                    if value.get("error_message").is_some() || value.get("code").is_some() {
+                        return Err("Exness tick stream returned a subscription error".into());
+                    }
+                }
+                Message::Ping(payload) => socket.send(Message::Pong(payload)).await
+                    .map_err(|error| format!("Exness WebSocket pong failed: {error}"))?,
+                Message::Close(_) => return Err("Exness tick stream closed by provider".into()),
+                _ => {}
+            }
+        }
+        Err("Exness tick stream ended unexpectedly".into())
+    }
+}
+
+fn validate_instrument(instrument: &str) -> Result<(), String> {
+    if instrument.is_empty() || instrument.len() > 11
+        || !instrument.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err("invalid Exness instrument identifier".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exness_signing_matches_documented_rfc8032_test_vector() {
+        let key = parse_signing_key(
+            "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        ).unwrap();
+        let payload = br#"{"api_key":"exnsk-synthetic-example","idempotency_key":"","timestamp":1773656070123,"sign_version":1,"method":"GET","path":"/v1/trading/access-point?account_id=123456","body_hash":"47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"}"#;
+        assert_eq!(
+            b64url(&key.sign(payload).to_bytes()),
+            "l-H_Acia8YoTjKFMg-3fon3NOEX8TalNVA7c01DQ9dHb7pVBJC4y06qC-DbpETzh1KToiOprqEV6uzN3t69ICQ"
+        );
+    }
+
+    #[test]
+    fn private_key_parser_rejects_corrupt_public_half() {
+        let mut raw = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".to_string();
+        raw.replace_range(128-2..128, "00");
+        assert!(parse_signing_key(&raw).is_err());
+    }
+
+    #[test]
+    fn instrument_identifiers_are_bounded_and_safe() {
+        assert!(validate_instrument("EURUSD").is_ok());
+        assert!(validate_instrument("../evil").is_err());
+        assert!(validate_instrument("EURUSD?x=1").is_err());
+    }
+}
