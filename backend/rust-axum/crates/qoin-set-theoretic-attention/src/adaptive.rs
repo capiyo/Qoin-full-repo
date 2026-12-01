@@ -241,6 +241,9 @@ pub struct PendingOutcome {
     pub reference_price: f64,
     pub horizon_ms: i64,
     pub feature_snapshot: BTreeMap<MarketFeature, f64>,
+    /// Directed pair products captured at decision time; never rebuilt from future frames.
+    #[serde(default)]
+    pub relationship_snapshot: BTreeMap<String, f64>,
     pub realized_return_bps: Option<f64>,
     pub evaluated_at_ms: Option<i64>,
     pub outcome_event_id: Option<String>,
@@ -252,6 +255,8 @@ pub struct AdaptiveSnapshot {
     pub version: u64,
     pub created_at_ms: i64,
     pub shadow_weights: BTreeMap<MarketFeature, f64>,
+    #[serde(default)]
+    pub relationship_weights: BTreeMap<String, f64>,
     pub config: AdaptiveConfig,
     pub config_fingerprint: u64,
     pub checksum: String,
@@ -278,6 +283,8 @@ pub struct AdaptiveDecision {
     pub warmup: WarmupState,
     pub matrix: Vec<RelationshipCell>,
     pub variable_weights: BTreeMap<MarketFeature, f64>,
+    #[serde(default)]
+    pub relationship_weights: BTreeMap<String, f64>,
     pub trading_enabled: bool,
 }
 
@@ -293,6 +300,8 @@ pub struct AdaptiveModelState {
     pub variables: Vec<MarketFeature>,
     pub variable_weights: BTreeMap<MarketFeature, f64>,
     pub shadow_weights: BTreeMap<MarketFeature, f64>,
+    #[serde(default)]
+    pub relationship_weights: BTreeMap<String, f64>,
     pub relationships: Vec<RelationshipCell>,
     pub pending_outcomes: Vec<PendingOutcome>,
     pub labeled_batch: Vec<PendingOutcome>,
@@ -334,6 +343,33 @@ fn observed_values(vector: &MarketVector) -> BTreeMap<MarketFeature, f64> {
 
 fn mean_update(previous: f64, next: f64, count: u64) -> f64 {
     previous + (next - previous) / (count.max(1) as f64)
+}
+
+fn relationship_key(source: MarketFeature, target: MarketFeature) -> String {
+    format!("{}::{}", source.as_str(), target.as_str())
+}
+
+fn snapshot_checksum_with_relationships(
+    version: u64,
+    created_at_ms: i64,
+    config_fingerprint: u64,
+    weights: &BTreeMap<MarketFeature, f64>,
+    relationship_weights: &BTreeMap<String, f64>,
+) -> String {
+    let base = snapshot_checksum(version, created_at_ms, config_fingerprint, weights);
+    let mut hash = 0xcbf29ce484222325_u64;
+    let mut feed = |byte: u8| {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    };
+    for byte in base.as_bytes() { feed(*byte); }
+    for (key, weight) in relationship_weights {
+        for byte in key.as_bytes().iter().copied().chain(weight.to_bits().to_le_bytes()) {
+            feed(byte);
+        }
+        feed(0xfe);
+    }
+    format!("{hash:016x}")
 }
 
 fn snapshot_checksum(version: u64, created_at_ms: i64, config_fingerprint: u64, weights: &BTreeMap<MarketFeature, f64>) -> String {
@@ -379,9 +415,12 @@ impl AdaptiveModelState {
             version: 0,
             created_at_ms: vector.available_at_ms,
             shadow_weights: shadow_weights.clone(),
+            relationship_weights: BTreeMap::new(),
             config: config.clone(),
             config_fingerprint,
-            checksum: snapshot_checksum(0, vector.available_at_ms, config_fingerprint, &shadow_weights),
+            checksum: snapshot_checksum_with_relationships(
+                0, vector.available_at_ms, config_fingerprint, &shadow_weights, &BTreeMap::new(),
+            ),
         };
         Ok(Self {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
@@ -394,6 +433,7 @@ impl AdaptiveModelState {
             variables,
             variable_weights,
             shadow_weights,
+            relationship_weights: BTreeMap::new(),
             relationships: Vec::new(),
             pending_outcomes: Vec::new(),
             labeled_batch: Vec::new(),
@@ -423,10 +463,13 @@ impl AdaptiveModelState {
             || self.variables.len() > MAX_ADAPTIVE_VARIABLES
             || self.variables.windows(2).any(|pair| pair[0] >= pair[1])
             || self.variable_weights.values().chain(self.shadow_weights.values())
+                .chain(self.relationship_weights.values())
                 .any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
             || self.snapshots.is_empty() || self.snapshots.len() > 2
             || self.snapshots.last().is_some_and(|snapshot|
-                snapshot.version == self.version && snapshot.shadow_weights != self.shadow_weights)
+                snapshot.version == self.version
+                    && (snapshot.shadow_weights != self.shadow_weights
+                        || snapshot.relationship_weights != self.relationship_weights))
             || self.snapshots.iter().any(|snapshot| {
                 snapshot.schema_version != ADAPTIVE_SCHEMA_VERSION
                     || snapshot.version > self.version
@@ -434,17 +477,23 @@ impl AdaptiveModelState {
                     || snapshot.config.validate().is_err()
                     || snapshot.config_fingerprint != self.config_fingerprint
                     || snapshot.config.model_fingerprint() != self.config_fingerprint
-                    || snapshot.checksum != snapshot_checksum(
-                        snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights
-                    )
-                    || snapshot.shadow_weights.values().any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
+                    || (snapshot.checksum != snapshot_checksum_with_relationships(
+                        snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint,
+                        &snapshot.shadow_weights, &snapshot.relationship_weights,
+                    ) && !(snapshot.relationship_weights.is_empty()
+                        && snapshot.checksum == snapshot_checksum(
+                            snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights,
+                        )))
+                    || snapshot.shadow_weights.values().chain(snapshot.relationship_weights.values())
+                        .any(|weight| !weight.is_finite() || !(-1.0..=1.0).contains(weight))
             })
             || self.pending_outcomes.iter().any(|sample| {
                 sample.decision_id.is_empty() || sample.decision_ts_ms <= 0
                     || sample.decision_ts_ms > self.last_event_time_ms || sample.horizon_ms <= 0
                     || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
                     || sample.realized_return_bps.is_some() || sample.evaluated_at_ms.is_some()
-                    || sample.feature_snapshot.values().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+                    || sample.feature_snapshot.values().chain(sample.relationship_snapshot.values())
+                        .any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
             })
             || self.labeled_batch.len() > MAX_SHADOW_LABEL_BUFFER
             || self.labeled_batch.iter().filter_map(|sample| sample.outcome_event_id.as_deref())
@@ -531,6 +580,7 @@ impl AdaptiveModelState {
                 let Some(target_value) = values.get(target).copied() else { continue; };
                 let source_previous = self.previous_values.get(source).copied();
                 let target_previous = self.previous_values.get(target).copied();
+                self.relationship_weights.entry(relationship_key(*source, *target)).or_insert(0.0);
                 let cell = self.relationships.iter_mut().find(|cell| cell.source == *source && cell.target == *target);
                 let cell = match cell {
                     Some(cell) => cell,
@@ -674,12 +724,19 @@ impl AdaptiveModelState {
         let feature_snapshot = self.previous_values.iter()
             .map(|(feature, (_, value))| (*feature, *value))
             .collect();
+        let relationship_snapshot = self.relationships.iter()
+            .map(|cell| (
+                relationship_key(cell.source, cell.target),
+                cell.last_contemporaneous_product,
+            ))
+            .collect();
         self.pending_outcomes.push(PendingOutcome {
             decision_id,
             decision_ts_ms,
             reference_price,
             horizon_ms: config.label_horizon_ms,
             feature_snapshot,
+            relationship_snapshot,
             realized_return_bps: None,
             evaluated_at_ms: None,
             outcome_event_id: None,
@@ -739,12 +796,19 @@ impl AdaptiveModelState {
 
     fn update_shadow_batch(&mut self, config: &AdaptiveConfig) -> Result<(), AdaptiveError> {
         let baseline = self.shadow_weights.clone();
+        let relationship_baseline = self.relationship_weights.clone();
         let mut updates = BTreeMap::<MarketFeature, (f64, usize)>::new();
+        let mut relationship_updates = BTreeMap::<String, (f64, usize)>::new();
         for sample in &self.labeled_batch {
             let label = sample.realized_return_bps.ok_or(AdaptiveError::InvalidState)?;
             let target = (label / 100.0).tanh();
             for (feature, value) in &sample.feature_snapshot {
                 let entry = updates.entry(*feature).or_insert((0.0, 0));
+                entry.0 += target * *value;
+                entry.1 += 1;
+            }
+            for (key, value) in &sample.relationship_snapshot {
+                let entry = relationship_updates.entry(key.clone()).or_insert((0.0, 0));
                 entry.0 += target * *value;
                 entry.1 += 1;
             }
@@ -756,21 +820,36 @@ impl AdaptiveModelState {
                 + config.learning_rate * (sum / count as f64 - prior);
             self.shadow_weights.insert(feature, proposal.clamp(-1.0, 1.0));
         }
-        let drift = self.shadow_weights.iter().map(|(feature, weight)| {
+        for (key, (sum, count)) in relationship_updates {
+            if count == 0 { continue; }
+            let prior = self.relationship_weights.get(&key).copied().unwrap_or(0.0);
+            let proposal = prior * config.weight_decay
+                + config.learning_rate * (sum / count as f64 - prior);
+            self.relationship_weights.insert(key, proposal.clamp(-1.0, 1.0));
+        }
+        let feature_drift = self.shadow_weights.iter().map(|(feature, weight)| {
             (weight - baseline.get(feature).copied().unwrap_or(0.0)).abs()
         }).fold(0.0, f64::max);
-        if drift > config.drift_guard {
+        let relationship_drift = self.relationship_weights.iter().map(|(key, weight)| {
+            (weight - relationship_baseline.get(key).copied().unwrap_or(0.0)).abs()
+        }).fold(0.0, f64::max);
+        if feature_drift.max(relationship_drift) > config.drift_guard {
             self.shadow_weights = baseline;
+            self.relationship_weights = relationship_baseline;
             self.labeled_batch.clear();
             return Err(AdaptiveError::InvalidState);
         }
         self.version = self.version.saturating_add(1);
-        let checksum = snapshot_checksum(self.version, self.last_available_at_ms, self.config_fingerprint, &self.shadow_weights);
+        let checksum = snapshot_checksum_with_relationships(
+            self.version, self.last_available_at_ms, self.config_fingerprint,
+            &self.shadow_weights, &self.relationship_weights,
+        );
         self.snapshots.push(AdaptiveSnapshot {
             schema_version: ADAPTIVE_SCHEMA_VERSION,
             version: self.version,
             created_at_ms: self.last_available_at_ms,
             shadow_weights: self.shadow_weights.clone(),
+            relationship_weights: self.relationship_weights.clone(),
             config: self.config.clone(),
             config_fingerprint: self.config_fingerprint,
             checksum,
@@ -788,9 +867,16 @@ impl AdaptiveModelState {
         let snapshot = self.snapshots.iter().rev().find(|snapshot| {
             snapshot.schema_version == ADAPTIVE_SCHEMA_VERSION
                 && snapshot.config_fingerprint == self.config_fingerprint
-                && snapshot.checksum == snapshot_checksum(snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights)
+                && (snapshot.checksum == snapshot_checksum_with_relationships(
+                    snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint,
+                    &snapshot.shadow_weights, &snapshot.relationship_weights,
+                ) || (snapshot.relationship_weights.is_empty()
+                    && snapshot.checksum == snapshot_checksum(
+                        snapshot.version, snapshot.created_at_ms, snapshot.config_fingerprint, &snapshot.shadow_weights,
+                    )))
         }).ok_or(AdaptiveError::InvalidState)?;
         self.shadow_weights = snapshot.shadow_weights.clone();
+        self.relationship_weights = snapshot.relationship_weights.clone();
         self.config = snapshot.config.clone();
         self.version = snapshot.version;
         Ok(())
@@ -801,12 +887,22 @@ impl AdaptiveModelState {
         if !live_score.is_finite() || config.model_fingerprint() != self.config_fingerprint {
             return Err(AdaptiveError::InvalidConfig);
         }
-        let total_weight = self.shadow_weights.values().map(|weight| weight.abs()).sum::<f64>();
+        let mut learned_numerator = 0.0;
+        let mut total_weight = 0.0;
+        for (feature, weight) in &self.shadow_weights {
+            let value = self.previous_values.get(feature).map(|(_, value)| *value).unwrap_or(0.0);
+            learned_numerator += value * weight;
+            total_weight += weight.abs();
+        }
+        for cell in &self.relationships {
+            let key = relationship_key(cell.source, cell.target);
+            if let Some(weight) = self.relationship_weights.get(&key) {
+                learned_numerator += cell.last_contemporaneous_product * weight;
+                total_weight += weight.abs();
+            }
+        }
         let learned_score = if total_weight > f64::EPSILON {
-            self.shadow_weights.iter().map(|(feature, weight)| {
-                let value = self.previous_values.get(feature).map(|(_, value)| *value).unwrap_or(0.0);
-                value * weight
-            }).sum::<f64>() / total_weight
+            (learned_numerator / total_weight).clamp(-1.0, 1.0)
         } else { 0.0 };
         let candidate = (config.live_weight * live_score + config.learned_weight * learned_score).clamp(-1.0, 1.0);
         let elapsed = self.last_event_time_ms.saturating_sub(self.warmup.started_at_ms);
@@ -840,6 +936,7 @@ impl AdaptiveModelState {
             warmup,
             matrix: self.relationships.clone(),
             variable_weights: self.shadow_weights.clone(),
+            relationship_weights: self.relationship_weights.clone(),
             trading_enabled,
         })
     }
@@ -868,6 +965,7 @@ impl AdaptiveModelState {
                 fresh.shadow_weights.insert(*feature, *weight);
             }
         }
+        fresh.relationship_weights = prior.relationship_weights.clone();
         fresh.version = prior.version;
         fresh.snapshots = prior.snapshots.clone();
         fresh.snapshot_at_ms = 0;
@@ -1125,6 +1223,48 @@ mod tests {
     }
 
     #[test]
+    fn learned_relationship_weights_are_batch_trained_and_composed() {
+        let mut config = AdaptiveConfig::default();
+        config.offline_training_mode = true;
+        config.min_outcome_batch = 2;
+        config.drift_guard = 1.0;
+        let first = vector(1_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.5),
+            (MarketFeature::RealizedVolatility, 0.2),
+        ]);
+        let establish = vector(16 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.4),
+            (MarketFeature::RealizedVolatility, 0.3),
+        ]);
+        let second = vector(21 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.3),
+            (MarketFeature::RealizedVolatility, 0.4),
+        ]);
+        let third = vector(26 * 60_000, &[
+            (MarketFeature::OrderFlowImbalance, 0.2),
+            (MarketFeature::RealizedVolatility, 0.5),
+        ]);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        state.observe(&establish, &config).unwrap();
+        state.record_decision("pair-one", establish.event_time_cutoff_ms, 100.0, &config).unwrap();
+        state.observe(&second, &config).unwrap();
+        assert!(!state.label_outcome(
+            "pair-one", second.event_time_cutoff_ms, "future-trade-one", 100.0, &config,
+        ).unwrap());
+        state.record_decision("pair-two", second.event_time_cutoff_ms, 100.0, &config).unwrap();
+        state.observe(&third, &config).unwrap();
+        assert!(state.label_outcome(
+            "pair-two", third.event_time_cutoff_ms, "future-trade-two", 100.0, &config,
+        ).unwrap());
+
+        assert!(state.relationship_weights.values().any(|weight| *weight > 0.0));
+        state.shadow_weights.values_mut().for_each(|weight| *weight = 0.0);
+        let decision = state.decision(0.0, &config).unwrap();
+        assert!(decision.learned_score > 0.0);
+        assert_eq!(decision.relationship_weights, state.relationship_weights);
+    }
+
+    #[test]
     fn online_shadow_mode_records_labels_without_fitting_weights() {
         let mut config = AdaptiveConfig::default();
         config.min_outcome_batch = 2;
@@ -1184,6 +1324,7 @@ mod tests {
         state.rollback_last_good().unwrap();
         assert_eq!(state.version, 0);
         assert_eq!(state.shadow_weights[&MarketFeature::OrderFlowImbalance], 0.0);
+        assert!(state.relationship_weights.is_empty());
     }
 
     #[test]
@@ -1246,6 +1387,7 @@ mod tests {
         ]);
         state.observe(&next, &config).unwrap();
         assert!(state.relationships.is_empty());
+        assert!(state.relationship_weights.is_empty());
         assert!(!state.variables.contains(&MarketFeature::RealizedVolatility));
     }
 

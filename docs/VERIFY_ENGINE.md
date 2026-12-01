@@ -80,6 +80,29 @@ Expected evidence: the first 15 minutes produce no relationship cells; minutes 1
 
 Status: **NOT RUN — user will execute locally.**
 
+### `feat(attention): learn directed relationship coefficients`
+
+Files:
+- `backend/rust-axum/crates/qoin-set-theoretic-attention/src/adaptive.rs`
+- `docs/DECISIONS.md`
+- `docs/ENGINE_PAYLOAD.md`
+- `docs/VERIFY_ENGINE.md`
+
+Exact commands (all **NOT RUN**):
+```sh
+cargo fmt --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml -- --check
+cargo fmt --manifest-path backend/rust-axum/Cargo.toml -- --check
+cargo clippy --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path backend/rust-axum/Cargo.toml --all-targets -- -D warnings
+cargo build --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml --all-targets
+cargo build --manifest-path backend/rust-axum/Cargo.toml --all-targets
+cargo test --manifest-path backend/rust-axum/crates/qoin-set-theoretic-attention/Cargo.toml
+cargo test --manifest-path backend/rust-axum/Cargo.toml
+```
+Expected evidence: outcome batches update both variable and directed-pair coefficients; decision-time pair snapshots prevent future-feature leakage; pair coefficients contribute to the shadow learned score; drift rollback restores both coefficient sets; legacy snapshots with no pair coefficients remain readable; the no-interactions ablation has no pair coefficients.
+
+Status: **NOT RUN — user will execute locally.**
+
 ## MongoDB persistence and recovery
 
 Use a disposable MongoDB database and keep real-money execution disabled.

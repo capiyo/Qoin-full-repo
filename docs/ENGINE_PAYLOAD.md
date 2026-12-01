@@ -38,6 +38,7 @@ When the market vector was persisted and the shadow lifecycle updated successful
 | \`warmup\` | object | Start/last-observed timestamps, lifecycle phase, stable frame count, trading gate |
 | \`matrix\` | array | Directed pairwise relationship cells |
 | \`variable_weights\` | object | Per-coordinate shadow weights keyed by market-feature name |
+| \`relationship_weights\` | object | Learned directed pair coefficients keyed as \`source::target\`; applied only to observed relationship cells |
 | \`trading_enabled\` | boolean | V2 warm-up/validation/risk gate only; does not enable real-money execution |
 
 Each matrix cell includes source and target coordinate names, observation count, contemporaneous association mean, source-leads-target and target-leads-source lagged association means, optional low/high volatility and volume context means, volatility/volume regime-reversal indicators, the latest 64 ordered timestamped samples (source/target event time, lag-reference event time, availability time, values and observed context), and latest event/availability timestamps. These are descriptive associations, not causal effects. Volume context is absent unless the shared vector actually marks `VolumeDelta` observed; the current producer does not populate it.
