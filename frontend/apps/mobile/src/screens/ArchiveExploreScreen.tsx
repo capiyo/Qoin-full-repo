@@ -835,7 +835,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const requireAuthentication = (reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
     Alert.alert("Sign in required", reason, [
-      { text: "Not now", style: "cancel" },
+      { text: "Not now", style: "cancel", onPress: () => {
+        pendingArchiveActionRef.current = null;
+        pendingAlgorithmActionRef.current = null;
+        pendingAccountPageRef.current = null;
+        pendingInstrumentRef.current = null;
+      } },
       { text: "Continue with Google", onPress: onAuthRequested },
     ]);
   };
