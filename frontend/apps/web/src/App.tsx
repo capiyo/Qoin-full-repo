@@ -212,6 +212,7 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | null }) {
   const trace = (decision?.feature_trace || []).slice().sort((a, b) => Math.abs(b.directional_contribution ?? 0) - Math.abs(a.directional_contribution ?? 0)).slice(0, 5);
   const missing = Object.entries(decision?.data_coverage || {}).filter(([, available]) => available === false).map(([name]) => name.replaceAll("_", " "));
+  const hasCoverage = Boolean(decision?.data_coverage && Object.keys(decision.data_coverage).length);
   const gates = decision?.diagnostics;
   const gateRows: Array<[string, boolean | undefined]> = [
     ["Spread within limit", gates?.spread_within_limit],
@@ -227,7 +228,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
       <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
       <div className="decision-insight-columns">
         <div><h4>What pushed the assessment?</h4><p className="decision-insight-caveat">These are recorded contributions from the engine, not independent predictions. Positive and negative values show the direction of each input contribution.</p>{trace.length ? trace.map((item) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution == null ? "Contribution not reported" : item.directional_contribution.toFixed(4)}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>) : <p>No feature-level contribution trace was returned.</p>}</div>
-        <div><h4>What could limit it?</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : <p>No unavailable inputs were flagged in the returned coverage record.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
+        <div><h4>What could limit it?</h4>{missing.length ? <p>Unavailable inputs: {missing.join(", ")}.</p> : hasCoverage ? <p>No unavailable inputs were flagged in the returned coverage record.</p> : <p>Input coverage was not reported for this decision, so data completeness cannot be confirmed.</p>}{gateRows.map(([label, passed]) => <div className="decision-insight-gate" key={label}><span>{label}</span><strong>{passed == null ? "Not reported" : passed ? "Passed" : "Not passed"}</strong></div>)}</div>
       </div>
       <p className="decision-insight-caveat">These are the engine's recorded observations and gates, not proof of future direction or a personal recommendation. Check source freshness, missing inputs and the full decision trace before taking any action.</p>
     </> : <p className="decision-insight-reason">No persisted decision is available. Qoin will not invent an assessment or fill missing values.</p>}
