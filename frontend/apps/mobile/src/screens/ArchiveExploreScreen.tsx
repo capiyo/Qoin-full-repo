@@ -775,7 +775,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return()=>{active=false;clearInterval(timer);};
   },[firebaseUser?.uid,items,selectedAlgorithmBySymbol]);
   const selectCardAlgorithm=async(item:Instrument,algorithmId:string)=>{
-    if(!firebaseUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication();return;}
+    if(!firebaseUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
     const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
     if(!manifest)return;
     const previous=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
@@ -832,9 +832,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const availableVenues = useMemo(() => [...new Set(items.map((item) => item.venue).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
   const availableQuotes = useMemo(() => [...new Set(items.map((item) => item.quoteCurrency).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [items]);
   const discovered = useMemo(() => items.filter((item) => !item.archived && (market === "All" || item.market === market) && (venueFilter === "All exchanges" || item.venue === venueFilter) && (quoteCurrencyFilter === "All quotes" || item.quoteCurrency === quoteCurrencyFilter) && `${item.name} ${item.symbol} ${item.venue} ${item.quoteCurrency || ""}`.toLowerCase().includes(query.toLowerCase())), [items, market, venueFilter, quoteCurrencyFilter, query]);
-  const requireAuthentication = () => {
+  const requireAuthentication = (reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
-    Alert.alert("Sign in required", "Continue with Google to save this instrument to your private Archive or access private account features.", [
+    Alert.alert("Sign in required", reason, [
       { text: "Not now", style: "cancel" },
       { text: "Continue with Google", onPress: onAuthRequested },
     ]);
@@ -848,7 +848,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     if (!target) return;
     if (!firebaseUser) {
       pendingArchiveActionRef.current = { symbol, archived: !target.archived };
-      requireAuthentication();
+      requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
       return;
     }
     if (archivedSymbolsRef.current === null) {
@@ -1210,8 +1210,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <Pressable style={styles.accountAction} disabled={avatarBusy} onPress={() => void chooseAvatar()}><Text style={styles.accountActionText}>{avatarBusy ? "Uploading picture…" : "Change profile picture"}</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
           </> : <>
-            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "profile"; requireAuthentication(); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
-            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "notifications"; requireAuthentication(); }}><Text style={styles.accountActionText}>Notifications</Text></Pressable>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "profile"; requireAuthentication("Sign in to view and manage your Qoin profile."); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "notifications"; requireAuthentication("Sign in to view private research notifications."); }}><Text style={styles.accountActionText}>Notifications</Text></Pressable>
             <Text style={styles.accountActionText}>Public research is available without signing in.</Text>
           </>}
         </Pressable></Pressable>
