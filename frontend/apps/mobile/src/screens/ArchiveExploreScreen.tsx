@@ -1643,7 +1643,7 @@ const styles = StyleSheet.create({
   marketVectorSummary: { backgroundColor: "#14231B", borderColor: "#244B33", borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 12 },
   marketVectorTitle: { color: "#EDF5EF", fontSize: 12, fontWeight: "800", letterSpacing: 0.3 },
   marketVectorValue: { color: "#EDF5EF", fontSize: 13, fontWeight: "700", marginTop: 5 },
-  marketVectorMeta: { color: "#9AADA0", fontSize: 11, marginTop: 4 },,
+  marketVectorMeta: { color: "#9AADA0", fontSize: 11, marginTop: 4 },
 
   instrumentList: { width: "100%", gap: 0 },
   instrumentListRow: { flexDirection: "row", alignItems: "center", minHeight: 54, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF1F" },
