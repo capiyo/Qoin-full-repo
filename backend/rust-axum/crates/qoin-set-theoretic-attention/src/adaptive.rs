@@ -120,7 +120,8 @@ impl AdaptiveConfig {
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
         if self.warmup_ms <= 0 || self.resume_gap_ms <= 0 || self.label_horizon_ms <= 0
-            || self.min_outcome_batch < 2 || self.minimum_stable_observations == 0
+            || self.min_outcome_batch < 2 || self.min_outcome_batch > MAX_SHADOW_LABEL_BUFFER
+            || self.minimum_stable_observations == 0
             || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
             || self.excluded_features.iter().any(|feature| !QUALIFIED_FEATURES.contains(feature))
             || {
