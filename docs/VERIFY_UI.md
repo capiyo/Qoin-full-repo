@@ -209,6 +209,13 @@ Every command in this ledger is **NOT RUN**. Run the exact commands for each com
   - `pnpm --filter @qoin/react-web exec tsc --noEmit -p tsconfig.json`
   - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
 
+- `2be71e7c` — render explicit source-leading and target-leading adaptive lagged relationships without synthesizing reverse wires:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+- `f97a330a` — cover directional adaptive lagged relationships and aggregate-weight precedence:
+  - `pnpm --filter @qoin/core exec tsc --noEmit -p tsconfig.json`
+  - `pnpm --filter @qoin/core exec node --experimental-strip-types --test tests/mechanics.test.mjs`
+
 ## Verification record
 
 | Package | Typecheck | Lint | Build | Tests |
