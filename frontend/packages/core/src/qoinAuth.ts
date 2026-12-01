@@ -2,11 +2,11 @@ export type QoinUser = { uid: string; email: string; displayName: string; photoU
 type AuthStorage = { getItem(key:string):Promise<string|null>; setItem(key:string,value:string):Promise<void>; removeItem(key:string):Promise<void> };
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __QOIN_AUTH_STORAGE?: AuthStorage; process?: { env?: Record<string,string|undefined> } };
-declare const process: { env?: { EXPO_PUBLIC_QOIN_API_URL?: string } };
+declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
 let sessionToken: string | null = null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
 function isBrowser(){return typeof document!=="undefined";}
-function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_QOIN_API_URL : undefined) || (isBrowser()?"":"http://127.0.0.1:8080");return base.replace(/\/$/,"")+"/api/v1"+path;}
+function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined) || (isBrowser()?"":"http://127.0.0.1:8080");return base.replace(/\/$/,"")+"/api/v1"+path;}
 function storage():AuthStorage|null { return runtime.__QOIN_AUTH_STORAGE || null; }
 async function persistToken(token:string|null){
   sessionToken=token;
