@@ -103,3 +103,10 @@ Integration distinction:
 - HFM, XM, FXPesa and FXTM are represented as MT4/MT5 bridge candidates until public retail trading API access is confirmed for the exact Kenya contracting entity and account. The neutral route would be a Qoin-controlled authenticated Expert Advisor bridge, not an invented REST endpoint. XM's partner API is not an execution API.
 
 The provider selection layer may expose these as connection preferences, but execution readiness remains false until the exact API/bridge, account ownership, symbol specifications, lot minimums, margin, quote freshness, native protective orders, idempotency/reconciliation and sandbox conformance are proven. This addition does not enable live execution.
+
+
+## Native Exness data and MT5 bridge implementation
+
+The native Exness client and opt-in tick worker are documented in `BROKER_PROVIDER_SCOPE.md`. Its request signer follows Exness' published Ed25519 EXN-* header protocol and verifies the 128-hex-character generated key's embedded public half before use. It disables HTTP redirects so signed headers cannot be forwarded to a redirected host. Account Access Points are discovered per account and cached in-process. Exness order submission is deliberately unsupported until asynchronous ACK/transaction-event reconciliation and operation recovery are implemented.
+
+HFM, XM, FXPesa and FXTM use a shared authenticated MT5 bridge transport. The Windows bridge owns the MT5 terminal connection and a durable SQLite client-order journal. Rust adapters call a provider-neutral JSON contract. A bridge adapter is registered only when its server-side bearer token, account allowlist and HTTPS base URL are configured. No credentials are stored in the client app. Live routing remains disabled globally.
