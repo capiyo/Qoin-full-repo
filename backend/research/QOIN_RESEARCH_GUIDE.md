@@ -29,7 +29,7 @@ Use this endpoint for repeatable fixed-version rolling out-of-sample diagnostics
 
 ## Replay equity and performance metrics
 
-Historical replay now emits a timestamped mark-to-market equity series (downsampled to at most 2,000 points in the result) and calculates completed-exit win rate, profit factor, expectancy, turnover, average exposure, Sharpe, Sortino and Calmar alongside drawdown. Risk-adjusted ratios use observed event-time intervals rather than assuming every tick is equally spaced; they remain null when the data does not support a stable estimate. Sparse events and stale marks still limit the interpretation of these statistics.
+Historical replay now emits a timestamped mark-to-market equity series (downsampled to at most 2,000 points in the result) and calculates completed-exit win rate, profit factor, expectancy, turnover, average exposure, Sharpe, Sortino and Calmar alongside drawdown. Risk-adjusted ratios use observed event-time intervals rather than assuming every tick is equally spaced; Sharpe uses a zero risk-free-rate assumption and Sortino uses a zero minimum acceptable return. Ratios remain null when the data does not support a stable estimate. Sparse events and stale marks still limit the interpretation of these statistics.
 
 Every backtest response also returns a reproducibility object containing a stable fingerprint of the exact replay event sequence and request scope, algorithm ID/version, signal strategy version, historical-only flag, range, event count and execution assumptions. Store this object with any experiment result.
 
