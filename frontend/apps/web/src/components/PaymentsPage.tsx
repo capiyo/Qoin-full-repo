@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createQoinPaymentIdempotencyKey, depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
 import "./PaymentsPage.css";
-type Props = { onBack: () => void };
+type Props = { onBack: () => void; initialMode?: "deposit" | "withdraw" };
 const money = (amount: number) => new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 }).format(amount);
-export default function PaymentsPage({ onBack }: Props) {
-  const [mode,setMode]=useState<"deposit"|"withdraw">("deposit");
+export default function PaymentsPage({ onBack, initialMode = "deposit" }: Props) {
+  const [mode,setMode]=useState<"deposit"|"withdraw">(initialMode);
+  const requestKey=useRef<string|null>(null);
   const [amount,setAmount]=useState("500"); const [phone,setPhone]=useState("");
   const [balance,setBalance]=useState<QoinWalletBalance|null>(null);
   const [history,setHistory]=useState<QoinPaymentTransaction[]>([]);
   const [busy,setBusy]=useState(false); const [message,setMessage]=useState(""); const [error,setError]=useState("");
   const refresh=useCallback(async()=>{const [b,h]=await Promise.all([getQoinWalletBalance(),getQoinPaymentHistory()]);setBalance(b);setHistory(h.items);},[]);
   useEffect(()=>{let active=true;const load=async()=>{try{const [b,h]=await Promise.all([getQoinWalletBalance(),getQoinPaymentHistory()]);if(active){setBalance(b);setHistory(h.items);}}catch(e){if(active)setError(e instanceof Error?e.message:"Wallet could not be loaded.");}};void load();const timer=window.setInterval(()=>void load(),6000);return()=>{active=false;window.clearInterval(timer);};},[]);
-  async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");setMessage("");const value=Number(amount);if(!Number.isSafeInteger(value)||value<10||value>150000){setError("Enter an amount between KES 10 and KES 150,000.");setBusy(false);return;}try{const result=mode==="deposit"?await depositQoinWallet(value,phone):await withdrawQoinWallet(value,phone);setMessage(result.message);await refresh();}catch(e){setError(e instanceof Error?e.message:"The payment could not be started.");try{await refresh();}catch{/* keep original error */}}finally{setBusy(false);}}
+  async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");setMessage("");const value=Number(amount);if(!Number.isSafeInteger(value)||value<10||value>150000){setError("Enter an amount between KES 10 and KES 150,000.");setBusy(false);return;}try{requestKey.current??=createQoinPaymentIdempotencyKey();const result=mode==="deposit"?await depositQoinWallet(value,phone,requestKey.current):await withdrawQoinWallet(value,phone,requestKey.current);requestKey.current=null;setMessage(result.message);await refresh();}catch(e){setError(e instanceof Error?e.message:"The payment could not be started.");try{await refresh();}catch{/* keep original error */}}finally{setBusy(false);}}
   return <main className="qoin-account-page qoin-payments-page">
     <div className="account-page-heading"><div><p className="eyebrow">YOUR QOIN ACCOUNT</p><h1>Wallet</h1><p>Deposit to your Qoin wallet or withdraw an available balance to M-Pesa.</p></div><button className="secondary-button" onClick={onBack}>Back to research</button></div>
     <section className="account-page-card qoin-wallet-balance"><div><span>Available balance</span><strong>{balance?"KES "+money(balance.balance_kes):"—"}</strong></div><small>Wallet currency · Kenyan shillings</small></section>
     <section className="account-page-card">
-      <div className="qoin-payment-switch" role="tablist" aria-label="Wallet action"><button type="button" role="tab" aria-selected={mode==="deposit"} className={mode==="deposit"?"active":""} onClick={()=>{setMode("deposit");setMessage("");setError("");}}>Deposit</button><button type="button" role="tab" aria-selected={mode==="withdraw"} className={mode==="withdraw"?"active":""} onClick={()=>{setMode("withdraw");setMessage("");setError("");}}>Withdraw</button></div>
+      <div className="qoin-payment-switch" role="tablist" aria-label="Wallet action"><button type="button" role="tab" aria-selected={mode==="deposit"} className={mode==="deposit"?"active":""} onClick={()=>{requestKey.current=null;setMode("deposit");setMessage("");setError("");}}>Deposit</button><button type="button" role="tab" aria-selected={mode==="withdraw"} className={mode==="withdraw"?"active":""} onClick={()=>{requestKey.current=null;setMode("withdraw");setMessage("");setError("");}}>Withdraw</button></div>
       <form className="qoin-payment-form" onSubmit={submit}>
-        <label>Amount (KES)<input inputMode="numeric" type="number" min="10" max="150000" step="1" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
-        <label>M-Pesa phone number<input type="tel" autoComplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
+        <label>Amount (KES)<input inputMode="numeric" type="number" min="10" max="150000" step="1" value={amount} onChange={e=>{requestKey.current=null;setAmount(e.target.value);}} required/></label>
+        <label>M-Pesa phone number<input type="tel" autoComplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" value={phone} onChange={e=>{requestKey.current=null;setPhone(e.target.value);}} required/></label>
         <p>{mode==="deposit"?"You will receive an STK Push on your phone. Enter your M-Pesa PIN to approve it.":"The requested amount is reserved from your wallet while Safaricom processes the payout."}</p>
         <button className="primary-button" type="submit" disabled={busy}>{busy?"Submitting…":mode==="deposit"?"Pay with M-Pesa":"Withdraw to M-Pesa"}</button>
       </form>
