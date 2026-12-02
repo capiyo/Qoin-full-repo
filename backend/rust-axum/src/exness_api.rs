@@ -6,6 +6,7 @@
 //! disabled until the async transaction-event lifecycle is implemented and audited.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use axum::http::{HeaderName, HeaderValue};
 use ed25519_dalek::{Signer, SigningKey};
 use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
