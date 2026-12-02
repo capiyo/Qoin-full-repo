@@ -34,11 +34,15 @@ class ExnessTickImportTests(unittest.TestCase):
         self.assertEqual(len(rows["XAUUSD"]), 1)
 
     def test_rejects_non_finite_quotes(self):
-        raw = (b"Symbol,Timestamp,Bid,Ask\\n"
-               b"EURUSD,1762732800,nan,1.2\\n"
-               b"EURUSD,1762732801,1.1,inf\\n")
-        with self.assertRaises(ValueError):
-            parse_exness_tick_file(raw)
+        raw = (
+            b"Symbol,Timestamp,Bid,Ask\n"
+            b"EURUSD,1762732800,1.1,1.2\n"
+            b"EURUSD,1762732801,nan,1.2\n"
+            b"EURUSD,1762732802,1.1,inf\n"
+        )
+        _digest, rows, invalid = parse_exness_tick_file(raw)
+        self.assertEqual(invalid, 2)
+        self.assertEqual(len(rows["EURUSD"]), 1)
 
     def test_skips_invalid_quotes_and_rejects_empty_valid_dataset(self):
         raw = b"Symbol,Timestamp,Bid,Ask\nEURUSD,1762732800,1.2,1.1\n"
