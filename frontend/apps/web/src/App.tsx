@@ -5,7 +5,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -464,7 +464,7 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
  return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#ff3d42"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
-function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
+function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
   const [slippage,setSlippage]=useState("5");
@@ -484,6 +484,10 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [coverageError,setCoverageError]=useState("");
   const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
   const [manifestError,setManifestError]=useState("");
+  const [contractMultiplier,setContractMultiplier]=useState("1");
+  const [portfolioResult,setPortfolioResult]=useState<QoinPortfolioResearchReport|null>(null);
+  const [portfolioStatus,setPortfolioStatus]=useState("");
+  const [portfolioBusy,setPortfolioBusy]=useState(false);
   const [status,setStatus]=useState("");
   useEffect(()=>{
     let active=true;
@@ -540,6 +544,40 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     } catch(error) {
       setWalkForwardStatus(error instanceof Error?error.message:"Walk-forward evaluation failed");
     } finally { setWalkForwardBusy(false); }
+  };
+  const runPortfolioResearch=async()=>{
+    if(!result){setPortfolioStatus("Run a historical replay first.");return;}
+    setPortfolioBusy(true);setPortfolioStatus("");setPortfolioResult(null);
+    try {
+      const multiplier=Number(contractMultiplier);
+      if(!quoteCurrency.trim()) throw new Error("This instrument has no configured quote currency.");
+      if(!Number.isFinite(multiplier)||multiplier<=0) throw new Error("Enter the broker's actual contract multiplier before running portfolio valuation.");
+      const events=[
+        {kind:"deposit" as const,ts_ms:Math.max(1,result.from_ts_ms),currency:quoteCurrency.toUpperCase(),amount:result.initial_capital},
+        ...result.fills.filter(fill=>fill.quantity>0&&(fill.action==="BUY"||fill.action==="SELL")).map(fill=>({
+          kind:"trade" as const,ts_ms:fill.ts_ms,instrument_id:symbol,
+          quantity_delta:fill.action==="BUY"?fill.quantity:-fill.quantity,
+          price:fill.price,fee:fill.fee,fee_currency:quoteCurrency.toUpperCase()
+        })),
+        ...(result.net_funding_cashflow!==0?[{kind:"funding" as const,ts_ms:result.to_ts_ms,instrument_id:symbol,amount:result.net_funding_cashflow,currency:quoteCurrency.toUpperCase()}]:[])
+      ].sort((a,b)=>a.ts_ms-b.ts_ms);
+      const output=await runQoinPortfolioResearch({
+        base_currency:quoteCurrency.toUpperCase(),
+        instruments:[{instrument_id:symbol,asset_class:assetClass.toLowerCase(),quote_currency:quoteCurrency.toUpperCase(),contract_multiplier:multiplier}],
+        events,fx_rates:[],correlations:[],
+        marks:result.equity_curve.map(point=>({ts_ms:point.ts_ms,instrument_id:symbol,price:point.mark_price})),
+        equity_curve:result.equity_curve.map(point=>({ts_ms:point.ts_ms,equity_base:point.equity,regime:null})),
+        risk_limits:{
+          max_instrument_exposure_pct:25,max_asset_class_exposure_pct:60,
+          max_correlated_cluster_exposure_pct:40,max_drawdown_pct:20,
+          max_gross_leverage:1,max_single_trade_pct:10
+        }
+      });
+      setPortfolioResult(output);
+      setPortfolioStatus("Portfolio ledger and risk report completed in the Rust research engine.");
+    } catch(error) {
+      setPortfolioStatus(error instanceof Error?error.message:"Portfolio research failed");
+    } finally { setPortfolioBusy(false); }
   };
   const equityPoints=result?.equity_curve??[];
   const equityValues=equityPoints.map(point=>point.equity).filter(Number.isFinite);
@@ -635,6 +673,29 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         </svg> : <p className="disclaimer">Not enough timestamped marks to draw an equity curve.</p>}
       </section>
       {result.reproducibility ? <p className="disclaimer">Dataset {result.reproducibility.dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
+      <section className="backtest-portfolio-report" aria-label="Portfolio risk report">
+        <div className="attention-heading"><strong>Portfolio risk report</strong><span>{assetClass} · base {quoteCurrency||"unconfigured"}</span></div>
+        <p className="disclaimer">Single-instrument ledger report from this replay. Confirm the broker contract multiplier; no FX rates or missing liquidity are inferred.</p>
+        <label>Contract multiplier (broker specification) <input type="number" min="0.00000001" step="any" value={contractMultiplier} onChange={e=>setContractMultiplier(e.target.value)} /></label>
+        <button onClick={runPortfolioResearch} disabled={portfolioBusy||!result}>{portfolioBusy?"Calculating…":"Run portfolio risk report"}</button>
+        {portfolioStatus ? <p className="disclaimer" role="status">{portfolioStatus}</p> : null}
+        {portfolioResult ? <>
+          <div className="backtest-metrics">
+            <div><span>Portfolio return</span><strong>{portfolioResult.metrics.total_return_pct.toFixed(3)}%</strong></div>
+            <div><span>Annualized volatility</span><strong>{portfolioResult.metrics.annualized_volatility_pct==null?"—":portfolioResult.metrics.annualized_volatility_pct.toFixed(3)+"%"}</strong></div>
+            <div><span>Portfolio Sharpe</span><strong>{portfolioResult.metrics.sharpe_ratio==null?"—":portfolioResult.metrics.sharpe_ratio.toFixed(3)}</strong></div>
+            <div><span>Portfolio Sortino</span><strong>{portfolioResult.metrics.sortino_ratio==null?"—":portfolioResult.metrics.sortino_ratio.toFixed(3)}</strong></div>
+            <div><span>Portfolio Calmar</span><strong>{portfolioResult.metrics.calmar_ratio==null?"—":portfolioResult.metrics.calmar_ratio.toFixed(3)}</strong></div>
+            <div><span>Portfolio drawdown</span><strong>{portfolioResult.metrics.max_drawdown_pct.toFixed(3)}%</strong></div>
+            <div><span>Turnover</span><strong>{portfolioResult.metrics.turnover_pct.toFixed(3)}%</strong></div>
+            <div><span>Average holding</span><strong>{portfolioResult.metrics.average_holding_hours==null?"—":portfolioResult.metrics.average_holding_hours.toFixed(2)+"h"}</strong></div>
+            <div><span>Gross exposure</span><strong>{portfolioResult.gross_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
+            <div><span>Net exposure</span><strong>{portfolioResult.net_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
+          </div>
+          {portfolioResult.risk_violations.length>0 ? <ul>{portfolioResult.risk_violations.map((violation,index)=><li key={violation.code+violation.subject+index}>{violation.code}: {violation.subject} — {violation.observed.toFixed(2)} exceeds {violation.limit.toFixed(2)}</li>)}</ul> : <p className="disclaimer">No configured portfolio risk limits were breached in this report.</p>}
+          <p className="disclaimer">Portfolio run {portfolioResult.run_fingerprint} · {portfolioResult.assumptions.join(" · ")}</p>
+        </> : null}
+      </section>
       <p className="disclaimer">Strategy {result.strategy_key}@{result.strategy_version} · {result.venue} · {new Date(result.from_ts_ms).toLocaleString()} → {new Date(result.to_ts_ms).toLocaleString()}</p>
       <h4>Execution cost stress (cost-only; fills not recomputed)</h4>
       <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Scenario</th><th>Cost multiplier</th><th>Fees</th><th>Slippage</th><th>Market impact</th><th>Estimated net P/L</th><th>Estimated return</th></tr></thead>
@@ -744,7 +805,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             <p>Replay stored historical market events against this instrument and algorithm. Configure costs, dates and execution assumptions when you are ready.</p>
             <button type="button" className="archive-backtest-more" onClick={() => setShowBacktestMore(true)}>More <span aria-hidden="true">↓</span></button>
           </div> : <>
-            <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
+            <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
             <button type="button" className="archive-backtest-less" onClick={() => setShowBacktestMore(false)}>Show less <span aria-hidden="true">↑</span></button>
           </>}
         </section>
@@ -1671,7 +1732,7 @@ export default function App() {
             </section>
             {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
             <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
