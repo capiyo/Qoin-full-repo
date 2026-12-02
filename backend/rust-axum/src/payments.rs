@@ -83,6 +83,11 @@ fn callback_url(name: &str) -> Result<String, StatusCode> {
     }
     Ok(value)
 }
+fn stk_transaction_type() -> Result<String, StatusCode> {
+    let value=env::var("QOIN_MPESA_TRANSACTION_TYPE").unwrap_or_else(|_|"CustomerPayBillOnline".into());
+    if matches!(value.as_str(),"CustomerPayBillOnline" | "CustomerBuyGoodsOnline") { Ok(value) }
+    else { Err(StatusCode::SERVICE_UNAVAILABLE) }
+}
 fn base_url() -> Result<String, StatusCode> {
     let value=env::var("QOIN_MPESA_BASE_URL").unwrap_or_else(|_| "https://sandbox.safaricom.co.ke".into());
     let normalized=value.trim_end_matches('/');
@@ -270,6 +275,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     let shortcode = config("QOIN_MPESA_SHORTCODE")?;
     let passkey = config("QOIN_MPESA_PASSKEY")?;
     let callback = callback_url("QOIN_MPESA_STK_CALLBACK_URL")?;
+    let transaction_type = stk_transaction_type()?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         if existing.get_str("type").ok()!=Some("deposit")
@@ -286,7 +292,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     let time = timestamp();
     let password = stk_password(&shortcode,&passkey,&time);
     let payload = json!({
-        "BusinessShortCode":shortcode,"Password":password,"Timestamp":time,"TransactionType":"CustomerPayBillOnline",
+        "BusinessShortCode":shortcode,"Password":password,"Timestamp":time,"TransactionType":transaction_type,
         "Amount":input.amount_kes,"PartyA":phone,"PartyB":shortcode,"PhoneNumber":phone,
         "CallBackURL":callback,"AccountReference":"QOIN","TransactionDesc":"Qoin wallet deposit"
     });
