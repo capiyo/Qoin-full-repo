@@ -2877,8 +2877,7 @@ pub(crate) async fn run_walk_forward_backtest(
                 "calmar_ratio":test_result.calmar_ratio,
                 "fees_paid":test_result.fees_paid,
                 "slippage_paid":test_result.slippage_paid,
-                "market_impact_paid":test_result.market_impact_paid,
-                "equity_curve":test_result.equity_curve
+                "market_impact_paid":test_result.market_impact_paid
             }
         }));
     }
