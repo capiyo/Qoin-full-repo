@@ -158,7 +158,7 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     // Recover wallet writes if the process stopped after changing transaction state.
     let mut completed=transaction_collection(s).find(
         doc!{"type":"deposit","status":"succeeded","wallet_applied":{"$ne":true}},
-        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build()
+        Some(mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build())
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     while let Some(item)=completed.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         let id=item.get_str("_id").unwrap_or_default();
@@ -186,7 +186,7 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     let passkey=match config("QOIN_MPESA_PASSKEY") {Ok(value)=>value,Err(_)=>return Ok(())};
     let mut cursor=transaction_collection(s).find(
         pending_filter,
-        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(50).build()
+        Some(mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(50).build())
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     while let Some(item)=cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         let checkout=item.get_str("checkout_request_id").unwrap_or_default();
@@ -248,7 +248,7 @@ pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Re
 pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     let uid = authenticated_user(&headers, &s).await?;
     let options = mongodb::options::FindOptions::builder().sort(doc!{"created_at":-1}).limit(100).build();
-    let mut cursor = transaction_collection(&s).find(doc!{"user_id":uid},options).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut cursor = transaction_collection(&s).find(doc!{"user_id":uid},Some(options)).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let mut items = Vec::new();
     use futures_util::TryStreamExt;
     while let Some(item) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
