@@ -912,3 +912,117 @@
   .qoin-shell .archive-market-summary strong { font-size: 10px !important; }
   .qoin-shell .archive-broker-list { column-gap: 10px !important; }
 }
+
+
+/* Surface parity: Archive, Explore, comments and Mechanics sit directly on
+   the homepage canvas. No tinted card fills, outlines, shadows or nested panels. */
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .qoin-home-columns > .home-column,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  background: var(--qoin-canvas, #0e1612) !important;
+  background-color: var(--qoin-canvas, #0e1612) !important;
+}
+
+/* Archive and Explore cards are content groups, not boxed surfaces. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-columns .qoin-instrument-card,
+.qoin-shell .qoin-home-columns .explore-compact-card,
+.qoin-shell .qoin-home-columns .archive-swipe-card,
+.qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card,
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .archive-card-face-viewport,
+.qoin-shell .archive-card-face-track,
+.qoin-shell .explore-social-card {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Remove leftover tinted sub-panels and comment boxes. */
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-mock-comment,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-social-actions,
+.qoin-shell .explore-social-card > .card-main,
+.qoin-shell .qoin-home-columns .qoin-model-primary,
+.qoin-shell .qoin-home-columns .qoin-model-stat-grid > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-social-footer,
+.qoin-shell .archive-market-summary {
+  border-color: rgba(210, 235, 216, .045) !important;
+}
+.qoin-shell .archive-comment-composer input {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(210, 235, 216, .12) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-comment-composer button,
+.qoin-shell .archive-open-link {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Mechanics is a full-page continuation of the homepage, not a white modal
+   or a collection of individually colored panels. */
+.qoin-shell .vector-modal.mechanics-modal,
+.qoin-shell .vector-modal.mechanics-modal .modal-header,
+.qoin-shell .vector-modal.mechanics-modal .modal-body,
+.qoin-shell .vector-modal.mechanics-modal .modal-footer,
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs,
+.qoin-shell .vector-modal.mechanics-modal .vector-space-mechanics,
+.qoin-shell .vector-modal.mechanics-modal .set-relationship-visual,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel,
+.qoin-shell .qoin-mechanics-screen .trading-chart,
+.qoin-shell .qoin-mechanics-screen .chart-container,
+.qoin-shell .qoin-mechanics-screen .vector-map,
+.qoin-shell .qoin-mechanics-screen .chart-frame {
+  background: var(--qoin-canvas, #0e1612) !important;
+  background-color: var(--qoin-canvas, #0e1612) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .vector-modal.mechanics-modal .modal-header,
+.qoin-shell .vector-modal.mechanics-modal .modal-footer,
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs {
+  border-bottom: 1px solid rgba(210, 235, 216, .07) !important;
+  border-top: 0 !important;
+}
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
+  background: rgba(157, 228, 176, .08) !important;
+}
