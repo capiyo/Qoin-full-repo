@@ -59,6 +59,9 @@ fn normalize_phone(input: &str) -> Result<String, StatusCode> {
     }
     Ok(normalized)
 }
+fn json_i64(value: &Value) -> Option<i64> {
+    value.as_i64().or_else(||value.as_str().and_then(|raw|raw.parse::<i64>().ok()))
+}
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -212,7 +215,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     };
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
-    if !status.is_success() || body.get("ResponseCode").and_then(Value::as_str) != Some("0") {
+    if !status.is_success() || json_i64(&body["ResponseCode"]) != Some(0) {
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected STK request"}},None).await;
         return Err(StatusCode::BAD_GATEWAY);
     }
@@ -266,7 +269,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         "OriginatorConversationID":originator_id,"InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
         "Amount":input.amount_kes,"PartyA":shortcode,"PartyB":phone,
         "Remarks":"Qoin wallet withdrawal","QueueTimeOutURL":timeout_url,"ResultURL":result_url,
-        "Occasion":"Qoin withdrawal"
+        "Occassion":"Qoin withdrawal"
     });
     let response = s.http_client.post(format!("{}/mpesa/b2c/v3/paymentrequest",base_url()?))
         .bearer_auth(token).json(&payload).timeout(Duration::from_secs(30)).send().await;
@@ -300,7 +303,7 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
     if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let callback = &body["Body"]["stkCallback"];
     let checkout = match callback["CheckoutRequestID"].as_str() {Some(v)=>v,None=>return StatusCode::BAD_REQUEST};
-    let result_code = callback["ResultCode"].as_i64().unwrap_or(-1);
+    let result_code = json_i64(&callback["ResultCode"]).unwrap_or(-1);
     let tx = transaction_collection(&s);
     let existing = match tx.find_one(doc!{"checkout_request_id":checkout,"type":"deposit"},None).await {
         Ok(Some(value))=>value, _=>return StatusCode::OK
@@ -359,7 +362,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
     let amount=existing.get_i64("amount_kes").unwrap_or(0);
     let current_status=existing.get_str("status").unwrap_or_default();
-    let code=result["ResultCode"].as_i64().unwrap_or(-1);
+    let code=json_i64(&result["ResultCode"]).unwrap_or(-1);
     if code==0 {
         if current_status=="failed" || current_status=="rejected" { return StatusCode::OK; }
         let mut receipt=String::new();
