@@ -866,7 +866,7 @@ export type QoinWalkForwardResult = {
   symbol: string; venue: string; dataset_range: { from_ts_ms: number; to_ts_ms: number };
   dataset_event_count: number; dataset_version: string; algorithm_id: string; algorithm_version: string;
   window_config: { train_days: number; test_days: number; step_days: number };
-  out_of_sample_summary: { completed_test_folds: number; test_event_count: number; closed_trades: number;
+  out_of_sample_summary: { completed_test_folds: number; test_event_count: number; exit_orders: number;
     mean_net_return_pct: number | null; mean_sharpe_ratio: number | null; mean_sortino_ratio: number | null;
     max_test_drawdown_pct: number };
   folds: QoinWalkForwardFold[]; limitations: string[];
