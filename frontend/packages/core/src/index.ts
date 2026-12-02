@@ -9,3 +9,5 @@ export * from "./qoinAuth";
 export * from "./marketVector";
 export * from "./demoContent";
 export * from "./mechanics";
+
+export * from "./qoinPayments";
