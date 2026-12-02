@@ -104,9 +104,13 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     let expectancy_per_exit_order = (trade_count > 0).then_some(
         exits.values().sum::<f64>() / trade_count as f64
     );
-    let average_exposure_pct = (!curve.is_empty()).then_some(
-        curve.iter().map(|point| point.exposure_pct).sum::<f64>() / curve.len() as f64
-    );
+    let exposure_time = curve.windows(2).map(|pair| {
+        let elapsed = (pair[1].ts_ms - pair[0].ts_ms).max(0) as f64;
+        (pair[0].exposure_pct * elapsed, elapsed)
+    }).fold((0.0, 0.0), |(weighted, duration), (value, elapsed)| {
+        (weighted + value, duration + elapsed)
+    });
+    let average_exposure_pct = (exposure_time.1 > 0.0).then_some(exposure_time.0 / exposure_time.1);
 
     let mut max_drawdown: f64 = 0.0;
     let mut peak = initial_capital;
@@ -134,14 +138,14 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     let annualized_variance = annualized_drift.map(|drift| {
         intervals.iter().map(|(value, years)| {
             let residual = value - drift * years;
-            residual * residual / years
-        }).sum::<f64>() / intervals.len().max(1) as f64
+            residual * residual
+        }).sum::<f64>() / total_years.max(f64::EPSILON)
     }).unwrap_or(0.0);
     let downside_variance = annualized_drift.map(|drift| {
         intervals.iter().map(|(value, years)| {
             let residual = (value - drift * years).min(0.0);
-            residual * residual / years
-        }).sum::<f64>() / intervals.len().max(1) as f64
+            residual * residual
+        }).sum::<f64>() / total_years.max(f64::EPSILON)
     }).unwrap_or(0.0);
     let sharpe_ratio = (intervals.len() >= 2 && annualized_variance > 0.0)
         .then(|| annualized_drift.unwrap_or(0.0) / annualized_variance.sqrt());
