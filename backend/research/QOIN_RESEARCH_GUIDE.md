@@ -50,3 +50,13 @@ Set QOIN_AXUM_INTERNAL_URL to the reachable Axum internal service URL when it is
 ## Multi-asset portfolio research endpoint
 
 POST /internal/research/portfolio (gateway: POST /api/v1/research/portfolio) accepts the typed PortfolioInput contract from qoin-portfolio-research. Supply instrument contract multipliers, quote currencies, timestamped FX rates, ledger events, marks, equity observations, correlations and explicit risk limits. It returns deterministic ledger valuation, exposures, concentration/correlation risk violations, turnover, holding time, regime metrics, Sharpe, Sortino, Calmar and a run fingerprint. Missing FX conversion, invalid contract metadata or invalid timestamps fail validation rather than being guessed. This endpoint is a portfolio accounting/evaluation service; it does not place orders or infer broker contract specifications.
+## Exness public tick-history ingestion
+
+Exness publishes downloadable historical bid/ask tick archives. Import a downloaded CSV or ZIP with:
+
+    cd backend
+    python -m research.import_exness_tick_history --input path/to/exness-ticks.zip
+
+If the CSV does not contain an instrument column, pass --symbol EURUSD (or the exact Exness instrument name). The importer hashes the source file, preserves source row indices, parses UTC timestamps and bid/ask quotes, submits idempotent batches to the protected Rust import endpoint, and creates an immutable historical-only dataset manifest for each instrument. Configure QOIN_AXUM_INTERNAL_URL and QOIN_LEDGER_MAINTENANCE_TOKEN in the environment.
+
+Exness public tick history is quote data (bid/ask), not a record of actual trade executions or executable quantity. Qoin stores it as historical book/quote observations with no invented size. These records are useful for spread and price-path research, but by themselves they cannot support realistic fill simulation; the result explicitly reports execution_liquidity_available=false. Combine them with actual execution/liquidity observations where available before interpreting P&L.
