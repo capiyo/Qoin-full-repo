@@ -178,3 +178,8 @@ The worker uses the existing server-side MT5 bridge credentials and account allo
 **Coverage limitation:** the MT5 bridge returns at most 5,000 ticks per range and reports an explicit error when a range exceeds that bound. The worker now recursively bisects an overfull time range at millisecond boundaries and retries both halves; only after every sub-range succeeds does it create the daily manifest. If the range cannot be split further or the provider is unavailable, the worker records an error and does not create a manifest for that day. The manifest still describes observed stored rows only; it does not independently reconcile against a broker-side authoritative history count or prove source completeness.
 
 All imported MT5 rows carry historical_only=true; they are not fed into live rolling state, live decisions or order execution. This worker does not change the live-order kill switch.
+## Exness public historical tick archive
+
+Exness public tick-history CSV/ZIP files can be imported with backend/research/import_exness_tick_history.py. The importer writes quote-only bid/ask observations as historical book events under the Exness venue and creates immutable manifests. It preserves the archive SHA-256 and source row index for reproducibility. Use --gateway-url with the public Drogon gateway, or QOIN_AXUM_INTERNAL_URL for direct Axum access.
+
+These archive records are indicative bid/ask quotes, not trade executions and not executable size. They support spread/price-path research but do not create synthetic trade volume or fill liquidity. Qoin returns execution_liquidity_available=false for this import.
