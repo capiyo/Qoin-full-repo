@@ -516,7 +516,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       const fromMs=from?Date.parse(from):coverage?.first_event_ts_ms??undefined;
       const toMs=to?Date.parse(to):coverage?.last_event_ts_ms??undefined;
       const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
-      if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
+      if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
       if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<1) throw new Error("Train, test and step windows must be positive whole days.");
       const output=await runQoinWalkForwardBacktest({
         symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs,train_days:train,test_days:test,step_days:step,
