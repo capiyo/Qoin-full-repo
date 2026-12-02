@@ -9,7 +9,7 @@ use crate::handlers::*;
 fn spawn_binance_historical_backfill_worker(internal_addr: String) {
     let enabled = env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
         .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(true);
+        .unwrap_or(false);
     if !enabled {
         tracing::info!("automatic Binance historical backfill disabled by configuration");
         return;
