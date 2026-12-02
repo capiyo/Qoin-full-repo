@@ -36,3 +36,17 @@ Every backtest response also returns a reproducibility object containing a stabl
 ## MT5 historical backfill
 
 The scheduled MT5 worker imports completed UTC days from FXPesa, HFM, XM and FXTM using the configured bridge accounts and stores normalized observations in the historical-only event collection. It writes an immutable dataset manifest after each import. The worker is opt-in and must be configured with QOIN_MT5_HISTORICAL_BACKFILL_ENABLED=true and QOIN_MT5_BACKFILL_TARGETS=broker:account_id:symbol;... . A provider response reaching the configured tick limit is flagged as potentially truncated; the importer does not claim completeness until provider-side pagination and reconciliation are available.
+## Automated experiment orchestration
+
+Use backend/research/experiment_runner.py to run a deterministic Cartesian matrix of registered algorithm versions and execution-cost scenarios against the same persisted historical dataset. The runner delegates every replay and walk-forward fold to the Rust Axum service; Python only expands the experiment matrix and records responses. Each run ID is derived from canonical JSON of the dataset, algorithm, execution scenario and walk-forward settings. The recorded backtest response includes the Rust replay fingerprint and exact execution assumptions.
+
+Example:
+
+    cd backend
+    python -m research.experiment_runner --config research/experiments.example.json --output research/experiment-results.jsonl
+
+Set QOIN_AXUM_INTERNAL_URL to the reachable Axum internal service URL when it is not localhost. Failed experiments are recorded with status=failed and do not hide later matrix runs. Do not commit experiment output files containing account-specific or licensed source data.
+
+## Multi-asset portfolio research endpoint
+
+POST /internal/research/portfolio (gateway: POST /api/v1/research/portfolio) accepts the typed PortfolioInput contract from qoin-portfolio-research. Supply instrument contract multipliers, quote currencies, timestamped FX rates, ledger events, marks, equity observations, correlations and explicit risk limits. It returns deterministic ledger valuation, exposures, concentration/correlation risk violations, turnover, holding time, regime metrics, Sharpe, Sortino, Calmar and a run fingerprint. Missing FX conversion, invalid contract metadata or invalid timestamps fail validation rather than being guessed. This endpoint is a portfolio accounting/evaluation service; it does not place orders or infer broker contract specifications.
