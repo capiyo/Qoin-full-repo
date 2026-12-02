@@ -5,7 +5,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -482,12 +482,22 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [stepDays,setStepDays]=useState("14");
   const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
   const [coverageError,setCoverageError]=useState("");
+  const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
+  const [manifestError,setManifestError]=useState("");
   const [status,setStatus]=useState("");
   useEffect(()=>{
     let active=true;
     setCoverage(null);setCoverageError("");
     getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);})
       .catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical data coverage unavailable");});
+    return()=>{active=false;};
+  },[symbol,venue]);
+  useEffect(()=>{
+    let active=true;
+    setDatasetManifests([]);setManifestError("");
+    getQoinDatasetManifests({symbol,venue,limit:5})
+      .then(value=>{if(active)setDatasetManifests(value.items);})
+      .catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset quality information unavailable");});
     return()=>{active=false;};
   },[symbol,venue]);
   const [busy,setBusy]=useState(false);
@@ -546,6 +556,13 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     <div className="backtest-data-coverage" role="status">
       <strong>Historical data coverage</strong>
       {coverage ? coverage.historical_event_count > 0 ? <span>{coverage.historical_event_count.toLocaleString()} events · {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "Start unknown"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "End unknown"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>No historical events imported for this instrument and venue yet. Import Binance aggregate trades / funding / open interest or MT5 historical ticks using the operator backfill endpoints.</span> : <span>{coverageError || "Checking stored historical data…"}</span>}
+    </div>
+    <div className="backtest-data-coverage" role="status">
+      <strong>Dataset integrity</strong>
+      {datasetManifests.length>0 ? datasetManifests.map(manifest=><span key={manifest.dataset_version}>
+        {manifest.quality_status} · {manifest.event_count.toLocaleString()} observed events · {manifest.invalid_event_count.toLocaleString()} invalid · max gap {manifest.max_observed_gap_ms == null ? "unknown" : (manifest.max_observed_gap_ms/1000).toFixed(1)+"s"} · {manifest.gap_count.toLocaleString()} gaps · {manifest.dataset_version}
+      </span>) : <span>{manifestError || "No immutable dataset manifest exists for this symbol and venue yet."}</span>}
+      <span>Coverage describes observed source events only; it does not certify that a provider supplied every market event.</span>
     </div>
     <div className="backtest-controls">
       <label>From <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} /></label>
