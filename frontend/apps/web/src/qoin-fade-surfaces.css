@@ -1026,3 +1026,30 @@
 .qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
   background: rgba(157, 228, 176, .08) !important;
 }
+
+
+/* Backtesting workspace follows the same seamless homepage surface. */
+.qoin-shell .backtest-arena,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-method-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .backtest-metrics,
+.qoin-shell .backtest-results,
+.qoin-shell .backtest-result-panel,
+.qoin-shell .backtest-summary,
+.qoin-shell .backtest-trades,
+.qoin-shell .backtest-fills,
+.qoin-shell .backtest-assumptions,
+.qoin-shell .backtest-stress-panel {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .backtest-arena .attention-heading,
+.qoin-shell .backtest-panel .attention-heading,
+.qoin-shell .backtest-data-coverage {
+  border-color: rgba(210, 235, 216, .055) !important;
+}
