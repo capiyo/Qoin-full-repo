@@ -1573,3 +1573,66 @@ html, body, #root,
 .qoin-shell .qoin-mechanics-screen :is(input,select,textarea,button) {
   color-scheme: dark;
 }
+
+
+/* The full Comments view follows the same canvas as Archive, Explore and Mechanics. */
+.qoin-shell .qoin-comments-backdrop {
+  background: rgba(0,0,0,.72) !important;
+}
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .qoin-comments-header,
+.qoin-shell .qoin-comments-list,
+.qoin-shell .qoin-comment,
+.qoin-shell .qoin-comments-empty,
+.qoin-shell .qoin-comment-composer {
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  box-shadow: none !important;
+  color: #edf4ee !important;
+}
+.qoin-shell .qoin-comments-header h2,
+.qoin-shell .qoin-comment strong,
+.qoin-shell .qoin-comments-empty strong {
+  color: #edf4ee !important;
+}
+.qoin-shell .qoin-comments-header .eyebrow,
+.qoin-shell .qoin-comment-composer .primary-button {
+  color: #061308 !important;
+}
+.qoin-shell .qoin-comment time,
+.qoin-shell .qoin-comment p,
+.qoin-shell .qoin-comments-empty p {
+  color: #89968d !important;
+}
+.qoin-shell .qoin-comments-close,
+.qoin-shell .qoin-comments-back {
+  border: 0 !important;
+  background: #161f1a !important;
+  color: #7df162 !important;
+}
+.qoin-shell .qoin-comment-composer textarea {
+  border: 1px solid rgba(255,255,255,.045) !important;
+  border-radius: 9px !important;
+  background: #161f1a !important;
+  color: #edf4ee !important;
+}
+.qoin-shell .qoin-comment-composer textarea::placeholder {
+  color: #89968d !important;
+}
+.qoin-shell .qoin-comment-composer .primary-button {
+  border: 0 !important;
+  background: #7df162 !important;
+  color: #061308 !important;
+}
+
+/* This ledger can also appear inside Archive cards, not only Mechanics. */
+.qoin-shell [aria-label="Research decision and evidence ledger"] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  box-shadow: none !important;
+}
