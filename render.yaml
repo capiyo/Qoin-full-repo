@@ -65,9 +65,9 @@ services:
       - key: QOIN_EXNESS_STREAM_ENABLED
         value: "false"
       - key: QOIN_MT5_STREAM_ENABLED
-        value: "false"
+        value: "true"
       - key: QOIN_MT5_STREAM_SYMBOLS
-        value: ""
+        sync: false
       - key: QOIN_MT5_STREAM_INTERVAL_MS
         value: "1000"
       - key: QOIN_BINANCE_STREAM_ENABLED
