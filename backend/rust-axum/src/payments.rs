@@ -64,6 +64,11 @@ fn new_id() -> String {
     rand::thread_rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
+fn new_originator_id() -> String {
+    let mut bytes = [0u8; 9];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
 fn config(name: &str) -> Result<String, StatusCode> {
     env::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or(StatusCode::SERVICE_UNAVAILABLE)
 }
@@ -245,8 +250,9 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     }
     ensure_wallet(&s,&uid).await?;
     let id = new_id();
+    let originator_id = new_originator_id();
     tx.insert_one(doc!{"_id":&id,"user_id":&uid,"idempotency_key":key,"type":"withdrawal","amount_kes":input.amount_kes,
-        "phone_number":&phone,"status":"reserving","created_at":DateTime::now(),"currency":"KES"},None).await
+        "phone_number":&phone,"originator_conversation_id":&originator_id,"status":"reserving","created_at":DateTime::now(),"currency":"KES"},None).await
         .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
     let reserve = wallet_collection(&s).update_one(
         doc!{"_id":&uid,"balance_kes":{"$gte":input.amount_kes},"reserved_transactions":{"$ne":&id}},
@@ -257,7 +263,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         return Err(StatusCode::CONFLICT);
     }
     let payload = json!({
-        "InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
+        "OriginatorConversationID":originator_id,"InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
         "Amount":input.amount_kes,"PartyA":shortcode,"PartyB":phone,
         "Remarks":"Qoin wallet withdrawal","QueueTimeOutURL":timeout_url,"ResultURL":result_url,
         "Occasion":"Qoin withdrawal"
@@ -279,12 +285,12 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         return Err(StatusCode::BAD_GATEWAY);
     }
     let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
-    let originator = body.get("OriginatorConversationID").and_then(Value::as_str).unwrap_or_default();
-    if originator.is_empty() {
-        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response omitted OriginatorConversationID; reconcile before retry"}},None).await;
-        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal acknowledgement received; provider reference is incomplete and requires reconciliation."})));
+    let returned_originator = body.get("OriginatorConversationID").and_then(Value::as_str).unwrap_or_default();
+    if returned_originator != originator_id || conversation.is_empty() {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response did not echo the expected originator reference; reconcile before retry"}},None).await;
+        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal acknowledgement received; provider reference requires reconciliation."})));
     }
-    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","originator_conversation_id":originator,
+    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending",
         "conversation_id":conversation,"response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
