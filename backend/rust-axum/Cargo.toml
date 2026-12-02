@@ -11,7 +11,7 @@ async-trait = "0.1"
 base64 = "0.22"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
 rust_decimal = { version = "1", features = ["serde"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 chrono = { version = "0.4", features = ["serde"] }
 tower-http = { version = "0.5", features = ["trace"] }
 tracing = "0.1"
