@@ -168,7 +168,7 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     }
     let mut failed=transaction_collection(s).find(
         doc!{"type":"withdrawal","status":"failed","wallet_refunded":{"$ne":true}},
-        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build()
+        Some(mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build())
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     while let Some(item)=failed.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         let id=item.get_str("_id").unwrap_or_default();
