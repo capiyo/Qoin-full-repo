@@ -178,6 +178,11 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     let callback = callback_url("QOIN_MPESA_STK_CALLBACK_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        if existing.get_str("type").ok()!=Some("deposit")
+            || existing.get_i64("amount_kes").ok()!=Some(input.amount_kes)
+            || existing.get_str("phone_number").ok()!=Some(phone.as_str()) {
+            return Err(StatusCode::CONFLICT);
+        }
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
     }
     let id = new_id();
@@ -231,6 +236,11 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let timeout_url = callback_url("QOIN_MPESA_B2C_TIMEOUT_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        if existing.get_str("type").ok()!=Some("withdrawal")
+            || existing.get_i64("amount_kes").ok()!=Some(input.amount_kes)
+            || existing.get_str("phone_number").ok()!=Some(phone.as_str()) {
+            return Err(StatusCode::CONFLICT);
+        }
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
     }
     ensure_wallet(&s,&uid).await?;
