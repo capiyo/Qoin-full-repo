@@ -566,6 +566,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
       {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
         <div className="attention-heading"><strong>Out-of-sample results</strong><span>{walkForwardResult.out_of_sample_summary.completed_test_folds} completed folds</span></div>
+        <p className="disclaimer">Dataset {walkForwardResult.dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} historical events</p>
         <div className="backtest-metrics">
           <div><span>Mean test return</span><strong>{walkForwardResult.out_of_sample_summary.mean_net_return_pct == null ? "—" : walkForwardResult.out_of_sample_summary.mean_net_return_pct.toFixed(3)+"%"}</strong></div>
           <div><span>Mean Sharpe</span><strong>{walkForwardResult.out_of_sample_summary.mean_sharpe_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sharpe_ratio.toFixed(3)}</strong></div>
