@@ -4,7 +4,7 @@
   color-scheme: dark;
   --qoin-bg: #08090B;
   --qoin-surface: rgba(8, 9, 11, .28);
-  --qoin-surface-raised: rgba(27, 56, 39, .34);
+  --qoin-surface-raised: rgba(104, 169, 255, .34);
   --qoin-blue: #263B59;
   --qoin-blue: #68A9FF;
   --qoin-canvas: #263B59;
@@ -64,7 +64,7 @@ html, body, #root,
 .qoin-shell .instrument-card.qoin-instrument-card:hover,
 .qoin-shell .explore-social-card:hover {
   border: 0 !important;
-  background: linear-gradient(115deg, rgba(27,56,39,.38), rgba(8, 9, 11, .16) 58%, rgba(8, 9, 11, 0) 100%) !important;
+  background: linear-gradient(115deg, rgba(104, 169, 255, .38), rgba(8, 9, 11, .16) 58%, rgba(8, 9, 11, 0) 100%) !important;
   transform: none !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card,
@@ -203,7 +203,7 @@ html, body, #root,
 .qoin-shell .qoin-mechanics-detail-grid,
 .qoin-shell .qoin-mechanics-detail-row {
   border: 0 !important;
-  background: linear-gradient(100deg, rgba(27,56,39,.48), rgba(8, 9, 11, .12)) !important;
+  background: linear-gradient(100deg, rgba(104, 169, 255, .48), rgba(8, 9, 11, .12)) !important;
   color: var(--qoin-muted) !important;
 }
 .qoin-shell .qoin-mechanics-detail-grid b,
@@ -277,7 +277,7 @@ html, body, #root,
 .qoin-shell .archive-card-face-switch { border-bottom-color: rgba(104, 169, 255, .2) !important; }
 .qoin-shell .archive-card-news-item:hover,
 .qoin-shell .archive-card-face-switch > button.active {
-  background: linear-gradient(110deg, rgba(27,56,39,.34), rgba(8, 9, 11, .12) 72%, transparent) !important;
+  background: linear-gradient(110deg, rgba(104, 169, 255, .34), rgba(8, 9, 11, .12) 72%, transparent) !important;
 }
 
 
