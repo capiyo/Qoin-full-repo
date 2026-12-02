@@ -252,6 +252,81 @@ void proxyPutJson(const drogon::HttpRequestPtr& incoming,
         forwarded->setBody(std::string(response->getBody()));
         callback(forwarded);
     });
+
+// Server-side privileged proxy for the authenticated user's live order intent.
+// The execution token is read only by the gateway and is never accepted from the
+// browser. Axum still verifies the Qoin session, account ownership, kill switch,
+// durable idempotency record, broker adapter and portfolio risk policy.
+void proxyLiveOrderPost(const drogon::HttpRequestPtr& incoming,
+                        std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                        const std::string& path) {
+    const char* token = std::getenv("QOIN_EXECUTION_TOKEN");
+    if (!token || !*token) {
+        auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "live order gateway is not configured"}});
+        error->setStatusCode(drogon::k503ServiceUnavailable);
+        callback(error);
+        return;
+    }
+    auto client = drogon::HttpClient::newHttpClient(upstream());
+    auto request = drogon::HttpRequest::newHttpRequest();
+    request->setMethod(drogon::Post);
+    request->setPath(path);
+    request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+    request->addHeader("accept", "application/json");
+    request->addHeader("x-qoin-execution-token", token);
+    request->setBody(std::string(incoming->getBody()));
+    const auto authorization = incoming->getHeader("authorization");
+    if (!authorization.empty()) request->addHeader("authorization", authorization);
+    client->sendRequest(request, [callback = std::move(callback)](
+        drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
+        if (result != drogon::ReqResult::Ok || !response) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
+            error->setStatusCode(drogon::k503ServiceUnavailable);
+            callback(error);
+            return;
+        }
+        auto forwarded = drogon::HttpResponse::newHttpResponse();
+        forwarded->setStatusCode(response->getStatusCode());
+        forwarded->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+        forwarded->setBody(std::string(response->getBody()));
+        callback(forwarded);
+    });
+}
+
+void proxyLiveOrderGet(const drogon::HttpRequestPtr& incoming,
+                       std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                       const std::string& path) {
+    const char* token = std::getenv("QOIN_EXECUTION_TOKEN");
+    if (!token || !*token) {
+        auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "live order gateway is not configured"}});
+        error->setStatusCode(drogon::k503ServiceUnavailable);
+        callback(error);
+        return;
+    }
+    auto client = drogon::HttpClient::newHttpClient(upstream());
+    auto request = drogon::HttpRequest::newHttpRequest();
+    request->setMethod(drogon::Get);
+    request->setPath(path);
+    request->addHeader("accept", "application/json");
+    request->addHeader("x-qoin-execution-token", token);
+    const auto authorization = incoming->getHeader("authorization");
+    if (!authorization.empty()) request->addHeader("authorization", authorization);
+    client->sendRequest(request, [callback = std::move(callback)](
+        drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
+        if (result != drogon::ReqResult::Ok || !response) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
+            error->setStatusCode(drogon::k503ServiceUnavailable);
+            callback(error);
+            return;
+        }
+        auto forwarded = drogon::HttpResponse::newHttpResponse();
+        forwarded->setStatusCode(response->getStatusCode());
+        forwarded->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+        forwarded->setBody(std::string(response->getBody()));
+        callback(forwarded);
+    });
+}
+
 }
 
 int main() {
@@ -647,6 +722,24 @@ int main() {
     drogon::app().registerHandler("/api/v1/broker-accounts", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
+    }, {drogon::Get});
+
+    // Public gateway routes inject the operator token server-side; the browser
+    // supplies only its normal Qoin session and an explicit order intent.
+    drogon::app().registerHandler("/api/v1/orders", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyLiveOrderPost(req, std::move(cb), "/internal/orders");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/orders/{1}/reconcile", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& clientOrderId) {
+        if (clientOrderId.empty() || clientOrderId.size() > 128 ||
+            clientOrderId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~") != std::string::npos) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid client order ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyLiveOrderGet(req, std::move(cb), "/internal/orders/" + drogon::utils::urlEncode(clientOrderId) + "/reconcile");
     }, {drogon::Get});
 
     // Live order submission and reconciliation remain private Axum operations.
