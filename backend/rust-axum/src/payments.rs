@@ -147,7 +147,7 @@ pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) 
             "phone_number":item.get_str("phone_number").unwrap_or(""),
             "status":item.get_str("status").unwrap_or(""),
             "receipt_number":item.get_str("receipt_number").ok(),
-            "created_at":item.get_datetime("created_at").ok().and_then(|v|chrono::DateTime::from_timestamp_millis(v.timestamp_millis())).map(|v|v.to_rfc3339())
+            "created_at":item.get_datetime("created_at").ok().and_then(|v|chrono::DateTime::<chrono::Utc>::from_timestamp_millis(v.timestamp_millis())).map(|v|v.to_rfc3339())
         }));
     }
     Ok(Json(json!({"items":items,"currency":"KES"})))
@@ -317,24 +317,40 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let result=&body["Result"];
     let conversation=result["ConversationID"].as_str().unwrap_or_default();
     let originator=result["OriginatorConversationID"].as_str().unwrap_or_default();
+    if originator.is_empty() { return StatusCode::BAD_REQUEST; }
     let tx=transaction_collection(&s);
     let existing=match tx.find_one(doc!{"originator_conversation_id":originator,"type":"withdrawal"},None).await {
-        Ok(Some(value))=>value,_=>return StatusCode::OK
+        Ok(Some(value))=>value,_=>return StatusCode::INTERNAL_SERVER_ERROR
     };
     let id=existing.get_str("_id").unwrap_or_default().to_owned();
     let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
     let amount=existing.get_i64("amount_kes").unwrap_or(0);
+    let current_status=existing.get_str("status").unwrap_or_default();
     let code=result["ResultCode"].as_i64().unwrap_or(-1);
     if code==0 {
+        if current_status=="failed" || current_status=="rejected" { return StatusCode::OK; }
         let mut receipt=String::new();
         if let Some(items)=result["ResultParameters"]["ResultParameter"].as_array(){
             for item in items {if item["Key"].as_str()==Some("TransactionReceipt"){receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_default();}}
         }
-        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
-            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"conversation_id":conversation,"completed_at":DateTime::now()}},None).await;
+        if receipt.is_empty() { return StatusCode::BAD_REQUEST; }
+        if current_status=="succeeded" { return StatusCode::OK; }
+        match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
+                Ok(updated) if updated.matched_count>0 => {},
+                Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR
+            }
     } else {
-        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
-            doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await;
+        if current_status=="succeeded" { return StatusCode::OK; }
+        if current_status!="failed" {
+            match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+                doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await {
+                    Ok(updated) if updated.matched_count>0 => {},
+                    Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+                    Err(_) => return StatusCode::INTERNAL_SERVER_ERROR
+                }
+        }
         if refund_withdrawal(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
     }
     StatusCode::OK
