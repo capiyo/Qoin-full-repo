@@ -100,7 +100,8 @@ async fn access_token(s: &AppState) -> Result<String, StatusCode> {
         .ok_or(StatusCode::BAD_GATEWAY)
 }
 fn timestamp() -> String {
-    chrono::Utc::now().format("%Y%m%d%H%M%S").to_string()
+    let nairobi=chrono::FixedOffset::east_opt(3*60*60).expect("UTC+3 is a valid fixed offset");
+    chrono::Utc::now().with_timezone(&nairobi).format("%Y%m%d%H%M%S").to_string()
 }
 fn stk_password(shortcode: &str, passkey: &str, time: &str) -> String {
     use base64::{engine::general_purpose::STANDARD, Engine};
