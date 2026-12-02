@@ -85,6 +85,10 @@ MongoDB authentication and a least-privilege application account are configured 
 
 For manual development outside Compose, provide a reachable MongoDB URI and set `QOIN_AXUM_ADDR`, `QOIN_AXUM_INTERNAL_ADDR`, `QOIN_AXUM_URL`, `QOIN_AXUM_WS_URL` and `QOIN_DROGON_HOST` consistently. The default non-container Axum and Drogon listeners bind to loopback. Never expose Axum directly to the public internet.
 
+## Qoin M-Pesa wallet
+
+Qoin supports KES wallet deposits through Safaricom STK Push and withdrawals through Daraja B2C. Axum owns payment state and wallet balances; MongoDB persists the transaction ledger; Drogon exposes the public gateway; web and mobile share the `@qoin/core` client. Configure the server-side Daraja credentials and callback URLs using [the M-Pesa payments guide](docs/MPESA_PAYMENTS.md). Payment processing remains disabled until the provider credentials, public callbacks and B2C permissions are configured.
+
 ## Qoin account authentication
 
 Web and mobile use Qoin-owned email verification and signed sessions. Configure `QOIN_AUTH_SECRET`, `QOIN_RESEND_API_KEY` and `QOIN_AUTH_EMAIL_FROM` on the Axum service. See [docs/QOIN_EMAIL_AUTH.md](docs/QOIN_EMAIL_AUTH.md) for setup, session behavior and current limitations.
