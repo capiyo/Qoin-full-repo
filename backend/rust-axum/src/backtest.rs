@@ -331,7 +331,7 @@ pub fn replay_with_adaptive_v2_from_state(
                     Some(prior) if reset_prior_pending => {
                         reset_prior_pending = false;
                         AdaptiveModelState::informed_prior(&prior, &vector, &adaptive_config)
-                            .map_err(|error| error.to_string())?
+                            .map_err(|error| format!("informed prior initialization failed: {error}"))?
                     }
                     Some(prior) => prior,
                     None => AdaptiveModelState::new(&vector, &adaptive_config)
@@ -339,7 +339,8 @@ pub fn replay_with_adaptive_v2_from_state(
                 };
                 model.config = adaptive_config.clone();
                 if model.last_vector_id != vector.vector_id {
-                    model.observe(&vector, &adaptive_config).map_err(|error| error.to_string())?;
+                    model.observe(&vector, &adaptive_config)
+                        .map_err(|error| format!("adaptive replay observation failed: {error}"))?;
                 }
 
                 // Only label a decision once a future trade at or beyond its
