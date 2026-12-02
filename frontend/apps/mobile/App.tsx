@@ -23,7 +23,7 @@ type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Explore"] as MainTab[]).map((tab) => {
+      {(["Archive", "Explore", "Wallet"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
