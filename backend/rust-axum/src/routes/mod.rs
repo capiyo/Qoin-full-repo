@@ -529,6 +529,7 @@ pub(crate) async fn run(){
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
+        .route("/internal/research/portfolio",post(evaluate_portfolio_research))
         .route("/internal/instruments",get(get_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
         .route("/internal/strategy",get(get_strategy).put(put_strategy))
