@@ -141,6 +141,8 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
     request->addHeader("accept", "application/json");
     const auto authorization = incoming->getHeader("authorization");
     if (!authorization.empty()) request->addHeader("authorization", authorization);
+    const auto idempotencyKey = incoming->getHeader("idempotency-key");
+    if (!idempotencyKey.empty()) request->addHeader("idempotency-key", idempotencyKey);
     // Privileged credentials are caller-supplied, never injected from gateway
     // environment variables into otherwise public proxy requests.
     const auto executionToken = incoming->getHeader("x-qoin-execution-token");
