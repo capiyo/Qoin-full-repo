@@ -40,7 +40,9 @@ async fn authenticated_user(headers: &HeaderMap, s: &AppState) -> Result<String,
     Ok(id)
 }
 fn normalize_phone(input: &str) -> Result<String, StatusCode> {
-    let digits: String = input.trim().chars().filter(|ch| ch.is_ascii_digit() || *ch == '+').collect();
+    let raw=input.trim();
+    if raw.chars().any(|ch| !(ch.is_ascii_digit() || matches!(ch,'+' | ' ' | '-' | '(' | ')'))) { return Err(StatusCode::BAD_REQUEST); }
+    let digits: String = raw.chars().filter(|ch| ch.is_ascii_digit() || *ch == '+').collect();
     let normalized = if let Some(rest) = digits.strip_prefix("+254") {
         format!("254{rest}")
     } else if let Some(rest) = digits.strip_prefix("254") {
@@ -65,13 +67,16 @@ fn new_id() -> String {
 fn config(name: &str) -> Result<String, StatusCode> {
     env::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or(StatusCode::SERVICE_UNAVAILABLE)
 }
-fn base_url() -> String {
-    env::var("QOIN_MPESA_BASE_URL").unwrap_or_else(|_| "https://sandbox.safaricom.co.ke".into()).trim_end_matches('/').to_owned()
+fn base_url() -> Result<String, StatusCode> {
+    let value=env::var("QOIN_MPESA_BASE_URL").unwrap_or_else(|_| "https://sandbox.safaricom.co.ke".into());
+    let normalized=value.trim_end_matches('/');
+    if !matches!(normalized,"https://sandbox.safaricom.co.ke" | "https://api.safaricom.co.ke") { return Err(StatusCode::SERVICE_UNAVAILABLE); }
+    Ok(normalized.to_owned())
 }
 async fn access_token(s: &AppState) -> Result<String, StatusCode> {
     let key = config("QOIN_MPESA_CONSUMER_KEY")?;
     let secret = config("QOIN_MPESA_CONSUMER_SECRET")?;
-    let response = s.http_client.get(format!("{}/oauth/v1/generate?grant_type=client_credentials", base_url()))
+    let response = s.http_client.get(format!("{}/oauth/v1/generate?grant_type=client_credentials", base_url()?))
         .basic_auth(key, Some(secret)).timeout(Duration::from_secs(20)).send().await
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
     if !response.status().is_success() { return Err(StatusCode::BAD_GATEWAY); }
@@ -178,7 +183,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
         "Amount":input.amount_kes,"PartyA":phone,"PartyB":shortcode,"PhoneNumber":phone,
         "CallBackURL":callback,"AccountReference":"QOIN","TransactionDesc":"Qoin wallet deposit"
     });
-    let response = s.http_client.post(format!("{}/mpesa/stkpush/v1/processrequest",base_url()))
+    let response = s.http_client.post(format!("{}/mpesa/stkpush/v1/processrequest",base_url()?))
         .bearer_auth(token).json(&payload).timeout(Duration::from_secs(30)).send().await;
     let response = match response {
         Ok(value) => value,
@@ -239,7 +244,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         "Remarks":"Qoin wallet withdrawal","QueueTimeOutURL":timeout_url,"ResultURL":result_url,
         "Occasion":"Qoin withdrawal"
     });
-    let response = s.http_client.post(format!("{}/mpesa/b2c/v3/paymentrequest",base_url()))
+    let response = s.http_client.post(format!("{}/mpesa/b2c/v3/paymentrequest",base_url()?))
         .bearer_auth(token).json(&payload).timeout(Duration::from_secs(30)).send().await;
     let response = match response {
         Ok(value)=>value,
@@ -257,6 +262,10 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     }
     let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
     let originator = body.get("OriginatorConversationID").and_then(Value::as_str).unwrap_or_default();
+    if originator.is_empty() {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response omitted OriginatorConversationID; reconcile before retry"}},None).await;
+        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal acknowledgement received; provider reference is incomplete and requires reconciliation."})));
+    }
     tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","originator_conversation_id":originator,
         "conversation_id":conversation,"response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
