@@ -2715,6 +2715,18 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
     }
 }
 
+pub(crate) async fn evaluate_portfolio_research(
+    Json(input): Json<qoin_portfolio_research::PortfolioInput>,
+) -> impl IntoResponse {
+    match qoin_portfolio_research::evaluate_portfolio(&input) {
+        Ok(report) => (StatusCode::OK, Json(serde_json::to_value(report).unwrap_or_default())),
+        Err(error) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"portfolio research input failed validation",
+            "detail":error.to_string()
+        }))),
+    }
+}
+
 pub(crate) async fn run_walk_forward_backtest(
     State(s): State<AppState>,
     Query(q): Query<WalkForwardBacktestQuery>,
