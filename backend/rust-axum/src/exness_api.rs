@@ -7,6 +7,7 @@
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use axum::http::{HeaderName, HeaderValue};
+use futures_util::{SinkExt, StreamExt};
 use ed25519_dalek::{Signer, SigningKey};
 use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
