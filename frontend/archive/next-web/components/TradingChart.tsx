@@ -43,7 +43,7 @@ export function TradingChart({ candles, height = 360 }: { candles: Candle[]; hei
       {candles.map((c, i) => {
         const x = padding + i * slotW + slotW / 2;
         const up = c.close >= c.open;
-        const color = up ? "#22C55E" : "#EF4444";
+        const color = up ? "#68A9FF" : "#EF4444";
         const bodyTop = y(Math.max(c.open, c.close));
         const bodyBottom = y(Math.min(c.open, c.close));
         return (
