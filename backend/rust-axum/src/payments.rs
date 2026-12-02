@@ -67,6 +67,14 @@ fn new_id() -> String {
 fn config(name: &str) -> Result<String, StatusCode> {
     env::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or(StatusCode::SERVICE_UNAVAILABLE)
 }
+fn callback_url(name: &str) -> Result<String, StatusCode> {
+    let value=config(name)?;
+    let token=config("QOIN_MPESA_CALLBACK_TOKEN")?;
+    if token.len()<32 || !value.starts_with("https://") || !value.contains(&format!("token={token}")) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok(value)
+}
 fn base_url() -> Result<String, StatusCode> {
     let value=env::var("QOIN_MPESA_BASE_URL").unwrap_or_else(|_| "https://sandbox.safaricom.co.ke".into());
     let normalized=value.trim_end_matches('/');
@@ -167,7 +175,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     let token = access_token(&s).await?;
     let shortcode = config("QOIN_MPESA_SHORTCODE")?;
     let passkey = config("QOIN_MPESA_PASSKEY")?;
-    let callback = config("QOIN_MPESA_STK_CALLBACK_URL")?;
+    let callback = callback_url("QOIN_MPESA_STK_CALLBACK_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
@@ -219,8 +227,8 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let initiator = config("QOIN_MPESA_B2C_INITIATOR_NAME")?;
     let credential = config("QOIN_MPESA_B2C_SECURITY_CREDENTIAL")?;
     let shortcode = config("QOIN_MPESA_SHORTCODE")?;
-    let result_url = config("QOIN_MPESA_B2C_RESULT_URL")?;
-    let timeout_url = config("QOIN_MPESA_B2C_TIMEOUT_URL")?;
+    let result_url = callback_url("QOIN_MPESA_B2C_RESULT_URL")?;
+    let timeout_url = callback_url("QOIN_MPESA_B2C_TIMEOUT_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
