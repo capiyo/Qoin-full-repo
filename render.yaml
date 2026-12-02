@@ -70,6 +70,16 @@ services:
         sync: false
       - key: QOIN_MT5_STREAM_INTERVAL_MS
         value: "1000"
+      - key: QOIN_MT5_HISTORICAL_BACKFILL_ENABLED
+        value: "false"
+      - key: QOIN_MT5_BACKFILL_TARGETS
+        sync: false
+      - key: QOIN_MT5_BACKFILL_DAYS
+        value: "1"
+      - key: QOIN_MT5_BACKFILL_TICK_LIMIT
+        value: "5000"
+      - key: QOIN_MT5_BACKFILL_MAX_GAP_MS
+        value: "60000"
       - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
       - key: QOIN_BINANCE_STREAM_SYMBOLS
