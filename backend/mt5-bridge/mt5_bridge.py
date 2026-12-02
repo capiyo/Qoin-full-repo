@@ -486,15 +486,15 @@ def order_status(broker_id: str, account_id: str, ticket: str):
         for order in history:
             if str(order.ticket) == str(ticket):
                 if order.state == terminal.ORDER_STATE_FILLED:
-        status = "filled"
-    elif order.state in (terminal.ORDER_STATE_CANCELED, terminal.ORDER_STATE_EXPIRED):
-        status = "cancelled"
-    elif order.state == terminal.ORDER_STATE_PARTIAL:
-        status = "partially_filled"
-    elif order.state == terminal.ORDER_STATE_REJECTED:
-        status = "rejected"
-    else:
-        status = "accepted"
+                    status = "filled"
+                elif order.state in (terminal.ORDER_STATE_CANCELED, terminal.ORDER_STATE_EXPIRED):
+                    status = "cancelled"
+                elif order.state == terminal.ORDER_STATE_PARTIAL:
+                    status = "partially_filled"
+                elif order.state == terminal.ORDER_STATE_REJECTED:
+                    status = "rejected"
+                else:
+                    status = "accepted"
                 return _receipt(broker_id, account_id, client_id, ticket, status, order.state)
     raise LookupError("broker order not found in active or retained history")
 
