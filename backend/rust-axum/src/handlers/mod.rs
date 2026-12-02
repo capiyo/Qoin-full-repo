@@ -2695,6 +2695,7 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
                     "algorithm_id": algorithm_id,
                     "algorithm_version": manifest.version,
                     "signal_strategy_version": s.signal_strategy_version,
+                    "signal_config": serde_json::to_value(&s.signal_config).unwrap_or_default(),
                     "historical_only": q.historical_only.unwrap_or(true),
                     "event_count": replay_scope["event_count"],
                     "from_ts_ms": from_ts_ms,
@@ -3036,6 +3037,8 @@ pub(crate) async fn run_walk_forward_backtest(
         "dataset_event_count":events.len(),
         "replay_dataset_version":dataset_version,
         "algorithm_id":algorithm_id,"algorithm_version":manifest.version,
+        "signal_strategy_version":s.signal_strategy_version,
+        "signal_config":serde_json::to_value(&s.signal_config).unwrap_or_default(),
         "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days},
         "execution_assumptions":{
             "initial_capital":initial_capital,"fee_bps":fee_bps,"slippage_bps":slippage_bps,
