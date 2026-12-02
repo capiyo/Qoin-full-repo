@@ -479,6 +479,11 @@ int main() {
 
 
 
+    drogon::app().registerHandler("/api/v1/research/portfolio", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "train_days", "test_days", "step_days", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version"};
