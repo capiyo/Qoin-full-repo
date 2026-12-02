@@ -753,11 +753,27 @@ export type QoinExecutionStressScenario = {
   market_impact_paid: number; estimated_net_pnl: number; estimated_return_pct: number;
   fills_recomputed: boolean;
 };
+export type QoinReplayEquityPoint = {
+  ts_ms: number; equity: number; mark_price: number; exposure_pct: number;
+};
+export type QoinBacktestReproducibility = {
+  dataset_version: string; algorithm_id: string; algorithm_version: string;
+  signal_strategy_version: string; historical_only: boolean; event_count: number;
+  from_ts_ms: number; to_ts_ms: number;
+  execution_assumptions: {
+    initial_capital: number; fee_bps: number; slippage_bps: number;
+    latency_ms: number; max_participation_rate: number; market_impact_bps: number;
+  };
+};
 export type QoinBacktestResult = {
   symbol: string; venue: string; strategy_key: string; strategy_version: string; from_ts_ms: number; to_ts_ms: number;
   events_replayed: number; max_event_gap_ms: number; event_gaps_over_5m: number;
   decisions: number; buy_decisions: number; sell_decisions: number; wait_decisions: number;
   initial_capital: number; final_equity: number; net_pnl: number; net_return_pct: number; max_drawdown_pct: number;
+  sharpe_ratio: number | null; sortino_ratio: number | null; calmar_ratio: number | null;
+  trade_count: number; win_rate_pct: number | null; profit_factor: number | null;
+  expectancy_per_exit_order: number | null; turnover_quote: number; average_exposure_pct: number | null;
+  equity_curve: QoinReplayEquityPoint[]; reproducibility?: QoinBacktestReproducibility;
   fees_paid: number; slippage_paid: number; net_funding_cashflow: number; funding_settlements: number;
   fee_bps: number; slippage_bps: number; latency_ms: number; max_participation_rate: number;
   market_impact_bps: number; market_impact_paid: number;
