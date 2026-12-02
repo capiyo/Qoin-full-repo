@@ -629,7 +629,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
           <div><span>Mean Sortino</span><strong>{walkForwardResult.out_of_sample_summary.mean_sortino_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sortino_ratio.toFixed(3)}</strong></div>
           <div><span>Worst fold drawdown</span><strong>{walkForwardResult.out_of_sample_summary.max_test_drawdown_pct.toFixed(3)}%</strong></div>
           <div><span>Test events</span><strong>{walkForwardResult.out_of_sample_summary.test_event_count.toLocaleString()}</strong></div>
-          <div><span>Closed trades</span><strong>{walkForwardResult.out_of_sample_summary.closed_trades.toLocaleString()}</strong></div>
+          <div><span>Exit orders</span><strong>{walkForwardResult.out_of_sample_summary.exit_orders.toLocaleString()}</strong></div>
         </div>
         <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Fold</th><th>Test period</th><th>Events</th><th>Net return</th><th>Drawdown</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Sharpe</th><th>Sortino</th></tr></thead>
           <tbody>{walkForwardResult.folds.map(fold=><tr key={fold.fold}><td>{fold.fold}</td><td>{fold.window ? new Date(fold.window.test_start_ms).toLocaleDateString()+" – "+new Date(fold.window.test_end_ms).toLocaleDateString() : "—"}</td><td>{fold.test_event_count ?? "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.net_return_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.max_drawdown_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample?.trade_count ?? "—"}</td><td>{fold.out_of_sample?.win_rate_pct == null ? "—" : fold.out_of_sample.win_rate_pct.toFixed(2)+"%"}</td><td>{fold.out_of_sample?.profit_factor == null ? "—" : fold.out_of_sample.profit_factor.toFixed(3)}</td><td>{fold.out_of_sample?.sharpe_ratio == null ? "—" : fold.out_of_sample.sharpe_ratio.toFixed(3)}</td><td>{fold.out_of_sample?.sortino_ratio == null ? "—" : fold.out_of_sample.sortino_ratio.toFixed(3)}</td></tr>)}</tbody></table></div>
@@ -650,7 +650,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div><span>Sharpe (annualized)</span><strong>{result.sharpe_ratio == null ? "—" : result.sharpe_ratio.toFixed(3)}</strong></div>
         <div><span>Sortino (annualized)</span><strong>{result.sortino_ratio == null ? "—" : result.sortino_ratio.toFixed(3)}</strong></div>
         <div><span>Calmar</span><strong>{result.calmar_ratio == null ? "—" : result.calmar_ratio.toFixed(3)}</strong></div>
-        <div><span>Closed trades</span><strong>{result.trade_count}</strong></div>
+        <div><span>Exit orders</span><strong>{result.trade_count}</strong></div>
         <div><span>Win rate</span><strong>{result.win_rate_pct == null ? "—" : result.win_rate_pct.toFixed(2)+"%"}</strong></div>
         <div><span>Profit factor</span><strong>{result.profit_factor == null ? "—" : result.profit_factor.toFixed(3)}</strong></div>
         <div><span>Expectancy / exit</span><strong>{result.expectancy_per_exit_order == null ? "—" : result.expectancy_per_exit_order.toFixed(4)}</strong></div>
@@ -689,6 +689,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
             <div><span>Portfolio Calmar</span><strong>{portfolioResult.metrics.calmar_ratio==null?"—":portfolioResult.metrics.calmar_ratio.toFixed(3)}</strong></div>
             <div><span>Portfolio drawdown</span><strong>{portfolioResult.metrics.max_drawdown_pct.toFixed(3)}%</strong></div>
             <div><span>Turnover</span><strong>{portfolioResult.metrics.turnover_pct.toFixed(3)}%</strong></div>
+            <div><span>Observations</span><strong>{portfolioResult.metrics.observations.toLocaleString()}</strong></div>
             <div><span>Average holding</span><strong>{portfolioResult.metrics.average_holding_hours==null?"—":portfolioResult.metrics.average_holding_hours.toFixed(2)+"h"}</strong></div>
             <div><span>Gross exposure</span><strong>{portfolioResult.gross_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
             <div><span>Net exposure</span><strong>{portfolioResult.net_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
