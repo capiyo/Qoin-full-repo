@@ -2,14 +2,14 @@
    Surfaces belong to the page canvas: tonal fades replace boxed cards and borders. */
 :root {
   color-scheme: dark;
-  --qoin-bg: #0e1612;
+  --qoin-bg: #08090B;
   --qoin-surface: rgba(20, 35, 27, .28);
   --qoin-surface-raised: rgba(27, 56, 39, .34);
-  --qoin-green: #477653;
-  --qoin-mint: #9de4b0;
-  --qoin-deep-green: #244b33;
-  --qoin-text: #edf4ee;
-  --qoin-muted: #9aada0;
+  --qoin-green: #263B59;
+  --qoin-mint: #68A9FF;
+  --qoin-deep-green: #263B59;
+  --qoin-text: #F1F3F7;
+  --qoin-muted: #9299A5;
 }
 html, body, #root,
 .qoin-shell, .qoin-shell .qoin-workspace,
@@ -194,7 +194,7 @@ html, body, #root,
 }
 .qoin-shell .qoin-mechanics-sheet {
   border: 0 !important;
-  background: #101b14 !important;
+  background: #111419 !important;
   box-shadow: 0 18px 60px rgba(0,0,0,.42) !important;
 }
 .qoin-shell .qoin-mechanics-sheet-handle {
@@ -284,7 +284,7 @@ html, body, #root,
 /* Restore a clear selected state in the floating Archive / Explore navigation. */
 .qoin-shell > .floating-navigation > .floating-nav-item {
   background: transparent !important;
-  color: #9AADA0 !important;
+  color: #9299A5 !important;
   transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease !important;
 }
 .qoin-shell > .floating-navigation > .floating-nav-item.active,
@@ -292,11 +292,11 @@ html, body, #root,
 .qoin-shell > .floating-navigation > .floating-nav-item.active:active {
   background: rgba(71,118,83,.30) !important;
   background-image: linear-gradient(145deg, rgba(157,228,176,.18), rgba(36,75,51,.30)) !important;
-  color: #9DE4B0 !important;
+  color: #68A9FF !important;
   box-shadow: inset 0 0 0 1px rgba(157,228,176,.24), 0 0 14px rgba(71,118,83,.14) !important;
 }
 .qoin-shell > .floating-navigation > .floating-nav-item.active .floating-nav-icon {
-  color: #9DE4B0 !important;
+  color: #68A9FF !important;
   filter: drop-shadow(0 0 5px rgba(157,228,176,.24));
 }
 
@@ -740,9 +740,9 @@ html, body, #root,
   border: 0 !important;
   border-radius: 0 !important;
   outline: 0 !important;
-  background: #0E1612 !important;
+  background: #08090B !important;
   box-shadow: none !important;
-  color: #EDF4EE !important;
+  color: #F1F3F7 !important;
 }
 .qoin-google-auth .qoin-auth-brand {
   display: grid;
@@ -750,23 +750,23 @@ html, body, #root,
   width: 42px;
   height: 42px;
   margin: 0 0 25px;
-  color: #9DE4B0;
+  color: #68A9FF;
   font: 800 30px/1 Manrope, sans-serif;
   letter-spacing: -.08em;
 }
 .qoin-google-auth .eyebrow {
   margin: 0 0 10px;
-  color: #9DE4B0 !important;
+  color: #68A9FF !important;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: .14em;
 }
 .qoin-google-auth h2 {
-  color: #EDF4EE !important;
+  color: #F1F3F7 !important;
 }
 .qoin-google-auth .auth-gate-copy {
   margin: 12px 0 24px !important;
-  color: #9AADA0 !important;
+  color: #9299A5 !important;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -774,8 +774,8 @@ html, body, #root,
   min-height: 48px;
   border: 0 !important;
   border-radius: 7px;
-  background: #EDF4EE !important;
-  color: #14231B !important;
+  background: #F1F3F7 !important;
+  color: #08090B !important;
   box-shadow: none !important;
   transform: none !important;
 }
@@ -802,12 +802,12 @@ html, body, #root,
   right: 0;
   margin: 0;
   padding: 7px;
-  color: #9AADA0 !important;
+  color: #9299A5 !important;
   font-size: 23px;
 }
 .qoin-shell .auth-overlay .qoin-google-auth .qoin-auth-dismiss:hover {
   background: transparent !important;
-  color: #EDF4EE !important;
+  color: #F1F3F7 !important;
 }
 @media (max-width: 480px) {
   .qoin-shell .auth-overlay {
@@ -819,8 +819,8 @@ html, body, #root,
 }
 
 /* Qoin email verification form */
-.qoin-google-auth .qoin-auth-field-label{display:block;margin:16px 0 7px;color:#9AADA0;font-size:11px;font-weight:600}
-.qoin-google-auth .qoin-auth-input{display:block;box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid rgba(157,228,176,.16);border-radius:7px;background:#14231B;color:#EDF4EE;font:inherit;font-size:14px;outline:none}
-.qoin-google-auth .qoin-auth-input:focus{border-color:#9DE4B0}
+.qoin-google-auth .qoin-auth-field-label{display:block;margin:16px 0 7px;color:#9299A5;font-size:11px;font-weight:600}
+.qoin-google-auth .qoin-auth-input{display:block;box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid rgba(157,228,176,.16);border-radius:7px;background:#08090B;color:#F1F3F7;font:inherit;font-size:14px;outline:none}
+.qoin-google-auth .qoin-auth-input:focus{border-color:#68A9FF}
 .qoin-google-auth .qoin-auth-input::placeholder{color:#718579}
-.qoin-google-auth .qoin-auth-resend{display:block;margin:14px auto 0;padding:7px;background:transparent;border:0;color:#9DE4B0;font-size:11px}
+.qoin-google-auth .qoin-auth-resend{display:block;margin:14px auto 0;padding:7px;background:transparent;border:0;color:#68A9FF;font-size:11px}
