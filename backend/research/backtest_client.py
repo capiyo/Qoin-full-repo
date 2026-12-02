@@ -28,6 +28,8 @@ def run_rust_backtest(
     latency_ms: int = 0,
     max_participation_rate: float = 0.1,
     market_impact_bps: float = 5.0,
+    algorithm_id: str = "qoin-vector-baseline",
+    algorithm_version: str | None = None,
     base_url: str | None = None,
     timeout_seconds: float = 30.0,
 ) -> dict[str, Any]:
@@ -64,7 +66,11 @@ def run_rust_backtest(
         "latency_ms": latency_ms,
         "max_participation_rate": max_participation_rate,
         "market_impact_bps": market_impact_bps,
+        "algorithm_id": algorithm_id,
+        "historical_only": "true",
     }
+    if algorithm_version:
+        params["algorithm_version"] = algorithm_version
     if venue and venue.strip():
         params["venue"] = venue.strip()
     root = (base_url or os.environ.get("QOIN_AXUM_INTERNAL_URL") or "http://127.0.0.1:8081").rstrip("/")
@@ -82,4 +88,73 @@ def run_rust_backtest(
         raise RuntimeError("Rust backtest endpoint is unavailable") from None
     if not isinstance(result, dict) or result.get("symbol") != symbol.strip():
         raise RuntimeError("Rust backtest endpoint returned an invalid replay result")
+    return result
+
+def run_rust_walk_forward(
+    *,
+    symbol: str,
+    venue: str,
+    from_ts_ms: int,
+    to_ts_ms: int,
+    train_days: int = 60,
+    test_days: int = 14,
+    step_days: int = 14,
+    algorithm_id: str = "qoin-vector-baseline",
+    algorithm_version: str | None = None,
+    limit: int = 250_000,
+    initial_capital: float = 10_000.0,
+    fee_bps: float = 10.0,
+    slippage_bps: float = 5.0,
+    latency_ms: int = 0,
+    max_participation_rate: float = 0.1,
+    market_impact_bps: float = 5.0,
+    base_url: str | None = None,
+    timeout_seconds: float = 60.0,
+) -> dict[str, Any]:
+    """Run fixed-version chronological OOS folds in the authoritative Rust engine."""
+    if not symbol.strip() or not venue.strip():
+        raise ValueError("symbol and venue are required")
+    if from_ts_ms <= 0 or to_ts_ms <= from_ts_ms:
+        raise ValueError("invalid walk-forward time range")
+    if not all(isinstance(value, int) and value > 0 for value in (train_days, test_days, step_days)):
+        raise ValueError("train_days, test_days and step_days must be positive integers")
+    if not 1 <= limit <= 250_000:
+        raise ValueError("limit must be between 1 and 250000")
+    if not math.isfinite(initial_capital) or initial_capital <= 0:
+        raise ValueError("initial_capital must be finite and positive")
+    if not math.isfinite(fee_bps) or fee_bps < 0:
+        raise ValueError("fee_bps must be finite and non-negative")
+    if not math.isfinite(slippage_bps) or not 0 <= slippage_bps < 10_000:
+        raise ValueError("slippage_bps must be in [0, 10000)")
+    if not 0 <= latency_ms <= 60_000:
+        raise ValueError("latency_ms must be between 0 and 60000")
+    if not math.isfinite(max_participation_rate) or not 0 < max_participation_rate <= 1:
+        raise ValueError("max_participation_rate must be in (0, 1]")
+    if not math.isfinite(market_impact_bps) or not 0 <= market_impact_bps <= 1000:
+        raise ValueError("market_impact_bps must be in [0, 1000]")
+    params: dict[str, str | int | float] = {
+        "symbol": symbol.strip(), "venue": venue.strip(),
+        "from_ts_ms": from_ts_ms, "to_ts_ms": to_ts_ms,
+        "train_days": train_days, "test_days": test_days, "step_days": step_days,
+        "limit": limit, "initial_capital": initial_capital,
+        "fee_bps": fee_bps, "slippage_bps": slippage_bps,
+        "latency_ms": latency_ms, "max_participation_rate": max_participation_rate,
+        "market_impact_bps": market_impact_bps, "algorithm_id": algorithm_id,
+    }
+    if algorithm_version:
+        params["algorithm_version"] = algorithm_version
+    root = (base_url or os.environ.get("QOIN_AXUM_INTERNAL_URL") or "http://127.0.0.1:8081").rstrip("/")
+    request = Request(
+        f"{root}/internal/backtest/walk-forward?{urlencode(params)}",
+        headers={"accept": "application/json"}, method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout_seconds) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"Rust walk-forward endpoint returned HTTP {error.code}") from None
+    except (URLError, TimeoutError, OSError):
+        raise RuntimeError("Rust walk-forward endpoint is unavailable") from None
+    if not isinstance(result, dict) or result.get("symbol") != symbol.strip() or result.get("venue") != venue.strip():
+        raise RuntimeError("Rust walk-forward endpoint returned an invalid evaluation result")
     return result
