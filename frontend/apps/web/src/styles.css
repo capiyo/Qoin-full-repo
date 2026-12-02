@@ -2834,3 +2834,14 @@ html, body, #root {
   background: var(--qoin-canvas) !important;
   box-shadow: none !important;
 }
+.qoin-shell .archive-swipe-card [class*="archive-"],
+.qoin-shell .explore-social-card [class*="explore-"] {
+  border-color: transparent !important;
+}
+.qoin-shell .archive-swipe-card .archive-market-summary,
+.qoin-shell .archive-swipe-card .archive-broker-item,
+.qoin-shell .archive-swipe-card .archive-mock-comment,
+.qoin-shell .archive-swipe-card .archive-card-social-footer,
+.qoin-shell .explore-social-card .explore-social-actions {
+  border-top-color: var(--qoin-divider) !important;
+}
