@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from research.experiment_runner import expand_experiments, execute_experiments
+
+
+def sample_config():
+    return {
+        "dataset": {
+            "symbol": "EURUSD_FXPESA",
+            "venue": "fxpesa",
+            "from_ts_ms": 1_700_000_000_000,
+            "to_ts_ms": 1_710_000_000_000,
+        },
+        "algorithms": [{"id": "qoin-vector-baseline", "version": "edge-map-v1"}],
+        "execution_scenarios": [
+            {"name": "base", "fee_bps": 8, "slippage_bps": 3},
+            {"name": "stress", "fee_bps": 12, "slippage_bps": 6},
+        ],
+        "walk_forward": {"train_days": 60, "test_days": 14, "step_days": 14},
+    }
+
+
+class ExperimentRunnerTests(unittest.TestCase):
+    def test_expansion_is_stable_and_covers_cartesian_matrix(self):
+        first = expand_experiments(sample_config())
+        second = expand_experiments(sample_config())
+        self.assertEqual(len(first), 2)
+        self.assertEqual([item["experiment_id"] for item in first],
+                         [item["experiment_id"] for item in second])
+        self.assertNotEqual(first[0]["experiment_id"], first[1]["experiment_id"])
+
+    def test_rejects_missing_execution_scenarios(self):
+        config = sample_config()
+        config["execution_scenarios"] = []
+        with self.assertRaises(ValueError):
+            expand_experiments(config)
+
+    @patch("research.experiment_runner.run_rust_walk_forward")
+    @patch("research.experiment_runner.run_rust_backtest")
+    def test_delegates_every_experiment_to_rust_and_records_results(self, backtest, walk_forward):
+        backtest.return_value = {
+            "symbol": "EURUSD_FXPESA",
+            "reproducibility": {"dataset_version": "sha256:example"},
+            "net_return_pct": 1.25,
+        }
+        walk_forward.return_value = {"evaluation_mode": "fixed_algorithm_walk_forward"}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "runs.jsonl"
+            records = execute_experiments(sample_config(), output_path=output)
+            lines = output.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(records), 2)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(record["status"] == "completed" for record in records))
+        self.assertEqual(backtest.call_count, 2)
+        self.assertEqual(walk_forward.call_count, 2)
+        self.assertEqual(records[0]["reproducibility"]["dataset_version"], "sha256:example")
+
+
+if __name__ == "__main__":
+    unittest.main()
