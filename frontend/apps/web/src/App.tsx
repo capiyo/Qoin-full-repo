@@ -484,7 +484,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [coverageError,setCoverageError]=useState("");
   const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
   const [manifestError,setManifestError]=useState("");
-  const [contractMultiplier,setContractMultiplier]=useState("1");
+  const [contractMultiplier,setContractMultiplier]=useState("");
   const [portfolioResult,setPortfolioResult]=useState<QoinPortfolioResearchReport|null>(null);
   const [portfolioStatus,setPortfolioStatus]=useState("");
   const [portfolioBusy,setPortfolioBusy]=useState(false);
