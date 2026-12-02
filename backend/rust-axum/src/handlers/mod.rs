@@ -2715,6 +2715,107 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
     }
 }
 
+pub(crate) async fn import_exness_historical_ticks(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ExnessHistoricalTickImportRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let instrument = request.instrument.trim().to_ascii_uppercase();
+    let file_hash = request.source_file_sha256.trim().to_ascii_lowercase();
+    if instrument.is_empty() || instrument.len() > 48
+        || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte,b'.'|b'_'|b'-'))
+        || file_hash.len() != 64 || !file_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || request.ticks.is_empty() || request.ticks.len() > 5000 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"instrument, 64-character SHA-256 source_file_sha256 and 1..=5000 ticks are required"
+        })));
+    }
+    let engine_symbol = format!("{}_EXNESS", instrument);
+    let mut inserted = 0usize;
+    let mut duplicates = 0usize;
+    let mut seen_rows = std::collections::BTreeSet::new();
+    for tick in &request.ticks {
+        if tick.ts_ms <= 0 || !tick.bid.is_finite() || !tick.ask.is_finite()
+            || tick.bid <= 0.0 || tick.ask < tick.bid || !seen_rows.insert(tick.row_index) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                "error":"tick rows must have unique row_index values, positive timestamps and valid bid/ask quotes"
+            })));
+        }
+    }
+    for tick in request.ticks {
+        let event = MarketEvent {
+            event_id: format!("exness_public_tick:{}:{}", file_hash, tick.row_index),
+            venue: "exness".into(),
+            symbol: engine_symbol.clone(),
+            event_type: "book".into(),
+            ts_ms: tick.ts_ms,
+            price: None,
+            size: None,
+            side: None,
+            bid: Some(tick.bid),
+            ask: Some(tick.ask),
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        if let Err(error) = validate_event(&event) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                "error":"normalized Exness tick failed event validation",
+                "detail":error.to_string()
+            })));
+        }
+        let mut document = match mongodb::bson::to_document(&event) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error,"Exness historical tick serialization failed");
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"tick serialization failed"})));
+            }
+        };
+        document.insert("historical_only", true);
+        document.insert("provider", "exness_public_tick_history");
+        document.insert("source_file_sha256", &file_hash);
+        document.insert("source_row_index", i64::try_from(tick.row_index).unwrap_or(i64::MAX));
+        document.insert("historical_granularity", "tick_quote");
+        let filter = doc!{"venue":"exness","symbol":&engine_symbol,"event_id":&event.event_id};
+        match s.events.update_one(
+            filter,
+            doc!{"$setOnInsert":document},
+            Some(UpdateOptions::builder().upsert(true).build()),
+        ).await {
+            Ok(result) if result.upserted_id.is_some() => inserted += 1,
+            Ok(_) => duplicates += 1,
+            Err(error) => {
+                tracing::error!(error=%error,symbol=%engine_symbol,event_id=%event.event_id,
+                    "Exness historical quote persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"historical quote storage unavailable",
+                    "events_inserted":inserted,
+                    "duplicate_events":duplicates
+                })));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "status":"imported",
+        "broker_id":"exness",
+        "instrument":instrument,
+        "symbol":engine_symbol,
+        "venue":"exness",
+        "source_file_sha256":file_hash,
+        "provider_ticks":inserted+duplicates,
+        "events_inserted":inserted,
+        "duplicate_events":duplicates,
+        "historical_only":true,
+        "execution_liquidity_available":false,
+        "note":"Exness public tick history supplies indicative bid/ask quotes, not broker trade executions or executable size; quote-only rows support price/spread research and do not create synthetic fills."
+    })))
+}
+
 pub(crate) async fn evaluate_portfolio_research(
     Json(input): Json<qoin_portfolio_research::PortfolioInput>,
 ) -> impl IntoResponse {
