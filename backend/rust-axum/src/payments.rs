@@ -60,7 +60,9 @@ fn normalize_phone(input: &str) -> Result<String, StatusCode> {
     Ok(normalized)
 }
 fn json_i64(value: &Value) -> Option<i64> {
-    value.as_i64().or_else(||value.as_str().and_then(|raw|raw.parse::<i64>().ok()))
+    value.as_i64()
+        .or_else(||value.as_str().and_then(|raw|raw.parse::<i64>().ok()))
+        .or_else(||value.as_f64().filter(|number|number.fract()==0.0).map(|number|number as i64))
 }
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
