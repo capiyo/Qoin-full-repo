@@ -1368,6 +1368,7 @@ mod vector_engine_replay_tests {
         assert_eq!(carry_state.warmup.started_at_ms, prior.warmup.started_at_ms);
         assert_eq!(carry_state.version, prior.version);
 
+        prior.validate().expect("carry-over state must be valid before informed-prior reset");
         let informed = replay_with_adaptive_v2_from_state(
             test_events, &engine, "seeded-test-v2", AdaptiveConfig::default(),
             Some(prior.clone()), true, 1_000.0, 0.0, 0.0, 0, 1.0, 0.0,
