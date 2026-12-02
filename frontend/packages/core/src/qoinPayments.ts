@@ -4,6 +4,7 @@ import { getQoinSessionToken } from "./qoinAuth";
 // The declaration keeps the shared package type-safe in Vite/web builds
 // without requiring Node.js type definitions in the browser app.
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
+declare const __QOIN_API_URL__: string | undefined;
 
 export type QoinWalletBalance = { currency: "KES"; balance_kes: number };
 export type QoinPaymentTransaction = {
@@ -17,6 +18,7 @@ export type QoinPaymentResult = { transaction_id: string; status: string; messag
 function apiUrl(path: string): string {
   const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string };
   const base = runtime.__QOIN_API_URL
+    || (typeof __QOIN_API_URL__ !== "undefined" ? __QOIN_API_URL__ : undefined)
     || (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined)
     || (typeof document === "undefined" ? "http://127.0.0.1:8080" : "");
   return base.replace(/\/$/, "") + "/api/v1" + path;
