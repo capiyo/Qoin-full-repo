@@ -2013,7 +2013,7 @@ mod adaptive_walk_forward_harness {
             "residual_limitations": [
                 "The harness runs one venue/symbol per invocation; repeat it for every instrument under evaluation.",
                 "The replay simulator's 1.5x and 2.0x cost scenarios are cost-only estimates; fills are not recomputed under stressed liquidity.",
-                "Sharpe and Sortino require a mark-to-market equity time series and remain null in this harness summary."
+                "Sharpe, Sortino and Calmar are calculated from timestamped mark-to-market equity observations; sparse or insufficient histories can leave ratios null."
             ]
         });
         let rendered = serde_json::to_string_pretty(&report).expect("serialize readiness report");
@@ -2024,5 +2024,49 @@ mod adaptive_walk_forward_harness {
         println!("configuration_trials={configuration_trials}");
         println!("replay_runs={replay_runs}");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod replay_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn event_time_metrics_and_completed_trade_statistics_are_reported() {
+        let curve = vec![
+            ReplayEquityPoint { ts_ms: 1_000, equity: 10_000.0, mark_price: 100.0, exposure_pct: 0.0 },
+            ReplayEquityPoint { ts_ms: 86_401_000, equity: 10_500.0, mark_price: 105.0, exposure_pct: 50.0 },
+            ReplayEquityPoint { ts_ms: 172_801_000, equity: 10_200.0, mark_price: 102.0, exposure_pct: 25.0 },
+        ];
+        let fills = vec![
+            ReplayFill {
+                order_id: "closed-1".into(), status: ReplayOrderStatus::Filled, ts_ms: 172_801_000,
+                event_id: "exit-1".into(), action: "SELL".into(), price: 102.0, quantity: 1.0,
+                fee: 1.0, slippage_cost: 0.5, realized_pnl: 20.0, equity_after: 10_200.0,
+                reason: "test".into(), decision_ts_ms: 1000, decision_event_id: "decision-1".into(),
+                submitted_ts_ms: 1000, submitted_event_id: "decision-1".into(),
+                target_quantity: 1.0, filled_quantity: 1.0, remaining_quantity: 0.0,
+                market_impact_bps: 0.0, market_impact_cost: 0.0,
+            },
+        ];
+        let metrics = replay_statistics(&curve, &fills, 10_000.0);
+        assert_eq!(metrics.trade_count, 1);
+        assert_eq!(metrics.win_rate_pct, Some(100.0));
+        assert_eq!(metrics.expectancy_per_exit_order, Some(18.5));
+        assert!(metrics.sharpe_ratio.is_some());
+        assert!(metrics.sortino_ratio.is_none() || metrics.sortino_ratio.unwrap().is_finite());
+        assert_eq!(metrics.average_exposure_pct, Some(25.0));
+        assert_eq!(metrics.turnover_quote, 102.0);
+    }
+
+    #[test]
+    fn equity_curve_downsampling_preserves_endpoints() {
+        let curve = (0..100).map(|index| ReplayEquityPoint {
+            ts_ms: index, equity: 100.0 + index as f64, mark_price: 1.0, exposure_pct: 0.0,
+        }).collect::<Vec<_>>();
+        let sampled = downsample_equity_curve(&curve, 10);
+        assert_eq!(sampled.len(), 10);
+        assert_eq!(sampled.first().unwrap().ts_ms, 0);
+        assert_eq!(sampled.last().unwrap().ts_ms, 99);
     }
 }
