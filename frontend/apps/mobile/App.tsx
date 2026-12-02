@@ -11,12 +11,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
+import { WalletScreen } from "./src/screens/WalletScreen";
 import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const queryClient = new QueryClient();
-type MainTab = "Archive" | "Explore";
+type MainTab = "Archive" | "Explore" | "Wallet";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
 function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean }) {
@@ -30,10 +31,14 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
               <Svg width={19} height={19} viewBox="0 0 24 24">
                 <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
-            ) : (
+            ) : tab === "Explore" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
                 <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} />
                 <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} strokeLinecap="round" />
+              </Svg>
+            ) : (
+              <Svg width={19} height={19} viewBox="0 0 24 24">
+                <Path d="M4 7.5h16v12H4zM4 11h16M8 15h3" fill="none" stroke={active ? "#9DE4B0" : "#9AADA0"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             )}
           </Pressable>
@@ -49,7 +54,7 @@ function MainTabs({ navigation }: MainTabsProps) {
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+        {tab === "Wallet" ? <WalletScreen onAuthRequested={() => navigation.navigate("Login")} /> : <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />}
       </View>
       <TabBar current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
