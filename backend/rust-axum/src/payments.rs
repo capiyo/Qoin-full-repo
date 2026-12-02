@@ -300,6 +300,10 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     };
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    if status.is_server_error() || (status.is_success() && json_i64(&body["ResponseCode"]).is_none()) {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"unknown","failure_reason":"Daraja response was ambiguous; reconcile before retry"}},None).await;
+        return Err(StatusCode::BAD_GATEWAY);
+    }
     if !status.is_success() || json_i64(&body["ResponseCode"]) != Some(0) {
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected STK request"}},None).await;
         return Err(StatusCode::BAD_GATEWAY);
@@ -367,9 +371,14 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     };
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
-    if !status.is_success() || body.get("ResponseCode").and_then(Value::as_str) != Some("0") {
+    if status.is_server_error() || (status.is_success() && json_i64(&body["ResponseCode"]).is_none()) {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","failure_reason":"Daraja response was ambiguous; funds remain reserved for reconciliation"}},None).await;
+        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal outcome is being reconciled. Do not submit it again."})));
+    }
+    if !status.is_success() || json_i64(&body["ResponseCode"]) != Some(0) {
+        tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected B2C request"}},None).await
+            .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
         refund_withdrawal(&s,&uid,&id,input.amount_kes).await?;
-        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected B2C request"}},None).await;
         return Err(StatusCode::BAD_GATEWAY);
     }
     let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
