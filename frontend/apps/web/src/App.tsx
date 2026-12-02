@@ -1578,6 +1578,8 @@ export default function App() {
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
+            <button onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
+            <button onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
             <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with email</button>
           </>}
         </section>}
