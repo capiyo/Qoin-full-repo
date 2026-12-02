@@ -161,10 +161,10 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     let calmar_ratio = (max_drawdown > 0.0)
         .then(|| annualized_return_pct.unwrap_or(0.0) / 100.0 / max_drawdown);
     let mut recovery_start_ms: Option<i64> = None;
-    let mut recovery_peak = curve.first().map(|point| point.equity).unwrap_or(initial_capital);
+    let mut recovery_peak = initial_capital;
     let mut recovery_peak_ts_ms = curve.first().map(|point| point.ts_ms).unwrap_or(0);
     let mut max_recovery_ms = 0i64;
-    for point in curve.iter().skip(1) {
+    for point in curve {
         if point.equity >= recovery_peak {
             if let Some(start) = recovery_start_ms.take() {
                 max_recovery_ms = max_recovery_ms.max(point.ts_ms.saturating_sub(start));
