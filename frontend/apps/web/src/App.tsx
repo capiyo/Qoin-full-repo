@@ -1,5 +1,6 @@
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
+import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
@@ -980,7 +981,7 @@ export default function App() {
   const [authCodeSent, setAuthCodeSent] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | null>(null);
+  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | null>(null);
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
@@ -990,7 +991,7 @@ export default function App() {
   const pendingInstrumentRef = useRef<Instrument | null>(null);
   const pendingCardModeRef = useRef<{ symbol: string; mode: InstrumentMode } | null>(null);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
-  const pendingAccountPageRef = useRef<"profile" | "notifications" | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets" | "insight">("vector");
@@ -1113,8 +1114,8 @@ export default function App() {
 
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); setAuthCodeSent(false); setAuthCode(""); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
-  function openAccountPage(page: "profile" | "notifications") {
-    if (!qoinUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : "Sign in to view private research notifications."); return; }
+  function openAccountPage(page: "profile" | "notifications" | "payments") {
+    if (!qoinUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : page === "payments" ? "Sign in to manage your Qoin wallet." : "Sign in to view private research notifications."); return; }
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
@@ -1487,6 +1488,7 @@ export default function App() {
           {qoinUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
+            <button onClick={() => openAccountPage("payments")}>Wallet · M-Pesa</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
@@ -1544,7 +1546,7 @@ export default function App() {
           </div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}
           {notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}
         </section>
-      </main> : <main className="qoin-account-page">
+      </main> : accountPage === "notifications" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p>Research updates and important system events.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="primary-button" onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark all read</button></div></div>
         <section className="account-page-card">
           <div className="row"><div><h2>Notification centre</h2><p>{unreadNotifications} unread · live engine events</p></div><button className="secondary-button" disabled>Push unavailable</button></div>
@@ -1553,7 +1555,7 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main>) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
+      </main> : <PaymentsPage onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
@@ -1578,6 +1580,7 @@ export default function App() {
           </div>
           <div className="desktop-funspot-profile-bottom">
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
+            <button type="button" onClick={() => openAccountPage("payments")}>Wallet · M-Pesa</button>
             {qoinUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
           </div>
         </aside>
