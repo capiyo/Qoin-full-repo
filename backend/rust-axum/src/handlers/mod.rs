@@ -185,30 +185,7 @@ pub(crate) async fn evaluate_multi_horizon_inputs(Json(inputs): Json<Vec<Horizon
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"between 1 and 8 unique horizon inputs are required","mode":"research_only"})));
     }
     match evaluate_multi_horizon(&inputs) {
-        Ok(result) => {
-            let mut payload = serde_json::to_value(result).unwrap_or_default();
-            if let Some(object) = payload.as_object_mut() {
-                object.insert("reproducibility".into(), serde_json::json!({
-                    "dataset_version": replay_dataset_version,
-                    "algorithm_id": algorithm_id,
-                    "algorithm_version": manifest.version,
-                    "signal_strategy_version": s.signal_strategy_version,
-                    "historical_only": q.historical_only.unwrap_or(true),
-                    "event_count": replay_scope["event_count"],
-                    "from_ts_ms": from_ts_ms,
-                    "to_ts_ms": to_ts_ms,
-                    "execution_assumptions": {
-                        "initial_capital": q.initial_capital.unwrap_or(10_000.0),
-                        "fee_bps": q.fee_bps.unwrap_or(10.0),
-                        "slippage_bps": q.slippage_bps.unwrap_or(5.0),
-                        "latency_ms": q.latency_ms.unwrap_or(0),
-                        "max_participation_rate": q.max_participation_rate.unwrap_or(0.10),
-                        "market_impact_bps": q.market_impact_bps.unwrap_or(5.0)
-                    }
-                }));
-            }
-            (StatusCode::OK, Json(payload))
-        },
+        Ok(result) => (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default())),
         Err(error) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string(),"mode":"research_only"}))),
     }
 }
@@ -2710,7 +2687,30 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
         q.max_participation_rate.unwrap_or(0.10),
         q.market_impact_bps.unwrap_or(5.0),
     ) {
-        Ok(result) => (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default())),
+        Ok(result) => {
+            let mut payload = serde_json::to_value(result).unwrap_or_default();
+            if let Some(object) = payload.as_object_mut() {
+                object.insert("reproducibility".into(), serde_json::json!({
+                    "dataset_version": replay_dataset_version,
+                    "algorithm_id": algorithm_id,
+                    "algorithm_version": manifest.version,
+                    "signal_strategy_version": s.signal_strategy_version,
+                    "historical_only": q.historical_only.unwrap_or(true),
+                    "event_count": replay_scope["event_count"],
+                    "from_ts_ms": from_ts_ms,
+                    "to_ts_ms": to_ts_ms,
+                    "execution_assumptions": {
+                        "initial_capital": q.initial_capital.unwrap_or(10_000.0),
+                        "fee_bps": q.fee_bps.unwrap_or(10.0),
+                        "slippage_bps": q.slippage_bps.unwrap_or(5.0),
+                        "latency_ms": q.latency_ms.unwrap_or(0),
+                        "max_participation_rate": q.max_participation_rate.unwrap_or(0.10),
+                        "market_impact_bps": q.market_impact_bps.unwrap_or(5.0)
+                    }
+                }));
+            }
+            (StatusCode::OK, Json(payload))
+        },
         Err(message) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message}))),
     }
 }
