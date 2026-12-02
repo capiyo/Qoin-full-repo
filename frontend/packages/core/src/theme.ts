@@ -1,15 +1,15 @@
-// Shared Qoin blue theme tokens for web and native clients.
+// Shared Qoin black-and-blue theme tokens for web and native clients.
 export const qoinColors = {
-  bgPrimary: "#0D1420",
-  bgSecondary: "#0D1420",
-  border: "rgba(190, 211, 240, 0.10)",
-  accentCyan: "#82B7FF",
-  accent: "#82B7FF",
-  bullish: "#82B7FF",
-  bearish: "#D9A0A0",
-  warning: "#D9BD84",
-  textPrimary: "#EAF2FF",
-  textMuted: "#91A2B9",
+  bgPrimary: "#08090B",
+  bgSecondary: "#08090B",
+  border: "rgba(210, 220, 235, 0.09)",
+  accentCyan: "#68A9FF",
+  accent: "#68A9FF",
+  bullish: "#68A9FF",
+  bearish: "#A6AAB2",
+  warning: "#A6AAB2",
+  textPrimary: "#F1F3F7",
+  textMuted: "#9299A5",
   white: "#FFFFFF",
 } as const;
 
