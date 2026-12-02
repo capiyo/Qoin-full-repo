@@ -479,6 +479,11 @@ int main() {
 
 
 
+    drogon::app().registerHandler("/api/v1/market-data/import/exness-ticks", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/market-data/import/exness-ticks");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/research/portfolio", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
