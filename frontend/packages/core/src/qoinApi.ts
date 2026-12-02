@@ -794,6 +794,43 @@ export function runQoinBacktest(input: QoinBacktestRequest): Promise<QoinBacktes
   return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString());
 }
 
+export type QoinPortfolioInstrument = {
+  instrument_id: string; asset_class: string; quote_currency: string; contract_multiplier: number;
+};
+export type QoinPortfolioLedgerEvent =
+  | { kind: "deposit" | "withdrawal"; ts_ms: number; currency: string; amount: number }
+  | { kind: "trade"; ts_ms: number; instrument_id: string; quantity_delta: number; price: number; fee: number; fee_currency: string }
+  | { kind: "funding"; ts_ms: number; instrument_id: string; amount: number; currency: string }
+  | { kind: "borrow" | "interest"; ts_ms: number; currency: string; amount: number };
+export type QoinPortfolioResearchInput = {
+  base_currency: string; instruments: QoinPortfolioInstrument[]; events: QoinPortfolioLedgerEvent[];
+  fx_rates: Array<{ currency: string; base_per_unit: number; ts_ms: number }>;
+  marks: Array<{ ts_ms: number; instrument_id: string; price: number }>;
+  equity_curve: Array<{ ts_ms: number; equity_base: number; regime?: string | null }>;
+  correlations: Array<{ left: string; right: string; correlation: number }>;
+  risk_limits: {
+    max_instrument_exposure_pct: number; max_asset_class_exposure_pct: number;
+    max_correlated_cluster_exposure_pct: number; max_drawdown_pct: number;
+    max_gross_leverage: number; max_single_trade_pct: number;
+  };
+};
+export type QoinPortfolioResearchReport = {
+  run_fingerprint: string; base_currency: string; cash_balances: Record<string, number>;
+  cash_base_value: number; positions: Array<Record<string, unknown>>;
+  gross_exposure_base: number; net_exposure_base: number; equity_base: number;
+  realized_pnl_base: number; fees_base: number; funding_base: number; borrow_base: number;
+  risk_violations: Array<{ code: string; subject: string; observed: number; limit: number }>;
+  metrics: { total_return_pct: number; annualized_volatility_pct: number | null; sharpe_ratio: number | null;
+    sortino_ratio: number | null; calmar_ratio: number | null; max_drawdown_pct: number;
+    turnover_pct: number; average_holding_hours: number | null; observations: number };
+  regime_metrics: Record<string, unknown>; assumptions: string[];
+};
+export function runQoinPortfolioResearch(input: QoinPortfolioResearchInput): Promise<QoinPortfolioResearchReport> {
+  return request<QoinPortfolioResearchReport>("/api/v1/research/portfolio", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 export type QoinWalkForwardFold = {
   fold: number; window: { train_start_ms: number; train_end_ms: number; test_start_ms: number; test_end_ms: number };
   status: string; training_event_count?: number; test_event_count?: number;
