@@ -2845,3 +2845,11 @@ html, body, #root {
 .qoin-shell .explore-social-card .explore-social-actions {
   border-top-color: var(--qoin-divider) !important;
 }
+
+
+/* Header and feed cards share one uninterrupted canvas. */
+.qoin-shell > .topbar {
+  background: var(--qoin-canvas) !important;
+  background-color: var(--qoin-canvas) !important;
+  background-image: none !important;
+}
