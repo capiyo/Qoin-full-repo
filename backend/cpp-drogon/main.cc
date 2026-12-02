@@ -479,6 +479,21 @@ int main() {
 
 
 
+    drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "train_days", "test_days", "step_days", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version"};
+        std::string path = "/internal/backtest/walk-forward";
+        bool first = true;
+        for (const auto* name : names) {
+            const auto value = req->getParameter(name);
+            if (value.empty()) continue;
+            path += first ? "?" : "&";
+            first = false;
+            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
+        }
+        proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/operating-cycle", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/operating-cycle");
