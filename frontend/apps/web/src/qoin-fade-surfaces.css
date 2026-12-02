@@ -1181,3 +1181,48 @@
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
+
+
+/* Keep each horizontal page at its own natural ChatCard-like height.
+   The backtest workspace is a compact preview until the user asks for More. */
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  align-items: flex-start !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+  align-self: flex-start !important;
+  min-height: 0 !important;
+  height: fit-content !important;
+}
+.qoin-shell .archive-card-backtest-face .archive-backtest-preview {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding: 8px 0 12px;
+}
+.qoin-shell .archive-card-backtest-face .archive-backtest-preview p {
+  max-width: 560px;
+  margin: 0;
+  color: var(--qoin-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qoin-shell .archive-backtest-more,
+.qoin-shell .archive-backtest-less {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--qoin-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.qoin-shell .archive-backtest-less {
+  margin: 14px 0 4px;
+}
