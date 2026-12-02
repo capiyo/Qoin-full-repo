@@ -2917,7 +2917,7 @@ pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbo
             Err(error) => tracing::warn!(error=%error,retry_seconds=backoff,"Finnhub market stream connection failed"),
         }
         tokio::time::sleep(Duration::from_secs(backoff)).await;
-        backoff = (backoff * 2).min(60).max(min_reconnect_seconds);
+        backoff = (backoff * 2).min(60);
     }
 }
 pub(crate) async fn get_events(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
