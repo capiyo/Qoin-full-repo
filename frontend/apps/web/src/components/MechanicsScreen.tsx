@@ -86,6 +86,8 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <button type="button" aria-expanded={chartVisible} onClick={()=>setChartVisible(value=>!value)}>{chartVisible ? "Hide chart" : "Show chart"}</button>
       </div>
     </div>
+    <div className="qoin-mechanics-desktop-columns">
+      <section className="qoin-mechanics-market-column" aria-label="Market workspace">
     {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
     <section className="qoin-live-data-panel" aria-label="Live provider market data">
       <div className="qoin-live-data-heading"><strong>Live market inputs · {marketState?.venue || "No source yet"}</strong><span>{marketState?.event_count ? String(marketState.event_count.toLocaleString()) + " events" : "Waiting for source events"}</span></div>
@@ -111,7 +113,11 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
       <span>Score <b>{fmt(score)}</b></span><span>Threshold distance <b>{fmt(distance)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span>{stale?<small>STALE</small>:null}
     </button>
-    <DemoMechanicsChats />
+      </section>
+      <aside className="qoin-mechanics-chat-column" aria-label="Chats">
+        <DemoMechanicsChats />
+      </aside>
+    </div>
     {selection.modalOpen?<Details decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
   </main>;
 }
