@@ -40,7 +40,7 @@ async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<
   }
   return body as T;
 }
-function idempotencyKey(): string {
+export function createQoinPaymentIdempotencyKey(): string {
   return `qoin-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 export function getQoinWalletBalance(): Promise<QoinWalletBalance> {
@@ -49,15 +49,15 @@ export function getQoinWalletBalance(): Promise<QoinWalletBalance> {
 export function getQoinPaymentHistory(): Promise<QoinPaymentHistory> {
   return paymentRequest<QoinPaymentHistory>("/payments/transactions");
 }
-export function depositQoinWallet(amountKes: number, phoneNumber: string): Promise<QoinPaymentResult> {
+export function depositQoinWallet(amountKes: number, phoneNumber: string, key = createQoinPaymentIdempotencyKey()): Promise<QoinPaymentResult> {
   return paymentRequest<QoinPaymentResult>("/payments/deposit", {
-    method: "POST", headers: { "idempotency-key": idempotencyKey() },
+    method: "POST", headers: { "idempotency-key": key },
     body: JSON.stringify({ amount_kes: amountKes, phone_number: phoneNumber }),
   });
 }
-export function withdrawQoinWallet(amountKes: number, phoneNumber: string): Promise<QoinPaymentResult> {
+export function withdrawQoinWallet(amountKes: number, phoneNumber: string, key = createQoinPaymentIdempotencyKey()): Promise<QoinPaymentResult> {
   return paymentRequest<QoinPaymentResult>("/payments/withdraw", {
-    method: "POST", headers: { "idempotency-key": idempotencyKey() },
+    method: "POST", headers: { "idempotency-key": key },
     body: JSON.stringify({ amount_kes: amountKes, phone_number: phoneNumber }),
   });
 }
