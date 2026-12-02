@@ -2855,7 +2855,7 @@ html, body, #root {
 }
 
 
-/* Remove the retired green surfaces from cards, research panels and navigation. */
+/* Remove the retired legacy tinted surfaces from cards, research panels and navigation. */
 .qoin-shell .backtest-panel,
 .vector-modal .backtest-panel,
 .instrument-page .backtest-panel {
