@@ -35,7 +35,7 @@ fn user_id(headers: &HeaderMap, s: &AppState) -> Result<String, StatusCode> {
     Ok(id)
 }
 fn normalize_phone(input: &str) -> Result<String, StatusCode> {
-    let digits = input.trim().replace([' ', '-', '(', ')'], "");
+    let digits: String = input.trim().chars().filter(|ch| ch.is_ascii_digit() || *ch == '+').collect();
     let normalized = if let Some(rest) = digits.strip_prefix("+254") {
         format!("254{rest}")
     } else if let Some(rest) = digits.strip_prefix("254") {
@@ -142,7 +142,7 @@ pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) 
             "phone_number":item.get_str("phone_number").unwrap_or(""),
             "status":item.get_str("status").unwrap_or(""),
             "receipt_number":item.get_str("receipt_number").ok(),
-            "created_at":item.get_datetime("created_at").ok().map(|v|v.to_chrono().to_rfc3339())
+            "created_at":item.get_datetime("created_at").ok().and_then(|v|chrono::DateTime::from_timestamp_millis(v.timestamp_millis())).map(|v|v.to_rfc3339())
         }));
     }
     Ok(Json(json!({"items":items,"currency":"KES"})))
@@ -154,6 +154,10 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     let phone = normalize_phone(&input.phone_number)?;
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
         .filter(|v| !v.trim().is_empty() && v.len() <= 128).ok_or(StatusCode::BAD_REQUEST)?;
+    let token = access_token(&s).await?;
+    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
+    let passkey = config("QOIN_MPESA_PASSKEY")?;
+    let callback = config("QOIN_MPESA_STK_CALLBACK_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
@@ -162,10 +166,6 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     tx.insert_one(doc!{"_id":&id,"user_id":&uid,"idempotency_key":key,"type":"deposit","amount_kes":input.amount_kes,
         "phone_number":&phone,"status":"initiating","created_at":DateTime::now(),"currency":"KES"},None).await
         .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
-    let token = access_token(&s).await?;
-    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
-    let passkey = config("QOIN_MPESA_PASSKEY")?;
-    let callback = config("QOIN_MPESA_STK_CALLBACK_URL")?;
     let time = timestamp();
     let password = stk_password(&shortcode,&passkey,&time);
     let payload = json!({
@@ -190,8 +190,8 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
     }
     let checkout = body.get("CheckoutRequestID").and_then(Value::as_str).ok_or(StatusCode::BAD_GATEWAY)?;
     tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","checkout_request_id":checkout,
-        "merchant_request_id":body.get("MerchantRequestID").cloned().unwrap_or(Value::Null),
-        "response_description":body.get("ResponseDescription").cloned().unwrap_or(Value::Null)}},None).await
+        "merchant_request_id":body.get("MerchantRequestID").and_then(Value::as_str).unwrap_or(""),
+        "response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Check your phone and enter your M-Pesa PIN to complete the deposit."})))
 }
@@ -202,6 +202,12 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let phone = normalize_phone(&input.phone_number)?;
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
         .filter(|v| !v.trim().is_empty() && v.len() <= 128).ok_or(StatusCode::BAD_REQUEST)?;
+    let token = access_token(&s).await?;
+    let initiator = config("QOIN_MPESA_B2C_INITIATOR_NAME")?;
+    let credential = config("QOIN_MPESA_B2C_SECURITY_CREDENTIAL")?;
+    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
+    let result_url = config("QOIN_MPESA_B2C_RESULT_URL")?;
+    let timeout_url = config("QOIN_MPESA_B2C_TIMEOUT_URL")?;
     let tx = transaction_collection(&s);
     if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
@@ -219,15 +225,6 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"rejected","failure_reason":"Insufficient wallet balance"}},None).await;
         return Err(StatusCode::CONFLICT);
     }
-    let token = match access_token(&s).await {
-        Ok(value)=>value,
-        Err(status)=>{let _=refund_withdrawal(&s,&uid,&id,input.amount_kes).await;let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja authentication unavailable"}},None).await;return Err(status);}
-    };
-    let initiator = config("QOIN_MPESA_B2C_INITIATOR_NAME")?;
-    let credential = config("QOIN_MPESA_B2C_SECURITY_CREDENTIAL")?;
-    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
-    let result_url = config("QOIN_MPESA_B2C_RESULT_URL")?;
-    let timeout_url = config("QOIN_MPESA_B2C_TIMEOUT_URL")?;
     let payload = json!({
         "InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
         "Amount":input.amount_kes,"PartyA":shortcode,"PartyB":phone,
