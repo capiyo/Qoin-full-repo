@@ -2009,7 +2009,7 @@ body{background:#141414;color:var(--qoin-text)}
 .instrument-page .backtest-panel .disclaimer {
   border: 1px solid var(--qoin-divider) !important;
   border-radius: 10px !important;
-  background: rgba(7, 15, 10, .48) !important;
+  background: rgba(8, 9, 11, .48) !important;
   color: #AABCAF !important;
 }
 .qoin-shell .backtest-panel .backtest-controls label,
