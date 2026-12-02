@@ -55,7 +55,7 @@ a { color: inherit; }
   border: 0;
   border-radius: 10px;
   background: #68A9FF;
-  color: #061308;
+  color: #08090B;
   font-size: 19px;
 }
 .qoin-shell > .topbar .topbar-right {
@@ -74,7 +74,7 @@ a { color: inherit; }
 }
 .qoin-shell .desktop-header-nav-item:hover,
 .qoin-shell .desktop-header-nav-item.active {
-  background: #161f1a;
+  background: #111419;
   color: #68A9FF;
 }
 .qoin-workspace {
@@ -118,7 +118,7 @@ a { color: inherit; }
   overflow: hidden;
   border: 0;
   border-radius: 50%;
-  background: #161f1a;
+  background: #111419;
   color: #68A9FF;
 }
 .desktop-profile-avatar img {
@@ -163,7 +163,7 @@ a { color: inherit; }
   border-radius: 8px;
   font-size: 12px;
 }
-.desktop-sidebar-bottom button:hover { background: #161f1a; }
+.desktop-sidebar-bottom button:hover { background: #111419; }
 .qoin-home-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -234,13 +234,13 @@ a { color: inherit; }
   padding: 14px;
   border: 0;
   border-radius: 12px;
-  background: #161f1a;
+  background: #111419;
   box-shadow: none;
   color: #F1F3F7;
 }
 .qoin-home-columns .instrument-card:hover {
   transform: none;
-  background: #1a261e;
+  background: #08090B;
   box-shadow: none;
 }
 .qoin-home-columns .qoin-instrument-card:before { display: none; }
@@ -274,7 +274,7 @@ a { color: inherit; }
 .qoin-home-columns .filter {
   border: 0;
   border-radius: 8px;
-  background: #161f1a;
+  background: #111419;
   color: #89968d;
 }
 .qoin-home-columns .qoin-meta-chip.is-live,
@@ -285,7 +285,7 @@ a { color: inherit; }
 .qoin-home-columns .search-box {
   border: 1px solid #ffffff18;
   border-radius: 9px;
-  background: #161f1a;
+  background: #111419;
   color: #89968d;
 }
 .qoin-home-columns .search-box input {
@@ -297,7 +297,7 @@ a { color: inherit; }
 .qoin-home-columns .algorithm-card {
   border: 0;
   border-radius: 12px;
-  background: #161f1a;
+  background: #111419;
   color: #F1F3F7;
 }
 .qoin-home-columns .empty-state p,
@@ -310,7 +310,7 @@ a { color: inherit; }
   border: 1px solid #68A9FF;
   border-radius: 9px;
   background: #68A9FF;
-  color: #061308;
+  color: #08090B;
 }
 .qoin-shell .text-action,
 .qoin-shell .auth-gate-switch {
@@ -324,7 +324,7 @@ a { color: inherit; }
 .qoin-shell .notification-panel {
   border: 1px solid #ffffff18;
   border-radius: 12px;
-  background: #161f1a;
+  background: #111419;
   color: #F1F3F7;
   box-shadow: 0 16px 45px #0008;
 }
@@ -493,7 +493,7 @@ a { color: inherit; }
     font-size: 11px;
   }
   .qoin-shell .floating-nav-item.active {
-    background: #243b28;
+    background: #263B59;
     color: #68A9FF;
   }
 }
@@ -614,7 +614,7 @@ a { color: inherit; }
 .qoin-shell .modal-body .mechanics-tabs {
   border: 0;
   border-radius: 10px;
-  background: #161f1a;
+  background: #111419;
 }
 .qoin-shell .modal-body .mechanics-tabs button {
   border: 0;
@@ -623,7 +623,7 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-shell .modal-body .mechanics-tabs button.active {
-  background: #243b28;
+  background: #263B59;
   color: #68A9FF;
 }
 .qoin-shell .modal-body .vector-intro,
@@ -640,7 +640,7 @@ a { color: inherit; }
 .qoin-shell .modal-body [aria-label="Research decision and evidence ledger"] {
   border: 0 !important;
   border-radius: 12px;
-  background: #161f1a !important;
+  background: #111419 !important;
   color: #F1F3F7;
 }
 .qoin-shell .modal-body .trace-table,
@@ -666,12 +666,12 @@ a { color: inherit; }
 .qoin-shell .modal-body .preview-tag,
 .qoin-shell .modal-body .coverage-status {
   border: 0;
-  background: #243b28;
+  background: #263B59;
   color: #68A9FF;
 }
 .qoin-shell .modal-body .close-button {
   border: 0;
-  background: #161f1a;
+  background: #111419;
   color: #F1F3F7;
 }
 .qoin-shell .modal-body button:not(.close-button) {
@@ -685,7 +685,7 @@ a { color: inherit; }
 .qoin-shell .modal-body [style*="background:#fff"],
 .qoin-shell .modal-body [style*="background: white"],
 .qoin-shell .modal-body [style*="background:white"] {
-  background: #161f1a !important;
+  background: #111419 !important;
 }
 @media (max-width: 650px) {
   .qoin-shell .vector-modal.mechanics-modal {
@@ -741,7 +741,7 @@ a { color: inherit; }
 }
 .qoin-shell .floating-nav-item.active {
   background: #68A9FF;
-  color: #061308;
+  color: #08090B;
 }
 .qoin-shell .floating-nav-icon {
   width: 22px;
@@ -820,7 +820,7 @@ a { color: inherit; }
   text-align: left;
 }
 .qoin-shell .desktop-sidebar-market:hover {
-  background: #161f1a;
+  background: #111419;
   color: #68A9FF;
 }
 .qoin-shell .desktop-sidebar-market > span:last-child {
@@ -850,12 +850,12 @@ a { color: inherit; }
   flex: none;
   place-items: center;
   border-radius: 8px;
-  color: #061308;
+  color: #08090B;
   font-size: 11px;
   font-weight: 900;
 }
 .qoin-shell .desktop-sidebar-market-mark.research-mark {
-  background: #243b28;
+  background: #263B59;
   color: #68A9FF;
 }
 .qoin-shell .desktop-sidebar-empty {
@@ -994,11 +994,11 @@ a { color: inherit; }
   border-color: transparent !important;
 }
 .qoin-shell :is(button, a, [role="button"], input, select, textarea):focus-visible {
-  background-color: #243b28 !important;
+  background-color: #263B59 !important;
   color: #68A9FF !important;
 }
 .qoin-shell :is(input, select, textarea):focus-visible {
-  background-color: #161f1a !important;
+  background-color: #111419 !important;
   color: #F1F3F7 !important;
 }
 
@@ -1031,7 +1031,7 @@ a { color: inherit; }
 }
 .qoin-shell .mobile-market-chip.active {
   border-color: #ffffff20;
-  background: #161f1a;
+  background: #111419;
   color: #68A9FF;
 }
 .qoin-shell > .topbar .topbar-right { order: 3; }
@@ -1068,7 +1068,7 @@ a { color: inherit; }
   }
   .qoin-shell .mobile-market-chip.active {
     border-color: #ffffff20;
-    background: #161f1a;
+    background: #111419;
     color: #68A9FF;
   }
   .qoin-workspace {
@@ -1179,7 +1179,7 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-shell .topbar-notification-button:hover {
-  background: #161f1a;
+  background: #111419;
   color: #68A9FF;
 }
 .qoin-shell .topbar-notification-button svg {
@@ -1200,7 +1200,7 @@ a { color: inherit; }
   padding: 0 3px;
   border-radius: 8px;
   background: #68A9FF;
-  color: #061308;
+  color: #08090B;
   font-size: 9px;
   font-weight: 800;
   line-height: 16px;
@@ -1298,7 +1298,7 @@ a { color: inherit; }
   .qoin-shell .mechanics-modal .modal-header h2 { font-size:20px; }
   .qoin-shell .mechanics-modal .modal-body .vector-intro {
     display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
-    padding:14px 16px; border-radius:12px; background:#161f1a;
+    padding:14px 16px; border-radius:12px; background:#111419;
   }
 }
 @media (min-width:651px) and (max-width:900px) {
@@ -1340,7 +1340,7 @@ a { color: inherit; }
   .mechanics-empty-dock h2 { max-width:520px; margin:0; color:#F1F3F7; font-size:clamp(24px,3vw,38px); line-height:1.14; letter-spacing:-.045em; }
   .mechanics-empty-dock > p:not(.eyebrow) { max-width:540px; margin:16px 0 0; color:#89968d; font-size:13px; line-height:1.8; }
   .mechanics-empty-features { display:flex; flex-wrap:wrap; gap:8px; margin-top:28px; }
-  .mechanics-empty-features span { padding:9px 12px; border-radius:9px; background:#161f1a; color:#c5d0c7; font-size:10px; font-weight:700; }
+  .mechanics-empty-features span { padding:9px 12px; border-radius:9px; background:#111419; color:#c5d0c7; font-size:10px; font-weight:700; }
   .mechanics-empty-dock > small { margin-top:28px; color:#687a70; font-size:9px; letter-spacing:.08em; text-transform:uppercase; }
 }
 @media (max-width:650px) {
@@ -1361,7 +1361,7 @@ a { color: inherit; }
     gap:10px; padding:8px; border:0; border-radius:9px;
     background:transparent; color:#c5d0c7; text-align:left;
   }
-  .qoin-shell .desktop-sidebar-market:hover { background:#161f1a; color:#68A9FF; }
+  .qoin-shell .desktop-sidebar-market:hover { background:#111419; color:#68A9FF; }
   .qoin-shell .desktop-sidebar-market-mark.research-mark {
     display:grid; width:30px; height:30px; place-items:center;
     border-radius:9px; background:#08090B; color:#68A9FF;
@@ -1431,7 +1431,7 @@ a { color: inherit; }
 .qoin-home-columns .qoin-instrument-card {
   display:flex!important; min-width:0; flex-direction:column; gap:10px;
   padding:12px!important; border-radius:12px!important;
-  background:#121c16!important; color:#F1F3F7!important;
+  background:#08090B!important; color:#F1F3F7!important;
   touch-action:pan-y;
 }
 .qoin-home-columns .qoin-instrument-card .card-main {
@@ -1441,7 +1441,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-instrument-card .asset-mark {
   display:grid; width:38px; height:38px; flex:0 0 38px;
-  place-items:center; border-radius:12px; color:#07120a;
+  place-items:center; border-radius:12px; color:#08090B;
   font-size:15px; font-weight:850;
 }
 .qoin-home-columns .qoin-instrument-card .asset-copy {
@@ -1463,7 +1463,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-meta-chip {
   max-width:100%; overflow:hidden; padding:5px 7px;
-  border-radius:7px; background:#1a261e; color:#9aa99e;
+  border-radius:7px; background:#08090B; color:#9aa99e;
   font-size:9px; text-overflow:ellipsis; white-space:nowrap;
 }
 .qoin-home-columns .qoin-price-chip { color:#dce9df; font-variant-numeric:tabular-nums; }
@@ -1490,7 +1490,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-model-primary {
   display:flex; flex-direction:column; gap:4px; padding:10px;
-  border-radius:8px; background:#17251c;
+  border-radius:8px; background:#08090B;
 }
 .qoin-home-columns .qoin-model-primary strong {
   color:#F1F3F7; font-size:18px; letter-spacing:-.02em;
@@ -1521,7 +1521,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-model-stat-grid > div {
   display:flex; flex-direction:column; gap:4px; padding:9px;
-  border-radius:8px; background:#17251c;
+  border-radius:8px; background:#08090B;
 }
 .qoin-home-columns .qoin-model-stat-grid small,
 .qoin-home-columns .qoin-model-set-bars span { color:#89968d; font-size:9px; }
@@ -1532,7 +1532,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-model-set-bars i {
   grid-column:1; display:block; height:5px; overflow:hidden;
-  border-radius:5px; background:#26372c;
+  border-radius:5px; background:#111419;
 }
 .qoin-home-columns .qoin-model-set-bars i b {
   display:block; height:100%; border-radius:5px; background:#68A9FF;
@@ -1554,14 +1554,14 @@ a { color: inherit; }
   color:#687a70; font-size:8px; font-weight:800; letter-spacing:.1em;
 }
 .qoin-home-columns .qoin-mode-switch {
-  display:flex; gap:2px; padding:3px; border-radius:8px; background:#1a261e;
+  display:flex; gap:2px; padding:3px; border-radius:8px; background:#08090B;
 }
 .qoin-home-columns .qoin-mode-switch button {
   min-height:25px; padding:0 8px; border:0; border-radius:6px;
   background:transparent; color:#89968d; font-size:9px;
 }
 .qoin-home-columns .qoin-mode-switch button.active {
-  background:#2a4431; color:#b9edc4;
+  background:#263B59; color:#b9edc4;
 }
 .qoin-home-columns .qoin-algorithm-picker {
   display:flex; min-width:0; flex-direction:column; gap:3px;
@@ -1571,7 +1571,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-algorithm-picker select {
   max-width:155px; min-height:25px; padding:2px 6px;
-  border:0; border-radius:6px; background:#1a261e;
+  border:0; border-radius:6px; background:#08090B;
   color:#c5d0c7; font-size:9px;
 }
 .qoin-home-columns .qoin-mechanics-action {
