@@ -1226,3 +1226,8 @@
 .qoin-shell .archive-backtest-less {
   margin: 14px 0 4px;
 }
+
+.qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  overflow-y: hidden !important;
+  transition: height .18s ease !important;
+}
