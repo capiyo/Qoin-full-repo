@@ -292,6 +292,36 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req, std::move(cb), "/auth/request-code"); }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/auth/verify-code", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyPostJson(req, std::move(cb), "/auth/verify-code"); }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/payments/deposit", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/payments/deposit");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/payments/withdraw", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/payments/withdraw");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/payments/balance", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/payments/balance");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/payments/transactions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/payments/transactions");
+    }, {drogon::Get});
+    // Safaricom server-to-server callbacks are unauthenticated by design; Axum
+    // correlates them to previously issued, unguessable provider request IDs.
+    drogon::app().registerHandler("/api/v1/payments/callback/stk", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/payments/callback/stk");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/payments/callback/b2c/result", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/result");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/payments/callback/b2c/timeout", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/timeout");
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/auth/me", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyGet(req, std::move(cb), "/auth/me"); }, {drogon::Get});
     drogon::app().registerHandler("/health", [](const drogon::HttpRequestPtr& req,
