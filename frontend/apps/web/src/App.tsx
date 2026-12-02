@@ -1063,6 +1063,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | null>(null);
+  const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
@@ -1073,6 +1074,7 @@ export default function App() {
   const pendingCardModeRef = useRef<{ symbol: string; mode: InstrumentMode } | null>(null);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
   const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | null>(null);
+  const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets" | "insight">("vector");
@@ -1143,7 +1145,7 @@ export default function App() {
             rememberCardMode(pendingMode.symbol, pendingMode.mode);
           }
           const pendingPage = pendingAccountPageRef.current;
-          if (pendingPage) { pendingAccountPageRef.current = null; setAccountPage(pendingPage); }
+          if (pendingPage) { pendingAccountPageRef.current = null; setAccountPage(pendingPage); if (pendingPage === "payments") setPaymentInitialMode(pendingPaymentModeRef.current); }
           if (pendingAction && nextSymbols !== symbols) {
             void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
           }
@@ -1193,10 +1195,11 @@ export default function App() {
     }
   }
 
-  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); setAuthCodeSent(false); setAuthCode(""); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; }
+  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); setAuthCodeSent(false); setAuthCode(""); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
-  function openAccountPage(page: "profile" | "notifications" | "payments") {
-    if (!qoinUser) { pendingAccountPageRef.current = page; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : page === "payments" ? "Sign in to manage your Qoin wallet." : "Sign in to view private research notifications."); return; }
+  function openAccountPage(page: "profile" | "notifications" | "payments", paymentMode: "deposit" | "withdraw" = "deposit") {
+    if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : page === "payments" ? "Sign in to manage your Qoin wallet." : "Sign in to view private research notifications."); return; }
+    if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
@@ -1569,7 +1572,9 @@ export default function App() {
           {qoinUser ? <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
-            <button onClick={() => openAccountPage("payments")}>Wallet · M-Pesa</button>
+            <button onClick={() => openAccountPage("payments")}>Wallet</button>
+            <button onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
+            <button onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
             <button onClick={() => { void signOutQoinUser().then(() => { setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button>
           </> : <>
             <button onClick={() => openAccountPage("profile")}>Profile</button>
@@ -1636,7 +1641,7 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main> : <PaymentsPage onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
+      </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
@@ -1661,7 +1666,9 @@ export default function App() {
           </div>
           <div className="desktop-funspot-profile-bottom">
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
-            <button type="button" onClick={() => openAccountPage("payments")}>Wallet · M-Pesa</button>
+            <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
+            <button type="button" onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
+            <button type="button" onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
             {qoinUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
           </div>
         </aside>
