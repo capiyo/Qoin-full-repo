@@ -72,6 +72,14 @@ services:
         value: "1000"
       - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
+      - key: QOIN_BINANCE_STREAM_SYMBOLS
+        value: "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT"
+      - key: QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED
+        value: "true"
+      - key: QOIN_BINANCE_BACKFILL_SYMBOLS
+        value: "BTCUSDT,ETHUSDT,SOLUSDT"
+      - key: QOIN_BINANCE_BACKFILL_DAYS
+        value: "1"
       - key: QOIN_COINBASE_STREAM_ENABLED
         value: "true"
       - key: QOIN_KRAKEN_STREAM_ENABLED
