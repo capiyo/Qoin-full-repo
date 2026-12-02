@@ -10,16 +10,11 @@ export type QoinPaymentHistory = { items: QoinPaymentTransaction[]; currency: "K
 export type QoinPaymentResult = { transaction_id: string; status: string; message: string };
 
 function apiUrl(path: string): string {
-  const runtime = globalThis as typeof globalThis & {
-    __QOIN_API_URL?: string;
-    process?: { env?: Record<string, string | undefined> };
-    location?: { protocol?: string; host?: string };
-  };
+  const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string };
   const base = runtime.__QOIN_API_URL
-    || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL
-    || runtime.process?.env?.VITE_QOIN_API_URL
-    || (runtime.location?.host ? `${runtime.location.protocol || "https:"}//${runtime.location.host}` : "http://127.0.0.1:8080");
-  return `${base.replace(/\/$/, "")}/api/v1${path}`;
+    || (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined)
+    || (typeof window === "undefined" ? "http://127.0.0.1:8080" : "");
+  return base.replace(/\/$/, "") + "/api/v1" + path;
 }
 async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(apiUrl(path), {
