@@ -141,12 +141,12 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
             residual * residual
         }).sum::<f64>() / total_years.max(f64::EPSILON)
     }).unwrap_or(0.0);
-    let downside_variance = annualized_drift.map(|drift| {
-        intervals.iter().map(|(value, years)| {
-            let residual = (value - drift * years).min(0.0);
-            residual * residual
-        }).sum::<f64>() / total_years.max(f64::EPSILON)
-    }).unwrap_or(0.0);
+    // Sortino downside is measured against a zero excess-return target
+    // (the current replay contract has no configurable risk-free rate).
+    let downside_variance = intervals.iter().map(|(value, _years)| {
+        let downside = value.min(0.0);
+        downside * downside
+    }).sum::<f64>() / total_years.max(f64::EPSILON);
     let sharpe_ratio = (intervals.len() >= 2 && annualized_variance > 0.0)
         .then(|| annualized_drift.unwrap_or(0.0) / annualized_variance.sqrt());
     let sortino_ratio = (intervals.len() >= 2 && downside_variance > 0.0)
