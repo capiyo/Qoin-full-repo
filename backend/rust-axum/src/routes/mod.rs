@@ -471,10 +471,18 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
+    payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     let app=Router::new().route("/health",get(health))
         .route("/auth/request-code",post(qoin_auth::request_code))
         .route("/auth/verify-code",post(qoin_auth::verify_code))
         .route("/auth/me",get(qoin_auth::me))
+        .route("/payments/deposit",post(payments::deposit))
+        .route("/payments/withdraw",post(payments::withdraw))
+        .route("/payments/balance",get(payments::balance))
+        .route("/payments/transactions",get(payments::transactions))
+        .route("/payments/callback/stk",post(payments::stk_callback))
+        .route("/payments/callback/b2c/result",post(payments::b2c_result))
+        .route("/payments/callback/b2c/timeout",post(payments::b2c_timeout))
         .route("/internal/brokers",get(broker_catalogue::get_brokers)).route("/v1/signal",post(evaluate_signal))
         .route("/internal/users/me",get(get_qoin_me))
         .route("/internal/me/preferences",get(get_qoin_user_preferences).put(update_qoin_user_preferences))
