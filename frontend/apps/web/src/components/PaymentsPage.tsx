@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
 import "./PaymentsPage.css";
 type Props = { onBack: () => void };
