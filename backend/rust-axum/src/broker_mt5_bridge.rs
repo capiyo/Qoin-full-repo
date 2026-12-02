@@ -247,7 +247,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .or_else(|| result.get("margin").and_then(Value::as_f64).map(|value| value.to_string()))
             .ok_or_else(|| ContractError::Broker("MT5 bridge returned no margin amount".into()))?;
         raw.parse::<Decimal>()
-            .map_err(|_| ContractError::Broker("MT5 bridge returned invalid margin decimal".into()))?
+            .map_err(|_| ContractError::Broker("MT5 bridge returned invalid margin decimal".into()))
     }
 
     async fn submit_order(
