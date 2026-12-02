@@ -2124,3 +2124,48 @@ body{background:#0E1612;color:#EDF5EF}
 .qoin-historical-chart-frame p{max-width:520px;padding:20px;color:#9AADA0;font-size:11px;text-align:center}
 .qoin-historical-chart-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:7px;color:#9AADA0;font-size:8px}
 .qoin-historical-chart-note{display:block;margin-top:5px;color:#82988A;font-size:8px;line-height:1.35}
+
+ 
+/* Qoin surface policy: archive/explore cards, comments and mechanics use the page canvas. */
+.instrument-card,
+.instrument-card.qoin-instrument-card,
+.qoin-card-pager,
+.archive-market-sidebar,
+.explore-market-sidebar,
+.market-pulse-panel,
+.explore-engine-panel,
+.news-item,
+.news-placeholder,
+.feature-space-panel,
+.decision-trace-panel,
+.live-mechanics-readout,
+.attention-panel,
+.strategy-map-panel,
+.contribution-panel,
+.backtest-method-panel,
+.vector-space-mechanics,
+.mechanics-tabs,
+.mechanics-set-view > *,
+.mechanics-modal .set-relationship-visual,
+.mechanics-modal .set-ledger-panel,
+.mechanics-modal .trace-source,
+.mechanics-modal .trace-gates > div,
+.mechanics-modal .trace-table-wrap,
+[class*="comment-card"],
+[class*="comments-panel"],
+[class*="comment-thread"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.instrument-card.qoin-instrument-card:before { display: none !important; }
+.qoin-card-pager > *,
+.vector-space-mechanics > *,
+.feature-space-panel > *,
+.decision-trace-panel > *,
+.live-mechanics-readout > *,
+[class*="comment-card"] > *,
+[class*="comments-panel"] > * {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
