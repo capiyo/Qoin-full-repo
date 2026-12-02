@@ -58,6 +58,113 @@ pub struct ReplayFill {
     pub market_impact_bps: f64, pub market_impact_cost: f64,
 }
 #[derive(Debug, Clone, Serialize)]
+pub struct ReplayEquityPoint {
+    pub ts_ms: i64,
+    pub equity: f64,
+    pub mark_price: f64,
+    pub exposure_pct: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ReplayStatistics {
+    sharpe_ratio: Option<f64>,
+    sortino_ratio: Option<f64>,
+    calmar_ratio: Option<f64>,
+    trade_count: usize,
+    win_rate_pct: Option<f64>,
+    profit_factor: Option<f64>,
+    expectancy_per_exit_order: Option<f64>,
+    turnover_quote: f64,
+    average_exposure_pct: Option<f64>,
+}
+
+fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_capital: f64) -> ReplayStatistics {
+    use std::collections::BTreeMap;
+    const YEAR_MS: f64 = 365.25 * 24.0 * 60.0 * 60.0 * 1000.0;
+    let mut exits = BTreeMap::<String, f64>::new();
+    let mut wins = 0.0;
+    let mut losses = 0.0;
+    let mut turnover_quote = 0.0;
+    for fill in fills {
+        turnover_quote += fill.price * fill.quantity;
+        if fill.action == "SELL" {
+            let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
+            *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
+        }
+    }
+    for net in exits.values() {
+        if *net > 0.0 { wins += *net; }
+        else if *net < 0.0 { losses += net.abs(); }
+    }
+    let trade_count = exits.len();
+    let win_rate_pct = (trade_count > 0).then_some(
+        exits.values().filter(|value| **value > 0.0).count() as f64 / trade_count as f64 * 100.0
+    );
+    let profit_factor = (losses > 0.0).then_some(wins / losses);
+    let expectancy_per_exit_order = (trade_count > 0).then_some(
+        exits.values().sum::<f64>() / trade_count as f64
+    );
+    let average_exposure_pct = (!curve.is_empty()).then_some(
+        curve.iter().map(|point| point.exposure_pct).sum::<f64>() / curve.len() as f64
+    );
+
+    let mut max_drawdown: f64 = 0.0;
+    let mut peak = initial_capital;
+    for point in curve {
+        peak = peak.max(point.equity);
+        if peak > 0.0 { max_drawdown = max_drawdown.max((peak - point.equity) / peak); }
+    }
+
+    // Estimate annualized drift and variance in event time. This uses each
+    // interval's actual duration rather than treating irregular ticks as
+    // equally spaced observations.
+    let mut total_years = 0.0;
+    let mut total_return = 0.0;
+    let mut intervals = Vec::<(f64, f64)>::new();
+    for pair in curve.windows(2) {
+        let elapsed_years = (pair[1].ts_ms - pair[0].ts_ms) as f64 / YEAR_MS;
+        if elapsed_years <= 0.0 || pair[0].equity <= 0.0 || pair[1].equity <= 0.0 { continue; }
+        let value = pair[1].equity / pair[0].equity - 1.0;
+        if !value.is_finite() { continue; }
+        total_years += elapsed_years;
+        total_return += value;
+        intervals.push((value, elapsed_years));
+    }
+    let annualized_drift = (total_years > 0.0).then_some(total_return / total_years);
+    let annualized_variance = annualized_drift.map(|drift| {
+        intervals.iter().map(|(value, years)| {
+            let residual = value - drift * years;
+            residual * residual / years
+        }).sum::<f64>() / intervals.len().max(1) as f64
+    }).unwrap_or(0.0);
+    let downside_variance = annualized_drift.map(|drift| {
+        intervals.iter().map(|(value, years)| {
+            let residual = (value - drift * years).min(0.0);
+            residual * residual / years
+        }).sum::<f64>() / intervals.len().max(1) as f64
+    }).unwrap_or(0.0);
+    let sharpe_ratio = (intervals.len() >= 2 && annualized_variance > 0.0)
+        .then(|| annualized_drift.unwrap_or(0.0) / annualized_variance.sqrt());
+    let sortino_ratio = (intervals.len() >= 2 && downside_variance > 0.0)
+        .then(|| annualized_drift.unwrap_or(0.0) / downside_variance.sqrt());
+    let calmar_ratio = (max_drawdown > 0.0 && total_years > 0.0 && !curve.is_empty() && curve[0].equity > 0.0)
+        .then(|| {
+            let elapsed_return = (curve.last().unwrap().equity / curve[0].equity).max(0.0);
+            (elapsed_return.powf(1.0 / total_years) - 1.0) / max_drawdown
+        });
+    ReplayStatistics {
+        sharpe_ratio, sortino_ratio, calmar_ratio, trade_count, win_rate_pct,
+        profit_factor, expectancy_per_exit_order, turnover_quote, average_exposure_pct,
+    }
+}
+
+fn downsample_equity_curve(curve: &[ReplayEquityPoint], max_points: usize) -> Vec<ReplayEquityPoint> {
+    if curve.len() <= max_points || max_points < 2 { return curve.to_vec(); }
+    let stride = (curve.len() - 1) as f64 / (max_points - 1) as f64;
+    (0..max_points).map(|index| curve[(index as f64 * stride).round() as usize].clone()).collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ExecutionStressScenario {
     pub name: String,
     pub cost_multiplier: f64,
@@ -89,6 +196,10 @@ pub struct ReplayResult {
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
+    pub sharpe_ratio: Option<f64>, pub sortino_ratio: Option<f64>, pub calmar_ratio: Option<f64>,
+    pub trade_count: usize, pub win_rate_pct: Option<f64>, pub profit_factor: Option<f64>,
+    pub expectancy_per_exit_order: Option<f64>, pub turnover_quote: f64,
+    pub average_exposure_pct: Option<f64>, pub equity_curve: Vec<ReplayEquityPoint>,
     pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize,
     pub fee_bps: f64, pub slippage_bps: f64, pub latency_ms: i64,
     pub max_participation_rate: f64, pub market_impact_bps: f64, pub market_impact_paid: f64,
@@ -653,6 +764,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     let mut peak=initial_capital; let mut max_dd: f64=0.0; let mut fills=Vec::new();
     let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut market_impact_paid=0.0;
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
+    let mut equity_curve=Vec::<ReplayEquityPoint>::new();
     let mut pending_order: Option<ReplayPendingOrder> = None;
     for event in &events {
         if let Some(previous_ts) = state.last_event_ts_ms {
@@ -842,6 +954,17 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         if let Some(price)=mark {
             let equity=cash+position*price; peak=peak.max(equity);
             if peak>0.0 {max_dd=max_dd.max((peak-equity)/peak);}
+            let point=ReplayEquityPoint {
+                ts_ms:event.ts_ms,
+                equity,
+                mark_price:price,
+                exposure_pct:if equity>0.0 {(position.abs()*price/equity*100.0).max(0.0)} else {0.0},
+            };
+            if equity_curve.last().is_some_and(|last|last.ts_ms==event.ts_ms) {
+                *equity_curve.last_mut().unwrap()=point;
+            } else {
+                equity_curve.push(point);
+            }
         }
         if pending_order.is_none() {
             let should_queue = (decision.action == "buy" && position == 0.0)
@@ -874,6 +997,14 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         last_decision=Some(decision);
     }
     let final_mark=state.last_mark_price.or(state.last_price).unwrap_or(0.0); let final_equity=cash+position*final_mark;
+    if equity_curve.last().is_none_or(|last|last.ts_ms<events.last().unwrap().ts_ms) {
+        equity_curve.push(ReplayEquityPoint {
+            ts_ms:events.last().unwrap().ts_ms, equity:final_equity, mark_price:final_mark,
+            exposure_pct:if final_equity>0.0 {(position.abs()*final_mark/final_equity*100.0).max(0.0)} else {0.0},
+        });
+    }
+    let replay_stats=replay_statistics(&equity_curve,&fills,initial_capital);
+    let output_equity_curve=downsample_equity_curve(&equity_curve,2000);
     let net_pnl = final_equity - initial_capital;
     let net_return_pct = (final_equity / initial_capital - 1.0) * 100.0;
     let realized_execution_costs = fees + slippage + market_impact_paid;
@@ -908,7 +1039,12 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         event_gaps_over_5m:events.windows(2).filter(|pair|pair[1].ts_ms-pair[0].ts_ms>300_000).count(),
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
-        max_drawdown_pct:max_dd*100.0,fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
+        max_drawdown_pct:max_dd*100.0,
+        sharpe_ratio:replay_stats.sharpe_ratio,sortino_ratio:replay_stats.sortino_ratio,calmar_ratio:replay_stats.calmar_ratio,
+        trade_count:replay_stats.trade_count,win_rate_pct:replay_stats.win_rate_pct,profit_factor:replay_stats.profit_factor,
+        expectancy_per_exit_order:replay_stats.expectancy_per_exit_order,turnover_quote:replay_stats.turnover_quote,
+        average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,
+        fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
         adaptive_v2_state: None,
