@@ -1299,7 +1299,7 @@ mod tests {
         let second_values = features.iter().enumerate()
             .map(|(index, feature)| (*feature, (index as f64 + 1.0) / 12.0))
             .collect::<Vec<_>>();
-        let second = vector(2_000, &second_values);
+        let second = vector(16 * 60_000, &second_values);
         state.observe(&second, &AdaptiveConfig::default()).unwrap();
         assert_eq!(state.relationships.len(), 7 * 6);
     }
@@ -1387,8 +1387,9 @@ mod tests {
         ).unwrap());
 
         assert!(state.relationship_weights.values().any(|weight| *weight > 0.0));
-        state.shadow_weights.values_mut().for_each(|weight| *weight = 0.0);
-        let decision = state.decision(0.0, &config).unwrap();
+        let mut decision_state = state.clone();
+        decision_state.shadow_weights.values_mut().for_each(|weight| *weight = 0.0);
+        let decision = decision_state.decision(0.0, &config).unwrap();
         assert!(decision.learned_score > 0.0);
         assert_eq!(decision.relationship_weights, state.relationship_weights);
         state.validate().unwrap();
@@ -1468,6 +1469,7 @@ mod tests {
         state.validate().unwrap();
         let encoded = serde_json::to_vec(&state).unwrap();
         let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(restored, state);
         assert_eq!(restored.consumed_outcome_event_ids, state.consumed_outcome_event_ids);
         restored.validate().unwrap();
     }
