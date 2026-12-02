@@ -364,14 +364,14 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         {ledger.source_event_count != null ? <span>Source events <strong style={{ color: "#eaf2ff" }}>{ledger.source_event_count}</strong></span> : null}
         {ledger.durable_observation_count != null ? <span>Durable observations <strong style={{ color: "#eaf2ff" }}>{ledger.durable_observation_count}</strong></span> : null}
         {ledger.durable_relation_count != null ? <span>Stored relation records <strong style={{ color: "#eaf2ff" }}>{ledger.durable_relation_count}</strong></span> : null}
-        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#82b7ff" : "#f9ad26" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
-        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#82b7ff" : "#f9ad26" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
+        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#82b7ff" : "#9299a5" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
+        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#82b7ff" : "#9299a5" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
         <span>Sets <strong style={{ color: "#eaf2ff" }}>{ledger.sets.length}</strong></span>
         <span>Relations <strong style={{ color: "#eaf2ff" }}>{ledger.relations.length}</strong></span>
         <span>Invalid skipped <strong style={{ color: "#eaf2ff" }}>{ledger.skipped_invalid_events}</strong></span>
         <span>Limit <strong style={{ color: "#eaf2ff" }}>{ledger.requested_limit}</strong></span>
       </div>
-      {ledger.universe_truncated ? <p style={{ margin: 0, color: "#f9ad26", fontSize: 9 }}>Universe capped at {ledger.requested_limit} source documents. Measures and relations below apply only to this returned sample.</p> : null}
+      {ledger.universe_truncated ? <p style={{ margin: 0, color: "#9299a5", fontSize: 9 }}>Universe capped at {ledger.requested_limit} source documents. Measures and relations below apply only to this returned sample.</p> : null}
       {firstSet && secondSet ? <div className="set-relationship-visual" aria-label="Observed membership overlap between the first two backend evidence sets">
         <div className="set-venn-wrap">
           <svg viewBox="0 0 320 150" role="img" aria-label={firstSet.label + " and " + secondSet.label + " observed set intersection"}>
@@ -462,7 +462,7 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const ledger=algorithmId==="qoin-measure-ledger-v2";
  const values=ledger?Object.entries(decision?.measure_components||{}).map(([name,item])=>({name,value:item.weighted_value})):(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
- return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#ff3d42"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
+ return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
 function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string }) {
   const [capital,setCapital]=useState("10000");
@@ -1345,7 +1345,7 @@ export default function App() {
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#f9ad26", "#82b7ff", "#4b82bd", "#91a2b9", "#82b7ff", "#cbd8eb"];
+      const colors = ["#9299a5", "#82b7ff", "#4b82bd", "#91a2b9", "#82b7ff", "#cbd8eb"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       setInstruments(canonicalItems.map((item, index) => ({
@@ -1515,7 +1515,7 @@ export default function App() {
       providerStatus: "Sample instrument",
       quoteCurrency: item.quote,
       archived: true,
-      color: ["#82b7ff", "#4b82bd", "#f9ad26", "#ff3d42", "#91a2b9", "#cbd8eb"][index % 6],
+      color: ["#82b7ff", "#4b82bd", "#9299a5", "#b4bac4", "#91a2b9", "#cbd8eb"][index % 6],
     }));
   }, [instruments]);
   void CardContributionGraph;
