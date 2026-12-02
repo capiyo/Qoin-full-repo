@@ -161,3 +161,20 @@ The public Binance, Kraken and Coinbase market streams are configured separately
 - Do not enable either feed until the exact Kenyan contracting entity, account ownership, bridge HTTPS endpoint, and credentials have been verified. The Render blueprint leaves both flags false by default.
 
 The web Mechanics and mobile Mechanics screens consume the same Qoin event stream state. The mobile dashboard additionally builds minute candles from actual trade events; it no longer advances random-walk candles. The web backtest chart and replay panel consume the isolated historical-only event store.
+## Scheduled MT5 historical tick ingestion
+
+The Axum service now has an opt-in worker for the four MT5 bridge providers (FXPesa, HFM, XM and FXTM). It imports completed UTC days into the same historical-only MarketEvent collection used by replay, then creates an immutable dataset manifest for each broker-qualified symbol/day.
+
+Configuration:
+
+- QOIN_MT5_HISTORICAL_BACKFILL_ENABLED=true enables the worker; it defaults to false.
+- QOIN_MT5_BACKFILL_TARGETS is a semicolon-separated list of broker:account_id:broker_symbol entries, for example fxpesa:YOUR_ACCOUNT_ID:EURUSD;hfm:YOUR_ACCOUNT_ID:XAUUSD.
+- QOIN_MT5_BACKFILL_DAYS selects 1–7 completed UTC days (default 1).
+- QOIN_MT5_BACKFILL_TICK_LIMIT selects a per-day request limit up to 5,000 (default 5,000).
+- QOIN_MT5_BACKFILL_MAX_GAP_MS controls manifest gap reporting (default 60,000 ms).
+
+The worker uses the existing server-side MT5 bridge credentials and account allowlists; it does not accept credentials in target strings. Configure the matching QOIN_BROKER_<PROVIDER>_API_TOKEN, BASE_URL, and ACCOUNT_IDS values first. The dedicated maintenance token is used only for the internal operator endpoints.
+
+**Known limitation:** the current MT5 bridge history contract returns a bounded tick page but does not expose a continuation cursor in this importer. If the provider returns the configured limit, the worker marks the day as potentially truncated in logs. The resulting manifest describes observed stored rows only and does not certify provider completeness. A complete implementation still needs provider-side pagination/cursor support and reconciliation against the broker's reported history range. Do not treat a saturated day as a complete research dataset.
+
+All imported MT5 rows carry historical_only=true; they are not fed into live rolling state, live decisions or order execution. This worker does not change the live-order kill switch.
