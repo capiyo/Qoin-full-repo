@@ -67,9 +67,12 @@ pub struct ReplayEquityPoint {
 
 #[derive(Debug, Clone, Default)]
 struct ReplayStatistics {
+    annualized_return_pct: Option<f64>,
+    annualized_volatility_pct: Option<f64>,
     sharpe_ratio: Option<f64>,
     sortino_ratio: Option<f64>,
     calmar_ratio: Option<f64>,
+    max_drawdown_recovery_hours: Option<f64>,
     trade_count: usize,
     win_rate_pct: Option<f64>,
     profit_factor: Option<f64>,
@@ -151,14 +154,35 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
         .then(|| annualized_drift.unwrap_or(0.0) / annualized_variance.sqrt());
     let sortino_ratio = (intervals.len() >= 2 && downside_variance > 0.0)
         .then(|| annualized_drift.unwrap_or(0.0) / downside_variance.sqrt());
-    let calmar_ratio = (max_drawdown > 0.0 && total_years > 0.0 && !curve.is_empty() && curve[0].equity > 0.0)
-        .then(|| {
-            let elapsed_return = (curve.last().unwrap().equity / curve[0].equity).max(0.0);
-            (elapsed_return.powf(1.0 / total_years) - 1.0) / max_drawdown
-        });
+    let annualized_return_pct = (total_years > 0.0 && !curve.is_empty() && curve[0].equity > 0.0)
+        .then(|| ((curve.last().unwrap().equity / curve[0].equity).max(0.0).powf(1.0 / total_years) - 1.0) * 100.0);
+    let annualized_volatility_pct = (annualized_variance > 0.0)
+        .then(|| annualized_variance.sqrt() * 100.0);
+    let calmar_ratio = (max_drawdown > 0.0)
+        .then(|| annualized_return_pct.unwrap_or(0.0) / 100.0 / max_drawdown);
+    let mut recovery_start_ms: Option<i64> = None;
+    let mut recovery_peak = initial_capital;
+    let mut max_recovery_ms = 0i64;
+    for point in curve {
+        if point.equity >= recovery_peak {
+            if let Some(start) = recovery_start_ms.take() {
+                max_recovery_ms = max_recovery_ms.max(point.ts_ms.saturating_sub(start));
+            }
+            recovery_peak = point.equity;
+        } else if recovery_start_ms.is_none() {
+            recovery_start_ms = curve.first().map(|first| first.ts_ms);
+        }
+    }
+    if let (Some(start), Some(last)) = (recovery_start_ms, curve.last()) {
+        max_recovery_ms = max_recovery_ms.max(last.ts_ms.saturating_sub(start));
+    }
+    let max_drawdown_recovery_hours = (max_recovery_ms > 0)
+        .then_some(max_recovery_ms as f64 / 3_600_000.0);
     ReplayStatistics {
-        sharpe_ratio, sortino_ratio, calmar_ratio, trade_count, win_rate_pct,
-        profit_factor, expectancy_per_exit_order, turnover_quote, average_exposure_pct,
+        annualized_return_pct, annualized_volatility_pct,
+        sharpe_ratio, sortino_ratio, calmar_ratio, max_drawdown_recovery_hours,
+        trade_count, win_rate_pct, profit_factor, expectancy_per_exit_order,
+        turnover_quote, average_exposure_pct,
     }
 }
 
@@ -200,7 +224,9 @@ pub struct ReplayResult {
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
+    pub annualized_return_pct: Option<f64>, pub annualized_volatility_pct: Option<f64>,
     pub sharpe_ratio: Option<f64>, pub sortino_ratio: Option<f64>, pub calmar_ratio: Option<f64>,
+    pub max_drawdown_recovery_hours: Option<f64>,
     pub trade_count: usize, pub win_rate_pct: Option<f64>, pub profit_factor: Option<f64>,
     pub expectancy_per_exit_order: Option<f64>, pub turnover_quote: f64,
     pub average_exposure_pct: Option<f64>, pub equity_curve: Vec<ReplayEquityPoint>,
@@ -1044,7 +1070,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
         max_drawdown_pct:max_dd*100.0,
+        annualized_return_pct:replay_stats.annualized_return_pct,
+        annualized_volatility_pct:replay_stats.annualized_volatility_pct,
         sharpe_ratio:replay_stats.sharpe_ratio,sortino_ratio:replay_stats.sortino_ratio,calmar_ratio:replay_stats.calmar_ratio,
+        max_drawdown_recovery_hours:replay_stats.max_drawdown_recovery_hours,
         trade_count:replay_stats.trade_count,win_rate_pct:replay_stats.win_rate_pct,profit_factor:replay_stats.profit_factor,
         expectancy_per_exit_order:replay_stats.expectancy_per_exit_order,turnover_quote:replay_stats.turnover_quote,
         average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,
@@ -1632,9 +1661,12 @@ mod adaptive_walk_forward_harness {
             "net_return_pct": result.net_return_pct,
             "expectancy_per_exit_order": expectancy,
             "profit_factor": profit_factor,
+            "annualized_return_pct": result.annualized_return_pct,
+            "annualized_volatility_pct": result.annualized_volatility_pct,
             "sharpe": result.sharpe_ratio,
             "sortino": result.sortino_ratio,
             "calmar": result.calmar_ratio,
+            "max_drawdown_recovery_hours": result.max_drawdown_recovery_hours,
             "win_rate_pct": result.win_rate_pct,
             "trade_count": result.trade_count,
             "expectancy_per_exit_order": result.expectancy_per_exit_order,
