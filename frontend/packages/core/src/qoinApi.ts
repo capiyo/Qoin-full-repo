@@ -757,7 +757,7 @@ export type QoinReplayEquityPoint = {
   ts_ms: number; equity: number; mark_price: number; exposure_pct: number;
 };
 export type QoinBacktestReproducibility = {
-  dataset_version: string; algorithm_id: string; algorithm_version: string;
+  replay_dataset_version: string; algorithm_id: string; algorithm_version: string;
   signal_strategy_version: string; historical_only: boolean; event_count: number;
   from_ts_ms: number; to_ts_ms: number;
   execution_assumptions: {
@@ -866,7 +866,7 @@ export type QoinWalkForwardFold = {
 export type QoinWalkForwardResult = {
   evaluation_mode: string; parameter_selection: string; research_only: boolean; historical_only: boolean;
   symbol: string; venue: string; dataset_range: { from_ts_ms: number; to_ts_ms: number };
-  dataset_event_count: number; dataset_version: string; algorithm_id: string; algorithm_version: string;
+  dataset_event_count: number; replay_dataset_version: string; algorithm_id: string; algorithm_version: string;
   window_config: { train_days: number; test_days: number; step_days: number };
   out_of_sample_summary: { completed_test_folds: number; test_event_count: number; exit_orders: number;
     mean_net_return_pct: number | null; mean_sharpe_ratio: number | null; mean_sortino_ratio: number | null;
