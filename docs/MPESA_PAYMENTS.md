@@ -13,7 +13,7 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 - Transaction requests require an `Idempotency-Key`. The database enforces one transaction per Qoin user and key.
 - Safaricom callbacks require the configured random callback token in their URL query string.
 
-Amounts are integer Kenyan shillings. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it.
+Amounts are integer Kenyan shillings. STK passwords use the Nairobi UTC+3 clock. Configure `QOIN_MPESA_TRANSACTION_TYPE=CustomerPayBillOnline` for a PayBill or `CustomerBuyGoodsOnline` for a Till. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it.
 
 ## Configure Daraja
 
@@ -22,7 +22,8 @@ Amounts are integer Kenyan shillings. The current API accepts KES 10 through KES
 3. Generate a high-entropy callback token (at least 32 characters). Set `QOIN_MPESA_CALLBACK_TOKEN` and include the exact same token in the query string of all three callback URLs.
 4. Set callback URLs to the public Drogon gateway, not the private Axum listener. Register the STK callback URL with Daraja.
 5. For withdrawals, obtain Safaricom B2C access, configure the initiator name, and provide the B2C `SecurityCredential` encrypted using Safaricom's current certificate. Configure the result and timeout URLs with the same callback token.
-6. Keep all Daraja secrets on the Axum backend. Never put them in Vite, Expo, browser storage, or source control.
+6. For production withdrawals, Safaricom must enable B2C on the shortcode and provision the required bulk-disbursement/one-account capability and API initiator roles.
+7. Keep all Daraja secrets on the Axum backend. Never put them in Vite, Expo, browser storage, or source control.
 
 Example public callback paths:
 
