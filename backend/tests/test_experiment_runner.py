@@ -57,6 +57,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(backtest.call_count, 2)
         self.assertEqual(walk_forward.call_count, 2)
         self.assertEqual(records[0]["reproducibility"]["dataset_version"], "sha256:example")
+        self.assertEqual(len(records[0]["experiment_fingerprint"]), 64)
 
 
 if __name__ == "__main__":
