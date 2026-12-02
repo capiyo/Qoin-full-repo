@@ -1,0 +1,189 @@
+/* Funspot visual parity: quiet, atmospheric surfaces that dissolve into Qoin's canvas.
+   Keep content and engine semantics untouched; this layer changes presentation only. */
+:root {
+  --qoin-canvas: #0e1612;
+  --qoin-ink: #edf4ee;
+  --qoin-muted: #9aada0;
+  --qoin-accent: #9de4b0;
+  --qoin-hairline: rgba(210, 235, 216, .075);
+  --qoin-surface-top: rgba(29, 51, 37, .34);
+  --qoin-surface-bottom: rgba(14, 22, 18, .04);
+}
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .desktop-mechanics-dock,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  color: var(--qoin-ink);
+  background-color: var(--qoin-canvas) !important;
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-synthesis: none;
+}
+.qoin-shell :where(button,input,select,textarea) { font-family: inherit; }
+.qoin-shell :where(h1,h2,h3,h4,p,small,span,label,button) { font-synthesis: none; }
+
+/* Funspot's type scale: compact labels, readable 12–14px body copy, restrained headings. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-instrument-card *,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen *,
+.qoin-shell .qoin-mechanics-backdrop,
+.qoin-shell .qoin-mechanics-backdrop * {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy strong { font-size: 13px !important; line-height: 1.35 !important; font-weight: 700 !important; letter-spacing: -.015em; }
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy small { font-size: 10px !important; line-height: 1.4 !important; }
+.qoin-shell .instrument-list-value strong { font-size: 12px !important; font-weight: 700 !important; }
+.qoin-shell .instrument-list-value small { font-size: 9px !important; letter-spacing: .035em; }
+.qoin-shell .qoin-home-columns :where(p,span,small,label) { line-height: 1.5; }
+
+/* Archive and Explore: no opaque card slabs. Each row blends into the page;
+   only subtle edge light and content hierarchy define the item. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-columns .qoin-instrument-card,
+.qoin-shell .qoin-home-columns .explore-compact-card,
+.qoin-shell .qoin-home-columns .archive-swipe-card,
+.qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card {
+  background: linear-gradient(112deg, rgba(30, 55, 39, .22), rgba(17, 29, 21, .08) 58%, rgba(14, 22, 18, 0)) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  transition: background .2s ease, border-color .2s ease;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover,
+.qoin-shell .qoin-home-columns .qoin-instrument-card:hover {
+  background: linear-gradient(112deg, rgba(42, 76, 51, .30), rgba(18, 32, 23, .12) 60%, transparent) !important;
+  border-bottom-color: rgba(157, 228, 176, .17) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .qoin-home-columns .qoin-card-pager {
+  background: linear-gradient(145deg, rgba(30, 54, 38, .22), rgba(14, 22, 18, .10) 62%, rgba(14, 22, 18, 0)) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-face { border-radius: 0 !important; }
+.qoin-shell .archive-card-face-heading,
+.qoin-shell .archive-broker-heading { color: var(--qoin-muted); }
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-chart-placeholder,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .qoin-home-columns .qoin-model-primary,
+.qoin-shell .qoin-home-columns .qoin-model-stat-grid > div {
+  background: linear-gradient(110deg, rgba(35, 62, 43, .22), rgba(14, 22, 18, .04)) !important;
+  border-color: rgba(210, 235, 216, .07) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-columns .qoin-meta-chip,
+.qoin-shell .qoin-home-columns .qoin-mode-switch,
+.qoin-shell .qoin-home-columns .qoin-algorithm-picker select {
+  background: rgba(35, 58, 41, .28) !important;
+  border-color: rgba(210, 235, 216, .08) !important;
+  color: #b9c9bd !important;
+}
+.qoin-shell .qoin-home-columns .qoin-mechanics-action {
+  background: linear-gradient(105deg, rgba(157, 228, 176, .94), rgba(107, 174, 126, .82)) !important;
+  color: #0e1612 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .asset-mark { box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+
+/* Mechanics is the same visual world, not a stack of opaque panels. */
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .vector-map,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel,
+.qoin-shell .qoin-mechanics-screen .trading-chart,
+.qoin-shell .qoin-mechanics-screen .chart-container {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel {
+  border: 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  background: linear-gradient(105deg, rgba(29, 52, 36, .24), rgba(14, 22, 18, .03) 72%, transparent) !important;
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .qoin-mechanics-canvas {
+  display: block;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-strip {
+  min-height: 48px;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+}
+.qoin-shell .qoin-mechanics-screen :where(h1,h2,h3,h4,strong) { color: var(--qoin-ink); }
+.qoin-shell .qoin-mechanics-screen :where(p,small,span,label) { color: var(--qoin-muted); }
+.qoin-shell .qoin-mechanics-back,
+.qoin-shell .qoin-mechanics-chart-toolbar button {
+  border: 1px solid rgba(157, 228, 176, .15) !important;
+  background: rgba(31, 55, 38, .25) !important;
+  color: var(--qoin-accent) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-backdrop { background: rgba(4, 9, 6, .72) !important; backdrop-filter: blur(12px); }
+.qoin-shell .qoin-mechanics-sheet {
+  border: 1px solid rgba(157, 228, 176, .13) !important;
+  border-radius: 18px !important;
+  background: linear-gradient(145deg, rgba(25, 45, 31, .94), rgba(12, 20, 15, .97)) !important;
+  box-shadow: 0 24px 70px rgba(0,0,0,.32) !important;
+  color: var(--qoin-ink);
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid,
+.qoin-shell .qoin-mechanics-detail-row {
+  border-color: rgba(210, 235, 216, .08) !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid > span,
+.qoin-shell .qoin-mechanics-detail-row {
+  background: linear-gradient(100deg, rgba(35, 62, 43, .20), rgba(14, 22, 18, .02)) !important;
+  border-radius: 8px;
+}
+.qoin-shell .qoin-mechanics-detail-grid b,
+.qoin-shell .qoin-mechanics-detail-row b { color: var(--qoin-ink) !important; }
+
+/* Charts and data visualizations stay legible while their containing surfaces fade. */
+.qoin-shell .qoin-historical-chart-frame,
+.qoin-shell .archive-chart-stage,
+.qoin-shell .archive-chart-stage > *,
+.qoin-shell .trading-chart,
+.qoin-shell .chart-frame {
+  background: transparent !important;
+  border-color: rgba(210, 235, 216, .08) !important;
+  box-shadow: none !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .instrument-card.qoin-instrument-card { padding: 12px 0 !important; }
+  .qoin-shell .qoin-mechanics-screen { padding-inline: 14px !important; gap: 12px !important; }
+  .qoin-shell .qoin-live-data-grid { gap: 6px 9px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qoin-shell .instrument-card.qoin-instrument-card { transition: none !important; }
+}
