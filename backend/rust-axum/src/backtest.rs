@@ -331,7 +331,12 @@ pub fn replay_with_adaptive_v2_from_state(
                     Some(prior) if reset_prior_pending => {
                         reset_prior_pending = false;
                         AdaptiveModelState::informed_prior(&prior, &vector, &adaptive_config)
-                            .map_err(|error| format!("informed prior initialization failed: {error}"))?
+                            .map_err(|error| format!(
+                                "informed prior initialization failed: {error}; prior={}/{} event={} available={} fingerprint={} expected_fingerprint={}; first_vector={}/{} event={} available={}",
+                                prior.venue, prior.symbol, prior.last_event_time_ms, prior.last_available_at_ms,
+                                prior.config_fingerprint, adaptive_config.model_fingerprint(),
+                                vector.venue, vector.symbol, vector.event_time_cutoff_ms, vector.available_at_ms,
+                            ))?
                     }
                     Some(prior) => prior,
                     None => AdaptiveModelState::new(&vector, &adaptive_config)
