@@ -198,6 +198,26 @@ pub(crate) struct BacktestQuery {
 }
 
 #[derive(Deserialize)]
+pub(crate) struct WalkForwardBacktestQuery {
+    pub(crate) symbol: Option<String>,
+    pub(crate) venue: Option<String>,
+    pub(crate) from_ts_ms: Option<i64>,
+    pub(crate) to_ts_ms: Option<i64>,
+    pub(crate) train_days: Option<u32>,
+    pub(crate) test_days: Option<u32>,
+    pub(crate) step_days: Option<u32>,
+    pub(crate) limit: Option<i64>,
+    pub(crate) initial_capital: Option<f64>,
+    pub(crate) fee_bps: Option<f64>,
+    pub(crate) slippage_bps: Option<f64>,
+    pub(crate) latency_ms: Option<i64>,
+    pub(crate) max_participation_rate: Option<f64>,
+    pub(crate) market_impact_bps: Option<f64>,
+    pub(crate) algorithm_id: Option<String>,
+    pub(crate) algorithm_version: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub(crate) struct LedgerCorrectionRequest {
     pub(crate) symbol: String,
     pub(crate) venue: String,
