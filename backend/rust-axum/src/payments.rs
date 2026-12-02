@@ -363,3 +363,31 @@ pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<Ca
         doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},None).await;
     StatusCode::OK
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_supported_kenyan_mobile_numbers() {
+        assert_eq!(normalize_phone("0712345678").unwrap(), "254712345678");
+        assert_eq!(normalize_phone("+254 112 345 678").unwrap(), "254112345678");
+        assert_eq!(normalize_phone("254712345678").unwrap(), "254712345678");
+    }
+
+    #[test]
+    fn rejects_invalid_or_non_mobile_numbers() {
+        assert_eq!(normalize_phone("1234567890"), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(normalize_phone("0812345678"), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(normalize_phone("254812345678"), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(normalize_phone("+25471234"), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn enforces_kes_amount_bounds() {
+        assert!(validate_amount(10).is_ok());
+        assert!(validate_amount(150_000).is_ok());
+        assert_eq!(validate_amount(9), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(validate_amount(150_001), Err(StatusCode::BAD_REQUEST));
+    }
+}
