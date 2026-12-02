@@ -1296,8 +1296,8 @@
   --qoin-blue: #68A9FF;
   --qoin-blue: #68A9FF;
   --qoin-canvas: #08090B;
-  --qoin-surface: #161f1a;
-  --qoin-surface-raised: #161f1a;
+  --qoin-surface: #111419;
+  --qoin-surface-raised: #111419;
   --qoin-hairline: rgba(255,255,255,.045);
 }
 
@@ -1350,14 +1350,14 @@ html, body, #root,
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-mechanics-mark,
 .qoin-shell .desktop-funspot-avatar {
-  background: #161f1a !important;
+  background: #111419 !important;
   color: #68A9FF !important;
 }
 .qoin-shell .desktop-header-nav-item:hover,
 .qoin-shell .desktop-header-nav-item.active,
 .qoin-shell .desktop-sidebar-bottom button:hover,
 .qoin-shell .desktop-profile-link:hover {
-  background-color: #161f1a !important;
+  background-color: #111419 !important;
 }
 
 /* Archive and Explore are feed rows, not blue-tinted floating cards. */
@@ -1446,7 +1446,7 @@ html, body, #root,
   .backtest-method-panel,.trace-source,.raw-tape,.set-ledger-panel,
   .qoin-live-data-panel,.backtest-data-coverage,.backtest-metrics > div) {
   border-color: rgba(255,255,255,.045) !important;
-  background: #161f1a !important;
+  background: #111419 !important;
   color: #F1F3F7 !important;
   box-shadow: none !important;
 }
@@ -1468,11 +1468,11 @@ html, body, #root,
 .qoin-shell .archive-card-backtest-button {
   border: 0 !important;
   background: #68A9FF !important;
-  color: #061308 !important;
+  color: #08090B !important;
 }
 .qoin-shell .floating-navigation {
   border: 0 !important;
-  background: #161f1a !important;
+  background: #111419 !important;
   box-shadow: 0 8px 24px rgba(0,0,0,.24) !important;
 }
 .qoin-shell .floating-nav-item {
@@ -1481,7 +1481,7 @@ html, body, #root,
 }
 .qoin-shell .floating-nav-item.active {
   background: #68A9FF !important;
-  color: #061308 !important;
+  color: #08090B !important;
 }
 
 /* Comments, mechanics and backtesting share the homepage canvas.
@@ -1602,7 +1602,7 @@ html, body, #root,
   color: #68A9FF !important;
 }
 .qoin-shell .qoin-comment-composer .primary-button {
-  color: #061308 !important;
+  color: #08090B !important;
 }
 .qoin-shell .qoin-comment time,
 .qoin-shell .qoin-comment p,
@@ -1612,13 +1612,13 @@ html, body, #root,
 .qoin-shell .qoin-comments-close,
 .qoin-shell .qoin-comments-back {
   border: 0 !important;
-  background: #161f1a !important;
+  background: #111419 !important;
   color: #68A9FF !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
   border: 1px solid rgba(255,255,255,.045) !important;
   border-radius: 9px !important;
-  background: #161f1a !important;
+  background: #111419 !important;
   color: #F1F3F7 !important;
 }
 .qoin-shell .qoin-comment-composer textarea::placeholder {
@@ -1627,7 +1627,7 @@ html, body, #root,
 .qoin-shell .qoin-comment-composer .primary-button {
   border: 0 !important;
   background: #68A9FF !important;
-  color: #061308 !important;
+  color: #08090B !important;
 }
 
 /* This ledger can also appear inside Archive cards, not only Mechanics. */
