@@ -794,6 +794,39 @@ export function runQoinBacktest(input: QoinBacktestRequest): Promise<QoinBacktes
   return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString());
 }
 
+export type QoinWalkForwardFold = {
+  fold: number; window: { train_start_ms: number; train_end_ms: number; test_start_ms: number; test_end_ms: number };
+  status: string; training_event_count?: number; test_event_count?: number;
+  training?: { net_return_pct: number; max_drawdown_pct: number; trade_count: number; sharpe_ratio: number | null; sortino_ratio: number | null };
+  out_of_sample?: { net_return_pct: number; net_pnl: number; max_drawdown_pct: number; trade_count: number;
+    win_rate_pct: number | null; profit_factor: number | null; expectancy_per_exit_order: number | null;
+    sharpe_ratio: number | null; sortino_ratio: number | null; calmar_ratio: number | null;
+    fees_paid: number; slippage_paid: number; market_impact_paid: number };
+  error?: string;
+};
+export type QoinWalkForwardResult = {
+  evaluation_mode: string; parameter_selection: string; research_only: boolean; historical_only: boolean;
+  symbol: string; venue: string; dataset_range: { from_ts_ms: number; to_ts_ms: number };
+  dataset_event_count: number; algorithm_id: string; algorithm_version: string;
+  window_config: { train_days: number; test_days: number; step_days: number };
+  out_of_sample_summary: { completed_test_folds: number; test_event_count: number; closed_trades: number;
+    mean_net_return_pct: number | null; mean_sharpe_ratio: number | null; mean_sortino_ratio: number | null;
+    max_test_drawdown_pct: number };
+  folds: QoinWalkForwardFold[]; limitations: string[];
+};
+export type QoinWalkForwardRequest = {
+  symbol: string; venue: string; from_ts_ms: number; to_ts_ms: number;
+  train_days?: number; test_days?: number; step_days?: number; limit?: number;
+  initial_capital?: number; fee_bps?: number; slippage_bps?: number; latency_ms?: number;
+  max_participation_rate?: number; market_impact_bps?: number;
+  algorithm_id?: string; algorithm_version?: string;
+};
+export function runQoinWalkForwardBacktest(input: QoinWalkForwardRequest): Promise<QoinWalkForwardResult> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) if (value !== undefined) query.set(key, String(value));
+  return request<QoinWalkForwardResult>("/api/v1/backtest/walk-forward?" + query.toString());
+}
+
 /** Read-only algorithm catalogue. */
 export function getQoinAlgorithmCatalogue(): Promise<QoinAlgorithmCatalogue> {
   return request<QoinAlgorithmCatalogue>("/api/v1/algorithms");
