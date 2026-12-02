@@ -275,16 +275,39 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
     let id=existing.get_str("_id").unwrap_or_default().to_owned();
     let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
     let amount=existing.get_i64("amount_kes").unwrap_or(0);
+    let current_status=existing.get_str("status").unwrap_or_default();
     if result_code==0 {
+        if current_status=="failed" || current_status=="rejected" { return StatusCode::OK; }
         let items=callback["CallbackMetadata"]["Item"].as_array().cloned().unwrap_or_default();
         let mut receipt=String::new();
-        for item in items {if item["Name"].as_str()==Some("MpesaReceiptNumber"){receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_else(||item["Value"].to_string());}}
-        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
-            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"completed_at":DateTime::now()}},None).await;
-        if apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
-    } else {
-        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
-            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await;
+        let mut confirmed_amount=None;
+        let mut confirmed_phone=None;
+        for item in items {
+            match item["Name"].as_str().unwrap_or_default() {
+                "MpesaReceiptNumber" => receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_else(||item["Value"].to_string()),
+                "Amount" => confirmed_amount=item["Value"].as_i64().or_else(||item["Value"].as_f64().map(|v|v as i64)),
+                "PhoneNumber" => confirmed_phone=item["Value"].as_i64().map(|v|v.to_string()).or_else(||item["Value"].as_str().map(str::to_owned)),
+                _ => {}
+            }
+        }
+        if confirmed_amount != Some(amount) || confirmed_phone.as_deref()!=existing.get_str("phone_number").ok() || receipt.is_empty() {
+            tracing::error!(transaction_id=%id,"Safaricom STK callback metadata did not match the recorded payment");
+            return StatusCode::BAD_REQUEST;
+        }
+        if current_status=="succeeded" {
+            if apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
+            return StatusCode::OK;
+        }
+        let updated=match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"completed_at":DateTime::now()}},None).await {
+                Ok(result)=>result,Err(_)=>return StatusCode::INTERNAL_SERVER_ERROR
+            };
+        if updated.matched_count>0 && apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
+    } else if current_status=="pending" || current_status=="initiating" {
+        if tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
+            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
     }
     StatusCode::OK
 }
