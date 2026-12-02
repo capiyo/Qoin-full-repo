@@ -731,7 +731,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     const latestComment = comments[comments.length - 1];
     return <article className="instrument-card qoin-instrument-card explore-compact-card explore-social-card" onClick={onOpen} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(); } }}>
       <button className="card-main" type="button" onClick={(event) => { event.stopPropagation(); onOpen(); }} aria-label={`Open ${item.name}`}>
-        <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+        <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
         <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {sector || "Listed equity"}</small></span>
         <span className="open-arrow" aria-hidden="true">›</span>
       </button>
@@ -764,7 +764,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           </header>
           <div className="archive-instrument-header">
             <div className="archive-instrument-identity">
-              <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
+              <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
               <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}</small></div>
             </div>
             <button className="archive-open-link" type="button" onClick={onOpen}>Mechanics <span aria-hidden="true">↗</span></button>
