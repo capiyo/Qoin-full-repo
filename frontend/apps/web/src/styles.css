@@ -2479,3 +2479,85 @@ html, body, #root, #app, .qoin-shell {
   background: #0E1612 !important;
   border-color: #FFFFFF14 !important;
 }
+
+
+/* One uninterrupted Funspot canvas: header, homepage, cards and content share one surface. */
+html,
+body,
+#root,
+#app,
+.qoin-shell,
+.qoin-shell > .topbar,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .home-column,
+.qoin-shell .workspace,
+.qoin-shell .content-section,
+.qoin-shell .archive-page,
+.qoin-shell .explore-page,
+.qoin-shell .instrument-page,
+.qoin-shell .explore-discovery,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .qoin-comments-list,
+.qoin-shell .archive-commentary,
+.qoin-shell .archive-market-news,
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card,
+.qoin-shell .explore-commodity-card,
+.qoin-shell .explore-news-card,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .archive-card,
+.qoin-shell .explore-card,
+.qoin-shell [class*="archive-card"],
+.qoin-shell [class*="explore-card"],
+.qoin-shell .news-item,
+.qoin-shell .news-placeholder,
+.qoin-shell .qoin-comment,
+.qoin-shell [class*="comment-card"],
+.qoin-shell [class*="comment-thread"],
+.qoin-shell .archive-market-sidebar,
+.qoin-shell .explore-market-sidebar,
+.qoin-shell .market-pulse-panel,
+.qoin-shell .explore-engine-panel,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .live-mechanics-readout,
+.qoin-shell .attention-panel,
+.qoin-shell .strategy-map-panel,
+.qoin-shell .contribution-panel,
+.qoin-shell .backtest-method-panel,
+.qoin-shell .vector-space-mechanics,
+.qoin-shell .backtest-panel,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .backtest-data-coverage {
+  background: #0E1612 !important;
+  background-color: #0E1612 !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* No divider under the header: it visually flows into the homepage. */
+.qoin-shell > .topbar {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Nested mechanics/commentary surfaces stay on the same canvas too. */
+.qoin-shell .mechanics-set-view > *,
+.qoin-shell .mechanics-modal .set-relationship-visual,
+.qoin-shell .mechanics-modal .set-ledger-panel,
+.qoin-shell .mechanics-modal .trace-source,
+.qoin-shell .mechanics-modal .trace-gates > div,
+.qoin-shell .mechanics-modal .trace-table-wrap,
+.qoin-shell .backtest-panel .backtest-metrics > div,
+.qoin-shell .backtest-panel .disclaimer,
+.qoin-shell .qoin-comment-composer {
+  background: #0E1612 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
