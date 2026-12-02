@@ -4,7 +4,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -473,6 +473,12 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
   const [result,setResult]=useState<QoinBacktestResult|null>(null);
+  const [walkForwardResult,setWalkForwardResult]=useState<QoinWalkForwardResult|null>(null);
+  const [walkForwardStatus,setWalkForwardStatus]=useState("");
+  const [walkForwardBusy,setWalkForwardBusy]=useState(false);
+  const [trainDays,setTrainDays]=useState("60");
+  const [testDays,setTestDays]=useState("14");
+  const [stepDays,setStepDays]=useState("14");
   const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
   const [coverageError,setCoverageError]=useState("");
   const [status,setStatus]=useState("");
@@ -504,6 +510,26 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
     finally {setBusy(false);}
   };
+  const runWalkForward=async()=>{
+    setWalkForwardBusy(true);setWalkForwardStatus("");setWalkForwardResult(null);
+    try {
+      const fromMs=from?Date.parse(from):coverage?.first_event_ts_ms??undefined;
+      const toMs=to?Date.parse(to):coverage?.last_event_ts_ms??undefined;
+      const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
+      if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
+      if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<1) throw new Error("Train, test and step windows must be positive whole days.");
+      const output=await runQoinWalkForwardBacktest({
+        symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs,train_days:train,test_days:test,step_days:step,
+        initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),latency_ms:Number(latency),
+        max_participation_rate:Number(participation),market_impact_bps:Number(impact),
+        algorithm_id:algorithmId,algorithm_version:algorithmVersion,limit:250000
+      });
+      setWalkForwardResult(output);
+      setWalkForwardStatus("Chronological out-of-sample evaluation completed.");
+    } catch(error) {
+      setWalkForwardStatus(error instanceof Error?error.message:"Walk-forward evaluation failed");
+    } finally { setWalkForwardBusy(false); }
+  };
   const equityPoints=result?.equity_curve??[];
   const equityValues=equityPoints.map(point=>point.equity).filter(Number.isFinite);
   const equityMin=Math.min(...equityValues,0), equityMax=Math.max(...equityValues,1);
@@ -530,6 +556,28 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
       <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
       <button onClick={run} disabled={busy || coverage?.historical_event_count === 0}>{busy?"Replaying…":"Run replay"}</button>
+      <div className="backtest-walk-forward-controls">
+        <label>Train window (days) <input type="number" min="1" max="3650" step="1" value={trainDays} onChange={e=>setTrainDays(e.target.value)} /></label>
+        <label>Test window (days) <input type="number" min="1" max="365" step="1" value={testDays} onChange={e=>setTestDays(e.target.value)} /></label>
+        <label>Step (days) <input type="number" min="1" max="365" step="1" value={stepDays} onChange={e=>setStepDays(e.target.value)} /></label>
+        <button onClick={runWalkForward} disabled={walkForwardBusy || coverage?.historical_event_count === 0}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
+      </div>
+      {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
+      {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
+        <div className="attention-heading"><strong>Out-of-sample results</strong><span>{walkForwardResult.out_of_sample_summary.completed_test_folds} completed folds</span></div>
+        <div className="backtest-metrics">
+          <div><span>Mean test return</span><strong>{walkForwardResult.out_of_sample_summary.mean_net_return_pct == null ? "—" : walkForwardResult.out_of_sample_summary.mean_net_return_pct.toFixed(3)+"%"}</strong></div>
+          <div><span>Mean Sharpe</span><strong>{walkForwardResult.out_of_sample_summary.mean_sharpe_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sharpe_ratio.toFixed(3)}</strong></div>
+          <div><span>Mean Sortino</span><strong>{walkForwardResult.out_of_sample_summary.mean_sortino_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sortino_ratio.toFixed(3)}</strong></div>
+          <div><span>Worst fold drawdown</span><strong>{walkForwardResult.out_of_sample_summary.max_test_drawdown_pct.toFixed(3)}%</strong></div>
+          <div><span>Test events</span><strong>{walkForwardResult.out_of_sample_summary.test_event_count.toLocaleString()}</strong></div>
+          <div><span>Closed trades</span><strong>{walkForwardResult.out_of_sample_summary.closed_trades.toLocaleString()}</strong></div>
+        </div>
+        <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Fold</th><th>Test period</th><th>Events</th><th>Net return</th><th>Drawdown</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Sharpe</th><th>Sortino</th></tr></thead>
+          <tbody>{walkForwardResult.folds.map(fold=><tr key={fold.fold}><td>{fold.fold}</td><td>{fold.window ? new Date(fold.window.test_start_ms).toLocaleDateString()+" – "+new Date(fold.window.test_end_ms).toLocaleDateString() : "—"}</td><td>{fold.test_event_count ?? "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.net_return_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.max_drawdown_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample?.trade_count ?? "—"}</td><td>{fold.out_of_sample?.win_rate_pct == null ? "—" : fold.out_of_sample.win_rate_pct.toFixed(2)+"%"}</td><td>{fold.out_of_sample?.profit_factor == null ? "—" : fold.out_of_sample.profit_factor.toFixed(3)}</td><td>{fold.out_of_sample?.sharpe_ratio == null ? "—" : fold.out_of_sample.sharpe_ratio.toFixed(3)}</td><td>{fold.out_of_sample?.sortino_ratio == null ? "—" : fold.out_of_sample.sortino_ratio.toFixed(3)}</td></tr>)}</tbody></table></div>
+        <ul>{walkForwardResult.limitations.map(item=><li key={item}>{item}</li>)}</ul>
+      </section> : null}
+
     </div>
     {status && <p className="disclaimer" role="status">{status}</p>}
     {result && <>
