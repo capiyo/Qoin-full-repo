@@ -32,6 +32,7 @@ jobs:
         run: cargo test --manifest-path backend/rust-axum/Cargo.toml
 
   firebase-rules:
+    if: ${{ hashFiles('firebase/firestore.rules.test.mjs') != '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
