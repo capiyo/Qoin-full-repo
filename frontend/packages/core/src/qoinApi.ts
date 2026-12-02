@@ -770,7 +770,9 @@ export type QoinBacktestResult = {
   events_replayed: number; max_event_gap_ms: number; event_gaps_over_5m: number;
   decisions: number; buy_decisions: number; sell_decisions: number; wait_decisions: number;
   initial_capital: number; final_equity: number; net_pnl: number; net_return_pct: number; max_drawdown_pct: number;
+  annualized_return_pct: number | null; annualized_volatility_pct: number | null;
   sharpe_ratio: number | null; sortino_ratio: number | null; calmar_ratio: number | null;
+  max_drawdown_recovery_hours: number | null;
   trade_count: number; win_rate_pct: number | null; profit_factor: number | null;
   expectancy_per_exit_order: number | null; turnover_quote: number; average_exposure_pct: number | null;
   equity_curve: QoinReplayEquityPoint[]; reproducibility?: QoinBacktestReproducibility;
