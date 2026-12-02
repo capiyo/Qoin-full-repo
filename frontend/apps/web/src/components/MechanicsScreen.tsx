@@ -28,7 +28,7 @@ function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: str
   for(const wire of frame.wires){const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
     const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
     ctx.globalAlpha = selectedId == null ? .12 + Math.min(1, Math.abs(wire.weight)) * .45 : active ? .82 : .045;
-    arrow(ctx,xy(a.origin),xy(b.origin),"#477653",.8+Math.min(1,Math.abs(wire.weight))*2);
+    arrow(ctx,xy(a.origin),xy(b.origin),"#263B59",.8+Math.min(1,Math.abs(wire.weight))*2);
   }
   ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
   for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
