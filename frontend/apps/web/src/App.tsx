@@ -620,7 +620,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
       {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
         <div className="attention-heading"><strong>Out-of-sample results</strong><span>{walkForwardResult.out_of_sample_summary.completed_test_folds} completed folds</span></div>
-        <p className="disclaimer">Dataset {walkForwardResult.dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} historical events</p>
+        <p className="disclaimer">Replay input {walkForwardResult.replay_dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} historical events</p>
         <div className="backtest-metrics">
           <div><span>Mean test return</span><strong>{walkForwardResult.out_of_sample_summary.mean_net_return_pct == null ? "—" : walkForwardResult.out_of_sample_summary.mean_net_return_pct.toFixed(3)+"%"}</strong></div>
           <div><span>Mean Sharpe</span><strong>{walkForwardResult.out_of_sample_summary.mean_sharpe_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sharpe_ratio.toFixed(3)}</strong></div>
@@ -674,7 +674,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
           <polyline points={equityPolyline} fill="none" stroke="#9DE4B0" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         </svg> : <p className="disclaimer">Not enough timestamped marks to draw an equity curve.</p>}
       </section>
-      {result.reproducibility ? <p className="disclaimer">Dataset {result.reproducibility.dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
+      {result.reproducibility ? <p className="disclaimer">Replay input {result.reproducibility.replay_dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
       <section className="backtest-portfolio-report" aria-label="Portfolio risk report">
         <div className="attention-heading"><strong>Portfolio risk report</strong><span>{assetClass} · base {quoteCurrency||"unconfigured"}</span></div>
         <p className="disclaimer">Single-instrument report using the replay engine's current unit-notional accounting (contract multiplier 1.0) and the instrument's quote currency as base. It does not infer broker contract sizes or FX conversions.</p>
