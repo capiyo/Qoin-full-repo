@@ -1433,7 +1433,7 @@ html, body, #root,
 .qoin-shell .connection-dot.connected,
 .qoin-shell .archive-face-live-dot {
   background: #68A9FF !important;
-  box-shadow: 0 0 0 3px rgba(125,241,98,.12) !important;
+  box-shadow: 0 0 0 3px rgba(104, 169, 255, .12) !important;
 }
 
 /* Raised surfaces are limited to inputs, compact controls and selected tabs. */
