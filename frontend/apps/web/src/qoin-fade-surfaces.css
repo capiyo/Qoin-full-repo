@@ -1774,7 +1774,7 @@ html, body, #root,
   border: 0 !important;
   border-radius: 50% !important;
   background: transparent !important;
-  color: #9299A5 !important;
+  color: #68A9FF !important;
   font-size: 19px !important;
   line-height: 1 !important;
   cursor: pointer !important;
@@ -1783,7 +1783,7 @@ html, body, #root,
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
   background: transparent !important;
-  color: #F1F3F7 !important;
+  color: #8FC0FF !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send:focus,
 .qoin-shell .qoin-comment-composer .qoin-comment-send:focus-visible {
@@ -1793,4 +1793,61 @@ html, body, #root,
 .qoin-shell .qoin-comment-composer .qoin-comment-send:disabled {
   opacity: .38 !important;
   cursor: default !important;
+}
+
+
+/* Desktop mechanics: market and chats are separate scroll regions with hidden scrollbars. */
+@media (min-width: 960px) {
+  .qoin-shell .qoin-mechanics-screen {
+    display: flex !important;
+    flex-direction: column !important;
+    height: calc(100dvh - 72px) !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .qoin-shell .qoin-mechanics-desktop-columns {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr) !important;
+    align-items: stretch !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    gap: 28px !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column,
+  .qoin-shell .qoin-mechanics-chat-column {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior-y: contain !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column::-webkit-scrollbar,
+  .qoin-shell .qoin-mechanics-chat-column::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+  .qoin-shell .qoin-mechanics-chat-column {
+    padding: 0 8px 28px 0 !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column .qoin-mechanics-canvas {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 560px !important;
+  }
+}
+@media (max-width: 959px) {
+  .qoin-shell .qoin-mechanics-desktop-columns {
+    display: contents !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column,
+  .qoin-shell .qoin-mechanics-chat-column {
+    overflow: visible !important;
+    height: auto !important;
+  }
 }
