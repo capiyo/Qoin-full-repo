@@ -2093,6 +2093,9 @@ mod replay_metrics_tests {
         assert_eq!(metrics.expectancy_per_exit_order, Some(18.5));
         assert!(metrics.sharpe_ratio.is_some());
         assert!(metrics.sortino_ratio.is_none() || metrics.sortino_ratio.unwrap().is_finite());
+        assert!(metrics.annualized_return_pct.is_some());
+        assert!(metrics.annualized_volatility_pct.is_some());
+        assert_eq!(metrics.max_drawdown_recovery_hours, Some(24.0));
         assert_eq!(metrics.average_exposure_pct, Some(25.0));
         assert_eq!(metrics.turnover_quote, 102.0);
     }
