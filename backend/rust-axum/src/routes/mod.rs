@@ -321,7 +321,7 @@ pub(crate) async fn run(){
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
-        broker_environment,
+        broker_environment: broker_environment.clone(),
         identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
         memory:Arc::new(RwLock::new(restored_memory)),
         adaptive_memory:Arc::new(RwLock::new(HashMap::new())),
