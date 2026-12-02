@@ -225,6 +225,7 @@ pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"originator_conversation_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"type":1,"status":1,"created_at":1}).build(),None).await?;
     wallet_collection(s).create_index(mongodb::IndexModel::builder()
         .keys(doc!{"updated_at":-1}).build(),None).await?;
     Ok(())
@@ -515,6 +516,18 @@ mod tests {
         assert_eq!(normalize_phone("0812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("254812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("+25471234"), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn originator_reference_fits_daraja_limit() {
+        assert_eq!(new_originator_id().len(), 18);
+    }
+
+    #[test]
+    fn parses_daraja_numeric_codes_from_string_or_number() {
+        assert_eq!(json_i64(&serde_json::json!(0)), Some(0));
+        assert_eq!(json_i64(&serde_json::json!("1032")), Some(1032));
+        assert_eq!(json_i64(&serde_json::json!("pending")), None);
     }
 
     #[test]
