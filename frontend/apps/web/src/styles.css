@@ -2169,3 +2169,101 @@ body{background:#0E1612;color:#EDF5EF}
   background-color: transparent !important;
   box-shadow: none !important;
 }
+
+/* Unified Qoin canvas: the AppHeader colour is the only page background. */
+:root,
+html,
+body,
+#root,
+#app,
+.qoin-shell {
+  min-height: 100%;
+  background: #0E1612 !important;
+}
+.qoin-shell > .topbar {
+  background: #0E1612 !important;
+}
+.qoin-workspace,
+.qoin-home-columns,
+.qoin-home-columns > .home-column,
+.qoin-shell .workspace,
+.qoin-shell .content-section,
+.qoin-shell .explore-discovery,
+.qoin-shell .archive-page,
+.qoin-shell .explore-page,
+.qoin-shell .instrument-page,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .qoin-comments-list,
+.qoin-shell .qoin-comment-composer,
+.qoin-shell .archive-commentary,
+.qoin-shell .archive-commentary-note,
+.qoin-shell .archive-market-news,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .vector-modal,
+.qoin-shell .vector-modal.mechanics-modal,
+.qoin-shell .modal-header,
+.qoin-shell .modal-body,
+.qoin-shell .modal-footer {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card,
+.qoin-shell .explore-commodity-card,
+.qoin-shell .explore-news-card,
+.qoin-shell .archive-market-sidebar,
+.qoin-shell .explore-market-sidebar,
+.qoin-shell .market-pulse-panel,
+.qoin-shell .explore-engine-panel,
+.qoin-shell .news-item,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .live-mechanics-readout,
+.qoin-shell .attention-panel,
+.qoin-shell .strategy-map-panel,
+.qoin-shell .contribution-panel,
+.qoin-shell .vector-space-mechanics,
+.qoin-shell .decision-output-visual,
+.qoin-shell .set-cardinality-map,
+.qoin-shell .relation-flow-map,
+.qoin-shell .set-overlap-map,
+.qoin-shell .set-relationship-visual,
+.qoin-shell .set-ledger-panel,
+.qoin-shell .trace-source,
+.qoin-shell .trace-gates > div,
+.qoin-shell .trace-table-wrap,
+.qoin-shell .qoin-comment,
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .qoin-comment-composer,
+.qoin-shell .archive-commentary,
+.qoin-shell .archive-commentary-note,
+.qoin-shell .archive-market-news,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-panel .backtest-metrics > div,
+.qoin-shell .backtest-panel .disclaimer {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card,
+.qoin-shell .explore-commodity-card,
+.qoin-shell .explore-news-card,
+.qoin-shell .qoin-comment,
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .archive-commentary,
+.qoin-shell .archive-market-news,
+.qoin-shell .backtest-panel,
+.qoin-shell .qoin-live-data-panel {
+  border-color: transparent !important;
+}
