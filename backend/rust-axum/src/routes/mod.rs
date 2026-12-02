@@ -2,6 +2,146 @@
 use super::*;
 use crate::handlers::*;
 
+
+/// Continuously backfill completed UTC days into the historical-only event log.
+/// The existing Rust replay endpoint consumes these exact normalized events;
+/// historical rows never enter the live rolling state or trigger live orders.
+fn spawn_binance_historical_backfill_worker(internal_addr: String) {
+    let enabled = env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(true);
+    if !enabled {
+        tracing::info!("automatic Binance historical backfill disabled by configuration");
+        return;
+    }
+    let token = env::var("QOIN_LEDGER_MAINTENANCE_TOKEN").unwrap_or_default();
+    if token.trim().is_empty() {
+        tracing::warn!("automatic historical backfill not started: QOIN_LEDGER_MAINTENANCE_TOKEN is not configured");
+        return;
+    }
+    let symbols = env::var("QOIN_BINANCE_BACKFILL_SYMBOLS")
+        .unwrap_or_else(|_| "BTCUSDT,ETHUSDT,SOLUSDT".into())
+        .split(',')
+        .map(str::trim)
+        .filter(|symbol| !symbol.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect::<Vec<_>>();
+    if symbols.is_empty() {
+        tracing::warn!("automatic historical backfill not started: no symbols configured");
+        return;
+    }
+    if symbols.iter().any(|symbol| symbol.len() > 32
+        || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())) {
+        tracing::error!("automatic historical backfill not started: invalid symbol configuration");
+        return;
+    }
+    let days = env::var("QOIN_BINANCE_BACKFILL_DAYS")
+        .ok().and_then(|value| value.parse::<i64>().ok()).unwrap_or(1).clamp(1, 7);
+
+    tokio::spawn(async move {
+        let client = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .user_agent("QoinHistoricalMarketDataWorker/1.0")
+            .build() {
+            Ok(client) => client,
+            Err(error) => {
+                tracing::error!(error=%error, "historical market-data worker HTTP client initialization failed");
+                return;
+            }
+        };
+        let endpoint = format!("http://{internal_addr}/internal/market-data/backfill/binance-usdm");
+        loop {
+            let today_start_ms = chrono::Utc::now().date_naive()
+                .and_hms_opt(0, 0, 0)
+                .expect("midnight is a valid time")
+                .and_utc()
+                .timestamp_millis();
+            // Process oldest configured day first. Stable day-scoped job IDs make
+            // every retry idempotent and let the existing lease/cursor resume work.
+            for day_offset in (1..=days).rev() {
+                let from_ts_ms = today_start_ms.saturating_sub(day_offset * 86_400_000);
+                let to_ts_ms = from_ts_ms.saturating_add(86_400_000).saturating_sub(1);
+                for symbol in &symbols {
+                    let job_id = format!("auto-binance-{}-{}", symbol, from_ts_ms / 86_400_000);
+                    let mut completed = false;
+                    for attempt in 0..100 {
+                        let response = client.post(&endpoint)
+                            .header("x-qoin-ledger-maintenance-token", &token)
+                            .json(&serde_json::json!({
+                                "job_id": job_id,
+                                "symbol": symbol,
+                                "from_ts_ms": from_ts_ms,
+                                "to_ts_ms": to_ts_ms,
+                                "page_limit": 1000,
+                                "max_pages": 10
+                            }))
+                            .send().await;
+                        match response {
+                            Ok(response) => {
+                                let status = response.status();
+                                let payload = match response.json::<serde_json::Value>().await {
+                                    Ok(payload) => payload,
+                                    Err(error) => {
+                                        tracing::warn!(symbol=%symbol,job_id=%job_id,error=%error,
+                                            "historical backfill returned unreadable progress");
+                                        break;
+                                    }
+                                };
+                                let job_status = payload.get("job")
+                                    .and_then(|job| job.get("status"))
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or_default();
+                                if status.is_success() && job_status == "complete" {
+                                    tracing::info!(symbol=%symbol,job_id=%job_id,
+                                        events_inserted=payload["job"]["events_inserted"].as_i64().unwrap_or(0),
+                                        "historical market-data day is complete and replayable");
+                                    completed = true;
+                                    break;
+                                }
+                                if status == StatusCode::PAYLOAD_TOO_LARGE || job_status == "limit_reached" {
+                                    tracing::error!(symbol=%symbol,job_id=%job_id,
+                                        "historical backfill reached its hard safety limit; narrow the dataset window");
+                                    break;
+                                }
+                                if status == StatusCode::CONFLICT || (status.is_success() && job_status == "paused") {
+                                    if attempt < 99 {
+                                        tokio::time::sleep(Duration::from_secs(3)).await;
+                                        continue;
+                                    }
+                                }
+                                if status.is_server_error() && attempt < 4 {
+                                    tracing::warn!(symbol=%symbol,job_id=%job_id,status=%status,
+                                        "historical backfill temporarily unavailable; retrying");
+                                    tokio::time::sleep(Duration::from_secs(10)).await;
+                                    continue;
+                                }
+                                tracing::warn!(symbol=%symbol,job_id=%job_id,status=%status,
+                                    response=?payload,"historical backfill did not complete");
+                                break;
+                            }
+                            Err(error) => {
+                                tracing::warn!(symbol=%symbol,job_id=%job_id,error=%error,
+                                    "historical backfill request failed");
+                                if attempt < 4 {
+                                    tokio::time::sleep(Duration::from_secs(10)).await;
+                                    continue;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    if !completed {
+                        tracing::warn!(symbol=%symbol,job_id=%job_id,
+                            "historical backfill remains resumable and will be retried on the next worker cycle");
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
+    });
+}
+
 pub(crate) async fn run(){
     tracing_subscriber::fmt().with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_|"info".into())).init();
     let mut signal_config = EngineConfig::default();
