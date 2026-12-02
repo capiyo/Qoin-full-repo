@@ -10,7 +10,7 @@ const MIN_AMOUNT_KES: i64 = 10;
 const MAX_AMOUNT_KES: i64 = 150_000;
 
 #[derive(Deserialize)]
-struct CallbackAuth { token: String }
+pub(crate) struct CallbackAuth { token: String }
 
 fn callback_authorized(token: &str) -> bool {
     let expected = match env::var("QOIN_MPESA_CALLBACK_TOKEN") { Ok(value) if value.len() >= 32 => value, _ => return false };
