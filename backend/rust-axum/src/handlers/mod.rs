@@ -2778,7 +2778,7 @@ pub(crate) async fn import_exness_historical_ticks(
         };
         document.insert("historical_only", true);
         document.insert("provider", "exness_public_tick_history");
-        document.insert("source_file_sha256", &file_hash);
+        document.insert("source_file_sha256", file_hash.clone());
         document.insert("source_row_index", i64::try_from(tick.row_index).unwrap_or(i64::MAX));
         document.insert("historical_granularity", "tick_quote");
         let filter = doc!{"venue":"exness","symbol":&engine_symbol,"event_id":&event.event_id};
