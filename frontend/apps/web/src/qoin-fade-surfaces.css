@@ -1524,3 +1524,17 @@ html, body, #root,
   outline: 2px solid #7df162 !important;
   outline-offset: 3px !important;
 }
+
+
+/* News rows stay in the feed flow too; only actual controls get a raised surface. */
+.qoin-shell .archive-card-news-item,
+.qoin-shell .archive-card-news-empty {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-news-item:hover {
+  background: transparent !important;
+}
