@@ -142,6 +142,142 @@ fn spawn_binance_historical_backfill_worker(internal_addr: String) {
     });
 }
 
+/// Import completed UTC days from the four MT5 bridge providers into the
+/// historical-only event collection. Targets are explicit because broker
+/// symbols and account allowlists are account-specific. Format:
+/// broker:account_id:symbol;broker:account_id:symbol
+/// A provider response that reaches the 5,000-tick ceiling is reported as
+/// potentially truncated; it is never labelled complete by this worker.
+fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
+    let enabled = env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    if !enabled {
+        tracing::info!("automatic MT5 historical backfill disabled by configuration");
+        return;
+    }
+    let token = env::var("QOIN_LEDGER_MAINTENANCE_TOKEN").unwrap_or_default();
+    if token.trim().is_empty() {
+        tracing::warn!("automatic MT5 historical backfill not started: maintenance token is missing");
+        return;
+    }
+    let raw_targets = env::var("QOIN_MT5_BACKFILL_TARGETS").unwrap_or_default();
+    let mut targets = Vec::<(String, String, String)>::new();
+    for raw in raw_targets.split(';').map(str::trim).filter(|value| !value.is_empty()) {
+        let fields = raw.split(':').map(str::trim).collect::<Vec<_>>();
+        if fields.len() != 3
+            || !matches!(fields[0].to_ascii_lowercase().as_str(), "fxpesa" | "hfm" | "xm" | "fxtm")
+            || fields[1].is_empty() || fields[1].len() > 64
+            || fields[2].is_empty() || fields[2].len() > 32
+            || !fields[2].bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        {
+            tracing::error!(target=%raw, "invalid MT5 backfill target; expected broker:account_id:symbol");
+            return;
+        }
+        targets.push((fields[0].to_ascii_lowercase(), fields[1].to_owned(), fields[2].to_owned()));
+    }
+    if targets.is_empty() {
+        tracing::warn!("automatic MT5 historical backfill not started: QOIN_MT5_BACKFILL_TARGETS is empty");
+        return;
+    }
+    let days = env::var("QOIN_MT5_BACKFILL_DAYS").ok()
+        .and_then(|value| value.parse::<i64>().ok()).unwrap_or(1).clamp(1, 7);
+    let tick_limit = env::var("QOIN_MT5_BACKFILL_TICK_LIMIT").ok()
+        .and_then(|value| value.parse::<usize>().ok()).unwrap_or(5000).clamp(1, 5000);
+    let max_gap_ms = env::var("QOIN_MT5_BACKFILL_MAX_GAP_MS").ok()
+        .and_then(|value| value.parse::<i64>().ok()).unwrap_or(60_000).clamp(1, 86_400_000);
+
+    tokio::spawn(async move {
+        let client = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .user_agent("QoinHistoricalMarketDataWorker/1.0")
+            .build() {
+            Ok(client) => client,
+            Err(error) => {
+                tracing::error!(error=%error, "MT5 historical worker HTTP client initialization failed");
+                return;
+            }
+        };
+        let backfill_endpoint = format!("http://{internal_addr}/internal/market-data/backfill/mt5-ticks");
+        let manifest_endpoint = format!("http://{internal_addr}/internal/datasets");
+        loop {
+            let today_start_ms = chrono::Utc::now().date_naive()
+                .and_hms_opt(0, 0, 0).expect("midnight is valid")
+                .and_utc().timestamp_millis();
+            for day_offset in (1..=days).rev() {
+                let from_ts_ms = today_start_ms.saturating_sub(day_offset * 86_400_000);
+                let to_ts_ms = from_ts_ms.saturating_add(86_400_000).saturating_sub(1);
+                for (broker_id, account_id, provider_symbol) in &targets {
+                    let engine_symbol = format!("{}_{}", provider_symbol.to_ascii_uppercase(), broker_id.to_ascii_uppercase());
+                    let response = client.post(&backfill_endpoint)
+                        .header("x-qoin-ledger-maintenance-token", &token)
+                        .json(&serde_json::json!({
+                            "broker_id": broker_id,
+                            "account_id": account_id,
+                            "symbol": provider_symbol,
+                            "from_ts_ms": from_ts_ms,
+                            "to_ts_ms": to_ts_ms,
+                            "limit": tick_limit
+                        }))
+                        .send().await;
+                    let payload = match response {
+                        Ok(response) if response.status().is_success() => match response.json::<serde_json::Value>().await {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,error=%error,
+                                    "MT5 historical response could not be decoded");
+                                continue;
+                            }
+                        },
+                        Ok(response) => {
+                            tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,status=%response.status(),
+                                "MT5 historical backfill request failed");
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,error=%error,
+                                "MT5 historical backfill transport failed");
+                            continue;
+                        }
+                    };
+                    let provider_ticks = payload.get("provider_ticks").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                    let inserted = payload.get("events_inserted").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                    let saturated = provider_ticks >= tick_limit as u64;
+                    if saturated {
+                        tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,provider_ticks,
+                            "MT5 historical day reached the provider tick limit; dataset may be truncated");
+                    }
+                    let manifest = client.post(&manifest_endpoint)
+                        .header("x-qoin-ledger-maintenance-token", &token)
+                        .json(&serde_json::json!({
+                            "symbol": engine_symbol,
+                            "venue": broker_id,
+                            "from_ts_ms": from_ts_ms,
+                            "to_ts_ms": to_ts_ms,
+                            "max_gap_ms": max_gap_ms
+                        }))
+                        .send().await;
+                    match manifest {
+                        Ok(response) if response.status().is_success() => {
+                            let manifest_value = response.json::<serde_json::Value>().await.unwrap_or_default();
+                            tracing::info!(broker_id=%broker_id,symbol=%provider_symbol,from_ts_ms,
+                                provider_ticks,events_inserted=inserted,potentially_truncated=saturated,
+                                dataset_version=?manifest_value.get("dataset_version"),
+                                quality_status=?manifest_value.get("quality_status"),
+                                "MT5 historical dataset snapshot recorded");
+                        }
+                        Ok(response) => tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,status=%response.status(),
+                            "MT5 historical data imported but dataset manifest creation failed"),
+                        Err(error) => tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,error=%error,
+                            "MT5 historical data imported but manifest request failed"),
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+        }
+    });
+}
+
 pub(crate) async fn run(){
     tracing_subscriber::fmt().with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_|"info".into())).init();
     let mut signal_config = EngineConfig::default();
