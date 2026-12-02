@@ -1053,3 +1053,131 @@
 .qoin-shell .backtest-data-coverage {
   border-color: rgba(210, 235, 216, .055) !important;
 }
+
+
+/* Archive pager: three full-width horizontal pages (overview, chart, backtest). */
+.qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scroll-snap-type: x mandatory !important;
+  overscroll-behavior-x: contain !important;
+  scrollbar-width: none !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-viewport::-webkit-scrollbar { display: none !important; }
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  min-width: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+  display: flex !important;
+  flex: 0 0 100% !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  min-height: 440px !important;
+  scroll-snap-align: start !important;
+  scroll-snap-stop: always !important;
+  padding: 16px !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-card-page-heading {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  margin: 0 0 12px !important;
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  letter-spacing: .08em !important;
+}
+.qoin-shell .archive-card-page-heading > div {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+.qoin-shell .archive-card-page-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 14px !important;
+  letter-spacing: 0 !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 360px !important;
+  height: 100% !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage > *,
+.qoin-shell .archive-card-chart-face .trading-chart,
+.qoin-shell .archive-card-chart-face .chart-frame {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 360px !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-placeholder {
+  display: grid !important;
+  flex: 1 1 auto !important;
+  place-items: center !important;
+  min-height: 360px !important;
+  width: 100% !important;
+}
+.qoin-shell .archive-card-backtest-face {
+  align-items: stretch !important;
+  text-align: left !important;
+  overflow-y: auto !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-panel {
+  width: 100% !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls label {
+  min-width: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls input,
+.qoin-shell .archive-card-backtest-face .backtest-controls select {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+    min-height: 420px !important;
+    padding: 13px 12px !important;
+  }
+  .qoin-shell .archive-card-chart-face .archive-chart-stage,
+  .qoin-shell .archive-card-chart-face .archive-chart-stage > *,
+  .qoin-shell .archive-card-chart-face .trading-chart,
+  .qoin-shell .archive-card-chart-face .chart-frame,
+  .qoin-shell .archive-card-chart-face .archive-chart-placeholder {
+    min-height: 340px !important;
+  }
+  .qoin-shell .archive-card-backtest-face .backtest-controls {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
