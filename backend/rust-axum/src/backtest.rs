@@ -8,7 +8,7 @@ use qoin_market_space::{MarketFeature, MarketVector};
 use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
     pub price: Option<f64>, pub size: Option<f64>, pub side: Option<String>,
