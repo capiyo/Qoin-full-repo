@@ -593,3 +593,322 @@
     padding: 12px 12px 0 !important;
   }
 }
+
+
+/* Archive card editorial layout: left-aligned, scannable research hierarchy. */
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  padding: 16px 16px 0 !important;
+  gap: 0 !important;
+}
+.qoin-shell .archive-card-topline,
+.qoin-shell .archive-instrument-header,
+.qoin-shell .archive-market-summary,
+.qoin-shell .archive-broker-heading,
+.qoin-shell .archive-discussion-heading,
+.qoin-shell .archive-card-social-footer {
+  width: 100% !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-card-topline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+}
+.qoin-shell .archive-live-indicator {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  color: var(--qoin-accent) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  font-weight: 700 !important;
+  letter-spacing: .09em !important;
+}
+.qoin-shell .archive-live-indicator i {
+  display: block !important;
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: var(--qoin-accent) !important;
+  box-shadow: 0 0 8px rgba(157,228,176,.4) !important;
+}
+.qoin-shell .archive-algorithm-label {
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-instrument-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+}
+.qoin-shell .archive-instrument-identity {
+  display: flex !important;
+  align-items: center !important;
+  gap: 11px !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-mark {
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  flex: 0 0 42px !important;
+  border-radius: 50% !important;
+  font-size: 14px !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy strong {
+  color: var(--qoin-ink) !important;
+  font-size: 16px !important;
+  line-height: 1.25 !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy small {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-open-link {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--qoin-hairline) !important;
+  border-radius: 7px !important;
+  background: rgba(157,228,176,.035) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-market-summary {
+  display: grid !important;
+  grid-template-columns: 1.2fr 1fr 1fr !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  margin: 0 0 13px !important;
+  padding: 12px 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-market-summary > div {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  gap: 6px !important;
+  padding: 0 10px !important;
+  border-left: 1px solid var(--qoin-hairline) !important;
+}
+.qoin-shell .archive-market-summary > div:first-child {
+  padding-left: 0 !important;
+  border-left: 0 !important;
+}
+.qoin-shell .archive-data-label {
+  color: var(--qoin-muted) !important;
+  font-size: 8px !important;
+  line-height: 1.3 !important;
+  letter-spacing: .08em !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-market-summary strong {
+  max-width: 100% !important;
+  overflow: hidden !important;
+  color: var(--qoin-ink) !important;
+  font-size: 12px !important;
+  line-height: 1.3 !important;
+  font-weight: 650 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.qoin-shell .archive-market-summary .archive-action-value { color: var(--qoin-accent) !important; }
+.qoin-shell .archive-market-summary .archive-action-muted { color: var(--qoin-muted) !important; }
+.qoin-shell .archive-instrument-description {
+  margin: 0 0 15px !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+  text-align: left !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-broker-section {
+  width: 100% !important;
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-broker-heading {
+  margin: 0 0 7px !important;
+}
+.qoin-shell .archive-broker-heading strong,
+.qoin-shell .archive-discussion-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-broker-heading span,
+.qoin-shell .archive-discussion-heading span {
+  color: var(--qoin-muted) !important;
+  font-size: 8px !important;
+  letter-spacing: .07em !important;
+}
+.qoin-shell .archive-broker-list {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  column-gap: 16px !important;
+}
+.qoin-shell .archive-broker-item {
+  min-height: 29px !important;
+  padding: 5px 0 !important;
+  border-bottom: 1px solid rgba(210,235,216,.055) !important;
+}
+.qoin-shell .archive-broker-item strong { font-size: 10px !important; }
+.qoin-shell .archive-broker-item span {
+  max-width: 62% !important;
+  font-size: 8px !important;
+  line-height: 1.3 !important;
+}
+.qoin-shell .archive-card-discussion {
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 12px 0 12px !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-discussion-heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 0 10px !important;
+}
+.qoin-shell .archive-mock-comment {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 9px !important;
+  margin: 0 0 10px !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-comment-avatar {
+  display: grid !important;
+  place-items: center !important;
+  width: 27px !important;
+  height: 27px !important;
+  flex: 0 0 27px !important;
+  border-radius: 50% !important;
+  background: rgba(157,228,176,.12) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+}
+.qoin-shell .archive-mock-comment > div {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+.qoin-shell .archive-mock-comment strong {
+  color: var(--qoin-ink) !important;
+  font-size: 10px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-mock-comment p {
+  margin: 3px 0 0 !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+}
+.qoin-shell .archive-comment-composer {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  margin: 0 0 8px !important;
+}
+.qoin-shell .archive-comment-composer input {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  height: 36px !important;
+  padding: 0 11px !important;
+  border: 1px solid var(--qoin-hairline) !important;
+  border-radius: 7px !important;
+  outline: none !important;
+  background: rgba(4,12,8,.22) !important;
+  color: var(--qoin-ink) !important;
+  font: inherit !important;
+  font-size: 11px !important;
+}
+.qoin-shell .archive-comment-composer input:focus {
+  border-color: rgba(157,228,176,.38) !important;
+}
+.qoin-shell .archive-comment-composer input::placeholder { color: var(--qoin-muted) !important; }
+.qoin-shell .archive-comment-composer button {
+  height: 36px !important;
+  padding: 0 12px !important;
+  border: 1px solid rgba(157,228,176,.22) !important;
+  border-radius: 7px !important;
+  background: rgba(157,228,176,.09) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-comment-composer button:disabled {
+  opacity: .38 !important;
+  cursor: not-allowed !important;
+}
+.qoin-shell .archive-card-social-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  min-height: 30px !important;
+  border-top: 1px solid rgba(210,235,216,.055) !important;
+}
+.qoin-shell .archive-like-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 30px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-like-button span { font-size: 15px !important; }
+.qoin-shell .archive-like-button b {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  font-weight: 500 !important;
+}
+.qoin-shell .archive-like-button.liked,
+.qoin-shell .archive-like-button.liked b { color: var(--qoin-accent) !important; }
+@media (max-width: 650px) {
+  .qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+    padding: 13px 12px 0 !important;
+  }
+  .qoin-shell .archive-instrument-identity .asset-copy strong { font-size: 14px !important; }
+  .qoin-shell .archive-market-summary { grid-template-columns: 1fr 1fr 1fr !important; }
+  .qoin-shell .archive-market-summary > div { padding: 0 7px !important; }
+  .qoin-shell .archive-market-summary strong { font-size: 10px !important; }
+  .qoin-shell .archive-broker-list { column-gap: 10px !important; }
+}
