@@ -3043,7 +3043,7 @@ pub(crate) async fn run_walk_forward_backtest(
         },
         "out_of_sample_summary":{
             "completed_test_folds":folds.iter().filter(|fold|fold.get("status").and_then(serde_json::Value::as_str)==Some("completed")).count(),
-            "test_event_count":total_test_events,"closed_trades":total_test_trades,
+            "test_event_count":total_test_events,"exit_orders":total_test_trades,
             "mean_net_return_pct":mean(&test_returns),
             "mean_sharpe_ratio":mean(&test_sharpes),
             "mean_sortino_ratio":mean(&test_sortinos),
