@@ -168,6 +168,32 @@ def import_exness_file(
             imported += int(result.get("events_inserted", 0))
             duplicates += int(result.get("duplicate_events", 0))
             batches += 1
+    manifests: dict[str, Any] = {}
+    for instrument, rows in sorted(rows_by_symbol.items()):
+        manifest_request = Request(
+            urljoin(root + "/", "internal/datasets"),
+            data=json.dumps({
+                "symbol": instrument + "_EXNESS",
+                "venue": "exness",
+                "from_ts_ms": min(row["ts_ms"] for row in rows),
+                "to_ts_ms": max(row["ts_ms"] for row in rows),
+                "max_gap_ms": 60_000,
+            }).encode("utf-8"),
+            headers={
+                "accept": "application/json",
+                "content-type": "application/json",
+                "x-qoin-ledger-maintenance-token": token,
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(manifest_request, timeout=timeout_seconds) as response:
+                manifests[instrument] = json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Exness dataset manifest returned HTTP {error.code}: {detail}") from None
+        except (URLError, TimeoutError, OSError):
+            raise RuntimeError("Qoin dataset manifest endpoint is unavailable") from None
     return {
         "status": "completed",
         "source_file_sha256": file_hash,
@@ -177,6 +203,7 @@ def import_exness_file(
         "batches": batches,
         "events_inserted": imported,
         "duplicate_events": duplicates,
+        "dataset_manifests": manifests,
         "historical_only": True,
         "execution_liquidity_available": False,
     }
