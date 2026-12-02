@@ -46,6 +46,7 @@ mod v2_evaluation;
 mod paper_session;
 mod operating_cycle;
 mod notifications;
+mod payments;
 use operating_cycle::{CycleConfig, OperatingCycle};
 use paper_session::PaperSession;
 mod market_vector;
