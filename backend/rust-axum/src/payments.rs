@@ -139,7 +139,7 @@ pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Re
 }
 
 pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
-    let uid = user_id(&headers, &s)?;
+    let uid = authenticated_user(&headers, &s).await?;
     let options = mongodb::options::FindOptions::builder().sort(doc!{"created_at":-1}).limit(100).build();
     let mut cursor = transaction_collection(&s).find(doc!{"user_id":uid},options).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let mut items = Vec::new();
@@ -159,7 +159,7 @@ pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) 
 }
 
 pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<PaymentRequest>) -> Result<Json<Value>, StatusCode> {
-    let uid = user_id(&headers, &s)?;
+    let uid = authenticated_user(&headers, &s).await?;
     validate_amount(input.amount_kes)?;
     let phone = normalize_phone(&input.phone_number)?;
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
@@ -210,7 +210,7 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
 }
 
 pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<PaymentRequest>) -> Result<Json<Value>, StatusCode> {
-    let uid = user_id(&headers, &s)?;
+    let uid = authenticated_user(&headers, &s).await?;
     validate_amount(input.amount_kes)?;
     let phone = normalize_phone(&input.phone_number)?;
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
