@@ -1004,7 +1004,7 @@ impl AdaptiveModelState {
             || prior.last_event_time_ms > first_test_vector.event_time_cutoff_ms
             || prior.last_available_at_ms > first_test_vector.available_at_ms
         {
-            return Err(AdaptiveError::InvalidState);
+            return Err(AdaptiveError::InvalidChronology);
         }
         let mut fresh = Self::new(first_test_vector, config)?;
         for (feature, weight) in &prior.shadow_weights {
