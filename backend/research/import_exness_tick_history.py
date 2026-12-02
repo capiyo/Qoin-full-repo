@@ -118,6 +118,7 @@ def import_exness_file(
     input_path: str | Path,
     *,
     base_url: str | None = None,
+    gateway_url: str | None = None,
     maintenance_token: str | None = None,
     symbol_override: str | None = None,
     batch_size: int = 1000,
@@ -132,8 +133,16 @@ def import_exness_file(
         raise ValueError("QOIN_LEDGER_MAINTENANCE_TOKEN is required")
     raw = Path(input_path).read_bytes()
     file_hash, rows_by_symbol, invalid = parse_exness_tick_file(raw, symbol_override=symbol_override)
-    root = (base_url or os.environ.get("QOIN_AXUM_INTERNAL_URL") or "http://127.0.0.1:8081").rstrip("/")
-    endpoint = urljoin(root + "/", "internal/market-data/import/exness-ticks")
+    if gateway_url:
+        root = gateway_url.rstrip("/")
+        import_path = "api/v1/market-data/import/exness-ticks"
+        manifest_path = "api/v1/datasets"
+    else:
+        root = (base_url or os.environ.get("QOIN_AXUM_INTERNAL_URL") or "http://127.0.0.1:8081").rstrip("/")
+        import_path = "internal/market-data/import/exness-ticks"
+        manifest_path = "internal/datasets"
+    endpoint = urljoin(root + "/", import_path)
+    manifest_endpoint = urljoin(root + "/", manifest_path)
     imported = 0
     duplicates = 0
     batches = 0
@@ -171,7 +180,7 @@ def import_exness_file(
     manifests: dict[str, Any] = {}
     for instrument, rows in sorted(rows_by_symbol.items()):
         manifest_request = Request(
-            urljoin(root + "/", "internal/datasets"),
+            manifest_endpoint,
             data=json.dumps({
                 "symbol": instrument + "_EXNESS",
                 "venue": "exness",
@@ -215,9 +224,10 @@ def main() -> int:
     parser.add_argument("--symbol", default=None, help="Override symbol when the CSV has no instrument column")
     parser.add_argument("--batch-size", type=int, default=1000)
     parser.add_argument("--base-url", default=None, help="Axum internal URL; defaults to QOIN_AXUM_INTERNAL_URL")
+    parser.add_argument("--gateway-url", default=None, help="Public Drogon gateway URL; uses /api/v1 routes")
     args = parser.parse_args()
     result = import_exness_file(
-        args.input, base_url=args.base_url, symbol_override=args.symbol, batch_size=args.batch_size
+        args.input, base_url=args.base_url, gateway_url=args.gateway_url, symbol_override=args.symbol, batch_size=args.batch_size
     )
     print(json.dumps(result, sort_keys=True))
     return 0
