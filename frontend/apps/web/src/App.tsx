@@ -504,6 +504,15 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
     finally {setBusy(false);}
   };
+  const equityPoints=result?.equity_curve??[];
+  const equityValues=equityPoints.map(point=>point.equity).filter(Number.isFinite);
+  const equityMin=Math.min(...equityValues,0), equityMax=Math.max(...equityValues,1);
+  const equitySpan=Math.max(1e-9,equityMax-equityMin);
+  const equityPolyline=equityPoints.map((point,index)=>{
+    const x=equityPoints.length<=1?0:index/(equityPoints.length-1)*800;
+    const y=150-(point.equity-equityMin)/equitySpan*132;
+    return x.toFixed(2)+","+y.toFixed(2);
+  }).join(" ");
   return <section className="backtest-panel">
     <div className="attention-heading"><strong>Historical event replay</strong><span>{algorithmName} · paper simulation</span></div>
     <p className="disclaimer">Replays imported historical-only provider observations. Live streaming observations are excluded, and missing history is not fabricated.</p>
@@ -532,6 +541,15 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div><span>Events / decisions</span><strong>{result.events_replayed} / {result.decisions}</strong></div>
         <div><span>Largest raw-event gap</span><strong>{(result.max_event_gap_ms / 1000).toFixed(1)}s</strong></div>
         <div><span>Gaps over 5 minutes</span><strong>{result.event_gaps_over_5m}</strong></div>
+        <div><span>Sharpe (annualized)</span><strong>{result.sharpe_ratio == null ? "—" : result.sharpe_ratio.toFixed(3)}</strong></div>
+        <div><span>Sortino (annualized)</span><strong>{result.sortino_ratio == null ? "—" : result.sortino_ratio.toFixed(3)}</strong></div>
+        <div><span>Calmar</span><strong>{result.calmar_ratio == null ? "—" : result.calmar_ratio.toFixed(3)}</strong></div>
+        <div><span>Closed trades</span><strong>{result.trade_count}</strong></div>
+        <div><span>Win rate</span><strong>{result.win_rate_pct == null ? "—" : result.win_rate_pct.toFixed(2)+"%"}</strong></div>
+        <div><span>Profit factor</span><strong>{result.profit_factor == null ? "—" : result.profit_factor.toFixed(3)}</strong></div>
+        <div><span>Expectancy / exit</span><strong>{result.expectancy_per_exit_order == null ? "—" : result.expectancy_per_exit_order.toFixed(4)}</strong></div>
+        <div><span>Turnover (quote)</span><strong>{result.turnover_quote.toFixed(2)}</strong></div>
+        <div><span>Average exposure</span><strong>{result.average_exposure_pct == null ? "—" : result.average_exposure_pct.toFixed(2)+"%"}</strong></div>
         <div><span>BUY / SELL / WAIT</span><strong>{result.buy_decisions} / {result.sell_decisions} / {result.wait_decisions}</strong></div>
         <div><span>Fees paid</span><strong>{result.fees_paid.toFixed(4)}</strong></div>
         <div><span>Slippage cost</span><strong>{result.slippage_paid.toFixed(4)}</strong></div>
@@ -542,6 +560,14 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div><span>Net funding (received +)</span><strong>{result.net_funding_cashflow.toFixed(4)}</strong></div>
         <div><span>Funding settlements</span><strong>{result.funding_settlements}</strong></div>
       </div>
+      <section className="backtest-equity-curve" aria-label="Mark-to-market equity curve">
+        <div className="attention-heading"><strong>Equity curve</strong><span>{equityPoints.length.toLocaleString()} sampled observations</span></div>
+        {equityPoints.length>1 ? <svg viewBox="0 0 800 170" role="img" aria-label="Timestamped mark-to-market equity curve" preserveAspectRatio="none">
+          <line x1="0" y1="150" x2="800" y2="150" stroke="currentColor" opacity=".18" />
+          <polyline points={equityPolyline} fill="none" stroke="#9DE4B0" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg> : <p className="disclaimer">Not enough timestamped marks to draw an equity curve.</p>}
+      </section>
+      {result.reproducibility ? <p className="disclaimer">Dataset {result.reproducibility.dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
       <p className="disclaimer">Strategy {result.strategy_key}@{result.strategy_version} · {result.venue} · {new Date(result.from_ts_ms).toLocaleString()} → {new Date(result.to_ts_ms).toLocaleString()}</p>
       <h4>Execution cost stress (cost-only; fills not recomputed)</h4>
       <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Scenario</th><th>Cost multiplier</th><th>Fees</th><th>Slippage</th><th>Market impact</th><th>Estimated net P/L</th><th>Estimated return</th></tr></thead>
