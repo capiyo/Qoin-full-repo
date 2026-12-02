@@ -95,6 +95,13 @@ def execute_experiments(
             )
             record["backtest"] = result
             record["reproducibility"] = result.get("reproducibility")
+            fingerprint_payload = json.dumps({
+                "experiment_id": run["experiment_id"],
+                "reproducibility": record["reproducibility"],
+            }, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            record["experiment_fingerprint"] = hashlib.sha256(
+                fingerprint_payload.encode("utf-8")
+            ).hexdigest()
             walk_forward = run["walk_forward"]
             if walk_forward:
                 record["walk_forward"] = run_rust_walk_forward(
