@@ -1538,3 +1538,17 @@ html, body, #root,
 .qoin-shell .archive-card-news-item:hover {
   background: transparent !important;
 }
+
+
+/* Research ledgers and their expandable rows remain part of the same page,
+   not nested green cards. */
+.qoin-shell .set-ledger-panel details,
+.qoin-shell [aria-label="Research decision and evidence ledger"] details,
+.qoin-shell .qoin-mechanics-screen .trace-details,
+.qoin-shell .backtest-panel details {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
