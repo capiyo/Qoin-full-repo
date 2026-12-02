@@ -28,7 +28,7 @@ type ExploreComment = { id:string; author:string; body:string; createdAt:number 
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
-const EXPLORE_STOCK_COLORS = ["#82b7ff", "#4b82bd", "#f9ad26", "#ff3d42", "#91a2b9", "#cbd8eb"];
+const EXPLORE_STOCK_COLORS = ["#82b7ff", "#6da8f2", "#5d91d8", "#9bc6ff", "#739ed0", "#c0dcff"];
 const NYSE_EXPLORE_SYMBOLS = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "ORCL", "TSM", "SAP"]);
 function buildExploreStockItems(registry: Instrument[]): Instrument[] {
   const listed = new Map(registry.filter(item => item.market === "Equities").map(item => [item.symbol.toUpperCase(), item]));
