@@ -558,6 +558,9 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
+  const [archiveCommentDraft, setArchiveCommentDraft] = useState("");
+  const [archiveMockComment, setArchiveMockComment] = useState<{ author: string; body: string } | null>(null);
+  const [archiveLocalLiked, setArchiveLocalLiked] = useState(false);
 
   if (!archiveFeatures) {
     const comments = social?.comments || [];
@@ -591,25 +594,44 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
     <div className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { if (event.currentTarget.scrollLeft >= event.currentTarget.clientWidth * 0.45) setShowArchiveChart(true); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
-          <div className="archive-card-face-heading"><strong>Live</strong><span>{algorithmName} · {algorithmVersion}</span></div>
-          <div className="card-main-row">
-            <button className="card-main" type="button" onClick={onOpen} aria-label={`Open ${item.name} mechanics`}>
+          <header className="archive-card-topline">
+            <span className="archive-live-indicator"><i /> LIVE RESEARCH</span>
+            <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
+          </header>
+          <div className="archive-instrument-header">
+            <div className="archive-instrument-identity">
               <span className="asset-mark" style={{ background: item.color }}>{item.symbol.slice(0, 1)}</span>
-              <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {item.market}</small></span>
-              <span className="instrument-list-value">
-                <strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong>
-                <small>{action ? action.toUpperCase() : "NO SIGNAL"}</small>
-              </span>
-              <span className="open-arrow" aria-hidden="true">›</span>
-            </button>
+              <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}</small></div>
+            </div>
+            <button className="archive-open-link" type="button" onClick={onOpen}>Mechanics <span aria-hidden="true">↗</span></button>
           </div>
+          <section className="archive-market-summary" aria-label="Market snapshot">
+            <div><span className="archive-data-label">LAST PRICE</span><strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong></div>
+            <div><span className="archive-data-label">VECTOR ACTION</span><strong className={action ? "archive-action-value" : "archive-action-muted"}>{action ? action.toUpperCase() : "NO SIGNAL"}</strong></div>
+            <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
+          </section>
+          {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
           <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
-            <div className="archive-broker-heading"><strong>Broker connectors</strong><span>SETUP REQUIRED</span></div>
+            <div className="archive-broker-heading"><strong>Available connections</strong><span>5 PREVIEWED</span></div>
             <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>{broker.status}</span></div>)}</div>
           </section>
-          {onDiscuss ? <button type="button" className="explore-comment-preview archive-comment-preview" onClick={onDiscuss}>
-            {social?.comments?.length ? <><span className="explore-comment-author">{social.comments[social.comments.length - 1].author}</span><span className="explore-comment-body">{social.comments[social.comments.length - 1].body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
-          </button> : null}
+          <section className="archive-card-discussion" aria-label={item.name + " discussion preview"}>
+            <div className="archive-discussion-heading"><strong>Community</strong><span>DISCUSSION PREVIEW</span></div>
+            <div className="archive-mock-comment">
+              <span className="archive-comment-avatar">M</span>
+              <div><strong>{archiveMockComment?.author || social?.comments?.[social.comments.length - 1]?.author || "Maya K."}</strong><p>{archiveMockComment?.body || social?.comments?.[social.comments.length - 1]?.body || "Watching this setup closely. The latest vector shift is worth discussing."}</p></div>
+            </div>
+            <form className="archive-comment-composer" onSubmit={(event) => { event.preventDefault(); const body = archiveCommentDraft.trim(); if (!body) return; setArchiveMockComment({ author: "You", body }); setArchiveCommentDraft(""); }}>
+              <input aria-label="Write a comment" value={archiveCommentDraft} onChange={(event) => setArchiveCommentDraft(event.target.value)} placeholder="Add to the discussion…" maxLength={240} />
+              <button type="submit" disabled={!archiveCommentDraft.trim()}>Post</button>
+            </form>
+            <div className="archive-card-social-footer">
+              <button type="button" className={(social?.liked || archiveLocalLiked) ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked || archiveLocalLiked)} onClick={() => { if (onLike) onLike(); else setArchiveLocalLiked(value => !value); }}>
+                <span aria-hidden="true">{(social?.liked || archiveLocalLiked) ? "♥" : "♡"}</span> {(social?.liked || archiveLocalLiked) ? "Liked" : "Like"} <b>{(social?.likes ?? 0) + (archiveLocalLiked && !social?.liked ? 1 : 0)}</b>
+              </button>
+              <span className="archive-comment-count">{(social?.comments?.length ?? 0) + (archiveMockComment ? 1 : 0)} comments</span>
+            </div>
+          </section>
         </section>
         <section className="archive-card-face archive-card-chart-face" aria-label={item.name + " price chart"}>
           {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
