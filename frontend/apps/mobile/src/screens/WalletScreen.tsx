@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, subscribeQoinAuth, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
+import { createQoinPaymentIdempotencyKey, depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, subscribeQoinAuth, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
 
 type Props = { onAuthRequested: () => void };
 const money = (value:number) => new Intl.NumberFormat("en-KE",{maximumFractionDigits:0}).format(value);
@@ -9,18 +9,18 @@ export function WalletScreen({onAuthRequested}:Props) {
   const [signedIn,setSignedIn]=useState(false); const [mode,setMode]=useState<"deposit"|"withdraw">("deposit");
   const [amount,setAmount]=useState("500"); const [phone,setPhone]=useState("");
   const [balance,setBalance]=useState<QoinWalletBalance|null>(null); const [history,setHistory]=useState<QoinPaymentTransaction[]>([]);
-  const [busy,setBusy]=useState(false); const [status,setStatus]=useState(""); const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false); const [status,setStatus]=useState(""); const [error,setError]=useState(""); const requestKey=useRef<string|null>(null);
   const refresh=useCallback(async()=>{const [b,h]=await Promise.all([getQoinWalletBalance(),getQoinPaymentHistory()]);setBalance(b);setHistory(h.items);},[]);
   useEffect(()=>subscribeQoinAuth(user=>setSignedIn(!!user)),[]);
   useEffect(()=>{if(!signedIn)return;let active=true;const load=async()=>{try{const [b,h]=await Promise.all([getQoinWalletBalance(),getQoinPaymentHistory()]);if(active){setBalance(b);setHistory(h.items);}}catch(e){if(active)setError(e instanceof Error?e.message:"Wallet unavailable.");}};void load();const timer=setInterval(()=>void load(),6000);return()=>{active=false;clearInterval(timer);};},[signedIn]);
-  async function submit(){const value=Number(amount);setError("");setStatus("");if(!Number.isSafeInteger(value)||value<10||value>150000){setError("Enter KES 10–150,000.");return;}setBusy(true);try{const result=mode==="deposit"?await depositQoinWallet(value,phone):await withdrawQoinWallet(value,phone);setStatus(result.message);await refresh();}catch(e){setError(e instanceof Error?e.message:"Payment could not be started.");}finally{setBusy(false);}}
+  async function submit(){const value=Number(amount);setError("");setStatus("");if(!Number.isSafeInteger(value)||value<10||value>150000){setError("Enter KES 10–150,000.");return;}setBusy(true);try{requestKey.current??=createQoinPaymentIdempotencyKey();const result=mode==="deposit"?await depositQoinWallet(value,phone,requestKey.current):await withdrawQoinWallet(value,phone,requestKey.current);requestKey.current=null;setStatus(result.message);await refresh();}catch(e){setError(e instanceof Error?e.message:"Payment could not be started.");}finally{setBusy(false);}}
   return <SafeAreaView style={s.screen}><ScrollView contentContainerStyle={s.content}>
     <Text style={s.eyebrow}>YOUR QOIN ACCOUNT</Text><Text style={s.title}>Wallet</Text><Text style={s.subtitle}>Deposit or withdraw with M-Pesa.</Text>
     {!signedIn?<View style={s.card}><Text style={s.body}>Sign in to access your wallet.</Text><Pressable style={s.primary} onPress={onAuthRequested}><Text style={s.primaryText}>Sign in</Text></Pressable></View>:<>
       <View style={s.balance}><Text style={s.muted}>Available balance</Text><Text style={s.amount}>{balance?"KES "+money(balance.balance_kes):"—"}</Text></View>
       <View style={s.card}><View style={s.switch}><Pressable style={[s.switchItem,mode==="deposit"&&s.selected]} onPress={()=>setMode("deposit")}><Text style={s.switchText}>Deposit</Text></Pressable><Pressable style={[s.switchItem,mode==="withdraw"&&s.selected]} onPress={()=>setMode("withdraw")}><Text style={s.switchText}>Withdraw</Text></Pressable></View>
-        <Text style={s.label}>Amount (KES)</Text><TextInput value={amount} onChangeText={setAmount} keyboardType="number-pad" style={s.input} placeholder="500" placeholderTextColor="#819789"/>
-        <Text style={s.label}>M-Pesa phone number</Text><TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" style={s.input} placeholder="07XXXXXXXX" placeholderTextColor="#819789"/>
+        <Text style={s.label}>Amount (KES)</Text><TextInput value={amount} onChangeText={value=>{requestKey.current=null;setAmount(value);}} keyboardType="number-pad" style={s.input} placeholder="500" placeholderTextColor="#819789"/>
+        <Text style={s.label}>M-Pesa phone number</Text><TextInput value={phone} onChangeText={value=>{requestKey.current=null;setPhone(value);}} keyboardType="phone-pad" style={s.input} placeholder="07XXXXXXXX" placeholderTextColor="#819789"/>
         <Text style={s.hint}>{mode==="deposit"?"An STK Push will be sent to your phone.":"Funds are reserved while Safaricom processes the payout."}</Text>
         <Pressable style={[s.primary,busy&&s.disabled]} disabled={busy} onPress={()=>void submit()}>{busy?<ActivityIndicator color="#0E1612"/>:<Text style={s.primaryText}>{mode==="deposit"?"Pay with M-Pesa":"Withdraw to M-Pesa"}</Text>}</Pressable>
         {status?<Text style={s.success}>{status}</Text>:null}{error?<Text style={s.error}>{error}</Text>:null}
