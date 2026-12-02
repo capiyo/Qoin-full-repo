@@ -1521,6 +1521,18 @@ export default function App() {
       color: ["#82b7ff", "#4b82bd", "#9299a5", "#b4bac4", "#91a2b9", "#cbd8eb"][index % 6],
     }));
   }, [instruments]);
+
+  // Desktop always opens a real mechanics view for the first Archive item.
+  // This keeps the right-hand workspace useful on a fresh/anonymous visit.
+  useEffect(() => {
+    const desktop = document.documentElement.dataset.qoinPlatform === "desktop"
+      || window.matchMedia("(min-width: 1051px)").matches;
+    if (!desktop || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
+    const first = archived[0];
+    setSelected(first);
+    setMechanicsTab((algorithmBySymbol[first.engineSymbol] || "qoin-vector-baseline") === "qoin-measure-ledger-v2" ? "sets" : "vector");
+  }, [archived, selected, accountPage, routePath, algorithmBySymbol]);
+
   void CardContributionGraph;
   const decisionStrategy = strategy;
 
@@ -1664,7 +1676,14 @@ export default function App() {
             <div className="desktop-funspot-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
             <strong>{qoinUser?.displayName || "Qoin"}</strong>
             <small>{qoinUser?.email || "Your research workspace"}</small>
-            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{qoinUser ? "View profile" : "Sign in with email"}</button>
+            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{qoinUser ? "View profile" : "Create account / Sign in"}</button>
+          </div>
+          <div className="desktop-profile-metadata" aria-label="Profile information">
+            <div className="desktop-profile-meta-row"><span>Profile</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div>
+            <div className="desktop-profile-meta-row"><span>Workspace</span><strong>Qoin research</strong></div>
+            <div className="desktop-profile-meta-row"><span>Archive</span><strong>{archived.length} instruments</strong></div>
+            <div className="desktop-profile-meta-row"><span>Research access</span><strong>Live · Backtesting</strong></div>
+            <div className="desktop-profile-meta-row"><span>Session</span><strong>{qoinUser ? "Account synced" : "Local guest session"}</strong></div>
           </div>
           <div className="desktop-funspot-profile-bottom">
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
@@ -1681,10 +1700,29 @@ export default function App() {
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
-          <span className="desktop-mechanics-mark">◈</span>
-          <p className="eyebrow">MECHANICS</p>
-          <h2>{selected ? selected.name : "Select an instrument"}</h2>
-          <p>{selected ? "The selected instrument's live research and mechanics are open." : "Choose an instrument from your Archive to inspect its live mechanics and research evidence."}</p>
+          {selected && selectedMode === "live" ? (
+            <MechanicsScreen
+              decision={vector}
+              marketState={marketState}
+              streamStatus={streamStatus}
+              symbol={selected.symbol}
+              market={selected.market}
+              name={selected.name}
+              onBack={() => { if (archived[0]) setSelected(archived[0]); }}
+            />
+          ) : selected ? (
+            <div className="desktop-mechanics-backtest-state">
+              <p className="eyebrow">MECHANICS · HISTORICAL RESEARCH</p>
+              <h2>{selected.name}</h2>
+              <p>Backtesting is open for {selected.symbol}. Switch this card to Live research to inspect the live variable mechanics.</p>
+              <button type="button" onClick={() => switchInstrumentMode(selected, "live")}>Open live mechanics</button>
+            </div>
+          ) : (
+            <div className="desktop-mechanics-empty">
+              <p className="eyebrow">MECHANICS</p>
+              <p>Loading the first archived instrument…</p>
+            </div>
+          )}
         </section>
       </div>
 
