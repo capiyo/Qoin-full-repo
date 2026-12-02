@@ -538,6 +538,7 @@ pub(crate) async fn run(){
     // connect through a concrete local interface instead of the wildcard address.
     let internal_addr=env::var("QOIN_AXUM_INTERNAL_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
     spawn_binance_historical_backfill_worker(internal_addr.clone());
+    spawn_mt5_historical_backfill_worker(internal_addr.clone());
     let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
     if binance_enabled {
         let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
