@@ -3,11 +3,11 @@
 :root {
   color-scheme: dark;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  color: #edf4ee;
-  background: #0e1612;
+  color: #F1F3F7;
+  background: #08090B;
 }
 html, body, #root { width: 100%; min-width: 320px; min-height: 100%; margin: 0; }
-body { min-height: 100vh; background: #0e1612; color: #edf4ee; }
+body { min-height: 100vh; background: #08090B; color: #F1F3F7; }
 button, input, select, textarea { font: inherit; }
 a { color: inherit; }
 .qoin-shell {
@@ -20,8 +20,8 @@ a { color: inherit; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #0e1612;
-  color: #edf4ee;
+  background: #08090B;
+  color: #F1F3F7;
 }
 .qoin-shell > .topbar {
   position: relative;
@@ -35,13 +35,13 @@ a { color: inherit; }
   padding: 0 22px;
   border: 0;
   border-bottom: 1px solid #ffffff14;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-shell > .topbar .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #7df162;
+  color: #68A9FF;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   font-size: 20px;
   font-weight: 900;
@@ -54,7 +54,7 @@ a { color: inherit; }
   height: 30px;
   border: 0;
   border-radius: 10px;
-  background: #7df162;
+  background: #68A9FF;
   color: #061308;
   font-size: 19px;
 }
@@ -66,8 +66,8 @@ a { color: inherit; }
   font-size: 11px;
 }
 .qoin-shell .connection-dot.connected {
-  background: #7df162;
-  box-shadow: 0 0 0 3px #7df16220;
+  background: #68A9FF;
+  box-shadow: 0 0 0 3px #68A9FF20;
 }
 .qoin-shell .desktop-header-nav-item {
   color: #89968d;
@@ -75,7 +75,7 @@ a { color: inherit; }
 .qoin-shell .desktop-header-nav-item:hover,
 .qoin-shell .desktop-header-nav-item.active {
   background: #161f1a;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-workspace {
   display: flex;
@@ -84,7 +84,7 @@ a { color: inherit; }
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-workspace > .desktop-profile-sidebar {
   position: relative;
@@ -101,8 +101,8 @@ a { color: inherit; }
   overflow-y: auto;
   border: 0;
   border-right: 1px solid #ffffff14;
-  background: #0e1612;
-  color: #edf4ee;
+  background: #08090B;
+  color: #F1F3F7;
 }
 .desktop-sidebar-profile {
   display: flex;
@@ -119,7 +119,7 @@ a { color: inherit; }
   border: 0;
   border-radius: 50%;
   background: #161f1a;
-  color: #7df162;
+  color: #68A9FF;
 }
 .desktop-profile-avatar img {
   width: 100%;
@@ -129,7 +129,7 @@ a { color: inherit; }
 }
 .desktop-sidebar-profile > strong {
   margin-top: 6px;
-  color: #edf4ee;
+  color: #F1F3F7;
   font-size: 16px;
 }
 .desktop-sidebar-profile > small,
@@ -146,7 +146,7 @@ a { color: inherit; }
 }
 .desktop-profile-link:hover,
 .desktop-sidebar-bottom button:hover {
-  color: #7df162;
+  color: #68A9FF;
 }
 .desktop-sidebar-bottom {
   display: flex;
@@ -173,7 +173,7 @@ a { color: inherit; }
   gap: 0;
   padding: 0;
   overflow: hidden;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-home-columns > .home-column {
   display: block;
@@ -186,7 +186,7 @@ a { color: inherit; }
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-home-columns > .home-column + .home-column {
   border-left: 1px solid #ffffff14;
@@ -198,7 +198,7 @@ a { color: inherit; }
   min-height: 100%;
   margin: 0;
   padding: 22px 20px 44px;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-home-columns .section-heading {
   align-items: flex-start;
@@ -208,7 +208,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .section-heading h2 {
   margin: 0;
-  color: #edf4ee;
+  color: #F1F3F7;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   font-size: 24px;
   font-weight: 750;
@@ -236,7 +236,7 @@ a { color: inherit; }
   border-radius: 12px;
   background: #161f1a;
   box-shadow: none;
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-home-columns .instrument-card:hover {
   transform: none;
@@ -246,7 +246,7 @@ a { color: inherit; }
 .qoin-home-columns .qoin-instrument-card:before { display: none; }
 .qoin-home-columns .asset-copy strong,
 .qoin-home-columns .qoin-card-primary > strong {
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-home-columns .asset-copy small,
 .qoin-home-columns .asset-description,
@@ -255,13 +255,13 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-home-columns .open-arrow {
-  background: #0e1612;
-  color: #7df162;
+  background: #08090B;
+  color: #68A9FF;
 }
 .qoin-home-columns .qoin-card-pager {
   border: 0;
   border-radius: 9px;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-home-columns .qoin-card-secondary {
   border-left-color: #ffffff14;
@@ -279,8 +279,8 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-meta-chip.is-live,
 .qoin-home-columns .filter.active {
-  background: #1c3020;
-  color: #7df162;
+  background: #08090B;
+  color: #68A9FF;
 }
 .qoin-home-columns .search-box {
   border: 1px solid #ffffff18;
@@ -289,7 +289,7 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-home-columns .search-box input {
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-home-columns .empty-state,
 .qoin-home-columns .coverage-card,
@@ -298,7 +298,7 @@ a { color: inherit; }
   border: 0;
   border-radius: 12px;
   background: #161f1a;
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-home-columns .empty-state p,
 .qoin-home-columns .coverage-card p,
@@ -307,14 +307,14 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-shell .primary-button {
-  border: 1px solid #7df162;
+  border: 1px solid #68A9FF;
   border-radius: 9px;
-  background: #7df162;
+  background: #68A9FF;
   color: #061308;
 }
 .qoin-shell .text-action,
 .qoin-shell .auth-gate-switch {
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .floating-navigation {
   display: none;
@@ -325,13 +325,13 @@ a { color: inherit; }
   border: 1px solid #ffffff18;
   border-radius: 12px;
   background: #161f1a;
-  color: #edf4ee;
+  color: #F1F3F7;
   box-shadow: 0 16px 45px #0008;
 }
 .qoin-shell .account-identity strong,
 .qoin-shell .notification-panel-heading strong,
 .qoin-shell .notification-item strong {
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-shell .account-identity small,
 .qoin-shell .notification-panel-heading small,
@@ -341,17 +341,17 @@ a { color: inherit; }
 .qoin-shell .account-menu > button {
   color: #e0e6e1;
 }
-.qoin-shell .account-menu > button:hover { background: #0e1612; }
+.qoin-shell .account-menu > button:hover { background: #08090B; }
 .qoin-shell .auth-panel label { color: #c5d0c7; }
 .qoin-shell .auth-panel input {
   border: 1px solid #ffffff20;
   border-radius: 9px;
-  background: #0e1612;
-  color: #edf4ee;
+  background: #08090B;
+  color: #F1F3F7;
 }
 .qoin-shell .notification-item {
   border-color: #ffffff14;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-shell .footer { color: #89968d; }
 @media (min-width: 1100px) {
@@ -407,7 +407,7 @@ a { color: inherit; }
     padding: 8px 16px;
     overflow: hidden;
     border: 0;
-    background: #0e1612;
+    background: #08090B;
   }
   .desktop-sidebar-profile {
     display: grid;
@@ -481,7 +481,7 @@ a { color: inherit; }
     transform: translateX(-50%);
     border: 0;
     border-radius: 999px;
-    background: #17291f;
+    background: #08090B;
     box-shadow: none;
   }
   .qoin-shell .floating-nav-item {
@@ -494,7 +494,7 @@ a { color: inherit; }
   }
   .qoin-shell .floating-nav-item.active {
     background: #243b28;
-    color: #7df162;
+    color: #68A9FF;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -562,11 +562,11 @@ a { color: inherit; }
 
 .qoin-shell .loading-screen {
   height: 100vh;
-  background: #0e1612;
+  background: #08090B;
 }
 .qoin-shell .spinner {
   border-color: #ffffff20;
-  border-top-color: #7df162;
+  border-top-color: #68A9FF;
 }
 
 
@@ -583,16 +583,16 @@ a { color: inherit; }
 .qoin-shell .mechanics-modal {
   border: 0;
   border-radius: 16px;
-  background: #0e1612;
-  color: #edf4ee;
+  background: #08090B;
+  color: #F1F3F7;
   box-shadow: none;
 }
 .qoin-shell .modal-header,
 .qoin-shell .modal-body,
 .qoin-shell .modal-footer {
   border: 0;
-  background: #0e1612;
-  color: #edf4ee;
+  background: #08090B;
+  color: #F1F3F7;
 }
 .qoin-shell .modal-header h2,
 .qoin-shell .modal-body h2,
@@ -600,7 +600,7 @@ a { color: inherit; }
 .qoin-shell .modal-body h4,
 .qoin-shell .modal-body strong,
 .qoin-shell .modal-footer strong {
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-shell .modal-header p,
 .qoin-shell .modal-body p,
@@ -624,7 +624,7 @@ a { color: inherit; }
 }
 .qoin-shell .modal-body .mechanics-tabs button.active {
   background: #243b28;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .modal-body .vector-intro,
 .qoin-shell .modal-body .feature-space-panel,
@@ -641,7 +641,7 @@ a { color: inherit; }
   border: 0 !important;
   border-radius: 12px;
   background: #161f1a !important;
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-shell .modal-body .trace-table,
 .qoin-shell .modal-body .trace-table-wrap,
@@ -651,7 +651,7 @@ a { color: inherit; }
 .qoin-shell .modal-body select,
 .qoin-shell .modal-body textarea {
   border-color: #ffffff14 !important;
-  background: #0e1612 !important;
+  background: #08090B !important;
   color: #c5d0c7 !important;
 }
 .qoin-shell .modal-body th,
@@ -667,18 +667,18 @@ a { color: inherit; }
 .qoin-shell .modal-body .coverage-status {
   border: 0;
   background: #243b28;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .modal-body .close-button {
   border: 0;
   background: #161f1a;
-  color: #edf4ee;
+  color: #F1F3F7;
 }
 .qoin-shell .modal-body button:not(.close-button) {
   border-color: #ffffff14;
 }
 .qoin-shell .modal-body button:focus-visible {
-  outline: 2px solid #7df162;
+  outline: 2px solid #68A9FF;
   outline-offset: 2px;
 }
 .qoin-shell .modal-body [style*="background: #fff"],
@@ -724,7 +724,7 @@ a { color: inherit; }
   padding: 4px;
   border: 0;
   border-radius: 999px;
-  background: #17291f;
+  background: #08090B;
   box-shadow: 0 12px 36px #00000030;
   backdrop-filter: blur(14px);
 }
@@ -740,7 +740,7 @@ a { color: inherit; }
   color: #89968d;
 }
 .qoin-shell .floating-nav-item.active {
-  background: #7df162;
+  background: #68A9FF;
   color: #061308;
 }
 .qoin-shell .floating-nav-icon {
@@ -780,7 +780,7 @@ a { color: inherit; }
   stroke-linejoin: round;
 }
 .qoin-shell .floating-nav-item:focus-visible {
-  outline: 2px solid #7df162;
+  outline: 2px solid #68A9FF;
   outline-offset: 3px;
 }
 
@@ -821,7 +821,7 @@ a { color: inherit; }
 }
 .qoin-shell .desktop-sidebar-market:hover {
   background: #161f1a;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .desktop-sidebar-market > span:last-child {
   display: flex;
@@ -856,7 +856,7 @@ a { color: inherit; }
 }
 .qoin-shell .desktop-sidebar-market-mark.research-mark {
   background: #243b28;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .desktop-sidebar-empty {
   margin: 0;
@@ -995,11 +995,11 @@ a { color: inherit; }
 }
 .qoin-shell :is(button, a, [role="button"], input, select, textarea):focus-visible {
   background-color: #243b28 !important;
-  color: #7df162 !important;
+  color: #68A9FF !important;
 }
 .qoin-shell :is(input, select, textarea):focus-visible {
   background-color: #161f1a !important;
-  color: #edf4ee !important;
+  color: #F1F3F7 !important;
 }
 
 
@@ -1032,7 +1032,7 @@ a { color: inherit; }
 .qoin-shell .mobile-market-chip.active {
   border-color: #ffffff20;
   background: #161f1a;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell > .topbar .topbar-right { order: 3; }
 
@@ -1069,7 +1069,7 @@ a { color: inherit; }
   .qoin-shell .mobile-market-chip.active {
     border-color: #ffffff20;
     background: #161f1a;
-    color: #7df162;
+    color: #68A9FF;
   }
   .qoin-workspace {
     padding-top: 0;
@@ -1180,7 +1180,7 @@ a { color: inherit; }
 }
 .qoin-shell .topbar-notification-button:hover {
   background: #161f1a;
-  color: #7df162;
+  color: #68A9FF;
 }
 .qoin-shell .topbar-notification-button svg {
   width: 18px;
@@ -1199,7 +1199,7 @@ a { color: inherit; }
   height: 16px;
   padding: 0 3px;
   border-radius: 8px;
-  background: #7df162;
+  background: #68A9FF;
   color: #061308;
   font-size: 9px;
   font-weight: 800;
@@ -1259,7 +1259,7 @@ a { color: inherit; }
   }
   .qoin-home-columns > .home-column {
     display:none; height:100%; min-height:0; overflow-y:auto;
-    border:0!important; background:#0e1612;
+    border:0!important; background:#08090B;
   }
   .qoin-home-columns > .home-column.mobile-tab-active { display:block; }
   .qoin-home-columns > .archive-column.mobile-tab-active {
@@ -1277,11 +1277,11 @@ a { color: inherit; }
   .qoin-shell .modal-backdrop {
     position:fixed; z-index:25; top:60px; right:0; bottom:0; left:590px;
     display:flex; align-items:stretch; justify-content:stretch;
-    padding:0; background:#0e1612; backdrop-filter:none;
+    padding:0; background:#08090B; backdrop-filter:none;
   }
   .qoin-shell .vector-modal.mechanics-modal {
     display:flex; width:100%; max-width:none; height:100%; max-height:none;
-    flex-direction:column; border-radius:0; background:#0e1612;
+    flex-direction:column; border-radius:0; background:#08090B;
   }
   .qoin-shell .mechanics-modal .modal-header {
     flex:0 0 auto; min-height:76px; padding:16px 22px;
@@ -1294,7 +1294,7 @@ a { color: inherit; }
     flex:0 0 auto; padding:12px 22px;
     border-top:1px solid #ffffff12;
   }
-  .qoin-shell .mechanics-modal .modal-header .eyebrow { color:#7df162; }
+  .qoin-shell .mechanics-modal .modal-header .eyebrow { color:#68A9FF; }
   .qoin-shell .mechanics-modal .modal-header h2 { font-size:20px; }
   .qoin-shell .mechanics-modal .modal-body .vector-intro {
     display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
@@ -1329,15 +1329,15 @@ a { color: inherit; }
   .mechanics-empty-dock {
     display:flex; flex:1 1 auto; min-width:0; min-height:0;
     flex-direction:column; align-items:flex-start; justify-content:center;
-    padding:clamp(28px,5vw,76px); overflow:auto; background:#0e1612;
+    padding:clamp(28px,5vw,76px); overflow:auto; background:#08090B;
   }
   .mechanics-empty-mark {
     display:grid; width:56px; height:56px; place-items:center;
-    margin-bottom:24px; border-radius:18px; background:#17291f;
-    color:#7df162; font-size:30px; font-weight:700;
+    margin-bottom:24px; border-radius:18px; background:#08090B;
+    color:#68A9FF; font-size:30px; font-weight:700;
   }
-  .mechanics-empty-dock .eyebrow { margin:0 0 12px; color:#7df162; font-size:9px; font-weight:800; letter-spacing:.16em; }
-  .mechanics-empty-dock h2 { max-width:520px; margin:0; color:#edf4ee; font-size:clamp(24px,3vw,38px); line-height:1.14; letter-spacing:-.045em; }
+  .mechanics-empty-dock .eyebrow { margin:0 0 12px; color:#68A9FF; font-size:9px; font-weight:800; letter-spacing:.16em; }
+  .mechanics-empty-dock h2 { max-width:520px; margin:0; color:#F1F3F7; font-size:clamp(24px,3vw,38px); line-height:1.14; letter-spacing:-.045em; }
   .mechanics-empty-dock > p:not(.eyebrow) { max-width:540px; margin:16px 0 0; color:#89968d; font-size:13px; line-height:1.8; }
   .mechanics-empty-features { display:flex; flex-wrap:wrap; gap:8px; margin-top:28px; }
   .mechanics-empty-features span { padding:9px 12px; border-radius:9px; background:#161f1a; color:#c5d0c7; font-size:10px; font-weight:700; }
@@ -1361,10 +1361,10 @@ a { color: inherit; }
     gap:10px; padding:8px; border:0; border-radius:9px;
     background:transparent; color:#c5d0c7; text-align:left;
   }
-  .qoin-shell .desktop-sidebar-market:hover { background:#161f1a; color:#7df162; }
+  .qoin-shell .desktop-sidebar-market:hover { background:#161f1a; color:#68A9FF; }
   .qoin-shell .desktop-sidebar-market-mark.research-mark {
     display:grid; width:30px; height:30px; place-items:center;
-    border-radius:9px; background:#17291f; color:#7df162;
+    border-radius:9px; background:#08090B; color:#68A9FF;
   }
 }
 
@@ -1397,14 +1397,14 @@ a { color: inherit; }
     display:flex; flex:1 1 auto; min-width:0; min-height:0;
     align-items:center; justify-content:center; padding:48px;
     color:#89968d; font-size:13px; line-height:1.8; text-align:center;
-    background:#0e1612;
+    background:#08090B;
   }
   .qoin-workspace.research-route-active::after { display:none!important; }
   .qoin-shell .instrument-page-shell {
     position:fixed!important; z-index:30!important;
     top:60px!important; right:0!important; bottom:0!important; left:590px!important;
     width:auto!important; height:auto!important; overflow:hidden!important;
-    background:#0e1612!important;
+    background:#08090B!important;
   }
   .qoin-shell .instrument-page-shell > .instrument-page {
     width:100%!important; max-width:none!important; height:100%!important;
@@ -1431,7 +1431,7 @@ a { color: inherit; }
 .qoin-home-columns .qoin-instrument-card {
   display:flex!important; min-width:0; flex-direction:column; gap:10px;
   padding:12px!important; border-radius:12px!important;
-  background:#121c16!important; color:#edf4ee!important;
+  background:#121c16!important; color:#F1F3F7!important;
   touch-action:pan-y;
 }
 .qoin-home-columns .qoin-instrument-card .card-main {
@@ -1448,7 +1448,7 @@ a { color: inherit; }
   display:flex; min-width:0; flex:1 1 auto; flex-direction:column; gap:4px;
 }
 .qoin-home-columns .qoin-instrument-card .asset-copy strong {
-  overflow:hidden; color:#edf4ee; font-size:14px; font-weight:750;
+  overflow:hidden; color:#F1F3F7; font-size:14px; font-weight:750;
   text-overflow:ellipsis; white-space:nowrap;
 }
 .qoin-home-columns .qoin-instrument-card .asset-copy small {
@@ -1456,7 +1456,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-instrument-card .open-arrow {
   display:grid; width:28px; height:28px; flex:0 0 28px;
-  place-items:center; border-radius:9px; background:#1c3020; color:#9de4b0;
+  place-items:center; border-radius:9px; background:#08090B; color:#68A9FF;
 }
 .qoin-home-columns .qoin-card-meta {
   display:flex; min-width:0; flex-wrap:wrap; gap:5px;
@@ -1469,20 +1469,20 @@ a { color: inherit; }
 .qoin-home-columns .qoin-price-chip { color:#dce9df; font-variant-numeric:tabular-nums; }
 .qoin-home-columns .qoin-card-pager {
   min-width:0; min-height:260px; padding:12px;
-  border-radius:9px; background:#0e1612;
+  border-radius:9px; background:#08090B;
 }
 .qoin-home-columns .qoin-model-page { display:flex; min-width:0; flex-direction:column; gap:9px; }
 .qoin-home-columns .qoin-model-heading {
   display:flex; min-width:0; align-items:center; justify-content:space-between; gap:8px;
 }
 .qoin-home-columns .qoin-card-kicker {
-  color:#9de4b0; font-size:9px; font-weight:800; letter-spacing:.12em;
+  color:#68A9FF; font-size:9px; font-weight:800; letter-spacing:.12em;
 }
 .qoin-home-columns .qoin-signal-state {
-  color:#9de4b0; font-size:9px; font-weight:800; letter-spacing:.06em;
+  color:#68A9FF; font-size:9px; font-weight:800; letter-spacing:.06em;
 }
 .qoin-home-columns .qoin-approach-name {
-  margin:0; color:#edf4ee; font-size:15px; font-weight:750;
+  margin:0; color:#F1F3F7; font-size:15px; font-weight:750;
 }
 .qoin-home-columns .qoin-approach-purpose,
 .qoin-home-columns .qoin-model-reason {
@@ -1493,7 +1493,7 @@ a { color: inherit; }
   border-radius:8px; background:#17251c;
 }
 .qoin-home-columns .qoin-model-primary strong {
-  color:#edf4ee; font-size:18px; letter-spacing:-.02em;
+  color:#F1F3F7; font-size:18px; letter-spacing:-.02em;
 }
 .qoin-home-columns .qoin-model-primary span,
 .qoin-home-columns .qoin-model-time,
@@ -1501,7 +1501,7 @@ a { color: inherit; }
   color:#89968d; font-size:9px; line-height:1.55;
 }
 .qoin-home-columns .qoin-card-section-title {
-  margin-bottom:6px; color:#9de4b0; font-size:9px;
+  margin-bottom:6px; color:#68A9FF; font-size:9px;
   font-weight:800; letter-spacing:.08em; text-transform:uppercase;
 }
 .qoin-home-columns .qoin-card-evidence,
@@ -1511,10 +1511,10 @@ a { color: inherit; }
   gap:10px; padding:4px 0; color:#a7b4aa; font-size:9px;
 }
 .qoin-home-columns .qoin-card-contributor strong {
-  color:#edf4ee; font-variant-numeric:tabular-nums; white-space:nowrap;
+  color:#F1F3F7; font-variant-numeric:tabular-nums; white-space:nowrap;
 }
 .qoin-home-columns .qoin-technical-detail summary {
-  color:#9de4b0; cursor:pointer; font-size:9px;
+  color:#68A9FF; cursor:pointer; font-size:9px;
 }
 .qoin-home-columns .qoin-model-stat-grid {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px;
@@ -1525,7 +1525,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-model-stat-grid small,
 .qoin-home-columns .qoin-model-set-bars span { color:#89968d; font-size:9px; }
-.qoin-home-columns .qoin-model-stat-grid strong { color:#edf4ee; font-size:15px; }
+.qoin-home-columns .qoin-model-stat-grid strong { color:#F1F3F7; font-size:15px; }
 .qoin-home-columns .qoin-model-set-bars { display:grid; gap:9px; }
 .qoin-home-columns .qoin-model-set-bars > div {
   display:grid; grid-template-columns:minmax(0,1fr) 34px; gap:6px;
@@ -1535,7 +1535,7 @@ a { color: inherit; }
   border-radius:5px; background:#26372c;
 }
 .qoin-home-columns .qoin-model-set-bars i b {
-  display:block; height:100%; border-radius:5px; background:#9de4b0;
+  display:block; height:100%; border-radius:5px; background:#68A9FF;
 }
 .qoin-home-columns .qoin-model-set-bars strong {
   grid-column:2; grid-row:1/3; color:#dce9df; font-size:9px; text-align:right;
@@ -1549,7 +1549,7 @@ a { color: inherit; }
   width:7px; height:7px; padding:0; border:0; border-radius:50%;
   background:#405047;
 }
-.qoin-home-columns .qoin-page-dots button.active { width:18px; border-radius:5px; background:#9de4b0; }
+.qoin-home-columns .qoin-page-dots button.active { width:18px; border-radius:5px; background:#68A9FF; }
 .qoin-home-columns .qoin-card-footer > span {
   color:#687a70; font-size:8px; font-weight:800; letter-spacing:.1em;
 }
@@ -1576,7 +1576,7 @@ a { color: inherit; }
 }
 .qoin-home-columns .qoin-mechanics-action {
   min-height:28px; padding:0 9px; border:0; border-radius:7px;
-  background:#9de4b0; color:#0e1612; font-size:9px; font-weight:800;
+  background:#68A9FF; color:#08090B; font-size:9px; font-weight:800;
 }
 @media (min-width:651px) {
   .qoin-home-columns .instrument-grid { grid-template-columns:minmax(0,1fr)!important; }
@@ -1584,33 +1584,33 @@ a { color: inherit; }
 }
 
 
-/* Demo collections use the same green surfaces and single-card feed rhythm
+/* Demo collections use the same blue styling and single-card feed rhythm
    as the live Qoin/Funspot-inspired instrument experience. */
 .qoin-demo-collection{display:grid;gap:12px;margin:22px 0;padding:0;border:0;border-radius:0;background:transparent}
 .qoin-demo-collection>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px}
-.qoin-demo-collection>header h2{margin:3px 0;color:#EDF5EF;font:750 17px "DM Sans",sans-serif}
-.qoin-demo-collection>header>span,.qoin-demo-instrument-top>span{color:#9DE4B0;font-size:8px;font-weight:850;letter-spacing:.1em}
-.qoin-demo-notice{margin:0;color:#9AADA0;font-size:9px;line-height:1.5}
+.qoin-demo-collection>header h2{margin:3px 0;color:#F1F3F7;font:750 17px "DM Sans",sans-serif}
+.qoin-demo-collection>header>span,.qoin-demo-instrument-top>span{color:#68A9FF;font-size:8px;font-weight:850;letter-spacing:.1em}
+.qoin-demo-notice{margin:0;color:#9299A5;font-size:9px;line-height:1.5}
 .qoin-demo-instrument-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;scroll-snap-type:y proximity}
-.qoin-demo-instrument{display:flex;min-width:0;min-height:190px;flex-direction:column;gap:10px;padding:16px;border:1px solid #244B33;border-radius:16px;background:linear-gradient(155deg,#17291F 0%,#14231B 58%,#101B14 100%);color:#EDF5EF;box-shadow:0 8px 24px #0002;scroll-snap-align:start}
+.qoin-demo-instrument{display:flex;min-width:0;min-height:190px;flex-direction:column;gap:10px;padding:16px;border:1px solid #263B59;border-radius:16px;background:linear-gradient(155deg,#08090B 0%,#08090B 58%,#111419 100%);color:#F1F3F7;box-shadow:0 8px 24px #0002;scroll-snap-align:start}
 .qoin-demo-instrument-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.qoin-demo-instrument-top small{color:#9AADA0;font-size:9px}
-.qoin-demo-instrument h3{margin:0;color:#EDF5EF;font-size:16px;font-weight:750}
-.qoin-demo-instrument>strong{color:#9DE4B0;font-size:11px;letter-spacing:.04em}
+.qoin-demo-instrument-top small{color:#9299A5;font-size:9px}
+.qoin-demo-instrument h3{margin:0;color:#F1F3F7;font-size:16px;font-weight:750}
+.qoin-demo-instrument>strong{color:#68A9FF;font-size:11px;letter-spacing:.04em}
 .qoin-demo-instrument>p{flex:1;min-height:40px;margin:0;color:#C0D0C4;font-size:11px;line-height:1.6}
-.qoin-demo-instrument>footer{display:flex;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid #244B33;color:#9AADA0;font-size:9px}
-.qoin-demo-collection .eyebrow{margin:0;color:#9DE4B0;font-size:8px;font-weight:850;letter-spacing:.1em}
+.qoin-demo-instrument>footer{display:flex;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid #263B59;color:#9299A5;font-size:9px}
+.qoin-demo-collection .eyebrow{margin:0;color:#68A9FF;font-size:8px;font-weight:850;letter-spacing:.1em}
 .demo-mechanics-chats{display:grid;gap:10px;width:100%;max-height:48vh;overflow:auto;padding:12px 0 8px}
 .demo-mechanics-chats .demo-chat-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
-.demo-mechanics-chats .demo-chat-item{min-width:0;border:1px solid #244B33;border-radius:14px;background:#14231B;color:#EDF5EF}
+.demo-mechanics-chats .demo-chat-item{min-width:0;border:1px solid #263B59;border-radius:14px;background:#08090B;color:#F1F3F7}
 .demo-mechanics-chats .demo-chat-item summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px;cursor:pointer}
-.demo-mechanics-chats .demo-chat-summary strong{color:#EDF5EF;font-size:11px}
-.demo-mechanics-chats .demo-chat-open{color:#9DE4B0}
+.demo-mechanics-chats .demo-chat-summary strong{color:#F1F3F7;font-size:11px}
+.demo-mechanics-chats .demo-chat-open{color:#68A9FF}
 .demo-mechanics-chats .demo-chat-body{display:grid;gap:8px;padding:0 13px 13px}
-.demo-mechanics-chats .demo-chat-message,.demo-mechanics-chats .demo-chat-followup{margin:0;padding:10px;border-radius:9px;background:#0E1612;color:#B4C5B8;font-size:10px;line-height:1.55}
+.demo-mechanics-chats .demo-chat-message,.demo-mechanics-chats .demo-chat-followup{margin:0;padding:10px;border-radius:9px;background:#08090B;color:#9299A5;font-size:10px;line-height:1.55}
 .demo-mechanics-chats .demo-chat-message p,.demo-mechanics-chats .demo-chat-followup p{margin:0}
-.demo-mechanics-chats .demo-chat-user{border-left:2px solid #477653}
-.demo-mechanics-chats .demo-chat-assistant{border-left:2px solid #9DE4B0}
+.demo-mechanics-chats .demo-chat-user{border-left:2px solid #263B59}
+.demo-mechanics-chats .demo-chat-assistant{border-left:2px solid #68A9FF}
 .qoin-mechanics-screen{overflow-y:auto;justify-content:flex-start}
 .qoin-mechanics-screen .qoin-mechanics-canvas{flex:0 0 55vh;min-height:360px}
 .qoin-mechanics-screen .qoin-mechanics-decision-strip{flex:0 0 auto}
