@@ -115,7 +115,7 @@ fn stk_password(shortcode: &str, passkey: &str, time: &str) -> String {
 async fn ensure_wallet(s: &AppState, uid: &str) -> Result<(), StatusCode> {
     wallet_collection(s).update_one(doc!{"_id":uid},
         doc!{"$setOnInsert":{"balance_kes":0_i64,"applied_transactions":Vec::<String>::new(),"reserved_transactions":Vec::<String>::new(),"refunded_transactions":Vec::<String>::new(),"created_at":DateTime::now()}},
-        UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        Some(UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
 async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
