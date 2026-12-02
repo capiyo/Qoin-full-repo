@@ -108,14 +108,14 @@ async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i6
     ensure_wallet(s, uid).await?;
     wallet_collection(s).update_one(
         doc!{"_id":uid,"applied_transactions":{"$ne":transaction_id}},
-        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id}},
+        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
 async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
     wallet_collection(s).update_one(
         doc!{"_id":uid,"reserved_transactions":transaction_id,"refunded_transactions":{"$ne":transaction_id}},
-        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id}},
+        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
@@ -250,7 +250,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
     let reserve = wallet_collection(&s).update_one(
         doc!{"_id":&uid,"balance_kes":{"$gte":input.amount_kes},"reserved_transactions":{"$ne":&id}},
-        doc!{"$inc":{"balance_kes":-input.amount_kes},"$addToSet":{"reserved_transactions":&id}},None).await
+        doc!{"$inc":{"balance_kes":-input.amount_kes},"$addToSet":{"reserved_transactions":&id},"$set":{"updated_at":DateTime::now()}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     if reserve.matched_count == 0 {
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"rejected","failure_reason":"Insufficient wallet balance"}},None).await;
@@ -405,6 +405,7 @@ mod tests {
     #[test]
     fn rejects_invalid_or_non_mobile_numbers() {
         assert_eq!(normalize_phone("1234567890"), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(normalize_phone("abc0712345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("0812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("254812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("+25471234"), Err(StatusCode::BAD_REQUEST));
