@@ -1,7 +1,7 @@
-use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, Json};
 use mongodb::{bson::{doc, DateTime, Document}, options::{IndexOptions, UpdateOptions}, Collection};
 use rand::RngCore;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, time::Duration};
 use crate::{AppState, qoin_auth};
@@ -15,23 +15,19 @@ pub(crate) struct PaymentRequest {
     phone_number: String,
 }
 
-#[derive(Serialize)]
-struct PaymentError { error: String }
-
-fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<PaymentError>) {
-    (status, Json(PaymentError { error: message.into() }))
-}
 fn transaction_collection(s: &AppState) -> Collection<Document> {
     s.database.collection("qoin_payment_transactions")
 }
 fn wallet_collection(s: &AppState) -> Collection<Document> {
     s.database.collection("qoin_wallets")
 }
-fn user_id(headers: &HeaderMap, s: &AppState) -> Result<String, StatusCode> {
+async fn authenticated_user(headers: &HeaderMap, s: &AppState) -> Result<String, StatusCode> {
     let value = headers.get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
     let token = value.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
     let (id, _) = qoin_auth::verify_session(&s.auth_secret, token)?;
+    s.users.find_one(doc!{"_id":&id,"status":"active"},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
     Ok(id)
 }
 fn normalize_phone(input: &str) -> Result<String, StatusCode> {
@@ -121,7 +117,7 @@ pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error
 }
 
 pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
-    let uid = user_id(&headers, &s)?;
+    let uid = authenticated_user(&headers, &s).await?;
     ensure_wallet(&s, &uid).await?;
     let wallet = wallet_collection(&s).find_one(doc!{"_id":&uid},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -188,7 +184,10 @@ pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected STK request"}},None).await;
         return Err(StatusCode::BAD_GATEWAY);
     }
-    let checkout = body.get("CheckoutRequestID").and_then(Value::as_str).ok_or(StatusCode::BAD_GATEWAY)?;
+    let checkout = match body.get("CheckoutRequestID").and_then(Value::as_str) {
+        Some(value) => value,
+        None => { let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"unknown","failure_reason":"Daraja response omitted CheckoutRequestID"}},None).await; return Err(StatusCode::BAD_GATEWAY); }
+    };
     tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","checkout_request_id":checkout,
         "merchant_request_id":body.get("MerchantRequestID").and_then(Value::as_str).unwrap_or(""),
         "response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
@@ -248,8 +247,9 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         return Err(StatusCode::BAD_GATEWAY);
     }
     let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
-    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","originator_conversation_id":conversation,
-        "conversation_id":conversation,"response_description":body.get("ResponseDescription").cloned().unwrap_or(Value::Null)}},None).await
+    let originator = body.get("OriginatorConversationID").and_then(Value::as_str).unwrap_or_default();
+    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","originator_conversation_id":originator,
+        "conversation_id":conversation,"response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
 }
@@ -274,7 +274,7 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Json(body): Json<Val
         if apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
     } else {
         let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
-            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].clone(),"completed_at":DateTime::now()}},None).await;
+            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await;
     }
     StatusCode::OK
 }
@@ -300,7 +300,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Json(body): Json<Value
             doc!{"$set":{"status":"succeeded","receipt_number":receipt,"conversation_id":conversation,"completed_at":DateTime::now()}},None).await;
     } else {
         let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
-            doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].clone(),"completed_at":DateTime::now()}},None).await;
+            doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await;
         if refund_withdrawal(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
     }
     StatusCode::OK
