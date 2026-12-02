@@ -613,6 +613,7 @@ pub(crate) async fn get_connection(
     })))
 }
 
+#[axum::debug_handler]
 pub(crate) async fn get_candles(
     State(state): State<crate::models::AppState>,
     Query(query): Query<ExnessCandlesQuery>,
