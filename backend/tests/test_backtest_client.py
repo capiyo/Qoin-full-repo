@@ -3,7 +3,7 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
-from research.backtest_client import run_rust_backtest
+from research.backtest_client import run_rust_backtest, run_rust_walk_forward
 
 
 class FakeResponse:
@@ -60,6 +60,35 @@ class RustBacktestClientTests(unittest.TestCase):
     def test_invalid_cost_assumptions_are_rejected(self, urlopen):
         with self.assertRaises(ValueError):
             run_rust_backtest(symbol="BTCUSDT", to_ts_ms=2000, slippage_bps=10000)
+        urlopen.assert_not_called()
+
+    @patch("research.backtest_client.urlopen")
+    def test_walk_forward_uses_fixed_algorithm_and_chronological_windows(self, urlopen):
+        expected = {"symbol": "EURUSD_FXPESA", "venue": "fxpesa", "folds": []}
+        urlopen.return_value = FakeResponse(expected)
+        result = run_rust_walk_forward(
+            symbol="EURUSD_FXPESA", venue="fxpesa",
+            from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
+            train_days=60, test_days=14, step_days=7,
+            algorithm_id="qoin-vector-baseline", algorithm_version="edge-map-v1",
+            base_url="http://127.0.0.1:8081",
+        )
+        self.assertEqual(result, expected)
+        request = urlopen.call_args.args[0]
+        self.assertTrue(request.full_url.startswith("http://127.0.0.1:8081/internal/backtest/walk-forward?"))
+        params = parse_qs(urlparse(request.full_url).query)
+        self.assertEqual(params["train_days"], ["60"])
+        self.assertEqual(params["test_days"], ["14"])
+        self.assertEqual(params["algorithm_version"], ["edge-map-v1"])
+
+    @patch("research.backtest_client.urlopen")
+    def test_walk_forward_rejects_invalid_windows_before_http(self, urlopen):
+        with self.assertRaises(ValueError):
+            run_rust_walk_forward(
+                symbol="EURUSD", venue="fxpesa",
+                from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
+                train_days=0,
+            )
         urlopen.assert_not_called()
 
     @patch("research.backtest_client.urlopen")
