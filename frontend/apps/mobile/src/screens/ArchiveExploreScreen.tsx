@@ -1283,7 +1283,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                       <Text style={styles.attentionRowLabel}>{QOIN_FEATURE_SHORT_NAMES[rowIndex]}</Text>
                       {QOIN_FEATURE_NAMES.map((columnName, columnIndex) => {
                         const weight = vector.attention?.[rowIndex]?.[columnIndex] ?? 0;
-                        return <View key={columnName} style={[styles.attentionCell, { backgroundColor: `rgba(112,217,157,${0.08 + weight * 0.82})` }]}>
+                        return <View key={columnName} style={[styles.attentionCell, { backgroundColor: `rgba(104, 169, 255, ${0.08 + weight * 0.82})` }]}>
                           <Text style={[styles.attentionValue, { color: "#F1F3F7" }]}>{weight.toFixed(2)}</Text>
                         </View>;
                       })}
