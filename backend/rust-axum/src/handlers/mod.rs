@@ -2375,7 +2375,7 @@ pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:He
     }
     let dataset_version=digest.finish();
     let manifest=serde_json::json!({
-        "manifest_schema_version":1,"dataset_version":dataset_version,"hash_algorithm":"sha256",
+        "manifest_schema_version":1,"replay_dataset_version":dataset_version,"hash_algorithm":"sha256",
         "symbol":request.symbol,"venue":request.venue,"from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
         "max_gap_ms":request.max_gap_ms,"event_count":event_count,"invalid_event_count":invalid_count,
         "event_type_counts":event_types,"first_event_ts_ms":first_ts_ms,"last_event_ts_ms":last_ts_ms,
@@ -2691,7 +2691,7 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
             let mut payload = serde_json::to_value(result).unwrap_or_default();
             if let Some(object) = payload.as_object_mut() {
                 object.insert("reproducibility".into(), serde_json::json!({
-                    "dataset_version": replay_dataset_version,
+                    "replay_dataset_version": replay_dataset_version,
                     "algorithm_id": algorithm_id,
                     "algorithm_version": manifest.version,
                     "signal_strategy_version": s.signal_strategy_version,
