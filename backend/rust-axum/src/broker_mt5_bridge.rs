@@ -450,7 +450,7 @@ pub(crate) async fn get_mt5_connection(
 
 
 #[cfg(test)]
-mod tests {
+mod route_tests {
     use super::*;
 
     #[test]
