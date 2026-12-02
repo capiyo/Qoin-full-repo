@@ -1,0 +1,63 @@
+import { getQoinSessionToken } from "./qoinAuth";
+
+export type QoinWalletBalance = { currency: "KES"; balance_kes: number };
+export type QoinPaymentTransaction = {
+  id: string; type: "deposit" | "withdrawal"; amount_kes: number; phone_number: string;
+  status: "initiating" | "pending" | "processing" | "succeeded" | "failed" | "rejected" | string;
+  receipt_number?: string | null; created_at?: string | null;
+};
+export type QoinPaymentHistory = { items: QoinPaymentTransaction[]; currency: "KES" };
+export type QoinPaymentResult = { transaction_id: string; status: string; message: string };
+
+function apiUrl(path: string): string {
+  const runtime = globalThis as typeof globalThis & {
+    __QOIN_API_URL?: string;
+    process?: { env?: Record<string, string | undefined> };
+    location?: { protocol?: string; host?: string };
+  };
+  const base = runtime.__QOIN_API_URL
+    || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL
+    || runtime.process?.env?.VITE_QOIN_API_URL
+    || (runtime.location?.host ? \`${runtime.location.protocol || "https:"}//${runtime.location.host}\` : "http://127.0.0.1:8080");
+  return \`${base.replace(/\/$/, "")}\/api/v1${path}\`;
+}
+async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    headers: {
+      authorization: \`Bearer ${getQoinSessionToken()}\`,
+      "content-type": "application/json",
+      ...init.headers,
+    },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = typeof body.error === "string" ? body.error
+      : response.status === 409 ? "The wallet balance is insufficient or this request was already processed."
+      : response.status === 503 ? "M-Pesa payments are not configured on the Qoin server."
+      : "The payment request could not be completed.";
+    throw new Error(message);
+  }
+  return body as T;
+}
+function idempotencyKey(): string {
+  return \`qoin-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}\`;
+}
+export function getQoinWalletBalance(): Promise<QoinWalletBalance> {
+  return paymentRequest<QoinWalletBalance>("/payments/balance");
+}
+export function getQoinPaymentHistory(): Promise<QoinPaymentHistory> {
+  return paymentRequest<QoinPaymentHistory>("/payments/transactions");
+}
+export function depositQoinWallet(amountKes: number, phoneNumber: string): Promise<QoinPaymentResult> {
+  return paymentRequest<QoinPaymentResult>("/payments/deposit", {
+    method: "POST", headers: { "idempotency-key": idempotencyKey() },
+    body: JSON.stringify({ amount_kes: amountKes, phone_number: phoneNumber }),
+  });
+}
+export function withdrawQoinWallet(amountKes: number, phoneNumber: string): Promise<QoinPaymentResult> {
+  return paymentRequest<QoinPaymentResult>("/payments/withdraw", {
+    method: "POST", headers: { "idempotency-key": idempotencyKey() },
+    body: JSON.stringify({ amount_kes: amountKes, phone_number: phoneNumber }),
+  });
+}
