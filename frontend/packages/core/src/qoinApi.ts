@@ -808,8 +808,9 @@ export async function getQoinDatasetManifests(input: {
   if (input.symbol) query.set("symbol", input.symbol);
   if (input.venue) query.set("venue", input.venue);
   if (input.limit !== undefined) query.set("limit", String(input.limit));
+  const encoded = query.toString();
   return request<{ items: QoinDatasetManifest[]; count: number; limit: number }>(
-    "/api/v1/datasets" + (query.size ? "?" + query.toString() : "")
+    "/api/v1/datasets" + (encoded ? "?" + encoded : "")
   );
 }
 
