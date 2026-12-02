@@ -1280,3 +1280,247 @@
     max-height: 420px !important;
   }
 }
+
+
+/* Final Funspot theme parity layer.
+   One shared night canvas; feed cards dissolve into it. Raised green is
+   reserved for controls and active states, exactly as in Funspot. */
+:root {
+  color-scheme: dark;
+  --qoin-canvas: #0e1612;
+  --qoin-bg: #0e1612;
+  --qoin-ink: #edf4ee;
+  --qoin-text: #edf4ee;
+  --qoin-muted: #89968d;
+  --qoin-accent: #7df162;
+  --qoin-mint: #7df162;
+  --qoin-green: #4fb83b;
+  --qoin-deep-green: #1a3218;
+  --qoin-surface: #161f1a;
+  --qoin-surface-raised: #161f1a;
+  --qoin-hairline: rgba(255,255,255,.045);
+}
+
+html, body, #root,
+.qoin-shell,
+.qoin-shell > .topbar,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .qoin-home-columns > .home-column,
+.qoin-shell .qoin-home-columns .content-section,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .desktop-profile-sidebar,
+.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-archive-column,
+.qoin-shell .desktop-mechanics-dock,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page,
+.qoin-shell .instrument-page-body,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .qoin-mechanics-canvas,
+.qoin-shell .qoin-trading-chart-panel,
+.qoin-shell .qoin-trading-chart-heading,
+.qoin-shell .qoin-trading-chart-frame,
+.qoin-shell .qoin-historical-chart,
+.qoin-shell .qoin-historical-chart-frame,
+.qoin-shell .modal-header,
+.qoin-shell .modal-body,
+.qoin-shell .modal-footer,
+.qoin-shell .vector-modal,
+.qoin-shell .mechanics-modal {
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  color: #edf4ee !important;
+}
+
+/* Funspot header: same canvas, green wordmark, restrained divider. */
+.qoin-shell > .topbar {
+  border: 0 !important;
+  border-bottom: 1px solid rgba(255,255,255,.08) !important;
+}
+.qoin-shell > .topbar .brand,
+.qoin-shell > .topbar .desktop-header-nav-item.active,
+.qoin-shell .desktop-sidebar-bottom button:hover,
+.qoin-shell .desktop-profile-link:hover {
+  color: #7df162 !important;
+}
+.qoin-shell > .topbar .brand-mark,
+.qoin-shell .desktop-mechanics-mark,
+.qoin-shell .desktop-funspot-avatar {
+  background: #161f1a !important;
+  color: #7df162 !important;
+}
+.qoin-shell .desktop-header-nav-item:hover,
+.qoin-shell .desktop-header-nav-item.active,
+.qoin-shell .desktop-sidebar-bottom button:hover,
+.qoin-shell .desktop-profile-link:hover {
+  background-color: #161f1a !important;
+}
+
+/* Archive and Explore are feed rows, not green-tinted floating cards. */
+.qoin-shell .instrument-card,
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .explore-social-card,
+.qoin-shell .explore-compact-card,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .archive-card-backtest-face,
+.qoin-shell .archive-card-face-viewport,
+.qoin-shell .archive-card-face-track,
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .archive-inline-chart,
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-news-item,
+.qoin-shell .archive-card-news-empty,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .archive-card-pager,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .qoin-demo-instrument,
+.qoin-shell .algorithm-card,
+.qoin-shell .coverage-card,
+.qoin-shell .market-pulse-panel,
+.qoin-shell .explore-note,
+.qoin-shell .empty-state {
+  border-color: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #edf4ee !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover,
+.qoin-shell .archive-swipe-card:hover,
+.qoin-shell .explore-social-card:hover,
+.qoin-shell .archive-card-news-item:hover,
+.qoin-shell .archive-card-face-switch > button:hover {
+  background: transparent !important;
+  transform: none !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card::before,
+.qoin-shell .instrument-card.qoin-instrument-card::after,
+.qoin-shell .archive-swipe-card::before,
+.qoin-shell .archive-swipe-card::after,
+.qoin-shell .explore-social-card::before,
+.qoin-shell .explore-social-card::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Text and semantic accents use Funspot's exact dark palette. */
+.qoin-shell :is(h1,h2,h3,h4,strong,.asset-copy strong,.qoin-card-primary > strong) {
+  color: #edf4ee;
+}
+.qoin-shell :is(p,small,label,.asset-copy small,.asset-description,.disclaimer,
+  .explore-comment-body,.explore-comment-empty,.archive-comment-preview,
+  .qoin-card-secondary small,.qoin-card-reason small) {
+  color: #89968d;
+}
+.qoin-shell :is(.eyebrow,.qoin-card-kicker,.qoin-signal-state,.open-arrow,
+  .archive-card-face-heading,.explore-comment-author,.text-action,
+  .auth-gate-switch,.qoin-mechanics-decision-state) {
+  color: #7df162 !important;
+}
+.qoin-shell .connection-dot.connected,
+.qoin-shell .archive-face-live-dot {
+  background: #7df162 !important;
+  box-shadow: 0 0 0 3px rgba(125,241,98,.12) !important;
+}
+
+/* Raised surfaces are limited to inputs, compact controls and selected tabs. */
+.qoin-shell :is(input,select,textarea,.search-box,.qoin-meta-chip,.filter,
+  .qoin-mode-switch,.qoin-algorithm-picker select,.archive-card-face-switch > button,
+  .archive-card-news-item,.archive-card-news-empty,.archive-comment-composer,
+  .explore-comment-input,.qoin-mechanics-sheet,.account-menu,.auth-panel,
+  .notification-panel,.profile-menu,.vector-intro,.feature-space-panel,
+  .decision-trace-panel,.live-state-panel,.attention-panel,.backtest-panel,
+  .backtest-method-panel,.trace-source,.raw-tape,.set-ledger-panel,
+  .qoin-live-data-panel,.backtest-data-coverage,.backtest-metrics > div) {
+  border-color: rgba(255,255,255,.045) !important;
+  background: #161f1a !important;
+  color: #edf4ee !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(input,select,textarea)::placeholder {
+  color: #89968d !important;
+}
+.qoin-shell :is(.qoin-meta-chip.is-live,.filter.active,
+  .archive-card-face-switch > button.active,.qoin-mode-switch button.active,
+  .qoin-mechanics-screen .mechanics-tabs button.active) {
+  border-color: transparent !important;
+  background: #1c3020 !important;
+  color: #7df162 !important;
+}
+.qoin-shell :is(button,.primary-button,.qoin-mechanics-action,.archive-card-backtest-button) {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+}
+.qoin-shell .primary-button,
+.qoin-shell .qoin-mechanics-action,
+.qoin-shell .archive-card-backtest-button {
+  border: 0 !important;
+  background: #7df162 !important;
+  color: #061308 !important;
+}
+.qoin-shell .floating-navigation {
+  border: 0 !important;
+  background: #161f1a !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,.24) !important;
+}
+.qoin-shell .floating-nav-item {
+  background: transparent !important;
+  color: #89968d !important;
+}
+.qoin-shell .floating-nav-item.active {
+  background: #7df162 !important;
+  color: #061308 !important;
+}
+
+/* Comments, mechanics and backtesting share the homepage canvas.
+   Their data is presented as open content; only controls are raised. */
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .qoin-mechanics-topbar,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .qoin-mechanics-detail-grid,
+.qoin-shell .qoin-mechanics-detail-row,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-method-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .backtest-metrics,
+.qoin-shell .backtest-results,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .feature-space-panel,
+.qoin-shell .live-state-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .trace-source,
+.qoin-shell .raw-tape,
+.qoin-shell .set-ledger-panel,
+.qoin-shell .trace-table-wrap,
+.qoin-shell .trace-details,
+.qoin-shell .qoin-live-data-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-sheet {
+  border: 0 !important;
+  border-radius: 16px 16px 0 0 !important;
+  background: #0e1612 !important;
+}
+.qoin-shell .qoin-mechanics-screen button:focus-visible,
+.qoin-shell :is(button,a,input,select,textarea,[role="button"]):focus-visible {
+  outline: 2px solid #7df162 !important;
+  outline-offset: 3px !important;
+}
