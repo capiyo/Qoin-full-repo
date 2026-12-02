@@ -275,7 +275,7 @@ mod tests {
         state.last_event_ts_ms = Some(timestamp);
         state.last_trade_ts_ms = Some(timestamp);
         state.last_book_ts_ms = Some(timestamp - 1_000);
-        state.liquidity_available = true;
+        state.liquidity_available = venue == "binance_usdm";
         state.last_price = Some(100.0);
         state.last_price_ts_ms = Some(timestamp);
         state.liquidity_imbalance = 0.6;
