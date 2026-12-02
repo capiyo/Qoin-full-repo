@@ -142,12 +142,84 @@ fn spawn_binance_historical_backfill_worker(internal_addr: String) {
     });
 }
 
+/// Result counters for one completed MT5 historical range, including any
+/// recursively split sub-ranges required by the bridge's 5,000-row ceiling.
+#[derive(Default)]
+struct Mt5BackfillStats {
+    provider_ticks: u64,
+    events_inserted: u64,
+    duplicate_events: u64,
+    invalid_events: u64,
+    range_splits: u64,
+}
+
+async fn import_mt5_backfill_range(
+    client: &reqwest::Client,
+    endpoint: &str,
+    token: &str,
+    broker_id: &str,
+    account_id: &str,
+    symbol: &str,
+    from_ts_ms: i64,
+    to_ts_ms: i64,
+    tick_limit: usize,
+    depth: u8,
+) -> Result<Mt5BackfillStats, String> {
+    let response = client.post(endpoint)
+        .header("x-qoin-ledger-maintenance-token", token)
+        .json(&serde_json::json!({
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "symbol": symbol,
+            "from_ts_ms": from_ts_ms,
+            "to_ts_ms": to_ts_ms,
+            "limit": tick_limit
+        }))
+        .send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    let body = response.text().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        let detail = serde_json::from_str::<serde_json::Value>(&body)
+            .ok().and_then(|value| value.get("detail").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| body.clone());
+        let can_split = detail.to_ascii_lowercase().contains("split the time range")
+            || detail.to_ascii_lowercase().contains("exceeds the requested row limit");
+        if can_split && depth < 24 && to_ts_ms.saturating_sub(from_ts_ms) > 1 {
+            let midpoint = from_ts_ms + (to_ts_ms - from_ts_ms) / 2;
+            let mut left = Box::pin(import_mt5_backfill_range(
+                client, endpoint, token, broker_id, account_id, symbol,
+                from_ts_ms, midpoint, tick_limit, depth + 1,
+            )).await?;
+            let right = Box::pin(import_mt5_backfill_range(
+                client, endpoint, token, broker_id, account_id, symbol,
+                midpoint + 1, to_ts_ms, tick_limit, depth + 1,
+            )).await?;
+            left.provider_ticks += right.provider_ticks;
+            left.events_inserted += right.events_inserted;
+            left.duplicate_events += right.duplicate_events;
+            left.invalid_events += right.invalid_events;
+            left.range_splits += right.range_splits + 1;
+            return Ok(left);
+        }
+        return Err(format!("HTTP {status}: {detail}"));
+    }
+    let payload = serde_json::from_str::<serde_json::Value>(&body)
+        .map_err(|error| format!("invalid MT5 backfill JSON: {error}"))?;
+    Ok(Mt5BackfillStats {
+        provider_ticks: payload.get("provider_ticks").and_then(serde_json::Value::as_u64).unwrap_or(0),
+        events_inserted: payload.get("events_inserted").and_then(serde_json::Value::as_u64).unwrap_or(0),
+        duplicate_events: payload.get("duplicate_events").and_then(serde_json::Value::as_u64).unwrap_or(0),
+        invalid_events: payload.get("invalid_ticks_or_events").and_then(serde_json::Value::as_u64).unwrap_or(0),
+        range_splits: 0,
+    })
+}
+
 /// Import completed UTC days from the four MT5 bridge providers into the
 /// historical-only event collection. Targets are explicit because broker
 /// symbols and account allowlists are account-specific. Format:
 /// broker:account_id:symbol;broker:account_id:symbol
-/// A provider response that reaches the 5,000-tick ceiling is reported as
-/// potentially truncated; it is never labelled complete by this worker.
+/// Overfull ranges are recursively bisected by millisecond so the bridge's
+/// bounded tick response can be imported without silently truncating history.
 fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
     let enabled = env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
         .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
@@ -209,44 +281,17 @@ fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
                 let to_ts_ms = from_ts_ms.saturating_add(86_400_000).saturating_sub(1);
                 for (broker_id, account_id, provider_symbol) in &targets {
                     let engine_symbol = format!("{}_{}", provider_symbol.to_ascii_uppercase(), broker_id.to_ascii_uppercase());
-                    let response = client.post(&backfill_endpoint)
-                        .header("x-qoin-ledger-maintenance-token", &token)
-                        .json(&serde_json::json!({
-                            "broker_id": broker_id,
-                            "account_id": account_id,
-                            "symbol": provider_symbol,
-                            "from_ts_ms": from_ts_ms,
-                            "to_ts_ms": to_ts_ms,
-                            "limit": tick_limit
-                        }))
-                        .send().await;
-                    let payload = match response {
-                        Ok(response) if response.status().is_success() => match response.json::<serde_json::Value>().await {
-                            Ok(value) => value,
-                            Err(error) => {
-                                tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,error=%error,
-                                    "MT5 historical response could not be decoded");
-                                continue;
-                            }
-                        },
-                        Ok(response) => {
-                            tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,status=%response.status(),
-                                "MT5 historical backfill request failed");
-                            continue;
-                        }
+                    let stats = match import_mt5_backfill_range(
+                        &client, &backfill_endpoint, &token, broker_id, account_id,
+                        provider_symbol, from_ts_ms, to_ts_ms, tick_limit, 0,
+                    ).await {
+                        Ok(value) => value,
                         Err(error) => {
                             tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,error=%error,
-                                "MT5 historical backfill transport failed");
+                                "MT5 historical day import incomplete; no dataset manifest will be created");
                             continue;
                         }
                     };
-                    let provider_ticks = payload.get("provider_ticks").and_then(serde_json::Value::as_u64).unwrap_or(0);
-                    let inserted = payload.get("events_inserted").and_then(serde_json::Value::as_u64).unwrap_or(0);
-                    let saturated = provider_ticks >= tick_limit as u64;
-                    if saturated {
-                        tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,provider_ticks,
-                            "MT5 historical day reached the provider tick limit; dataset may be truncated");
-                    }
                     let manifest = client.post(&manifest_endpoint)
                         .header("x-qoin-ledger-maintenance-token", &token)
                         .json(&serde_json::json!({
@@ -261,7 +306,9 @@ fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
                         Ok(response) if response.status().is_success() => {
                             let manifest_value = response.json::<serde_json::Value>().await.unwrap_or_default();
                             tracing::info!(broker_id=%broker_id,symbol=%provider_symbol,from_ts_ms,
-                                provider_ticks,events_inserted=inserted,potentially_truncated=saturated,
+                                provider_ticks=stats.provider_ticks,events_inserted=stats.events_inserted,
+                                duplicate_events=stats.duplicate_events,invalid_events=stats.invalid_events,
+                                range_splits=stats.range_splits,
                                 dataset_version=?manifest_value.get("dataset_version"),
                                 quality_status=?manifest_value.get("quality_status"),
                                 "MT5 historical dataset snapshot recorded");
