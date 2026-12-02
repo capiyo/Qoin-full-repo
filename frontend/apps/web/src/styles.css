@@ -2790,3 +2790,28 @@ html, body, #root {
   .qoin-shell .instrument-card { padding: 0 !important; }
 }
 
+/* Flatten every nested archive/explore treatment while retaining the card's data layout. */
+.qoin-shell .archive-swipe-card [class*="archive-"],
+.qoin-shell .explore-social-card [class*="explore-"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-live-indicator i {
+  background: var(--qoin-blue) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-swipe-card .archive-market-summary > div,
+.qoin-shell .archive-swipe-card .archive-broker-item,
+.qoin-shell .archive-swipe-card .archive-card-social-footer,
+.qoin-shell .explore-social-card .explore-social-actions {
+  border-color: var(--qoin-divider) !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-viewport,
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
