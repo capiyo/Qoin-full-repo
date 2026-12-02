@@ -1565,7 +1565,7 @@ mod adaptive_walk_forward_harness {
     /// fold's expanding historical prefix; the next block is held out.
     #[test]
     #[ignore = "requires an immutable market-event dataset; run via scripts/run-adaptive-evaluation.ps1"]
-    fn adaptive_walk_forward_harness_from_dataset() {
+    fn adaptive_walk_forward_harness_from_dataset() -> Result<(), String> {
         let dataset_path = std::env::var("QOIN_ADAPTIVE_DATASET_JSON")
             .expect("set QOIN_ADAPTIVE_DATASET_JSON to a persisted ReplayEvent JSON array");
         let bytes = std::fs::read(&dataset_path).expect("read immutable replay dataset");
@@ -1682,7 +1682,7 @@ mod adaptive_walk_forward_harness {
                     fold - 1,
                 ))?;
             let test_result = run_adaptive_with_state(
-                test.clone(), selected.clone(), selected_state.clone(), false, false,
+                test.clone(), selected.clone(), Some(selected_state.clone()), false, false,
                 &engine, fees, slippage, latency, participation, impact,
             ).expect("held-out carry-over adaptive replay");
             replay_runs += 1;
@@ -1713,7 +1713,7 @@ mod adaptive_walk_forward_harness {
             final_validation_events = validation;
             final_validation_events.extend(validation_embargo);
             final_selected_config = selected;
-            final_selected_state = selected_state;
+            final_selected_state = Some(selected_state);
             final_test_result = Some(test_result);
         }
 
@@ -1879,5 +1879,6 @@ mod adaptive_walk_forward_harness {
         println!("{rendered}");
         println!("configuration_trials={configuration_trials}");
         println!("replay_runs={replay_runs}");
+        Ok(())
     }
 }
