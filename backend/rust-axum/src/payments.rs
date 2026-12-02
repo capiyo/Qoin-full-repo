@@ -10,6 +10,15 @@ const MIN_AMOUNT_KES: i64 = 10;
 const MAX_AMOUNT_KES: i64 = 150_000;
 
 #[derive(Deserialize)]
+struct CallbackAuth { token: String }
+
+fn callback_authorized(token: &str) -> bool {
+    let expected = match env::var("QOIN_MPESA_CALLBACK_TOKEN") { Ok(value) if value.len() >= 32 => value, _ => return false };
+    if token.len() != expected.len() { return false; }
+    token.as_bytes().iter().zip(expected.as_bytes()).fold(0u8, |acc, (a,b)| acc | (a ^ b)) == 0
+}
+
+#[derive(Deserialize)]
 pub(crate) struct PaymentRequest {
     amount_kes: i64,
     phone_number: String,
@@ -254,7 +263,8 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
 }
 
-pub(crate) async fn stk_callback(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
+    if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let callback = &body["Body"]["stkCallback"];
     let checkout = match callback["CheckoutRequestID"].as_str() {Some(v)=>v,None=>return StatusCode::BAD_REQUEST};
     let result_code = callback["ResultCode"].as_i64().unwrap_or(-1);
@@ -279,7 +289,8 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Json(body): Json<Val
     StatusCode::OK
 }
 
-pub(crate) async fn b2c_result(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
+    if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let result=&body["Result"];
     let conversation=result["ConversationID"].as_str().unwrap_or_default();
     let originator=result["OriginatorConversationID"].as_str().unwrap_or_default();
@@ -306,7 +317,8 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Json(body): Json<Value
     StatusCode::OK
 }
 
-pub(crate) async fn b2c_timeout(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
+    if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let originator=body["Result"]["OriginatorConversationID"].as_str().unwrap_or_default();
     let _=transaction_collection(&s).update_one(doc!{"originator_conversation_id":originator,"type":"withdrawal","status":"pending"},
         doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},None).await;
