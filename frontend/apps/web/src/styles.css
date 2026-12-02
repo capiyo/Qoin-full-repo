@@ -2293,18 +2293,19 @@ body,
 
 
 
-/* Qoin blue canvas — Funspot's uninterrupted feed layout, with blue as the sole brand change. */
+
+/* Qoin: Funspot's uninterrupted single-canvas design, in black with restrained blue accents. */
 :root {
   color-scheme: dark;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  color: #EAF2FF;
-  background: #0D1420;
-  --qoin-canvas: #0D1420;
-  --qoin-blue: #82B7FF;
-  --qoin-text: #EAF2FF;
-  --qoin-muted: #91A2B9;
-  --qoin-control: #172338;
-  --qoin-divider: rgba(190, 211, 240, .10);
+  color: #F1F3F7;
+  background: #08090B;
+  --qoin-canvas: #08090B;
+  --qoin-blue: #68A9FF;
+  --qoin-text: #F1F3F7;
+  --qoin-muted: #9299A5;
+  --qoin-control: #111419;
+  --qoin-divider: rgba(210, 220, 235, .09);
 }
 html, body, #root, #app, .qoin-shell,
 .qoin-shell > .topbar,
@@ -2446,7 +2447,9 @@ html, body, #root, #app, .qoin-shell,
 .qoin-shell .text-action,
 .qoin-shell .asset-live-row span,
 .qoin-shell .news-item > a,
-.qoin-shell .brand-mark {
+.qoin-shell .brand-mark,
+.qoin-shell .section-heading .count,
+.qoin-shell .metric-value.accent {
   color: var(--qoin-blue) !important;
 }
 .qoin-shell .tab.active:after { background: var(--qoin-blue) !important; }
@@ -2474,11 +2477,11 @@ html, body, #root, #app, .qoin-shell,
 .qoin-shell .archive-card-face-switch > button,
 .qoin-shell .backtest-panel .backtest-controls button,
 .qoin-shell .button {
-  background: var(--qoin-blue) !important;
-  border-color: var(--qoin-blue) !important;
-  color: #071426 !important;
+  background: transparent !important;
+  border-color: var(--qoin-divider) !important;
+  color: var(--qoin-blue) !important;
 }
-.qoin-shell .modal-backdrop { background: #030914bb !important; }
+.qoin-shell .modal-backdrop { background: #000000c7 !important; }
 .qoin-shell .vector-modal,
 .qoin-shell .mechanics-modal {
   border: 0 !important;
