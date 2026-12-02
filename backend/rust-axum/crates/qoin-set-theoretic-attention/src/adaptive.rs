@@ -1006,7 +1006,10 @@ impl AdaptiveModelState {
         {
             return Err(AdaptiveError::InvalidChronology);
         }
-        let mut fresh = Self::new(first_test_vector, config)?;
+        let mut fresh = Self::new(first_test_vector, config).map_err(|error| {
+            eprintln!("informed-prior fresh state construction failed: {error:?}");
+            error
+        })?;
         for (feature, weight) in &prior.shadow_weights {
             if !config.excluded_features.contains(feature) {
                 fresh.shadow_weights.insert(*feature, *weight);
@@ -1018,7 +1021,10 @@ impl AdaptiveModelState {
         fresh.snapshot_at_ms = 0;
         fresh.persisted_version = 0;
         fresh.persisted_warmup_phase = WarmupPhase::CollectOnly;
-        fresh.validate()?;
+        fresh.validate().map_err(|error| {
+            eprintln!("informed-prior fresh state validation failed: {error:?}; state={fresh:#?}");
+            error
+        })?;
         Ok(fresh)
     }
 
