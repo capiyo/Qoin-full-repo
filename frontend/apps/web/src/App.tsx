@@ -647,6 +647,8 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div><span>Events / decisions</span><strong>{result.events_replayed} / {result.decisions}</strong></div>
         <div><span>Largest raw-event gap</span><strong>{(result.max_event_gap_ms / 1000).toFixed(1)}s</strong></div>
         <div><span>Gaps over 5 minutes</span><strong>{result.event_gaps_over_5m}</strong></div>
+        <div><span>Annualized return</span><strong>{result.annualized_return_pct == null ? "—" : result.annualized_return_pct.toFixed(3)+"%"}</strong></div>
+        <div><span>Annualized volatility</span><strong>{result.annualized_volatility_pct == null ? "—" : result.annualized_volatility_pct.toFixed(3)+"%"}</strong></div>
         <div><span>Sharpe (annualized)</span><strong>{result.sharpe_ratio == null ? "—" : result.sharpe_ratio.toFixed(3)}</strong></div>
         <div><span>Sortino (annualized)</span><strong>{result.sortino_ratio == null ? "—" : result.sortino_ratio.toFixed(3)}</strong></div>
         <div><span>Calmar</span><strong>{result.calmar_ratio == null ? "—" : result.calmar_ratio.toFixed(3)}</strong></div>
@@ -656,6 +658,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div><span>Expectancy / exit</span><strong>{result.expectancy_per_exit_order == null ? "—" : result.expectancy_per_exit_order.toFixed(4)}</strong></div>
         <div><span>Turnover (quote)</span><strong>{result.turnover_quote.toFixed(2)}</strong></div>
         <div><span>Average exposure</span><strong>{result.average_exposure_pct == null ? "—" : result.average_exposure_pct.toFixed(2)+"%"}</strong></div>
+        <div><span>Max drawdown recovery</span><strong>{result.max_drawdown_recovery_hours == null ? "—" : result.max_drawdown_recovery_hours.toFixed(2)+"h"}</strong></div>
         <div><span>BUY / SELL / WAIT</span><strong>{result.buy_decisions} / {result.sell_decisions} / {result.wait_decisions}</strong></div>
         <div><span>Fees paid</span><strong>{result.fees_paid.toFixed(4)}</strong></div>
         <div><span>Slippage cost</span><strong>{result.slippage_paid.toFixed(4)}</strong></div>
