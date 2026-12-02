@@ -2290,3 +2290,192 @@ body,
     min-height: 300px !important;
   }
 }
+
+
+/* Funspot visual parity: use Funspot's actual canvas, card, accent and type system. */
+:root {
+  color-scheme: dark;
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  color: #EDF4EE;
+  background: #0E1612 !important;
+}
+html, body, #root, #app, .qoin-shell {
+  background: #0E1612 !important;
+  color: #EDF4EE;
+}
+.qoin-shell > .topbar,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .home-column,
+.qoin-shell .archive-page,
+.qoin-shell .explore-page,
+.qoin-shell .instrument-page {
+  background: #0E1612 !important;
+}
+.qoin-shell > .topbar {
+  border-bottom: 1px solid #FFFFFF14 !important;
+  color: #E0E6E1 !important;
+}
+
+/* Funspot post-card geometry and surface: 14px inset, 12px radius, quiet edge. */
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card,
+.qoin-shell .explore-commodity-card,
+.qoin-shell .explore-news-card,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .archive-card,
+.qoin-shell .explore-card,
+.qoin-shell [class*="archive-card"],
+.qoin-shell [class*="explore-card"],
+.qoin-shell .news-item,
+.qoin-shell .qoin-comment,
+.qoin-shell [class*="comment-card"],
+.qoin-shell [class*="comment-thread"] {
+  background: #0E1612 !important;
+  background-image: none !important;
+  border: 1px solid #FFFFFF14 !important;
+  border-radius: 12px !important;
+  padding: 14px !important;
+  box-shadow: none !important;
+  color: #EDF4EE !important;
+}
+.qoin-shell .instrument-card:hover,
+.qoin-shell .qoin-instrument-card:hover,
+.qoin-shell .demo-instrument-card:hover,
+.qoin-shell .demo-explore-card:hover,
+.qoin-shell .explore-commodity-card:hover,
+.qoin-shell .explore-news-card:hover {
+  border-color: #FFFFFF20 !important;
+  background: #0E1612 !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* Funspot's secondary surface is reserved for controls and nested content. */
+.qoin-shell .channel-chip,
+.qoin-shell .filter,
+.qoin-shell .filter.active,
+.qoin-shell .search-box,
+.qoin-shell .instrument-card .asset-mark,
+.qoin-shell .qoin-instrument-card .asset-mark,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .backtest-panel .backtest-controls input,
+.qoin-shell .qoin-comment-composer textarea,
+.qoin-shell .qoin-comment-composer input {
+  background: #161F1A !important;
+  color: #E0E6E1 !important;
+  border-color: #FFFFFF20 !important;
+}
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .backtest-panel .backtest-controls button,
+.qoin-shell .primary-button,
+.qoin-shell .button {
+  background: #7DF162 !important;
+  border-color: #7DF162 !important;
+  color: #061308 !important;
+}
+.qoin-shell .tab.active,
+.qoin-shell .text-action,
+.qoin-shell .asset-live-row span,
+.qoin-shell .brand,
+.qoin-shell .eyebrow,
+.qoin-shell .section-heading .eyebrow {
+  color: #7DF162 !important;
+}
+.qoin-shell .asset-copy strong,
+.qoin-shell .section-heading h2,
+.qoin-shell .welcome h1,
+.qoin-shell .modal-header h2,
+.qoin-shell .post-author strong,
+.qoin-shell .qoin-comment strong {
+  color: #EDF4EE !important;
+}
+.qoin-shell .asset-copy small,
+.qoin-shell .asset-description,
+.qoin-shell .section-heading p,
+.qoin-shell .count-label,
+.qoin-shell .qoin-comment time,
+.qoin-shell .qoin-comment small,
+.qoin-shell .muted {
+  color: #89968D !important;
+}
+
+/* Funspot rhythm: consistent content inset, compact metadata and feed spacing. */
+.qoin-shell .instrument-grid,
+.qoin-shell .explore-grid,
+.qoin-shell .archive-grid,
+.qoin-shell .feed-list {
+  gap: 14px !important;
+}
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card {
+  min-width: 0;
+  text-align: left;
+}
+.qoin-shell .asset-copy strong,
+.qoin-shell .post-author strong { font-size: 12px !important; }
+.qoin-shell .asset-copy small,
+.qoin-shell .post-author small { font-size: 10px !important; }
+.qoin-shell .asset-description,
+.qoin-shell .post-caption { font-size: 13px !important; line-height: 1.6 !important; }
+.qoin-shell .asset-mark,
+.qoin-shell .mini-avatar,
+.qoin-shell .post-author .mini-avatar {
+  width: 34px !important;
+  height: 34px !important;
+  flex-basis: 34px !important;
+  border-radius: 50% !important;
+  background: #161F1A !important;
+  color: #7DF162 !important;
+}
+.qoin-shell .main-tabs,
+.qoin-shell .pane-heading,
+.qoin-shell .section-heading,
+.qoin-shell .footer {
+  border-color: #FFFFFF14 !important;
+}
+.qoin-shell .modal-backdrop { background: #00000099 !important; }
+.qoin-shell .vector-modal,
+.qoin-shell .mechanics-modal {
+  background: #0E1612 !important;
+  color: #EDF4EE !important;
+  border: 1px solid #FFFFFF14 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 20px 70px #00000080 !important;
+}
+.qoin-shell .modal-header,
+.qoin-shell .modal-body,
+.qoin-shell .modal-footer,
+.qoin-shell .backtest-panel,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-comments-surface {
+  background: #0E1612 !important;
+  color: #E0E6E1 !important;
+  border-color: #FFFFFF14 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .backtest-panel .backtest-metrics > div,
+.qoin-shell .attention-panel,
+.qoin-shell .strategy-map-panel,
+.qoin-shell .contribution-panel,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .live-mechanics-readout,
+.qoin-shell .trace-source,
+.qoin-shell .trace-gates > div,
+.qoin-shell .trace-table-wrap {
+  background: #161F1A !important;
+  border-color: #FFFFFF14 !important;
+  color: #E0E6E1 !important;
+}
+.qoin-shell .qoin-historical-chart-frame {
+  background: #0E1612 !important;
+  border-color: #FFFFFF14 !important;
+}
