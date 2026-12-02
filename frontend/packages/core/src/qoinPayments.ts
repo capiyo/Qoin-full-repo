@@ -18,14 +18,14 @@ function apiUrl(path: string): string {
   const base = runtime.__QOIN_API_URL
     || runtime.process?.env?.EXPO_PUBLIC_QOIN_API_URL
     || runtime.process?.env?.VITE_QOIN_API_URL
-    || (runtime.location?.host ? \`${runtime.location.protocol || "https:"}//${runtime.location.host}\` : "http://127.0.0.1:8080");
-  return \`${base.replace(/\/$/, "")}\/api/v1${path}\`;
+    || (runtime.location?.host ? `${runtime.location.protocol || "https:"}//${runtime.location.host}` : "http://127.0.0.1:8080");
+  return `${base.replace(/\/$/, "")}\/api/v1${path}`;
 }
 async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(apiUrl(path), {
     ...init,
     headers: {
-      authorization: \`Bearer ${getQoinSessionToken()}\`,
+      authorization: `Bearer ${getQoinSessionToken()}`,
       "content-type": "application/json",
       ...init.headers,
     },
@@ -41,7 +41,7 @@ async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<
   return body as T;
 }
 function idempotencyKey(): string {
-  return \`qoin-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}\`;
+  return `qoin-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 export function getQoinWalletBalance(): Promise<QoinWalletBalance> {
   return paymentRequest<QoinWalletBalance>("/payments/balance");
