@@ -1598,7 +1598,9 @@ html, body, #root,
 .qoin-shell .qoin-comments-empty strong {
   color: #edf4ee !important;
 }
-.qoin-shell .qoin-comments-header .eyebrow,
+.qoin-shell .qoin-comments-header .eyebrow {
+  color: #7df162 !important;
+}
 .qoin-shell .qoin-comment-composer .primary-button {
   color: #061308 !important;
 }
