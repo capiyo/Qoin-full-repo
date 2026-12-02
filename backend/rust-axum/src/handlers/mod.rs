@@ -2375,7 +2375,7 @@ pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:He
     }
     let dataset_version=digest.finish();
     let manifest=serde_json::json!({
-        "manifest_schema_version":1,"replay_dataset_version":dataset_version,"hash_algorithm":"sha256",
+        "manifest_schema_version":1,"dataset_version":dataset_version,"hash_algorithm":"sha256",
         "symbol":request.symbol,"venue":request.venue,"from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
         "max_gap_ms":request.max_gap_ms,"event_count":event_count,"invalid_event_count":invalid_count,
         "event_type_counts":event_types,"first_event_ts_ms":first_ts_ms,"last_event_ts_ms":last_ts_ms,
@@ -3034,7 +3034,7 @@ pub(crate) async fn run_walk_forward_backtest(
         "symbol":symbol,"venue":venue,
         "dataset_range":{"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms},
         "dataset_event_count":events.len(),
-        "dataset_version":dataset_version,
+        "replay_dataset_version":dataset_version,
         "algorithm_id":algorithm_id,"algorithm_version":manifest.version,
         "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days},
         "execution_assumptions":{
