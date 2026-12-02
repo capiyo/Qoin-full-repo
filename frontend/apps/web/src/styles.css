@@ -2267,3 +2267,26 @@ body,
 .qoin-shell .qoin-live-data-panel {
   border-color: transparent !important;
 }
+
+/* Give historical backtesting charts enough vertical room to read price movement. */
+.qoin-shell .qoin-historical-chart-frame,
+.vector-modal .qoin-historical-chart-frame,
+.instrument-page .qoin-historical-chart-frame {
+  height: clamp(340px, 48vh, 520px) !important;
+  min-height: 340px !important;
+  flex: 0 0 auto !important;
+}
+.qoin-shell .qoin-historical-chart-frame > svg,
+.vector-modal .qoin-historical-chart-frame > svg,
+.instrument-page .qoin-historical-chart-frame > svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-historical-chart-frame,
+  .vector-modal .qoin-historical-chart-frame,
+  .instrument-page .qoin-historical-chart-frame {
+    height: clamp(300px, 42vh, 400px) !important;
+    min-height: 300px !important;
+  }
+}
