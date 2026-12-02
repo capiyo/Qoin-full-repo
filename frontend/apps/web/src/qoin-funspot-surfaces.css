@@ -1,13 +1,13 @@
-/* Qoin's forest-green palette with Funspot's integrated-surface design.
+/* Qoin's black-and-blue palette with Funspot's integrated-surface design.
    Surfaces belong to the page canvas: tonal fades replace boxed cards and borders. */
 :root {
   color-scheme: dark;
   --qoin-bg: #08090B;
-  --qoin-surface: rgba(20, 35, 27, .28);
+  --qoin-surface: rgba(8, 9, 11, .28);
   --qoin-surface-raised: rgba(27, 56, 39, .34);
-  --qoin-green: #263B59;
-  --qoin-mint: #68A9FF;
-  --qoin-deep-green: #263B59;
+  --qoin-blue: #263B59;
+  --qoin-blue: #68A9FF;
+  --qoin-canvas: #263B59;
   --qoin-text: #F1F3F7;
   --qoin-muted: #9299A5;
 }
@@ -23,19 +23,19 @@ html, body, #root,
   color: var(--qoin-text);
 }
 
-/* Brand and matching card identity use Qoin's forest-green palette. */
+/* Brand and matching card identity use Qoin's black-and-blue palette. */
 .qoin-shell > .topbar .brand {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-mechanics-mark,
 .qoin-shell .desktop-funspot-avatar {
-  background: linear-gradient(145deg, rgba(157,228,176,.18), rgba(36,75,51,.22)) !important;
-  color: var(--qoin-mint) !important;
+  background: linear-gradient(145deg, rgba(104, 169, 255, .18), rgba(104, 169, 255, .22)) !important;
+  color: var(--qoin-blue) !important;
 }
 .qoin-shell .desktop-mechanics-dock .eyebrow,
 .qoin-shell .desktop-archive-heading strong {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 
 /* Archive and Explore: remove card outlines and separators; use a soft fade. */
@@ -53,7 +53,7 @@ html, body, #root,
   border: 0 !important;
   outline: 0 !important;
   box-shadow: none !important;
-  background: linear-gradient(115deg, rgba(20,35,27,.30), rgba(16,27,20,.14) 58%, rgba(14,22,18,0) 100%) !important;
+  background: linear-gradient(115deg, rgba(8, 9, 11, .30), rgba(8, 9, 11, .14) 58%, rgba(8, 9, 11, 0) 100%) !important;
   color: var(--qoin-text) !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card,
@@ -64,7 +64,7 @@ html, body, #root,
 .qoin-shell .instrument-card.qoin-instrument-card:hover,
 .qoin-shell .explore-social-card:hover {
   border: 0 !important;
-  background: linear-gradient(115deg, rgba(27,56,39,.38), rgba(16,27,20,.16) 58%, rgba(14,22,18,0) 100%) !important;
+  background: linear-gradient(115deg, rgba(27,56,39,.38), rgba(8, 9, 11, .16) 58%, rgba(8, 9, 11, 0) 100%) !important;
   transform: none !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card,
@@ -91,7 +91,7 @@ html, body, #root,
 .qoin-shell .archive-card-face-heading,
 .qoin-shell .archive-broker-heading span,
 .qoin-shell .explore-comment-author {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 
 /* Archive card internals inherit the card surface instead of creating nested boxes. */
@@ -111,15 +111,15 @@ html, body, #root,
 .qoin-shell .archive-inline-chart .qoin-trading-chart-panel,
 .qoin-shell .archive-inline-chart .qoin-trading-chart-heading,
 .qoin-shell .archive-broker-item {
-  background: rgba(16, 27, 20, .38) !important;
+  background: rgba(8, 9, 11, .38) !important;
 }
 .qoin-shell .archive-card-live-action,
 .qoin-shell .archive-card-face-switch > button.active,
 .qoin-shell .qoin-meta-chip.is-live,
 .qoin-shell .filter.active {
   border: 0 !important;
-  background: linear-gradient(100deg, rgba(157,228,176,.18), rgba(71,118,83,.2), rgba(36,75,51,.16)) !important;
-  color: var(--qoin-mint) !important;
+  background: linear-gradient(100deg, rgba(104, 169, 255, .18), rgba(104, 169, 255, .2), rgba(104, 169, 255, .16)) !important;
+  color: var(--qoin-blue) !important;
 }
 
 /* Comments and social previews flow as content, not nested message cards. */
@@ -145,7 +145,7 @@ html, body, #root,
 }
 .qoin-shell .explore-comment-author,
 .qoin-shell .explore-social-like.liked {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 .qoin-shell .explore-comment-body,
 .qoin-shell .explore-comment-empty,
@@ -162,10 +162,10 @@ html, body, #root,
 }
 .qoin-shell .demo-chat-item summary {
   color: var(--qoin-text) !important;
-  background: linear-gradient(90deg, rgba(20,35,27,.56), transparent 90%) !important;
+  background: linear-gradient(90deg, rgba(8, 9, 11, .56), transparent 90%) !important;
 }
 .qoin-shell .demo-chat-open {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 
 /* Mechanics page: same canvas, same tonal surfaces, same accent hierarchy. */
@@ -184,13 +184,13 @@ html, body, #root,
 .qoin-shell .qoin-mechanics-decision-strip {
   border: 0 !important;
   box-shadow: none !important;
-  background: linear-gradient(100deg, rgba(20,35,27,.68), rgba(14,22,18,.16)) !important;
+  background: linear-gradient(100deg, rgba(8, 9, 11, .68), rgba(8, 9, 11, .16)) !important;
 }
 .qoin-shell .qoin-mechanics-back,
 .qoin-shell .qoin-mechanics-chart-toolbar button {
   border: 0 !important;
-  background: rgba(157,228,176,.10) !important;
-  color: var(--qoin-mint) !important;
+  background: rgba(104, 169, 255, .10) !important;
+  color: var(--qoin-blue) !important;
 }
 .qoin-shell .qoin-mechanics-sheet {
   border: 0 !important;
@@ -203,7 +203,7 @@ html, body, #root,
 .qoin-shell .qoin-mechanics-detail-grid,
 .qoin-shell .qoin-mechanics-detail-row {
   border: 0 !important;
-  background: linear-gradient(100deg, rgba(27,56,39,.48), rgba(16,27,20,.12)) !important;
+  background: linear-gradient(100deg, rgba(27,56,39,.48), rgba(8, 9, 11, .12)) !important;
   color: var(--qoin-muted) !important;
 }
 .qoin-shell .qoin-mechanics-detail-grid b,
@@ -213,11 +213,11 @@ html, body, #root,
   color: var(--qoin-text) !important;
 }
 .qoin-shell .qoin-mechanics-decision-state {
-  color: var(--qoin-mint) !important;
+  color: var(--qoin-blue) !important;
 }
 .qoin-shell .qoin-mechanics-screen button:focus-visible,
 .qoin-shell .explore-comment-preview:focus-visible {
-  outline: 2px solid var(--qoin-mint) !important;
+  outline: 2px solid var(--qoin-blue) !important;
   outline-offset: 3px !important;
 }
 
@@ -270,14 +270,14 @@ html, body, #root,
 .qoin-shell .archive-inline-chart .qoin-trading-chart-panel,
 .qoin-shell .archive-inline-chart .qoin-trading-chart-heading,
 .qoin-shell .archive-broker-item {
-  border-color: rgba(71,118,83,.22) !important;
+  border-color: rgba(104, 169, 255, .22) !important;
   box-shadow: none !important;
-  background: linear-gradient(110deg, rgba(20,35,27,.24), rgba(16,27,20,.08) 72%, transparent) !important;
+  background: linear-gradient(110deg, rgba(8, 9, 11, .24), rgba(8, 9, 11, .08) 72%, transparent) !important;
 }
-.qoin-shell .archive-card-face-switch { border-bottom-color: rgba(71,118,83,.2) !important; }
+.qoin-shell .archive-card-face-switch { border-bottom-color: rgba(104, 169, 255, .2) !important; }
 .qoin-shell .archive-card-news-item:hover,
 .qoin-shell .archive-card-face-switch > button.active {
-  background: linear-gradient(110deg, rgba(27,56,39,.34), rgba(16,27,20,.12) 72%, transparent) !important;
+  background: linear-gradient(110deg, rgba(27,56,39,.34), rgba(8, 9, 11, .12) 72%, transparent) !important;
 }
 
 
@@ -290,14 +290,14 @@ html, body, #root,
 .qoin-shell > .floating-navigation > .floating-nav-item.active,
 .qoin-shell > .floating-navigation > .floating-nav-item.active:hover,
 .qoin-shell > .floating-navigation > .floating-nav-item.active:active {
-  background: rgba(71,118,83,.30) !important;
-  background-image: linear-gradient(145deg, rgba(157,228,176,.18), rgba(36,75,51,.30)) !important;
+  background: rgba(104, 169, 255, .30) !important;
+  background-image: linear-gradient(145deg, rgba(104, 169, 255, .18), rgba(104, 169, 255, .30)) !important;
   color: #68A9FF !important;
-  box-shadow: inset 0 0 0 1px rgba(157,228,176,.24), 0 0 14px rgba(71,118,83,.14) !important;
+  box-shadow: inset 0 0 0 1px rgba(104, 169, 255, .24), 0 0 14px rgba(104, 169, 255, .14) !important;
 }
 .qoin-shell > .floating-navigation > .floating-nav-item.active .floating-nav-icon {
   color: #68A9FF !important;
-  filter: drop-shadow(0 0 5px rgba(157,228,176,.24));
+  filter: drop-shadow(0 0 5px rgba(104, 169, 255, .24));
 }
 
 
@@ -380,7 +380,7 @@ html, body, #root,
   margin: 0 !important;
   padding: 14px 0 !important;
   border-top: 0 !important;
-  border-bottom: 1px solid rgba(157,228,176,.10) !important;
+  border-bottom: 1px solid rgba(104, 169, 255, .10) !important;
   border-radius: 0 !important;
   background: transparent !important;
 }
@@ -474,11 +474,11 @@ html, body, #root,
     width: 100% !important;
     margin: 0 !important;
     padding: 17px 16px 14px !important;
-    border: 1px solid rgba(157, 228, 176, .10) !important;
+    border: 1px solid rgba(104, 169, 255, .10) !important;
     border-radius: 18px !important;
     background:
-      radial-gradient(ellipse at 0% 0%, rgba(71, 118, 83, .16), transparent 66%),
-      linear-gradient(145deg, rgba(20, 35, 27, .82), rgba(16, 27, 20, .72)) !important;
+      radial-gradient(ellipse at 0% 0%, rgba(104, 169, 255, .16), transparent 66%),
+      linear-gradient(145deg, rgba(8, 9, 11, .82), rgba(8, 9, 11, .72)) !important;
     gap: 0 !important;
   }
 
@@ -511,8 +511,8 @@ html, body, #root,
     flex: 0 0 30px !important;
     width: 30px !important;
     height: 30px !important;
-    border: 1px solid rgba(157, 228, 176, .12) !important;
-    background: rgba(157, 228, 176, .055) !important;
+    border: 1px solid rgba(104, 169, 255, .12) !important;
+    background: rgba(104, 169, 255, .055) !important;
   }
 
   .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-description {
@@ -529,7 +529,7 @@ html, body, #root,
     box-sizing: border-box !important;
     margin: 14px 0 0 !important;
     padding: 11px 12px !important;
-    border: 1px solid rgba(157, 228, 176, .075) !important;
+    border: 1px solid rgba(104, 169, 255, .075) !important;
     border-radius: 12px !important;
     background: rgba(7, 15, 10, .30) !important;
     gap: 5px !important;
@@ -820,7 +820,7 @@ html, body, #root,
 
 /* Qoin email verification form */
 .qoin-google-auth .qoin-auth-field-label{display:block;margin:16px 0 7px;color:#9299A5;font-size:11px;font-weight:600}
-.qoin-google-auth .qoin-auth-input{display:block;box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid rgba(157,228,176,.16);border-radius:7px;background:#08090B;color:#F1F3F7;font:inherit;font-size:14px;outline:none}
+.qoin-google-auth .qoin-auth-input{display:block;box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid rgba(104, 169, 255, .16);border-radius:7px;background:#08090B;color:#F1F3F7;font:inherit;font-size:14px;outline:none}
 .qoin-google-auth .qoin-auth-input:focus{border-color:#68A9FF}
 .qoin-google-auth .qoin-auth-input::placeholder{color:#718579}
 .qoin-google-auth .qoin-auth-resend{display:block;margin:14px auto 0;padding:7px;background:transparent;border:0;color:#68A9FF;font-size:11px}
