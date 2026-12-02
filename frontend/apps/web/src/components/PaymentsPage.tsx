@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createQoinPaymentIdempotencyKey, depositQoinWallet, getQoinPaymentHistory, getQoinWalletBalance, withdrawQoinWallet, type QoinPaymentTransaction, type QoinWalletBalance } from "@qoin/core";
 import "./PaymentsPage.css";
 type Props = { onBack: () => void };
 const money = (amount: number) => new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 }).format(amount);
