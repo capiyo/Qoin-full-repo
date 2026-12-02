@@ -7,7 +7,7 @@
   --qoin-accent: #68A9FF;
   --qoin-hairline: rgba(210, 235, 216, .075);
   --qoin-surface-top: rgba(29, 51, 37, .34);
-  --qoin-surface-bottom: rgba(14, 22, 18, .04);
+  --qoin-surface-bottom: rgba(8, 9, 11, .04);
 }
 .qoin-shell,
 .qoin-shell .qoin-workspace,
@@ -48,7 +48,7 @@
 .qoin-shell .qoin-home-columns .explore-compact-card,
 .qoin-shell .qoin-home-columns .archive-swipe-card,
 .qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card {
-  background: linear-gradient(112deg, rgba(30, 55, 39, .22), rgba(17, 29, 21, .08) 58%, rgba(14, 22, 18, 0)) !important;
+  background: linear-gradient(112deg, rgba(30, 55, 39, .22), rgba(17, 29, 21, .08) 58%, rgba(8, 9, 11, 0)) !important;
   border: 0 !important;
   border-bottom: 1px solid var(--qoin-hairline) !important;
   border-radius: 0 !important;
@@ -59,7 +59,7 @@
 .qoin-shell .instrument-card.qoin-instrument-card:hover,
 .qoin-shell .qoin-home-columns .qoin-instrument-card:hover {
   background: linear-gradient(112deg, rgba(42, 76, 51, .30), rgba(18, 32, 23, .12) 60%, transparent) !important;
-  border-bottom-color: rgba(157, 228, 176, .17) !important;
+  border-bottom-color: rgba(104, 169, 255, .17) !important;
   box-shadow: none !important;
   transform: none !important;
 }
@@ -68,7 +68,7 @@
 .qoin-shell .archive-card-chart-face,
 .qoin-shell .qoin-card-pager,
 .qoin-shell .qoin-home-columns .qoin-card-pager {
-  background: linear-gradient(145deg, rgba(30, 54, 38, .22), rgba(14, 22, 18, .10) 62%, rgba(14, 22, 18, 0)) !important;
+  background: linear-gradient(145deg, rgba(30, 54, 38, .22), rgba(8, 9, 11, .10) 62%, rgba(8, 9, 11, 0)) !important;
   border: 0 !important;
   box-shadow: none !important;
 }
@@ -82,7 +82,7 @@
 .qoin-shell .explore-social-actions,
 .qoin-shell .qoin-home-columns .qoin-model-primary,
 .qoin-shell .qoin-home-columns .qoin-model-stat-grid > div {
-  background: linear-gradient(110deg, rgba(35, 62, 43, .22), rgba(14, 22, 18, .04)) !important;
+  background: linear-gradient(110deg, rgba(35, 62, 43, .22), rgba(8, 9, 11, .04)) !important;
   border-color: rgba(210, 235, 216, .07) !important;
   box-shadow: none !important;
 }
@@ -126,7 +126,7 @@
   border: 0 !important;
   border-top: 1px solid var(--qoin-hairline) !important;
   border-radius: 0 !important;
-  background: linear-gradient(105deg, rgba(29, 52, 36, .24), rgba(14, 22, 18, .03) 72%, transparent) !important;
+  background: linear-gradient(105deg, rgba(29, 52, 36, .24), rgba(8, 9, 11, .03) 72%, transparent) !important;
   color: var(--qoin-muted) !important;
 }
 .qoin-shell .qoin-mechanics-canvas {
@@ -143,14 +143,14 @@
 .qoin-shell .qoin-mechanics-screen :where(p,small,span,label) { color: var(--qoin-muted); }
 .qoin-shell .qoin-mechanics-back,
 .qoin-shell .qoin-mechanics-chart-toolbar button {
-  border: 1px solid rgba(157, 228, 176, .15) !important;
+  border: 1px solid rgba(104, 169, 255, .15) !important;
   background: rgba(31, 55, 38, .25) !important;
   color: var(--qoin-accent) !important;
   box-shadow: none !important;
 }
 .qoin-shell .qoin-mechanics-backdrop { background: rgba(4, 9, 6, .72) !important; backdrop-filter: blur(12px); }
 .qoin-shell .qoin-mechanics-sheet {
-  border: 1px solid rgba(157, 228, 176, .13) !important;
+  border: 1px solid rgba(104, 169, 255, .13) !important;
   border-radius: 18px !important;
   background: linear-gradient(145deg, rgba(25, 45, 31, .94), rgba(12, 20, 15, .97)) !important;
   box-shadow: 0 24px 70px rgba(0,0,0,.32) !important;
@@ -163,7 +163,7 @@
 }
 .qoin-shell .qoin-mechanics-detail-grid > span,
 .qoin-shell .qoin-mechanics-detail-row {
-  background: linear-gradient(100deg, rgba(35, 62, 43, .20), rgba(14, 22, 18, .02)) !important;
+  background: linear-gradient(100deg, rgba(35, 62, 43, .20), rgba(8, 9, 11, .02)) !important;
   border-radius: 8px;
 }
 .qoin-shell .qoin-mechanics-detail-grid b,
@@ -1024,7 +1024,7 @@
   border-top: 0 !important;
 }
 .qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
-  background: rgba(157, 228, 176, .08) !important;
+  background: rgba(104, 169, 255, .08) !important;
 }
 
 
