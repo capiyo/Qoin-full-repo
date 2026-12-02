@@ -2306,7 +2306,7 @@ pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:He
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid dataset symbol, venue, time range, or max_gap_ms"})));
     }
     const MAX_DATASET_EVENTS:i64=250_000;
-    let filter=doc!{"symbol":&request.symbol,"venue":&request.venue,"ts_ms":{"$gte":request.from_ts_ms,"$lte":request.to_ts_ms}};
+    let filter=doc!{"symbol":&request.symbol,"venue":&request.venue,"historical_only":true,"ts_ms":{"$gte":request.from_ts_ms,"$lte":request.to_ts_ms}};
     let options=FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(MAX_DATASET_EVENTS+1).build();
     let mut cursor=match s.events.find(filter,Some(options)).await {
         Ok(value)=>value,
