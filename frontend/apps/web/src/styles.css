@@ -543,3 +543,48 @@ html[data-qoin-platform="desktop"] .qoin-shell>.topbar>.brand{display:flex}
 .broker-allocation-controls select{width:100%;min-width:0;padding:9px 11px;border:1px solid #DCE4EF;border-radius:10px;background:#FFFFFF;color:#243750;font-size:11px}
 
 .qoin-card-pager .qoin-model-page{grid-column:1/-1}
+
+
+/* Qoin surface policy: cards, comments and mechanics sit directly on the page canvas. */
+.instrument-card,
+.instrument-card.qoin-instrument-card,
+.qoin-card-pager,
+.archive-market-sidebar,
+.explore-market-sidebar,
+.market-pulse-panel,
+.explore-engine-panel,
+.news-item,
+.news-placeholder,
+.feature-space-panel,
+.decision-trace-panel,
+.live-mechanics-readout,
+.attention-panel,
+.strategy-map-panel,
+.contribution-panel,
+.backtest-method-panel,
+.vector-space-mechanics,
+.mechanics-tabs,
+.mechanics-set-view > *,
+.mechanics-modal .set-relationship-visual,
+.mechanics-modal .set-ledger-panel,
+.mechanics-modal .trace-source,
+.mechanics-modal .trace-gates > div,
+.mechanics-modal .trace-table-wrap,
+[class*="comment-card"],
+[class*="comments-panel"],
+[class*="comment-thread"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.instrument-card.qoin-instrument-card:before { display: none !important; }
+.qoin-card-pager > *,
+.vector-space-mechanics > *,
+.feature-space-panel > *,
+.decision-trace-panel > *,
+.live-mechanics-readout > *,
+[class*="comment-card"] > *,
+[class*="comments-panel"] > * {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
