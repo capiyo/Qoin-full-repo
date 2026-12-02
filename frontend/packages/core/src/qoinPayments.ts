@@ -1,5 +1,10 @@
 import { getQoinSessionToken } from "./qoinAuth";
 
+// Expo replaces this public environment reference in React Native builds.
+// The declaration keeps the shared package type-safe in Vite/web builds
+// without requiring Node.js type definitions in the browser app.
+declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
+
 export type QoinWalletBalance = { currency: "KES"; balance_kes: number };
 export type QoinPaymentTransaction = {
   id: string; type: "deposit" | "withdrawal"; amount_kes: number; phone_number: string;
