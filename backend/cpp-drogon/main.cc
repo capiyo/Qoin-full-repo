@@ -312,15 +312,15 @@ int main() {
     // correlates them to previously issued, unguessable provider request IDs.
     drogon::app().registerHandler("/api/v1/payments/callback/stk", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/payments/callback/stk");
+        proxyPostJson(req, std::move(cb), "/payments/callback/stk?token=" + drogon::utils::urlEncode(req->getParameter("token")));
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/payments/callback/b2c/result", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/result");
+        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/result?token=" + drogon::utils::urlEncode(req->getParameter("token")));
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/payments/callback/b2c/timeout", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/timeout");
+        proxyPostJson(req, std::move(cb), "/payments/callback/b2c/timeout?token=" + drogon::utils::urlEncode(req->getParameter("token")));
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/auth/me", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) { proxyGet(req, std::move(cb), "/auth/me"); }, {drogon::Get});
