@@ -124,7 +124,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent }: { deci
   return <View style={styles.tracePanel}>
     <Text style={styles.attentionTitle}>Vector space · seven engine dimensions</Text>
     <Text style={styles.attentionCaption}>Fixed 2D projection of the actual R⁷ feature state · decision output is a separate space</Text>
-    <View style={{padding:11,borderRadius:12,backgroundColor:"#13231C",gap:8}}>
+    <View style={{padding:11,borderRadius:12,backgroundColor:"transparent",gap:8}}>
       <Text style={{color:"#7DD6A5",fontSize:9,fontWeight:"800"}}>LIVE PROVIDER INPUT · {lastEvent?.venue || "WAITING"}</Text>
       <Text style={{color:"#E1EEE6",fontSize:11,fontWeight:"700"}}>{lastEvent?.event_type?.replaceAll("_"," ") || "No incoming event"} · {lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleTimeString() : "timestamp unavailable"}</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>
@@ -150,7 +150,7 @@ function MobileVectorSpaceMechanics({ decision, marketState, lastEvent }: { deci
 
     <View style={styles.mapWrap}>
       <Svg viewBox="0 0 100 100" width="100%" height={260}>
-        <Rect width="100" height="100" fill="#0E1612"/>
+        <Rect width="100" height="100" fill="none"/>
         {[12,22,32].map((radius)=><Circle key={radius} cx="50" cy="50" r={radius} fill="none" stroke="#365247" strokeWidth=".35" strokeDasharray="1.5 2"/>)}
         <Line x1="5" y1="50" x2="95" y2="50" stroke="#668477" strokeWidth=".5"/>
         <Line x1="50" y1="5" x2="50" y2="95" stroke="#668477" strokeWidth=".5"/>
@@ -232,7 +232,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
       </View>
       {ledger.universe_truncated ? <Text style={[styles.disclaimer,{color:"#D99528"}]}>Universe capped at {ledger.requested_limit} source documents. Measures below apply only to this returned sample.</Text> : null}
       <Text style={styles.engineLabel}>SET CARDINALITY MAP · COUNTING MEASURE</Text>
-      <View style={{gap:8,padding:10,borderRadius:11,backgroundColor:"#FBFCFE"}}>
+      <View style={{gap:8,padding:10,borderRadius:11,backgroundColor:"transparent"}}>
         {ledger.sets.map((item) => <View key={"measure-"+item.set_id} style={{flexDirection:"row",alignItems:"center",gap:8}}>
           <Text numberOfLines={1} style={{width:112,color:"#52637A",fontSize:9}}>{item.label}</Text>
           <View style={{height:9,flex:1,borderRadius:8,backgroundColor:"#EAF0F6",overflow:"hidden"}}>
@@ -262,7 +262,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
       </ScrollView>
       <Text style={styles.attentionCaption}>Cells show exact shared event-ID counts. Darker cells mean greater overlap relative to the smaller set.</Text>
       <Text style={styles.engineLabel}>SET MEMBERSHIP & MEASURE</Text>
-      {ledger.sets.map((item) => <View key={item.set_id} style={{padding:9,borderRadius:9,backgroundColor:"#FBFCFE",gap:4}}>
+      {ledger.sets.map((item) => <View key={item.set_id} style={{padding:9,borderRadius:9,backgroundColor:"transparent",gap:4}}>
         <View style={{flexDirection:"row",justifyContent:"space-between",gap:8}}>
           <Text style={styles.traceValue}>{item.label}</Text><Text style={[styles.traceValue,{color:"#2867DC"}]}>{item.measure.counting_measure}</Text>
         </View>
@@ -270,7 +270,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
         <Text style={styles.attentionCaption} numberOfLines={2}>Members: {item.member_event_ids.slice(0,5).join(", ") || "∅"}{item.member_event_ids.length>5 ? " … +" + (item.member_event_ids.length-5) : ""}</Text>
       </View>)}
       <Text style={styles.engineLabel}>RELATION FLOW · 60 SECOND WINDOW</Text>
-      {ledger.relations.map((item) => <View key={"flow-"+item.relation_id} style={{padding:9,borderRadius:9,backgroundColor:"#FBFCFE",gap:4}}>
+      {ledger.relations.map((item) => <View key={"flow-"+item.relation_id} style={{padding:9,borderRadius:9,backgroundColor:"transparent",gap:4}}>
         <View style={{flexDirection:"row",alignItems:"center",gap:6}}>
           <Text numberOfLines={2} style={{flex:1,color:"#3985D6",fontSize:8,fontWeight:"700"}}>{item.source_set.replaceAll("_"," ")}</Text>
           <Svg viewBox="0 0 100 24" width={92} height={24}>
@@ -489,7 +489,7 @@ function MobileBrokerCollectionPanel() {
   },[selected]);
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
-  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor:"#FFFFFF"}}>
+  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor:"transparent"}}>
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Account authorization is separate; trades remain blocked until every selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
     {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#EDF1F6"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color:"#243750",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color:"#8794A7",fontSize:8}}>{broker.kind}</Text></View>
@@ -498,11 +498,11 @@ function MobileBrokerCollectionPanel() {
       <Text style={{color:"#8794A7",fontSize:9,lineHeight:14}}>{broker.status}</Text>
     </View>)}
     <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor:"#FFF7E8"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
-    <View style={{gap:7,padding:11,borderRadius:11,backgroundColor:"#F5F8FD"}}>
+    <View style={{gap:7,padding:11,borderRadius:11,backgroundColor:"transparent"}}>
       <Text style={styles.engineLabel}>PORTFOLIO BASE CURRENCY</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#EAF1FF":"#FFFFFF",borderWidth:1,borderColor:currency===value?"#9AB8F1":"#E1E8F1"}}><Text style={{color:currency===value?"#2867DC":"#8794A7",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
       <Text style={styles.engineLabel}>EQUAL TARGET NOTIONAL · {currency} · PREVIEW</Text>
-      <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={[styles.backtestInput,{backgroundColor:"#FFFFFF"}]} placeholder="Portfolio notional"/>
+      <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={[styles.backtestInput,{backgroundColor:"transparent"}]} placeholder="Portfolio notional"/>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Selected venue preferences</Text><Text style={styles.engineValue}>{selected.length}</Text></View>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Illustrative target per selected venue · {currency}</Text><Text style={styles.engineValue}>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</Text></View>
     </View>
@@ -925,12 +925,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested }: Props) {
                 <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><Text style={styles.cardKicker}>RESEARCH MODEL 01</Text><Text style={styles.cardPagerStatus}>{decision?.action?.toUpperCase()||"AWAITING DATA"}</Text></View>
                 <View style={{flexDirection:"row",alignItems:"baseline",gap:8}}><Text style={styles.cardPagerValue}>{decision?.magnitude?.toFixed(4)??"—"}</Text><Text style={styles.cardMetaLabel}>DECISION MAGNITUDE</Text></View>
                 <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><Text style={styles.cardMetaLabel}>RESULTANT VECTOR · [BULL, BEAR]</Text><Text style={styles.cardMetaValue}>{decision?.decision_vector?.[0]?.toFixed(4)??"—"} / {decision?.decision_vector?.[1]?.toFixed(4)??"—"}</Text></View>
-                <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"#F1F5F9"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{name.replaceAll("_"," ")}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>
+                <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{QOIN_FEATURE_NAMES.map((name)=><View key={name} style={{width:"31%",minWidth:78,padding:7,borderRadius:8,backgroundColor:"transparent"}}><Text style={[styles.cardMetaLabel,{fontSize:8}]}>{name.replaceAll("_"," ")}</Text><Text style={styles.cardMetaValue}>{decision?.features?.[name]?.toFixed(3)??"—"}</Text></View>)}</View>
                 <Text style={styles.cardReasonText}>{decision?.reason||"No persisted vector decision is available. No preview values are substituted."}</Text>
                 <Text style={styles.cardMetaLabel}>{decision?.strategy_version||"Strategy version unavailable"} · {sourceTime?new Date(sourceTime).toLocaleString():"No source event timestamp"}</Text>
               </View>:<View style={[styles.cardPager,{flexDirection:"column",alignItems:"stretch",gap:9}]}>
                 <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={styles.cardKicker}>RESEARCH MODEL 02</Text><Text style={styles.cardPagerStatus}>{cardLedger?"EVIDENCE LOADED":ledgerStatus==="loading"?"LOADING":ledgerStatus==="unavailable"?"UNAVAILABLE":"ON DEMAND"}</Text></View>
-                {cardLedger?<><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[["UNIVERSE",cardLedger.universe_count],["SETS",cardLedger.sets.length],["RELATIONS",cardLedger.relations.length]].map(([label,value])=><View key={String(label)} style={{flex:1,minWidth:72,padding:9,borderRadius:9,backgroundColor:"#F1F5F9"}}><Text style={styles.cardMetaLabel}>{label}</Text><Text style={styles.cardPagerValue}>{value}</Text></View>)}</View>
+                {cardLedger?<><View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{[["UNIVERSE",cardLedger.universe_count],["SETS",cardLedger.sets.length],["RELATIONS",cardLedger.relations.length]].map(([label,value])=><View key={String(label)} style={{flex:1,minWidth:72,padding:9,borderRadius:9,backgroundColor:"transparent"}}><Text style={styles.cardMetaLabel}>{label}</Text><Text style={styles.cardPagerValue}>{value}</Text></View>)}</View>
                   {cardLedger.sets.slice(0,5).map((set)=><View key={set.set_id} style={{flexDirection:"row",alignItems:"center",gap:7}}><Text numberOfLines={1} style={{width:105,color:"#52637A",fontSize:8}}>{set.label}</Text><View style={{flex:1,height:7,borderRadius:6,backgroundColor:"#EAF0F6",overflow:"hidden"}}><View style={{height:7,width:percentageWidth(set.measure.counting_measure,cardLedger.universe_count),backgroundColor:"#3985D6"}}/></View><Text style={{width:22,textAlign:"right",fontSize:9,color:"#243750"}}>{set.measure.counting_measure}</Text></View>)}
                   <Text style={styles.cardMetaLabel}>{cardLedger.universe_truncated?"Evidence sample is capped.":"Membership is derived from persisted event IDs."}</Text></>:<View style={{gap:7}}><Text style={styles.cardReasonText}>{ledgerStatus==="loading"?"Loading persisted event memberships and measures…":ledgerStatus==="unavailable"?"V2 ledger evidence is unavailable for this instrument.":"Swipe to load the set and ledger model."}</Text>{ledgerStatus==="unavailable"?<Pressable onPress={()=>{setCardLedgerStatus((current)=>{const next={...current};delete next[item.symbol];return next;});loadCardLedger(item);}} style={styles.addButton}><Text style={styles.addText}>Retry evidence load</Text></Pressable>:null}</View>}
               </View>}
