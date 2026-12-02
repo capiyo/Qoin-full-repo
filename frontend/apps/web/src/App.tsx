@@ -558,6 +558,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
+  const [showBacktestMore, setShowBacktestMore] = useState(false);
   const [archiveCommentDraft, setArchiveCommentDraft] = useState("");
   const [archiveMockComment, setArchiveMockComment] = useState<{ author: string; body: string } | null>(null);
   const [archiveLocalLiked, setArchiveLocalLiked] = useState(false);
@@ -637,9 +638,15 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <header className="archive-card-page-heading"><div><span>MARKET CHART</span><strong>{item.name} · {item.symbol}</strong></div><span>02 / 03</span></header>
           {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.engineSymbol} venue={item.engineVenue} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
         </section>
-        <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
+        <section className={"archive-card-face archive-card-backtest-face" + (showBacktestMore ? " is-expanded" : "")} aria-label={item.name + " backtesting"}>
           <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
+          {!showBacktestMore ? <div className="archive-backtest-preview">
+            <p>Replay stored historical market events against this instrument and algorithm. Configure costs, dates and execution assumptions when you are ready.</p>
+            <button type="button" className="archive-backtest-more" onClick={() => setShowBacktestMore(true)}>More <span aria-hidden="true">↓</span></button>
+          </div> : <>
+            <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
+            <button type="button" className="archive-backtest-less" onClick={() => setShowBacktestMore(false)}>Show less <span aria-hidden="true">↑</span></button>
+          </>}
         </section>
       </div>
     </div>
