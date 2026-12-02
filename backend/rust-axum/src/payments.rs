@@ -118,6 +118,8 @@ async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i6
         doc!{"_id":uid,"applied_transactions":{"$ne":transaction_id}},
         doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_applied":true}},None)
+        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
 async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
@@ -125,6 +127,8 @@ async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount
         doc!{"_id":uid,"reserved_transactions":transaction_id,"refunded_transactions":{"$ne":transaction_id}},
         doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_refunded":true}},None)
+        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
 fn validate_amount(amount: i64) -> Result<(), StatusCode> {
@@ -144,15 +148,40 @@ pub(crate) fn spawn_reconciliation_worker(s: AppState) {
 }
 
 async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
+    use futures_util::TryStreamExt;
+    // Recover wallet writes if the process stopped after changing transaction state.
+    let mut completed=transaction_collection(s).find(
+        doc!{"type":"deposit","status":"succeeded","wallet_applied":{"$ne":true}},
+        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build()
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    while let Some(item)=completed.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id=item.get_str("_id").unwrap_or_default();
+        let uid=item.get_str("user_id").unwrap_or_default();
+        let amount=item.get_i64("amount_kes").unwrap_or(0);
+        apply_deposit(s,uid,id,amount).await?;
+    }
+    let mut failed=transaction_collection(s).find(
+        doc!{"type":"withdrawal","status":"failed","wallet_refunded":{"$ne":true}},
+        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build()
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    while let Some(item)=failed.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id=item.get_str("_id").unwrap_or_default();
+        let uid=item.get_str("user_id").unwrap_or_default();
+        let amount=item.get_i64("amount_kes").unwrap_or(0);
+        refund_withdrawal(s,uid,id,amount).await?;
+    }
+
+    let cutoff=DateTime::from_millis(chrono::Utc::now().timestamp_millis()-15_000);
+    let pending_filter=doc!{"type":"deposit","status":"pending","checkout_request_id":{"$exists":true},"created_at":{"$lte":cutoff}};
+    if transaction_collection(s).find_one(pending_filter.clone(),None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.is_none() { return Ok(()); }
     let token=match access_token(s).await {Ok(value)=>value,Err(_)=>return Ok(())};
     let shortcode=match config("QOIN_MPESA_SHORTCODE") {Ok(value)=>value,Err(_)=>return Ok(())};
     let passkey=match config("QOIN_MPESA_PASSKEY") {Ok(value)=>value,Err(_)=>return Ok(())};
-    let cutoff=DateTime::from_millis(chrono::Utc::now().timestamp_millis()-15_000);
-    let options=mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(50).build();
     let mut cursor=transaction_collection(s).find(
-        doc!{"type":"deposit","status":"pending","checkout_request_id":{"$exists":true},"created_at":{"$lte":cutoff}},
-        options).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-    use futures_util::TryStreamExt;
+        pending_filter,
+        mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(50).build()
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     while let Some(item)=cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
         let checkout=item.get_str("checkout_request_id").unwrap_or_default();
         let id=item.get_str("_id").unwrap_or_default().to_owned();
