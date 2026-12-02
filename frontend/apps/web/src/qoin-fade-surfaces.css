@@ -635,7 +635,7 @@
   height: 6px !important;
   border-radius: 50% !important;
   background: var(--qoin-accent) !important;
-  box-shadow: 0 0 8px rgba(157,228,176,.4) !important;
+  box-shadow: 0 0 8px rgba(104,169,255,.4) !important;
 }
 .qoin-shell .archive-algorithm-label {
   color: var(--qoin-muted) !important;
@@ -691,7 +691,7 @@
   padding: 0 10px !important;
   border: 1px solid var(--qoin-hairline) !important;
   border-radius: 7px !important;
-  background: rgba(157,228,176,.035) !important;
+  background: rgba(104,169,255,.035) !important;
   color: var(--qoin-accent) !important;
   font-size: 10px !important;
   font-weight: 600 !important;
@@ -814,7 +814,7 @@
   height: 27px !important;
   flex: 0 0 27px !important;
   border-radius: 50% !important;
-  background: rgba(157,228,176,.12) !important;
+  background: rgba(104,169,255,.12) !important;
   color: var(--qoin-accent) !important;
   font-size: 10px !important;
   font-weight: 700 !important;
@@ -857,15 +857,15 @@
   font-size: 11px !important;
 }
 .qoin-shell .archive-comment-composer input:focus {
-  border-color: rgba(157,228,176,.38) !important;
+  border-color: rgba(104,169,255,.38) !important;
 }
 .qoin-shell .archive-comment-composer input::placeholder { color: var(--qoin-muted) !important; }
 .qoin-shell .archive-comment-composer button {
   height: 36px !important;
   padding: 0 12px !important;
-  border: 1px solid rgba(157,228,176,.22) !important;
+  border: 1px solid rgba(104,169,255,.22) !important;
   border-radius: 7px !important;
-  background: rgba(157,228,176,.09) !important;
+  background: rgba(104,169,255,.09) !important;
   color: var(--qoin-accent) !important;
   font-size: 10px !important;
   font-weight: 650 !important;
@@ -1283,7 +1283,7 @@
 
 
 /* Final Funspot theme parity layer.
-   One shared night canvas; feed cards dissolve into it. Raised green is
+   One shared night canvas; feed cards dissolve into it. Raised blue is
    reserved for controls and active states, exactly as in Funspot. */
 :root {
   color-scheme: dark;
@@ -1293,9 +1293,9 @@
   --qoin-text: #F1F3F7;
   --qoin-muted: #89968d;
   --qoin-accent: #68A9FF;
-  --qoin-mint: #68A9FF;
-  --qoin-green: #68A9FF;
-  --qoin-deep-green: #08090B;
+  --qoin-blue: #68A9FF;
+  --qoin-blue: #68A9FF;
+  --qoin-canvas: #08090B;
   --qoin-surface: #161f1a;
   --qoin-surface-raised: #161f1a;
   --qoin-hairline: rgba(255,255,255,.045);
@@ -1360,7 +1360,7 @@ html, body, #root,
   background-color: #161f1a !important;
 }
 
-/* Archive and Explore are feed rows, not green-tinted floating cards. */
+/* Archive and Explore are feed rows, not blue-tinted floating cards. */
 .qoin-shell .instrument-card,
 .qoin-shell .instrument-card.qoin-instrument-card,
 .qoin-shell .archive-swipe-card,
@@ -1641,7 +1641,7 @@ html, body, #root,
 
 
 /* FINAL SURFACE RULE: cards are content, not containers.
-   Every card must disappear into the exact homepage canvas. Keep green for
+   Every card must disappear into the exact homepage canvas. Keep blue for
    semantic accents and actions only; never use it as a card fill. */
 .qoin-shell {
   --qoin-canvas: #08090B;
