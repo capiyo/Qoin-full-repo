@@ -3,7 +3,7 @@
   width:100%!important; max-width:none!important; height:100vh!important;
   min-height:100vh!important; margin:0!important; padding:0 0 0!important;
   display:flex!important; flex-direction:column!important; overflow:hidden!important;
-  background:#0e1612!important; color:#edf4ee!important;
+  background:#08090B!important; color:#F1F3F7!important;
 }
 .qoin-shell > .topbar {
   position:relative!important; inset:auto!important; z-index:90!important;
@@ -11,17 +11,17 @@
   height:48px!important; min-height:48px!important; gap:16px!important;
   justify-content:flex-start!important; padding:0 18px!important;
   border:0!important; border-bottom:1px solid #ffffff12!important;
-  border-radius:0!important; background:#0e1612!important;
+  border-radius:0!important; background:#08090B!important;
 }
 .qoin-shell > .topbar .brand {
   display:flex!important; align-items:center!important; gap:9px!important;
-  color:#edf4ee!important; font-size:16px!important; font-weight:800!important;
+  color:#F1F3F7!important; font-size:16px!important; font-weight:800!important;
   letter-spacing:-.02em!important;
 }
 .qoin-shell > .topbar .brand-mark {
   display:grid!important; width:30px!important; height:30px!important;
   place-items:center!important; border:0!important; border-radius:50%!important;
-  background:#14231b!important; color:#9de4b0!important; font-size:17px!important;
+  background:#08090B!important; color:#68A9FF!important; font-size:17px!important;
 }
 .qoin-shell .desktop-header-navigation {
   display:flex!important; visibility:visible!important; align-items:center!important;
@@ -31,12 +31,12 @@
   display:inline-flex!important; width:auto!important; min-width:0!important;
   height:32px!important; align-items:center!important; justify-content:center!important;
   padding:0 12px!important; border:0!important; border-radius:8px!important;
-  background:transparent!important; color:#9aada0!important;
+  background:transparent!important; color:#9299A5!important;
   font-size:12px!important; font-weight:600!important;
 }
 .qoin-shell .desktop-header-nav-item:hover,
 .qoin-shell .desktop-header-nav-item.active {
-  background:#14231b!important; color:#9de4b0!important;
+  background:#08090B!important; color:#68A9FF!important;
 }
 .qoin-shell > .topbar .topbar-right {
   display:flex!important; align-items:center!important; gap:0!important;
@@ -44,15 +44,15 @@
 }
 .qoin-shell > .topbar .avatar {
   display:flex!important; width:32px!important; height:32px!important;
-  min-width:32px!important; border:1px solid #244b33!important;
-  border-radius:50%!important; background:#14231b!important; color:#9de4b0!important;
+  min-width:32px!important; border:1px solid #263B59!important;
+  border-radius:50%!important; background:#08090B!important; color:#68A9FF!important;
 }
 .qoin-shell .mobile-header-menu { display:none!important; }
 .qoin-shell .qoin-workspace {
   display:block!important; position:relative!important; flex:1 1 auto!important;
   width:100%!important; min-width:0!important; min-height:0!important;
   margin:0!important; padding:0!important; overflow-x:hidden!important;
-  overflow-y:auto!important; background:#0e1612!important;
+  overflow-y:auto!important; background:#08090B!important;
 }
 .qoin-shell .qoin-workspace::before,
 .qoin-shell .qoin-workspace::after { display:none!important; content:none!important; }
@@ -60,7 +60,7 @@
   display:block!important; width:100%!important; max-width:760px!important;
   min-width:0!important; min-height:100%!important; margin:0 auto!important;
   padding:0 18px 48px!important; overflow:visible!important;
-  background:#0e1612!important;
+  background:#08090B!important;
 }
 .qoin-shell .qoin-list-view { display:block!important; width:100%!important; margin:0!important; padding:0!important; }
 .qoin-shell .instrument-list { display:flex!important; width:100%!important; flex-direction:column!important; gap:0!important; }
@@ -89,34 +89,34 @@
   flex-direction:column!important; gap:3px!important; margin:0!important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card .asset-copy strong {
-  overflow:hidden!important; color:#edf4ee!important; font-size:12px!important;
+  overflow:hidden!important; color:#F1F3F7!important; font-size:12px!important;
   font-weight:700!important; text-overflow:ellipsis!important; white-space:nowrap!important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card .asset-copy small {
-  color:#9aada0!important; font-size:10px!important;
+  color:#9299A5!important; font-size:10px!important;
 }
 .qoin-shell .instrument-list-value {
   display:flex!important; flex:0 0 auto!important; min-width:82px!important;
   flex-direction:column!important; align-items:flex-end!important; gap:3px!important;
 }
 .qoin-shell .instrument-list-value strong {
-  color:#edf4ee!important; font-size:11px!important; font-weight:700!important;
+  color:#F1F3F7!important; font-size:11px!important; font-weight:700!important;
   font-variant-numeric:tabular-nums!important;
 }
 .qoin-shell .instrument-list-value small {
-  color:#9de4b0!important; font-size:8px!important; font-weight:800!important;
+  color:#68A9FF!important; font-size:8px!important; font-weight:800!important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card .open-arrow {
   margin-left:5px!important; padding:0!important; background:transparent!important;
   color:#819789!important; font-size:20px!important;
 }
-.qoin-shell .qoin-list-empty { margin:0!important; padding:22px 0!important; color:#9aada0!important; font-size:11px!important; }
+.qoin-shell .qoin-list-empty { margin:0!important; padding:22px 0!important; color:#9299A5!important; font-size:11px!important; }
 .qoin-shell > .floating-navigation { display:none!important; }
 .qoin-shell .desktop-profile-sidebar { display:none!important; }
 .qoin-shell .instrument-page-shell {
   position:fixed!important; z-index:100!important; inset:48px 0 0!important;
   width:auto!important; height:auto!important; overflow:auto!important;
-  background:#0e1612!important;
+  background:#08090B!important;
 }
 .qoin-shell .instrument-page-shell > .instrument-page {
   width:100%!important; max-width:100%!important; min-height:100%!important;
@@ -132,15 +132,15 @@
     right:auto!important; bottom:max(12px,env(safe-area-inset-bottom))!important;
     left:50%!important; width:max-content!important; max-width:calc(100vw - 24px)!important;
     transform:translateX(-50%)!important; padding:5px!important; gap:4px!important;
-    border:1px solid #244b33!important; border-radius:999px!important;
-    background:rgba(20,35,27,.96)!important;
+    border:1px solid #263B59!important; border-radius:999px!important;
+    background:var(--qoin-canvas)!important;
   }
   .qoin-shell .floating-nav-item {
     display:flex!important; min-width:104px!important; min-height:42px!important;
     align-items:center!important; justify-content:center!important; padding:0 16px!important;
-    border-radius:999px!important; color:#9aada0!important;
+    border-radius:999px!important; color:#9299A5!important;
   }
-  .qoin-shell .floating-nav-item.active { background:#1b3827!important; color:#9de4b0!important; }
+  .qoin-shell .floating-nav-item.active { background:#111419!important; color:#68A9FF!important; }
   .qoin-shell .floating-nav-label { display:inline!important; }
   .qoin-shell .instrument-page-shell { position:fixed!important; inset:48px 0 0!important; }
 }
@@ -161,7 +161,7 @@
     display:flex!important; flex:0 0 220px!important; width:220px!important;
     min-width:220px!important; flex-direction:column!important;
     justify-content:space-between!important; padding:22px 16px!important;
-    border-right:1px solid #ffffff12!important; background:#0e1612!important;
+    border-right:1px solid #ffffff12!important; background:#08090B!important;
   }
   .qoin-shell .desktop-funspot-profile-top {
     display:flex!important; flex-direction:column!important; align-items:flex-start!important;
@@ -170,19 +170,19 @@
   .qoin-shell .desktop-funspot-avatar {
     display:grid!important; width:48px!important; height:48px!important;
     overflow:hidden!important; place-items:center!important; border-radius:50%!important;
-    background:#14231b!important; color:#9de4b0!important; font-size:18px!important;
+    background:#08090B!important; color:#68A9FF!important; font-size:18px!important;
     font-weight:800!important;
   }
   .qoin-shell .desktop-funspot-avatar img { width:100%!important; height:100%!important; object-fit:cover!important; }
-  .qoin-shell .desktop-funspot-profile-top > strong { margin-top:5px!important; color:#edf4ee!important; font-size:14px!important; }
+  .qoin-shell .desktop-funspot-profile-top > strong { margin-top:5px!important; color:#F1F3F7!important; font-size:14px!important; }
   .qoin-shell .desktop-funspot-profile-top > small { max-width:100%!important; overflow:hidden!important; color:#89968d!important; font-size:10px!important; text-overflow:ellipsis!important; }
   .qoin-shell .desktop-funspot-profile button,
   .qoin-shell .desktop-funspot-profile-bottom button {
     min-height:34px!important; padding:7px 9px!important; border:0!important;
     border-radius:8px!important; background:transparent!important;
-    color:#9aada0!important; font-size:11px!important; text-align:left!important;
+    color:#9299A5!important; font-size:11px!important; text-align:left!important;
   }
-  .qoin-shell .desktop-funspot-profile button:hover { background:#14231b!important; color:#9de4b0!important; }
+  .qoin-shell .desktop-funspot-profile button:hover { background:#08090B!important; color:#68A9FF!important; }
   .qoin-shell .desktop-funspot-profile-bottom {
     display:flex!important; flex-direction:column!important; align-items:stretch!important;
     gap:4px!important; padding-top:16px!important; border-top:1px solid #ffffff12!important;
@@ -191,14 +191,14 @@
     display:flex!important; flex:0 0 320px!important; width:320px!important;
     min-width:280px!important; max-width:380px!important; min-height:0!important;
     flex-direction:column!important; overflow:hidden!important;
-    border-right:1px solid #ffffff12!important; background:#0e1612!important;
+    border-right:1px solid #ffffff12!important; background:#08090B!important;
   }
   .qoin-shell .desktop-archive-heading {
     display:flex!important; flex:0 0 52px!important; align-items:center!important;
     justify-content:space-between!important; padding:0 18px!important;
     border-bottom:1px solid #ffffff12!important;
   }
-  .qoin-shell .desktop-archive-heading strong { color:#edf4ee!important; font-size:13px!important; }
+  .qoin-shell .desktop-archive-heading strong { color:#F1F3F7!important; font-size:13px!important; }
   .qoin-shell .desktop-archive-heading span { color:#89968d!important; font-size:10px!important; }
   .qoin-shell .desktop-archive-list {
     flex:1 1 auto!important; min-height:0!important; padding:0 16px 24px!important;
@@ -212,20 +212,20 @@
   .qoin-shell .desktop-mechanics-dock {
     display:flex!important; flex:1 1 auto!important; min-width:0!important; min-height:0!important;
     flex-direction:column!important; align-items:flex-start!important; justify-content:center!important;
-    padding:clamp(28px,5vw,76px)!important; overflow:auto!important; background:#0e1612!important;
+    padding:clamp(28px,5vw,76px)!important; overflow:auto!important; background:#08090B!important;
   }
   .qoin-shell .desktop-mechanics-mark {
     display:grid!important; width:48px!important; height:48px!important; place-items:center!important;
     margin-bottom:20px!important; border-radius:15px!important;
-    background:#14231b!important; color:#9de4b0!important; font-size:25px!important;
+    background:#08090B!important; color:#68A9FF!important; font-size:25px!important;
   }
-  .qoin-shell .desktop-mechanics-dock .eyebrow { margin:0 0 10px!important; color:#9de4b0!important; font-size:9px!important; font-weight:800!important; letter-spacing:.14em!important; }
-  .qoin-shell .desktop-mechanics-dock h2 { margin:0!important; color:#edf4ee!important; font-size:clamp(22px,2.5vw,34px)!important; }
+  .qoin-shell .desktop-mechanics-dock .eyebrow { margin:0 0 10px!important; color:#68A9FF!important; font-size:9px!important; font-weight:800!important; letter-spacing:.14em!important; }
+  .qoin-shell .desktop-mechanics-dock h2 { margin:0!important; color:#F1F3F7!important; font-size:clamp(22px,2.5vw,34px)!important; }
   .qoin-shell .desktop-mechanics-dock > p:last-child { max-width:440px!important; margin:12px 0 0!important; color:#89968d!important; font-size:12px!important; line-height:1.8!important; }
   .qoin-shell .instrument-page-shell {
     position:fixed!important; z-index:80!important; inset:48px 0 0 540px!important;
     width:auto!important; height:auto!important; overflow:auto!important;
-    background:#0e1612!important;
+    background:#08090B!important;
   }
   .qoin-shell .instrument-page-shell > .instrument-page {
     width:100%!important; max-width:none!important; min-height:100%!important;
@@ -375,9 +375,9 @@
     padding:5px!important;
     box-sizing:border-box!important;
     transform:translateX(-50%)!important;
-    border:1px solid #244b33!important;
+    border:1px solid #263B59!important;
     border-radius:999px!important;
-    background:rgba(20,35,27,.97)!important;
+    background:var(--qoin-canvas)!important;
     box-shadow:0 8px 24px #0005!important;
     backdrop-filter:blur(16px);
   }
@@ -393,13 +393,13 @@
     border:0!important;
     border-radius:50%!important;
     background:transparent!important;
-    color:#9aada0!important;
+    color:#9299A5!important;
     font-size:0!important;
     box-shadow:none!important;
   }
   .qoin-shell > .floating-navigation > .floating-nav-item.active {
-    background:#1b3827!important;
-    color:#9de4b0!important;
+    background:#111419!important;
+    color:#68A9FF!important;
   }
   .qoin-shell > .floating-navigation .floating-nav-icon {
     display:block!important;
@@ -425,12 +425,12 @@
 .qoin-shell .archive-swipe-card { padding:14px 0!important; gap:10px!important; }
 .qoin-shell .archive-card-face-switch { display:flex!important; align-items:center!important; gap:6px!important; }
 .qoin-shell .archive-card-face-switch>button { min-height:30px!important; }
-.qoin-shell .archive-card-live-action { border-color:#477653!important; background:#1b3827!important; color:#9de4b0!important; }
+.qoin-shell .archive-card-live-action { border-color:#263B59!important; background:#111419!important; color:#68A9FF!important; }
 .qoin-shell .archive-inline-chart {
   display:block!important; width:100%!important; min-width:0!important;
   margin:9px 0 0!important; padding:7px!important;
-  border:1px solid #244b33!important; border-radius:12px!important;
-  background:#101b14!important;
+  border:1px solid #263B59!important; border-radius:12px!important;
+  background:#111419!important;
 }
 .qoin-shell .archive-inline-chart .qoin-trading-chart-panel {
   display:flex!important; width:100%!important; height:220px!important;
@@ -448,22 +448,22 @@
 .qoin-shell .archive-broker-section {
   display:flex!important; flex-direction:column!important; gap:7px!important;
   margin-top:9px!important; padding:9px!important;
-  border:1px solid #244b33!important; border-radius:11px!important;
-  background:#101b14!important;
+  border:1px solid #263B59!important; border-radius:11px!important;
+  background:#111419!important;
 }
 .qoin-shell .archive-broker-heading {
   display:flex!important; align-items:center!important; justify-content:space-between!important; gap:8px!important;
 }
-.qoin-shell .archive-broker-heading strong { color:#edf4ee!important; font-size:10px!important; }
-.qoin-shell .archive-broker-heading span { color:#9aada0!important; font-size:7px!important; font-weight:800!important; letter-spacing:.06em!important; }
+.qoin-shell .archive-broker-heading strong { color:#F1F3F7!important; font-size:10px!important; }
+.qoin-shell .archive-broker-heading span { color:#9299A5!important; font-size:7px!important; font-weight:800!important; letter-spacing:.06em!important; }
 .qoin-shell .archive-broker-list { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:6px!important; }
 .qoin-shell .archive-broker-item {
   display:flex!important; min-width:0!important; flex-direction:column!important; gap:3px!important;
   padding:7px!important; border:1px solid #ffffff12!important; border-radius:8px!important;
-  background:#14231b!important;
+  background:#08090B!important;
 }
-.qoin-shell .archive-broker-item strong { overflow:hidden!important; color:#edf4ee!important; font-size:9px!important; text-overflow:ellipsis!important; white-space:nowrap!important; }
-.qoin-shell .archive-broker-item span { color:#9aada0!important; font-size:7px!important; }
+.qoin-shell .archive-broker-item strong { overflow:hidden!important; color:#F1F3F7!important; font-size:9px!important; text-overflow:ellipsis!important; white-space:nowrap!important; }
+.qoin-shell .archive-broker-item span { color:#9299A5!important; font-size:7px!important; }
 .qoin-shell .explore-compact-card { padding:11px 0!important; }
 .qoin-shell .explore-compact-card .card-main { min-height:42px!important; }
 .qoin-shell .explore-compact-card .instrument-list-value { min-width:0!important; }
@@ -482,12 +482,12 @@
   background:transparent!important;
 }
 .qoin-shell .explore-social-card .card-main { min-height:40px!important; }
-.qoin-shell .explore-social-card .asset-copy strong { color:#edf4ee!important; }
-.qoin-shell .explore-social-card .asset-copy small { color:#9aada0!important; }
+.qoin-shell .explore-social-card .asset-copy strong { color:#F1F3F7!important; }
+.qoin-shell .explore-social-card .asset-copy small { color:#9299A5!important; }
 .qoin-shell .explore-social-card .open-arrow {
   display:grid!important; width:27px!important; height:27px!important;
-  place-items:center!important; border:1px solid #244b33!important;
-  border-radius:50%!important; background:#101b14!important; color:#9de4b0!important;
+  place-items:center!important; border:1px solid #263B59!important;
+  border-radius:50%!important; background:#111419!important; color:#68A9FF!important;
 }
 .qoin-shell .explore-social-description {
   margin:0 0 0 42px!important; color:#a8b9ad!important;
@@ -499,12 +499,12 @@
 .qoin-shell .explore-comment-preview {
   display:flex!important; min-width:0!important; flex-direction:column!important;
   align-items:flex-start!important; gap:3px!important; margin-left:42px!important;
-  padding:8px 10px!important; border:1px solid #244b33!important;
-  border-radius:10px!important; background:#101b14!important; text-align:left!important;
+  padding:8px 10px!important; border:1px solid #263B59!important;
+  border-radius:10px!important; background:#111419!important; text-align:left!important;
   cursor:pointer!important;
 }
 .qoin-shell .explore-comment-author {
-  color:#9de4b0!important; font-size:9px!important; font-weight:800!important;
+  color:#68A9FF!important; font-size:9px!important; font-weight:800!important;
 }
 .qoin-shell .explore-comment-body,.qoin-shell .explore-comment-empty {
   display:-webkit-box!important; overflow:hidden!important; color:#d5e2d8!important;
@@ -519,13 +519,13 @@
 .qoin-shell .explore-social-actions button {
   display:inline-flex!important; align-items:center!important; gap:6px!important;
   padding:3px 0!important; border:0!important; background:transparent!important;
-  color:#9aada0!important; font-size:9px!important; font-weight:700!important;
+  color:#9299A5!important; font-size:9px!important; font-weight:700!important;
   cursor:pointer!important;
 }
 .qoin-shell .explore-social-actions button span {
   color:#718879!important; font-size:9px!important; font-variant-numeric:tabular-nums!important;
 }
-.qoin-shell .explore-social-actions .explore-social-like.liked { color:#9de4b0!important; }
+.qoin-shell .explore-social-actions .explore-social-like.liked { color:#68A9FF!important; }
 @media(max-width:650px) {
   .qoin-shell .explore-social-card { padding:12px 0!important; }
   .qoin-shell .explore-social-description,
@@ -583,7 +583,7 @@
   align-items:center!important;
   justify-content:flex-start!important;
   padding:0 2px 5px!important;
-  color:#9DE4B0!important;
+  color:#68A9FF!important;
   font-size:10px!important;
   font-weight:800!important;
   letter-spacing:.06em!important;
@@ -657,7 +657,7 @@
   flex: 1 1 auto !important;
   min-height: 276px !important;
   place-items: center !important;
-  color: #9AADA0 !important;
+  color: #9299A5 !important;
   font-size: 11px !important;
   letter-spacing: .04em !important;
 }
@@ -672,8 +672,8 @@
   padding: 0 13px !important;
   border: 1px solid rgba(157, 228, 176, .24) !important;
   border-radius: 10px !important;
-  background: linear-gradient(110deg, rgba(36, 75, 51, .62), rgba(20, 35, 27, .88)) !important;
-  color: #9DE4B0 !important;
+  background: linear-gradient(110deg, rgba(104, 169, 255, .12), var(--qoin-canvas)) !important;
+  color: #68A9FF !important;
   font-size: 10px !important;
   font-weight: 800 !important;
   letter-spacing: .04em !important;
