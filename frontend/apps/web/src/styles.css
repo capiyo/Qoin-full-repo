@@ -2514,28 +2514,190 @@ html, body, #root, #app, .qoin-shell,
 }
 
 
-/* Final parity correction: Funspot cards are content layouts on the page canvas,
-   not green or tinted boxes. This rule also neutralizes legacy inline card fills. */
-.qoin-shell article,
-.qoin-shell details,
-.qoin-shell [class*="card"],
-.qoin-shell [class*="panel"],
-.qoin-shell [class*="section"],
-.qoin-shell [class*="item"],
-.qoin-shell [style*="background"] {
+/* Funspot homepage parity: Qoin cards are feed content, never coloured containers. */
+:root {
+  color-scheme: dark;
+  --qoin-canvas: #08090B;
+  --qoin-control: #111419;
+  --qoin-blue: #68A9FF;
+  --qoin-text: #F1F3F7;
+  --qoin-muted: #9299A5;
+  --qoin-divider: rgba(210, 220, 235, .09);
+}
+html, body, #root {
+  min-height: 100%;
   background: var(--qoin-canvas) !important;
-  background-color: var(--qoin-canvas) !important;
-  background-image: none !important;
-  border-color: transparent !important;
-  border-radius: 0 !important;
+  color: var(--qoin-text);
+}
+.qoin-shell {
+  max-width: none !important;
+  background: var(--qoin-canvas) !important;
+  color: var(--qoin-text) !important;
+}
+.qoin-shell > .topbar,
+.qoin-workspace,
+.qoin-workspace > .desktop-profile-sidebar,
+.qoin-home-lists,
+.qoin-home-slide,
+.qoin-home-carousel,
+.qoin-home-columns,
+.qoin-home-columns > .home-column,
+.qoin-home-columns .content-section,
+.qoin-shell > .footer {
+  background: var(--qoin-canvas) !important;
+  color: var(--qoin-text);
+}
+.qoin-shell > .topbar {
+  border-bottom: 1px solid var(--qoin-divider) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+.qoin-shell > .topbar .brand,
+.qoin-shell > .topbar .brand-mark,
+.qoin-shell .desktop-profile-sidebar,
+.qoin-shell .desktop-profile-sidebar *,
+.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-funspot-profile * {
   box-shadow: none !important;
 }
-.qoin-shell [class*="card"]::before,
-.qoin-shell [class*="card"]::after {
+.qoin-shell .brand-mark {
   background: transparent !important;
+  color: var(--qoin-blue) !important;
+  border: 0 !important;
+}
+.qoin-home-slide > .instrument-list,
+.qoin-home-columns .instrument-grid,
+.qoin-home-columns .instrument-list,
+.qoin-home-slide .instrument-list {
+  display: flex !important;
+  width: 100%;
+  max-width: 920px;
+  flex-direction: column !important;
+  gap: 14px !important;
+  margin: 0 auto;
+}
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .explore-social-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--qoin-divider) !important;
+  background: var(--qoin-canvas) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: var(--qoin-text) !important;
+  transition: none !important;
+}
+.qoin-shell .instrument-card:hover,
+.qoin-shell .qoin-instrument-card:hover {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.qoin-shell .instrument-card .card-main,
+.qoin-shell .instrument-card .archive-instrument-header,
+.qoin-shell .instrument-card .archive-instrument-identity,
+.qoin-shell .instrument-card .archive-market-summary,
+.qoin-shell .instrument-card .archive-broker-section,
+.qoin-shell .instrument-card .archive-broker-heading,
+.qoin-shell .instrument-card .archive-broker-list,
+.qoin-shell .instrument-card .archive-broker-item,
+.qoin-shell .instrument-card .archive-card-discussion,
+.qoin-shell .instrument-card .archive-discussion-heading,
+.qoin-shell .instrument-card .archive-mock-comment,
+.qoin-shell .instrument-card .archive-card-social-footer,
+.qoin-shell .instrument-card .archive-card-face,
+.qoin-shell .instrument-card .archive-card-page-heading,
+.qoin-shell .instrument-card .archive-backtest-preview,
+.qoin-shell .instrument-card .explore-comment-preview,
+.qoin-shell .instrument-card .explore-social-actions,
+.qoin-shell .instrument-card .explore-social-like,
+.qoin-shell .instrument-card .explore-social-comment {
+  background: transparent !important;
+  background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
 }
+.qoin-shell .instrument-card .archive-card-face,
+.qoin-shell .instrument-card .archive-market-summary,
+.qoin-shell .instrument-card .archive-broker-item,
+.qoin-shell .instrument-card .archive-mock-comment,
+.qoin-shell .instrument-card .explore-comment-preview {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+.qoin-shell .instrument-card .archive-market-summary,
+.qoin-shell .instrument-card .archive-broker-item,
+.qoin-shell .instrument-card .archive-mock-comment,
+.qoin-shell .instrument-card .archive-card-social-footer,
+.qoin-shell .instrument-card .explore-social-actions {
+  border-top: 1px solid var(--qoin-divider) !important;
+  padding-top: 8px;
+}
+.qoin-shell .instrument-card .asset-mark,
+.qoin-shell .instrument-card .archive-comment-avatar,
+.qoin-shell .instrument-card .mini-avatar {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  color: var(--qoin-blue) !important;
+}
+.qoin-shell .instrument-card .asset-copy strong,
+.qoin-shell .instrument-card .archive-instrument-identity strong,
+.qoin-shell .instrument-card .archive-mock-comment strong,
+.qoin-shell .instrument-card .explore-comment-author {
+  color: var(--qoin-text) !important;
+  font-size: 12px !important;
+  font-weight: 700;
+}
+.qoin-shell .instrument-card .asset-copy small,
+.qoin-shell .instrument-card .archive-data-label,
+.qoin-shell .instrument-card .archive-algorithm-label,
+.qoin-shell .instrument-card .archive-broker-item span,
+.qoin-shell .instrument-card .archive-discussion-heading span {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+}
+.qoin-shell .instrument-card .archive-action-value,
+.qoin-shell .instrument-card .archive-open-link,
+.qoin-shell .instrument-card .open-arrow,
+.qoin-shell .instrument-card .explore-social-like,
+.qoin-shell .instrument-card .explore-social-comment,
+.qoin-shell .instrument-card .archive-like-button,
+.qoin-shell .instrument-card .archive-backtest-more,
+.qoin-shell .instrument-card .archive-backtest-less {
+  color: var(--qoin-blue) !important;
+}
+.qoin-shell .instrument-card .archive-instrument-description,
+.qoin-shell .instrument-card .explore-social-description,
+.qoin-shell .instrument-card .archive-mock-comment p,
+.qoin-shell .instrument-card .archive-backtest-preview p {
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.6 !important;
+}
+.qoin-shell .instrument-card button,
+.qoin-shell .instrument-card a {
+  box-shadow: none !important;
+}
+.qoin-shell .instrument-card button:not(.archive-comment-composer button),
+.qoin-shell .instrument-card .archive-card-face-switch > button {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.qoin-shell .instrument-card input,
+.qoin-shell .instrument-card textarea,
 .qoin-shell input,
 .qoin-shell textarea,
 .qoin-shell select,
@@ -2544,41 +2706,87 @@ html, body, #root, #app, .qoin-shell,
 .qoin-shell .notification-trigger,
 .qoin-shell .close-button {
   background: var(--qoin-control) !important;
-  background-color: var(--qoin-control) !important;
   color: var(--qoin-text) !important;
   border: 1px solid var(--qoin-divider) !important;
   border-radius: 8px !important;
 }
-.qoin-shell .asset-mark,
-.qoin-shell .mini-avatar,
-.qoin-shell .profile-avatar,
-.qoin-shell .desktop-profile-avatar,
-.qoin-shell .brand-mark {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-.qoin-shell .brand-mark,
-.qoin-shell .asset-mark { color: var(--qoin-blue) !important; }
 .qoin-shell .primary-button,
 .qoin-shell .secondary-button,
 .qoin-shell button[class*="action"],
 .qoin-shell .archive-card-face-switch > button,
 .qoin-shell .backtest-panel .backtest-controls button {
   background: transparent !important;
-  background-color: transparent !important;
   color: var(--qoin-blue) !important;
   border-color: var(--qoin-divider) !important;
   box-shadow: none !important;
 }
-.qoin-shell .instrument-card,
-.qoin-shell .qoin-instrument-card,
-.qoin-shell .demo-instrument-card,
-.qoin-shell .demo-explore-card {
-  padding: 14px 0 !important;
-  margin: 0 !important;
+.qoin-shell .floating-navigation {
+  border: 1px solid var(--qoin-divider) !important;
+  border-radius: 999px !important;
+  background: rgba(8, 9, 11, .96) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(14px);
+}
+.qoin-shell .floating-nav-item {
+  color: var(--qoin-muted) !important;
+  background: transparent !important;
+}
+.qoin-shell .floating-nav-item.active {
+  color: var(--qoin-blue) !important;
+  background: rgba(104, 169, 255, .10) !important;
+}
+.qoin-shell .section-heading,
+.qoin-shell .pane-heading,
+.qoin-shell .footer,
+.qoin-shell .news-section {
+  border-color: var(--qoin-divider) !important;
+}
+.qoin-shell .brand,
+.qoin-shell .welcome h1,
+.qoin-shell h1,
+.qoin-shell h2,
+.qoin-shell h3,
+.qoin-shell strong {
+  color: var(--qoin-text);
+}
+.qoin-shell .eyebrow,
+.qoin-shell .welcome h1 span,
+.qoin-shell .tab.active,
+.qoin-shell .text-action,
+.qoin-shell .brand-mark,
+.qoin-shell .section-heading .count,
+.qoin-shell .metric-value.accent {
+  color: var(--qoin-blue) !important;
+}
+.qoin-shell .welcome-orbit,
+.qoin-shell .welcome-orbit:before,
+.qoin-shell .welcome-orbit:after,
+.qoin-shell .welcome-orbit b,
+.qoin-shell .welcome-orbit span {
+  background: transparent !important;
+  border-color: var(--qoin-divider) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .welcome-orbit b,
+.qoin-shell .welcome-orbit span {
+  color: var(--qoin-blue) !important;
+}
+.qoin-shell .qoin-news-card,
+.qoin-shell .qoin-news-item,
+.qoin-shell .news-item {
+  background: var(--qoin-canvas) !important;
   border: 0 !important;
   border-bottom: 1px solid var(--qoin-divider) !important;
   border-radius: 0 !important;
-  transform: none !important;
+  box-shadow: none !important;
 }
+.qoin-shell .qoin-news-card h2,
+.qoin-shell .news-item > a { color: var(--qoin-text) !important; }
+.qoin-shell .qoin-news-card > p,
+.qoin-shell .news-item > p { color: var(--qoin-muted) !important; }
+@media (max-width: 650px) {
+  .qoin-home-slide { padding: 12px 14px calc(24px + env(safe-area-inset-bottom)) !important; }
+  .qoin-home-slide > .instrument-list { gap: 14px !important; }
+  .qoin-shell .instrument-card { padding: 0 !important; }
+}
+
