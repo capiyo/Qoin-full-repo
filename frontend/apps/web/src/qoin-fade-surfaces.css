@@ -1638,3 +1638,79 @@ html, body, #root,
   background-color: #0e1612 !important;
   box-shadow: none !important;
 }
+
+
+/* FINAL SURFACE RULE: cards are content, not containers.
+   Every card must disappear into the exact homepage canvas. Keep green for
+   semantic accents and actions only; never use it as a card fill. */
+.qoin-shell {
+  --qoin-canvas: #0e1612;
+}
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .desktop-archive-list,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  background-image: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+) {
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+):hover,
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+):focus-within {
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+)::before,
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+)::after {
+  background: transparent !important;
+  box-shadow: none !important;
+}
