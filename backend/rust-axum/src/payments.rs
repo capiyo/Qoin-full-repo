@@ -445,18 +445,31 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let id=existing.get_str("_id").unwrap_or_default().to_owned();
     let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
     let amount=existing.get_i64("amount_kes").unwrap_or(0);
+    let phone=existing.get_str("phone_number").unwrap_or_default().to_owned();
     let current_status=existing.get_str("status").unwrap_or_default();
     let code=json_i64(&result["ResultCode"]).unwrap_or(-1);
     if code==0 {
         if current_status=="failed" || current_status=="rejected" { return StatusCode::OK; }
-        let mut receipt=String::new();
+        let mut receipt=result["TransactionID"].as_str().unwrap_or_default().to_owned();
+        let mut confirmed_amount=None;
+        let mut receiver=String::new();
         if let Some(items)=result["ResultParameters"]["ResultParameter"].as_array(){
-            for item in items {if item["Key"].as_str()==Some("TransactionReceipt"){receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_default();}}
+            for item in items {
+                match item["Key"].as_str().unwrap_or_default() {
+                    "TransactionReceipt" => receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_else(||item["Value"].to_string()),
+                    "TransactionAmount" => confirmed_amount=json_i64(&item["Value"]),
+                    "ReceiverPartyPublicName" => receiver=item["Value"].as_str().unwrap_or_default().to_owned(),
+                    _ => {}
+                }
+            }
         }
-        if receipt.is_empty() { return StatusCode::BAD_REQUEST; }
+        if receipt.is_empty() || confirmed_amount!=Some(amount) || !receiver.starts_with(&phone) {
+            tracing::error!(transaction_id=%id,"Safaricom B2C callback did not match the recorded payout");
+            return StatusCode::BAD_REQUEST;
+        }
         if current_status=="succeeded" { return StatusCode::OK; }
         match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
-            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(""),"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
                 Ok(updated) if updated.matched_count>0 => {},
                 Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR
