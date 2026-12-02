@@ -23,8 +23,8 @@ function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;s
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
   return <View style={{height,position:"relative",backgroundColor:"#08090B",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
-      {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#20372A" strokeWidth=".8"/>)}
-      {Array.from({length:17},(_,i)=><Line key={"y"+i} x1="0" y1={i*700/16} x2="1000" y2={i*700/16} stroke="#20372A" strokeWidth=".8"/>)}
+      {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#08090B" strokeWidth=".8"/>)}
+      {Array.from({length:17},(_,i)=><Line key={"y"+i} x1="0" y1={i*700/16} x2="1000" y2={i*700/16} stroke="#08090B" strokeWidth=".8"/>)}
       {frame.wires.map((wire)=>{const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)return null;const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId),opacity=selectedId==null ? .12+Math.min(1,Math.abs(wire.weight))*.45 : active ? .82 : .045;
         const from={x:a.origin.x*1000,y:a.origin.y*700},to={x:b.origin.x*1000,y:b.origin.y*700};
         return <G key={wire.from+":"+wire.to} opacity={opacity}><Line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#D6A85C" strokeWidth={.8+Math.min(1,Math.abs(wire.weight))*2}/><Polygon points={arrowHead(from,to,8)} fill="#D6A85C"/></G>;
@@ -119,7 +119,7 @@ const styles=StyleSheet.create({
   decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:1,borderColor:"#263B59",borderRadius:14,backgroundColor:"#08090B"},
   decisionState:{color:"#68A9FF",fontSize:10,fontWeight:"800"},stripText:{color:"#9299A5",fontSize:8},stripValue:{color:"#F1F3F7",fontSize:8,fontWeight:"700"},stale:{color:"#D9BD84",fontSize:7,fontWeight:"800"},
   sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor:"#263B59",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor:"#08090B"},
-  handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor:"#52705B"},
+  handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor:"#263B59"},
   sheetTitle:{color:"#F1F3F7",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color:"#9299A5",fontSize:9},detailValue:{color:"#F1F3F7",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color:"#68A9FF",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#263B59"},
   nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B",elevation:9},
   navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor:"#111419"},navText:{color:"#9299A5",fontSize:17},navTextActive:{color:"#68A9FF"},
