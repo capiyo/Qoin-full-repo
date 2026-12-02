@@ -547,6 +547,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   };
   const runPortfolioResearch=async()=>{
     if(!result){setPortfolioStatus("Run a historical replay first.");return;}
+    if(!result.equity_curve.length){setPortfolioStatus("This replay has no timestamped equity observations to value.");return;}
     setPortfolioBusy(true);setPortfolioStatus("");setPortfolioResult(null);
     try {
       const multiplier=Number(contractMultiplier);
