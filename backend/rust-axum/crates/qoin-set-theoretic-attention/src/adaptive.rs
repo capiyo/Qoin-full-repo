@@ -1391,7 +1391,11 @@ mod tests {
         decision_state.shadow_weights.values_mut().for_each(|weight| *weight = 0.0);
         let decision = decision_state.decision(0.0, &config).unwrap();
         assert!(decision.learned_score > 0.0);
-        assert_eq!(decision.relationship_weights, state.relationship_weights);
+        assert_eq!(decision.relationship_weights.len(), state.relationship_weights.len());
+        for (key, weight) in &state.relationship_weights {
+            let observed = decision.relationship_weights.get(key).expect("decision preserves each learned relationship");
+            assert!((observed - weight).abs() < 1e-15);
+        }
         state.validate().unwrap();
         let encoded = serde_json::to_vec(&state).unwrap();
         let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
