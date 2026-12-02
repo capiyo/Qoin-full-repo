@@ -176,6 +176,9 @@ impl Mt5BridgeAdapter {
         {
             return Err(ContractError::InvalidInstrument("invalid MT5 broker symbol".into()));
         }
+        if !matches!(endpoint, "spec" | "quote" | "tick" | "depth") {
+            return Err(ContractError::InvalidInstrument("invalid MT5 bridge endpoint".into()));
+        }
         Ok(format!("instruments/{symbol}/{endpoint}"))
     }
 }
