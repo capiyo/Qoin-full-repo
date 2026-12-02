@@ -21,7 +21,7 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
-  return <View style={{height,position:"relative",backgroundColor:"#0E1612",borderRadius:13,overflow:"hidden"}}>
+  return <View style={{height,position:"relative",backgroundColor:"#08090B",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
       {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#20372A" strokeWidth=".8"/>)}
       {Array.from({length:17},(_,i)=><Line key={"y"+i} x1="0" y1={i*700/16} x2="1000" y2={i*700/16} stroke="#20372A" strokeWidth=".8"/>)}
@@ -32,8 +32,8 @@ function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;s
       {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#D5EBDD"/>
-          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#FFFFFF":"#9DE4B0"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#9DE4B0"}/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#B4C5B8"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#FFFFFF":"#68A9FF"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#68A9FF"}/></>:null}
+          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#9299A5"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
@@ -94,8 +94,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
         ["Base volume",fmt(marketState?.total_trade_size,3)],["Quote volume",fmt(marketState?.total_trade_quote_volume,2)],
         ["Signed flow",fmt(marketState?.signed_quote_flow,2)],["Trades",marketState?.trade_count?.toLocaleString()??"—"],
         ["Funding",fmt(marketState?.funding_rate,6)],["Open interest",fmt(marketState?.open_interest,2)],
-      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:9,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B"}}>
-        <Text style={{color:"#9AADA0",fontSize:8}}>{label}</Text><Text style={{color:"#EDF5EF",fontSize:9,fontWeight:"700"}}>{value}</Text>
+      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:9,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B"}}>
+        <Text style={{color:"#9299A5",fontSize:8}}>{label}</Text><Text style={{color:"#F1F3F7",fontSize:9,fontWeight:"700"}}>{value}</Text>
       </View>)}
     </ScrollView>
     <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
@@ -115,12 +115,12 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   </View>;
 }
 const styles=StyleSheet.create({
-  screen:{flex:1,backgroundColor:"#0E1612",paddingTop:0},
-  decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:1,borderColor:"#244B33",borderRadius:14,backgroundColor:"#14231B"},
-  decisionState:{color:"#9DE4B0",fontSize:10,fontWeight:"800"},stripText:{color:"#9AADA0",fontSize:8},stripValue:{color:"#EDF5EF",fontSize:8,fontWeight:"700"},stale:{color:"#D9BD84",fontSize:7,fontWeight:"800"},
-  sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor:"#244B33",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor:"#14231B"},
+  screen:{flex:1,backgroundColor:"#08090B",paddingTop:0},
+  decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:1,borderColor:"#263B59",borderRadius:14,backgroundColor:"#08090B"},
+  decisionState:{color:"#68A9FF",fontSize:10,fontWeight:"800"},stripText:{color:"#9299A5",fontSize:8},stripValue:{color:"#F1F3F7",fontSize:8,fontWeight:"700"},stale:{color:"#D9BD84",fontSize:7,fontWeight:"800"},
+  sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor:"#263B59",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor:"#08090B"},
   handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor:"#52705B"},
-  sheetTitle:{color:"#EDF5EF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color:"#9AADA0",fontSize:9},detailValue:{color:"#EDF5EF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color:"#9DE4B0",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#244B33"},
-  nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor:"#244B33",backgroundColor:"#14231B",elevation:9},
-  navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor:"#1B3827"},navText:{color:"#9AADA0",fontSize:17},navTextActive:{color:"#9DE4B0"},
+  sheetTitle:{color:"#F1F3F7",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color:"#9299A5",fontSize:9},detailValue:{color:"#F1F3F7",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color:"#68A9FF",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#263B59"},
+  nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B",elevation:9},
+  navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor:"#111419"},navText:{color:"#9299A5",fontSize:17},navTextActive:{color:"#68A9FF"},
 });
