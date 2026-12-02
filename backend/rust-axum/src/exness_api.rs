@@ -376,14 +376,17 @@ impl ExnessApiClient {
                 return Err(format!("requested candle range exceeds the account limit of {candle_limit}"));
             }
         }
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("instrument", instrument);
-        query.append_pair("price_type", price_type);
-        query.append_pair("timeframe", timeframe);
-        query.append_pair("from", from);
-        if let Some(to) = to { query.append_pair("to", to); }
-        if let Some(count) = count { query.append_pair("count", &count.to_string()); }
-        let path = format!("/v1/market-data/accounts/{}/candles?{}", self.account_id, query.finish());
+        let query = {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            serializer.append_pair("instrument", instrument);
+            serializer.append_pair("price_type", price_type);
+            serializer.append_pair("timeframe", timeframe);
+            serializer.append_pair("from", from);
+            if let Some(to) = to { serializer.append_pair("to", to); }
+            if let Some(count) = count { serializer.append_pair("count", &count.to_string()); }
+            serializer.finish()
+        };
+        let path = format!("/v1/market-data/accounts/{}/candles?{}", self.account_id, query);
         let origin = self.resolve_access_point().await?;
         let response = self.get_json_at(&origin, &path).await?;
         response.get("candles").and_then(Value::as_array).cloned()
