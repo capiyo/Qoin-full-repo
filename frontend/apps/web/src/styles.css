@@ -2512,3 +2512,73 @@ html, body, #root, #app, .qoin-shell,
 @media (max-width: 650px) {
   .qoin-shell .qoin-historical-chart-frame { height: clamp(300px, 42vh, 400px) !important; min-height: 300px !important; }
 }
+
+
+/* Final parity correction: Funspot cards are content layouts on the page canvas,
+   not green or tinted boxes. This rule also neutralizes legacy inline card fills. */
+.qoin-shell article,
+.qoin-shell details,
+.qoin-shell [class*="card"],
+.qoin-shell [class*="panel"],
+.qoin-shell [class*="section"],
+.qoin-shell [class*="item"],
+.qoin-shell [style*="background"] {
+  background: var(--qoin-canvas) !important;
+  background-color: var(--qoin-canvas) !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell [class*="card"]::before,
+.qoin-shell [class*="card"]::after {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell input,
+.qoin-shell textarea,
+.qoin-shell select,
+.qoin-shell .search-box,
+.qoin-shell .filter,
+.qoin-shell .notification-trigger,
+.qoin-shell .close-button {
+  background: var(--qoin-control) !important;
+  background-color: var(--qoin-control) !important;
+  color: var(--qoin-text) !important;
+  border: 1px solid var(--qoin-divider) !important;
+  border-radius: 8px !important;
+}
+.qoin-shell .asset-mark,
+.qoin-shell .mini-avatar,
+.qoin-shell .profile-avatar,
+.qoin-shell .desktop-profile-avatar,
+.qoin-shell .brand-mark {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .brand-mark,
+.qoin-shell .asset-mark { color: var(--qoin-blue) !important; }
+.qoin-shell .primary-button,
+.qoin-shell .secondary-button,
+.qoin-shell button[class*="action"],
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .backtest-panel .backtest-controls button {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--qoin-blue) !important;
+  border-color: var(--qoin-divider) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .instrument-card,
+.qoin-shell .qoin-instrument-card,
+.qoin-shell .demo-instrument-card,
+.qoin-shell .demo-explore-card {
+  padding: 14px 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--qoin-divider) !important;
+  border-radius: 0 !important;
+  transform: none !important;
+}
