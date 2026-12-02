@@ -1676,7 +1676,7 @@ mod adaptive_walk_forward_harness {
                     }
                 }
             }
-            let (_, selected, training_summary, validation_summary, selected_state) =
+            let (selected_validation_score, selected, training_summary, validation_summary, selected_state) =
                 best.ok_or_else(|| format!(
                     "walk-forward fold {} has no validation candidate with at least two completed exit orders for multiple-testing selection",
                     fold - 1,
@@ -1700,7 +1700,7 @@ mod adaptive_walk_forward_harness {
                 "selected_config": selected,
                 "training_result": training_summary,
                 "validation_selection_result": validation_summary,
-                "multiple_testing_adjusted_validation_score": score,
+                "multiple_testing_adjusted_validation_score": selected_validation_score,
                 "selection_trial_count": fold_selection_trial_count,
                 "out_of_sample_result": summary(&test_result),
                 "parameters_frozen_before_test": true,
