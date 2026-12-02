@@ -174,12 +174,9 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
             let updated=transaction_collection(s).update_one(doc!{"_id":&id,"status":"pending"},
                 doc!{"$set":{"status":"succeeded","confirmation_source":"stk_query","result_description":description,"completed_at":DateTime::now()}},None).await
                 .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-            if updated.matched_count>0 {
+            if updated.matched_count>0 || transaction_collection(s).find_one(doc!{"_id":&id,"status":"succeeded"},None).await
+                .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.is_some() {
                 apply_deposit(s,&uid,&id,amount).await?;
-            } else if let Some(current)=transaction_collection(s).find_one(doc!{"_id":&id,"status":"succeeded"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
-                if current.get_str("confirmation_source").ok()==Some("stk_query") {
-                    apply_deposit(s,&uid,&id,amount).await?;
-                }
             }
         } else if matches!(code,1|17|1032|1037|1019|2001) {
             let _=transaction_collection(s).update_one(doc!{"_id":&id,"status":"pending"},
