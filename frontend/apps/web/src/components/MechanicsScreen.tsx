@@ -33,7 +33,7 @@ function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: str
   ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
   for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
     ctx.globalAlpha = muted ? .22 : 1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#edf4ee";ctx.fill();
-    if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,active?"#FFFFFF":"#9de4b0",v.weight==null?1.3:1.1+Math.min(1,Math.abs(v.weight))*4);
+    if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,active?"#FFFFFF":"#7df162",v.weight==null?1.3:1.1+Math.min(1,Math.abs(v.weight))*4);
     const labelSize=Math.max(9,15-frame.vectors.length*.15);ctx.font=active?"600 "+(labelSize+3)+"px 'DM Sans',sans-serif":"500 "+labelSize+"px 'DM Sans',sans-serif";ctx.textAlign="center";ctx.textBaseline="top";ctx.fillStyle=active?"#FFFFFF":"#9aada0";
     ctx.fillText(v.name.replaceAll("_"," "),o.x,o.y+11,Math.max(48,cellW-8));
   }ctx.globalAlpha=1;
