@@ -633,9 +633,13 @@ function InstrumentCard({ item, onOpen, onBacktest, live, onDiscuss, social, onL
             </div>
           </section>
         </section>
-        <section className="archive-card-face archive-card-chart-face" aria-label={item.name + " price chart"}>
-          {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.symbol} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
-          <button type="button" className="archive-backtest-button" onClick={onBacktest} disabled={!onBacktest}>Backtesting <span aria-hidden="true">↗</span></button>
+        <section className="archive-card-face archive-card-chart-face" aria-label={item.name + " full chart"}>
+          <header className="archive-card-page-heading"><div><span>MARKET CHART</span><strong>{item.name} · {item.symbol}</strong></div><span>02 / 03</span></header>
+          {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.engineSymbol} venue={item.engineVenue} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
+        </section>
+        <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
+          <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} />
         </section>
       </div>
     </div>
