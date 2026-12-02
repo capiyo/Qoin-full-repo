@@ -2715,6 +2715,213 @@ pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<Back
     }
 }
 
+pub(crate) async fn run_walk_forward_backtest(
+    State(s): State<AppState>,
+    Query(q): Query<WalkForwardBacktestQuery>,
+) -> impl IntoResponse {
+    let symbol = q.symbol.unwrap_or_default();
+    let venue = q.venue.unwrap_or_default();
+    let from_ts_ms = q.from_ts_ms.unwrap_or(0);
+    let to_ts_ms = q.to_ts_ms.unwrap_or(0);
+    let train_days = q.train_days.unwrap_or(60);
+    let test_days = q.test_days.unwrap_or(14);
+    let step_days = q.step_days.unwrap_or(test_days);
+    let limit = q.limit.unwrap_or(250_000);
+    if symbol.trim().is_empty() || symbol.len() > 96 || venue.trim().is_empty() || venue.len() > 64
+        || from_ts_ms <= 0 || to_ts_ms <= from_ts_ms || !(1..=250_000).contains(&limit)
+        || train_days == 0 || train_days > 3650 || test_days == 0 || test_days > 365
+        || step_days == 0 || step_days > 365 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"symbol, venue, valid time range, bounded event limit and positive train/test/step day counts are required"
+        })));
+    }
+    let windows = match qoin_portfolio_research::walk_forward_windows(
+        from_ts_ms, to_ts_ms, train_days, test_days, step_days,
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"walk-forward windows could not be generated", "detail":error.to_string()
+        }))),
+    };
+    let filter = doc! {
+        "symbol": &symbol, "venue": &venue, "historical_only": true,
+        "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms}
+    };
+    let options = FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(limit+1).build();
+    let mut cursor = match s.events.find(filter, Some(options)).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,symbol=%symbol,venue=%venue,"walk-forward dataset query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical walk-forward dataset unavailable"})));
+        }
+    };
+    let mut events = Vec::<backtest::ReplayEvent>::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                match mongodb::bson::from_document::<backtest::ReplayEvent>(document) {
+                    Ok(event) => events.push(event),
+                    Err(error) => {
+                        tracing::error!(error=%error,symbol=%symbol,venue=%venue,"walk-forward event schema invalid");
+                        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"historical event schema is not replay-compatible"})));
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,symbol=%symbol,venue=%venue,"walk-forward dataset cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical walk-forward dataset read failed"})));
+            }
+        }
+    }
+    if events.len() as i64 > limit {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({
+            "error":"walk-forward dataset exceeds the event limit; narrow the time range",
+            "limit":limit,"truncated":true
+        })));
+    }
+    let algorithm_id = q.algorithm_id.as_deref().unwrap_or("qoin-vector-baseline");
+    let registered = algorithm_catalogue::registered_algorithms();
+    let manifest = registered.iter().find(|item| item.algorithm_id == algorithm_id
+        && item.status == algorithm_catalogue::AlgorithmStatus::Active);
+    let Some(manifest) = manifest else {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"algorithm ID is not registered for backtesting"})));
+    };
+    if q.algorithm_version.as_deref().is_some_and(|version| version != manifest.version) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"requested algorithm version is no longer active",
+            "current_version":manifest.version
+        })));
+    }
+    let mut folds = Vec::new();
+    let mut test_returns = Vec::<f64>::new();
+    let mut test_sharpes = Vec::<f64>::new();
+    let mut test_sortinos = Vec::<f64>::new();
+    let mut total_test_trades = 0usize;
+    let mut total_test_events = 0usize;
+    let mut max_test_drawdown_pct: f64 = 0.0;
+    let initial_capital = q.initial_capital.unwrap_or(10_000.0);
+    let fee_bps = q.fee_bps.unwrap_or(10.0);
+    let slippage_bps = q.slippage_bps.unwrap_or(5.0);
+    let latency_ms = q.latency_ms.unwrap_or(0);
+    let participation = q.max_participation_rate.unwrap_or(0.10);
+    let impact_bps = q.market_impact_bps.unwrap_or(5.0);
+
+    for (fold_index, window) in windows.iter().enumerate() {
+        let training = events.iter().filter(|event|
+            event.ts_ms >= window.train_start_ms && event.ts_ms < window.train_end_ms
+        ).cloned().collect::<Vec<_>>();
+        let testing = events.iter().filter(|event|
+            event.ts_ms >= window.test_start_ms && event.ts_ms <= window.test_end_ms
+        ).cloned().collect::<Vec<_>>();
+        if training.len() < 2 || testing.len() < 2 {
+            folds.push(serde_json::json!({
+                "fold":fold_index+1,"window":window,"status":"insufficient_events",
+                "training_event_count":training.len(),"test_event_count":testing.len()
+            }));
+            continue;
+        }
+        let training_result = match backtest::replay_with_algorithm(
+            training, algorithm_id, &s.signal_config, &s.signal_strategy_version,
+            initial_capital, fee_bps, slippage_bps, latency_ms, participation, impact_bps,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                folds.push(serde_json::json!({
+                    "fold":fold_index+1,"window":window,"status":"training_replay_failed","error":error
+                }));
+                continue;
+            }
+        };
+        let test_event_count = testing.len();
+        let test_result = match backtest::replay_with_algorithm(
+            testing, algorithm_id, &s.signal_config, &s.signal_strategy_version,
+            initial_capital, fee_bps, slippage_bps, latency_ms, participation, impact_bps,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                folds.push(serde_json::json!({
+                    "fold":fold_index+1,"window":window,"status":"test_replay_failed","error":error
+                }));
+                continue;
+            }
+        };
+        total_test_events += test_event_count;
+        total_test_trades += test_result.trade_count;
+        test_returns.push(test_result.net_return_pct);
+        if let Some(value) = test_result.sharpe_ratio { test_sharpes.push(value); }
+        if let Some(value) = test_result.sortino_ratio { test_sortinos.push(value); }
+        max_test_drawdown_pct = max_test_drawdown_pct.max(test_result.max_drawdown_pct);
+        folds.push(serde_json::json!({
+            "fold":fold_index+1,"window":window,"status":"completed",
+            "training_event_count":training_result.events_replayed,
+            "test_event_count":test_result.events_replayed,
+            "training": {
+                "net_return_pct":training_result.net_return_pct,
+                "max_drawdown_pct":training_result.max_drawdown_pct,
+                "trade_count":training_result.trade_count,
+                "sharpe_ratio":training_result.sharpe_ratio,
+                "sortino_ratio":training_result.sortino_ratio
+            },
+            "out_of_sample": {
+                "net_return_pct":test_result.net_return_pct,
+                "net_pnl":test_result.net_pnl,
+                "max_drawdown_pct":test_result.max_drawdown_pct,
+                "trade_count":test_result.trade_count,
+                "win_rate_pct":test_result.win_rate_pct,
+                "profit_factor":test_result.profit_factor,
+                "expectancy_per_exit_order":test_result.expectancy_per_exit_order,
+                "sharpe_ratio":test_result.sharpe_ratio,
+                "sortino_ratio":test_result.sortino_ratio,
+                "calmar_ratio":test_result.calmar_ratio,
+                "fees_paid":test_result.fees_paid,
+                "slippage_paid":test_result.slippage_paid,
+                "market_impact_paid":test_result.market_impact_paid,
+                "equity_curve":test_result.equity_curve
+            }
+        }));
+    }
+    if total_test_events == 0 {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"no walk-forward fold had enough historical events to replay",
+            "folds":folds
+        })));
+    }
+    let mean = |values: &[f64]| -> Option<f64> {
+        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+    };
+    (StatusCode::OK, Json(serde_json::json!({
+        "evaluation_mode":"fixed_algorithm_walk_forward",
+        "parameter_selection":"none; the registered algorithm version is held fixed across all folds",
+        "research_only":true,
+        "historical_only":true,
+        "symbol":symbol,"venue":venue,
+        "dataset_range":{"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms},
+        "dataset_event_count":events.len(),
+        "algorithm_id":algorithm_id,"algorithm_version":manifest.version,
+        "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days},
+        "execution_assumptions":{
+            "initial_capital":initial_capital,"fee_bps":fee_bps,"slippage_bps":slippage_bps,
+            "latency_ms":latency_ms,"max_participation_rate":participation,"market_impact_bps":impact_bps
+        },
+        "out_of_sample_summary":{
+            "completed_test_folds":folds.iter().filter(|fold|fold["status"]=="completed").count(),
+            "test_event_count":total_test_events,"closed_trades":total_test_trades,
+            "mean_net_return_pct":mean(&test_returns),
+            "mean_sharpe_ratio":mean(&test_sharpes),
+            "mean_sortino_ratio":mean(&test_sortinos),
+            "max_test_drawdown_pct":max_test_drawdown_pct
+        },
+        "folds":folds,
+        "limitations":[
+            "This endpoint evaluates a fixed registered algorithm; it does not tune parameters or train adaptive weights.",
+            "Each fold's test replay starts with a fresh simulator and no inherited position. Training replay is reported separately and is not used to select parameters.",
+            "Results are only as complete as the historical-only source events in the selected venue and time range."
+        ]
+    })))
+}
+
 pub(crate) async fn spawn_binance_open_interest(axum_addr: String, symbols: Vec<String>) {
     if symbols.is_empty() { return; }
     let client=reqwest::Client::new();
