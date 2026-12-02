@@ -13,7 +13,7 @@ function apiUrl(path: string): string {
   const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string };
   const base = runtime.__QOIN_API_URL
     || (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined)
-    || (typeof window === "undefined" ? "http://127.0.0.1:8080" : "");
+    || (typeof document === "undefined" ? "http://127.0.0.1:8080" : "");
   return base.replace(/\/$/, "") + "/api/v1" + path;
 }
 async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
