@@ -519,6 +519,7 @@ pub(crate) async fn run(){
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
+    payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
         .route("/auth/request-code",post(qoin_auth::request_code))
         .route("/auth/verify-code",post(qoin_auth::verify_code))
