@@ -1,0 +1,53 @@
+# Qoin M-Pesa wallet payments
+
+Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot services, identities, databases or application code.
+
+## Flow and ownership
+
+- Web and React Native call the shared `@qoin/core` wallet API.
+- Drogon exposes the public `/api/v1/payments/*` gateway and forwards requests to the private Axum service.
+- Axum verifies the existing Qoin signed session and active Qoin account before any wallet operation.
+- MongoDB stores `qoin_wallets` and `qoin_payment_transactions`.
+- Deposits use Daraja STK Push and are credited only after a validated STK callback.
+- Withdrawals reserve the wallet amount before sending a Daraja B2C request. A failed B2C result refunds the reservation once; ambiguous provider timeouts remain reserved and require reconciliation.
+- Transaction requests require an `Idempotency-Key`. The database enforces one transaction per Qoin user and key.
+- Safaricom callbacks require the configured random callback token in their URL query string.
+
+Amounts are integer Kenyan shillings. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it.
+
+## Configure Daraja
+
+1. Create/enable a Daraja app and obtain its consumer key, consumer secret, shortcode and STK passkey.
+2. Configure the Axum service environment using the `QOIN_MPESA_*` variables in `.env.example`. Use the sandbox origin for testing and the production origin only after Safaricom approval.
+3. Generate a high-entropy callback token (at least 32 characters). Set `QOIN_MPESA_CALLBACK_TOKEN` and include the exact same token in the query string of all three callback URLs.
+4. Set callback URLs to the public Drogon gateway, not the private Axum listener. Register the STK callback URL with Daraja.
+5. For withdrawals, obtain Safaricom B2C access, configure the initiator name, and provide the B2C `SecurityCredential` encrypted using Safaricom's current certificate. Configure the result and timeout URLs with the same callback token.
+6. Keep all Daraja secrets on the Axum backend. Never put them in Vite, Expo, browser storage, or source control.
+
+Example public callback paths:
+
+- `/api/v1/payments/callback/stk?token=...`
+- `/api/v1/payments/callback/b2c/result?token=...`
+- `/api/v1/payments/callback/b2c/timeout?token=...`
+
+## API
+
+Authenticated routes (Bearer Qoin session):
+
+- `GET /api/v1/payments/balance`
+- `GET /api/v1/payments/transactions`
+- `POST /api/v1/payments/deposit` with `{ "amount_kes": 500, "phone_number": "0712345678" }`
+- `POST /api/v1/payments/withdraw` with the same body and a unique `Idempotency-Key` header.
+
+Provider callback routes are public gateway routes protected by the callback URL token. The callbacks correlate provider IDs to pending transactions; they never accept a user ID or amount from the caller as authority.
+
+## Operational safety
+
+- Do not credit a deposit from the STK initiation response. Wait for the callback.
+- Do not treat a B2C request acknowledgement as a completed withdrawal.
+- Do not retry a withdrawal whose provider outcome is unknown. Reconcile its Daraja status first.
+- Do not manually edit wallet balances to resolve a pending transaction. Reconcile the provider transaction and its ledger state.
+- Sandbox and production credentials, callback registrations, B2C permissions and deployment secrets must be configured independently.
+- Live payment testing requires Safaricom sandbox credentials and reachable public callback URLs. A successful build alone does not prove that Daraja has been configured or that money movement is operational.
+
+The current wallet implementation uses atomic single-document MongoDB updates to apply deposits and reserve/refund withdrawals. Keep the wallet document authoritative and do not replace it with client-side balance state.
