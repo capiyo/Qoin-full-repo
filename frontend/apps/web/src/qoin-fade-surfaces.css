@@ -1716,17 +1716,26 @@ html, body, #root,
 }
 
 
-/* WhatsApp-style inline comment composer: send control lives inside the input. */
+/* Speech-bubble comment composer: neutral monochrome controls, no blue focus/send state. */
 .qoin-shell .qoin-comment-composer {
+  position: relative !important;
   display: flex !important;
   align-items: flex-end !important;
   gap: 8px !important;
   width: 100% !important;
-  padding: 7px 8px 7px 16px !important;
-  border: 1px solid rgba(255,255,255,.10) !important;
-  border-radius: 24px !important;
+  padding: 8px 10px 8px 16px !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 22px 22px 22px 7px !important;
   background: #111419 !important;
   box-sizing: border-box !important;
+  box-shadow: none !important;
+  transition: border-color .15s ease, background-color .15s ease !important;
+}
+.qoin-shell .qoin-comment-composer:focus-within {
+  border-color: rgba(255,255,255,.20) !important;
+  background: #111419 !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
   display: block !important;
@@ -1744,31 +1753,44 @@ html, body, #root,
   background: transparent !important;
   box-shadow: none !important;
   color: #F1F3F7 !important;
+  caret-color: #F1F3F7 !important;
   font: inherit !important;
   line-height: 20px !important;
 }
-.qoin-shell .qoin-comment-composer textarea:focus {
+.qoin-shell .qoin-comment-composer textarea:focus,
+.qoin-shell .qoin-comment-composer textarea:focus-visible {
   outline: 0 !important;
+  border: 0 !important;
   box-shadow: none !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send {
   display: inline-flex !important;
-  flex: 0 0 38px !important;
-  width: 38px !important;
-  height: 38px !important;
+  flex: 0 0 34px !important;
+  width: 34px !important;
+  height: 34px !important;
   align-items: center !important;
   justify-content: center !important;
-  padding: 0 2px 1px 0 !important;
+  padding: 0 1px 1px 0 !important;
   border: 0 !important;
   border-radius: 50% !important;
-  background: #68A9FF !important;
-  color: #08090B !important;
+  background: transparent !important;
+  color: #9299A5 !important;
   font-size: 19px !important;
   line-height: 1 !important;
   cursor: pointer !important;
   box-shadow: none !important;
+  transition: color .15s ease, opacity .15s ease !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
+  background: transparent !important;
+  color: #F1F3F7 !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:focus,
+.qoin-shell .qoin-comment-composer .qoin-comment-send:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send:disabled {
-  opacity: .42 !important;
+  opacity: .38 !important;
   cursor: default !important;
 }
