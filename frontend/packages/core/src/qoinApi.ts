@@ -794,6 +794,25 @@ export function runQoinBacktest(input: QoinBacktestRequest): Promise<QoinBacktes
   return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString());
 }
 
+export type QoinDatasetManifest = {
+  dataset_version: string; symbol: string; venue: string;
+  from_ts_ms: number; to_ts_ms: number; event_count: number; invalid_event_count: number;
+  event_type_counts: Record<string, number>; max_observed_gap_ms: number | null;
+  gap_count: number; gap_detection_enabled: boolean; quality_status: string;
+  coverage_claim: string; created_at?: string;
+};
+export async function getQoinDatasetManifests(input: {
+  symbol?: string; venue?: string; limit?: number;
+} = {}): Promise<{ items: QoinDatasetManifest[]; count: number; limit: number }> {
+  const query = new URLSearchParams();
+  if (input.symbol) query.set("symbol", input.symbol);
+  if (input.venue) query.set("venue", input.venue);
+  if (input.limit !== undefined) query.set("limit", String(input.limit));
+  return request<{ items: QoinDatasetManifest[]; count: number; limit: number }>(
+    "/api/v1/datasets" + (query.size ? "?" + query.toString() : "")
+  );
+}
+
 export type QoinPortfolioInstrument = {
   instrument_id: string; asset_class: string; quote_currency: string; contract_multiplier: number;
 };
