@@ -2894,6 +2894,29 @@ pub(crate) async fn run_walk_forward_backtest(
             "limit":limit,"truncated":true
         })));
     }
+    let replay_scope = serde_json::json!({
+        "schema_version": 1,
+        "symbol": symbol,
+        "venue": venue,
+        "from_ts_ms": from_ts_ms,
+        "to_ts_ms": to_ts_ms,
+        "historical_only": true,
+        "event_count": events.len()
+    });
+    let mut replay_digest = market_data_quality::DatasetDigest::new(&replay_scope);
+    for event in &events {
+        let encoded = match serde_json::to_vec(event) {
+            Ok(value) => value,
+            Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                "error":"walk-forward input cannot be fingerprinted", "detail":error.to_string()
+            }))),
+        };
+        let mut identity = Vec::with_capacity(encoded.len()+1);
+        identity.push(1);
+        identity.extend_from_slice(&encoded);
+        replay_digest.update(&identity);
+    }
+    let dataset_version = replay_digest.finish();
     let algorithm_id = q.algorithm_id.as_deref().unwrap_or("qoin-vector-baseline");
     let registered = algorithm_catalogue::registered_algorithms();
     let manifest = registered.iter().find(|item| item.algorithm_id == algorithm_id
@@ -2960,7 +2983,7 @@ pub(crate) async fn run_walk_forward_backtest(
                 continue;
             }
         };
-        total_test_events += test_event_count;
+        total_test_events += test_result.events_replayed;
         total_test_trades += test_result.trade_count;
         test_returns.push(test_result.net_return_pct);
         if let Some(value) = test_result.sharpe_ratio { test_sharpes.push(value); }
@@ -3011,6 +3034,7 @@ pub(crate) async fn run_walk_forward_backtest(
         "symbol":symbol,"venue":venue,
         "dataset_range":{"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms},
         "dataset_event_count":events.len(),
+        "dataset_version":dataset_version,
         "algorithm_id":algorithm_id,"algorithm_version":manifest.version,
         "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days},
         "execution_assumptions":{
@@ -3018,7 +3042,7 @@ pub(crate) async fn run_walk_forward_backtest(
             "latency_ms":latency_ms,"max_participation_rate":participation,"market_impact_bps":impact_bps
         },
         "out_of_sample_summary":{
-            "completed_test_folds":folds.iter().filter(|fold|fold["status"]=="completed").count(),
+            "completed_test_folds":folds.iter().filter(|fold|fold.get("status").and_then(serde_json::Value::as_str)==Some("completed")).count(),
             "test_event_count":total_test_events,"closed_trades":total_test_trades,
             "mean_net_return_pct":mean(&test_returns),
             "mean_sharpe_ratio":mean(&test_sharpes),
