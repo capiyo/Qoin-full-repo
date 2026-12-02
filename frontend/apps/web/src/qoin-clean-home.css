@@ -646,7 +646,7 @@
   margin: 0 !important;
   border: 0 !important;
   border-radius: 12px !important;
-  background: rgba(16, 27, 20, .42) !important;
+  background: rgba(8, 9, 11, .42) !important;
 }
 .qoin-shell .archive-chart-stage .qoin-trading-chart-frame {
   min-height: 220px !important;
@@ -670,7 +670,7 @@
   gap: 8px !important;
   margin: 0 2px 2px !important;
   padding: 0 13px !important;
-  border: 1px solid rgba(157, 228, 176, .24) !important;
+  border: 1px solid rgba(104, 169, 255, .24) !important;
   border-radius: 10px !important;
   background: linear-gradient(110deg, rgba(104, 169, 255, .12), var(--qoin-canvas)) !important;
   color: #68A9FF !important;
