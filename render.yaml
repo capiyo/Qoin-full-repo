@@ -63,7 +63,7 @@ services:
       - key: QOIN_BROKER_FXTM_BASE_URL
         sync: false
       - key: QOIN_EXNESS_STREAM_ENABLED
-        value: "false"
+        value: "true"
       - key: QOIN_MT5_STREAM_ENABLED
         value: "true"
       - key: QOIN_MT5_STREAM_SYMBOLS
