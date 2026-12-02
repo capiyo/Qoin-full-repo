@@ -74,8 +74,8 @@ function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
     <Text style={styles.attentionTitle}>Seven-force feature space</Text>
     <Text style={styles.attentionCaption}>Normalized engine inputs · not a learned embedding</Text>
     <Svg viewBox="0 0 100 100" width="100%" height={190}>
-      {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#315A3D" strokeWidth=".5" />)}
-      {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#315A3D" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#7F8DA1" fontSize="4.5" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
+      {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#263B59" strokeWidth=".5" />)}
+      {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#263B59" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#7F8DA1" fontSize="4.5" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
       {completeProfile ? <Polygon points={coordinates.join(" ")} fill="#68A9FF" fillOpacity=".16" stroke="#68A9FF" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#7D8BA1" fontSize="5" textAnchor="middle">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</SvgText>}
     </Svg>
     <View style={styles.featureValues}>{QOIN_FEATURE_NAMES.map((name,index) => <View key={name} style={styles.featureValue}><Text style={styles.metricLabel}>{labels[index]}</Text><Text style={styles.metricValue}>{rawValues[index]?.toFixed(3) ?? "—"}</Text></View>)}</View>
@@ -177,8 +177,8 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
         {ledger.source_event_count != null ? <Text style={styles.engineValue}>Source events {ledger.source_event_count}</Text> : null}
         {ledger.durable_observation_count != null ? <Text style={styles.engineValue}>Stored observations {ledger.durable_observation_count}</Text> : null}
         {ledger.durable_relation_count != null ? <Text style={styles.engineValue}>Stored relations {ledger.durable_relation_count}</Text> : null}
-        {ledger.durable_history_complete != null ? <Text style={[styles.engineValue,{color:ledger.durable_history_complete ? "#16845B" : "#B7791F"}]}>History {ledger.durable_history_complete ? "complete" : "incomplete"}</Text> : null}
-        {ledger.relation_coverage_complete != null ? <Text style={[styles.engineValue,{color:ledger.relation_coverage_complete ? "#16845B" : "#B7791F"}]}>Relation coverage {ledger.relation_coverage_complete ? "complete" : "bounded"}</Text> : null}
+        {ledger.durable_history_complete != null ? <Text style={[styles.engineValue,{color:ledger.durable_history_complete ? "#68A9FF" : "#B7791F"}]}>History {ledger.durable_history_complete ? "complete" : "incomplete"}</Text> : null}
+        {ledger.relation_coverage_complete != null ? <Text style={[styles.engineValue,{color:ledger.relation_coverage_complete ? "#68A9FF" : "#B7791F"}]}>Relation coverage {ledger.relation_coverage_complete ? "complete" : "bounded"}</Text> : null}
         <Text style={styles.engineValue}>Sets {ledger.sets.length}</Text>
         <Text style={styles.engineValue}>Relations {ledger.relations.length}</Text>
         <Text style={styles.engineValue}>Skipped {ledger.skipped_invalid_events}</Text>
@@ -447,7 +447,7 @@ function MobileBrokerCollectionPanel() {
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
     {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#263B59"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color:"#F1F3F7",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color:"#9299A5",fontSize:8}}>{broker.kind}</Text></View>
-        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EAF6EF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#16845B":"#68A9FF",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#A36B12",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
+        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EAF6EF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#68A9FF":"#68A9FF",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#A36B12",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
       <Text style={{color:"#9299A5",fontSize:9,lineHeight:14}}>{broker.status}</Text>
       {broker.minimumDeposit?<Text style={{color:"#B8C8BC",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
@@ -815,7 +815,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#E6A23C", "#6477DF", "#8B72E8", "#4D91D8", "#76A85A", "#8895A7"];
+      const colors = ["#E6A23C", "#6477DF", "#8B72E8", "#4D91D8", "#68A9FF", "#8895A7"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       const missingVenueCount = items.length - canonicalItems.length;
@@ -1541,7 +1541,7 @@ const styles = StyleSheet.create({
   cardReasonText: { color: "#9299A5", fontSize: 8, lineHeight: 12 },
   cardPagerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 48, marginTop: 8 },
   cardPagerDots: { flexDirection: "row", alignItems: "center", gap: 5 },
-  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#315A3D" },
+  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#263B59" },
   cardPagerDotActive: { width: 18, backgroundColor: "#68A9FF" },
   cardSwipeHint: { color: "#687A92", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
 
