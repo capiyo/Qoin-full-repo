@@ -93,7 +93,7 @@ function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;n
           {candles.map((candle:QoinHistoricalCandle,index:number)=>{
             const x=index*slot+slot/2;
             const up=candle.close>=candle.open;
-            const color=up?"#9DE4B0":"#D98B83";
+            const color=up?"#7df162":"#D98B83";
             const top=y(Math.max(candle.open,candle.close));
             const bottom=y(Math.min(candle.open,candle.close));
             const bodyWidth=Math.max(1,slot*0.62);
