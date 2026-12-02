@@ -1552,3 +1552,24 @@ html, body, #root,
   background-color: transparent !important;
   box-shadow: none !important;
 }
+
+
+/* Mechanics is a full-page workspace: nested research sections inherit the
+   homepage canvas instead of reintroducing boxed green panels. */
+.qoin-shell [aria-label="Version 2 set and relation ledger"],
+.qoin-shell .qoin-mechanics-screen :is(section,article,aside,.panel,
+  .set-cardinality-map,.set-overlap-map,.relation-flow-map,
+  .set-relationship-visual,.set-venn-wrap,.set-ledger-panel,
+  .decision-trace-panel,.feature-space-panel,.live-state-panel,
+  .attention-panel,.backtest-panel,.backtest-method-panel,
+  .backtest-results,.backtest-metrics,.trace-table-wrap,.trace-details) {
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: #0e1612 !important;
+  background-color: #0e1612 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-screen :is(input,select,textarea,button) {
+  color-scheme: dark;
+}
