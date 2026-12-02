@@ -408,7 +408,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
               <span className="set-overlap-row-label" title={item.label}>{item.label}</span>
               {ledger.sets.map((other,columnIndex) => {
                 const cell=overlapMatrix[rowIndex][columnIndex];
-                return <span key={other.set_id} className="set-overlap-cell" title={item.label+" ∩ "+other.label+" = "+cell.count} style={{backgroundColor: `rgba(157,228,176,${0.06+cell.intensity*0.42})`}}>{cell.count}</span>;
+                return <span key={other.set_id} className="set-overlap-cell" title={item.label+" ∩ "+other.label+" = "+cell.count} style={{backgroundColor: `rgba(104,169,255,${0.06+cell.intensity*0.42})`}}>{cell.count}</span>;
               })}
             </Fragment>)}
           </div>
