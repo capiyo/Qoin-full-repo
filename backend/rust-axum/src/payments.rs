@@ -1,0 +1,317 @@
+use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use mongodb::{bson::{doc, DateTime, Document}, options::{IndexOptions, UpdateOptions}, Collection};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{env, time::Duration};
+use crate::{AppState, qoin_auth};
+
+const MIN_AMOUNT_KES: i64 = 10;
+const MAX_AMOUNT_KES: i64 = 150_000;
+
+#[derive(Deserialize)]
+pub(crate) struct PaymentRequest {
+    amount_kes: i64,
+    phone_number: String,
+}
+
+#[derive(Serialize)]
+struct PaymentError { error: String }
+
+fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<PaymentError>) {
+    (status, Json(PaymentError { error: message.into() }))
+}
+fn transaction_collection(s: &AppState) -> Collection<Document> {
+    s.database.collection("qoin_payment_transactions")
+}
+fn wallet_collection(s: &AppState) -> Collection<Document> {
+    s.database.collection("qoin_wallets")
+}
+fn user_id(headers: &HeaderMap, s: &AppState) -> Result<String, StatusCode> {
+    let value = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
+    let token = value.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
+    let (id, _) = qoin_auth::verify_session(&s.auth_secret, token)?;
+    Ok(id)
+}
+fn normalize_phone(input: &str) -> Result<String, StatusCode> {
+    let digits = input.trim().replace([' ', '-', '(', ')'], "");
+    let normalized = if let Some(rest) = digits.strip_prefix("+254") {
+        format!("254{rest}")
+    } else if let Some(rest) = digits.strip_prefix("254") {
+        format!("254{rest}")
+    } else if let Some(rest) = digits.strip_prefix('0') {
+        format!("254{rest}")
+    } else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if normalized.len() != 12 || !normalized.starts_with("254")
+        || !normalized[3..].bytes().all(|b| b.is_ascii_digit())
+        || !matches!(normalized.as_bytes()[3], b'1' | b'7') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(normalized)
+}
+fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+fn config(name: &str) -> Result<String, StatusCode> {
+    env::var(name).ok().filter(|v| !v.trim().is_empty()).ok_or(StatusCode::SERVICE_UNAVAILABLE)
+}
+fn base_url() -> String {
+    env::var("QOIN_MPESA_BASE_URL").unwrap_or_else(|_| "https://sandbox.safaricom.co.ke".into()).trim_end_matches('/').to_owned()
+}
+async fn access_token(s: &AppState) -> Result<String, StatusCode> {
+    let key = config("QOIN_MPESA_CONSUMER_KEY")?;
+    let secret = config("QOIN_MPESA_CONSUMER_SECRET")?;
+    let response = s.http_client.get(format!("{}/oauth/v1/generate?grant_type=client_credentials", base_url()))
+        .basic_auth(key, Some(secret)).timeout(Duration::from_secs(20)).send().await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !response.status().is_success() { return Err(StatusCode::BAD_GATEWAY); }
+    response.json::<Value>().await.ok().and_then(|v| v.get("access_token").and_then(Value::as_str).map(str::to_owned))
+        .ok_or(StatusCode::BAD_GATEWAY)
+}
+fn timestamp() -> String {
+    chrono::Utc::now().format("%Y%m%d%H%M%S").to_string()
+}
+fn stk_password(shortcode: &str, passkey: &str, time: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    STANDARD.encode(format!("{shortcode}{passkey}{time}"))
+}
+async fn ensure_wallet(s: &AppState, uid: &str) -> Result<(), StatusCode> {
+    wallet_collection(s).update_one(doc!{"_id":uid},
+        doc!{"$setOnInsert":{"balance_kes":0_i64,"applied_transactions":Vec::<String>::new(),"reserved_transactions":Vec::<String>::new(),"refunded_transactions":Vec::<String>::new(),"created_at":DateTime::now()}},
+        UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
+    ensure_wallet(s, uid).await?;
+    wallet_collection(s).update_one(
+        doc!{"_id":uid,"applied_transactions":{"$ne":transaction_id}},
+        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id}},
+        None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
+    wallet_collection(s).update_one(
+        doc!{"_id":uid,"reserved_transactions":transaction_id,"refunded_transactions":{"$ne":transaction_id}},
+        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id}},
+        None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+fn validate_amount(amount: i64) -> Result<(), StatusCode> {
+    if !(MIN_AMOUNT_KES..=MAX_AMOUNT_KES).contains(&amount) { return Err(StatusCode::BAD_REQUEST); }
+    Ok(())
+}
+
+pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error> {
+    let tx = transaction_collection(s);
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"checkout_request_id":1})
+        .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"originator_conversation_id":1})
+        .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await?;
+    wallet_collection(s).create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"updated_at":-1}).build(),None).await?;
+    Ok(())
+}
+
+pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    let uid = user_id(&headers, &s)?;
+    ensure_wallet(&s, &uid).await?;
+    let wallet = wallet_collection(&s).find_one(doc!{"_id":&uid},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(json!({"currency":"KES","balance_kes":wallet.get_i64("balance_kes").unwrap_or(0)})))
+}
+
+pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    let uid = user_id(&headers, &s)?;
+    let options = mongodb::options::FindOptions::builder().sort(doc!{"created_at":-1}).limit(100).build();
+    let mut cursor = transaction_collection(&s).find(doc!{"user_id":uid},options).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut items = Vec::new();
+    use futures_util::TryStreamExt;
+    while let Some(item) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id = item.get_str("_id").unwrap_or_default();
+        items.push(json!({
+            "id":id,"type":item.get_str("type").unwrap_or(""),
+            "amount_kes":item.get_i64("amount_kes").unwrap_or(0),
+            "phone_number":item.get_str("phone_number").unwrap_or(""),
+            "status":item.get_str("status").unwrap_or(""),
+            "receipt_number":item.get_str("receipt_number").ok(),
+            "created_at":item.get_datetime("created_at").ok().map(|v|v.to_chrono().to_rfc3339())
+        }));
+    }
+    Ok(Json(json!({"items":items,"currency":"KES"})))
+}
+
+pub(crate) async fn deposit(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<PaymentRequest>) -> Result<Json<Value>, StatusCode> {
+    let uid = user_id(&headers, &s)?;
+    validate_amount(input.amount_kes)?;
+    let phone = normalize_phone(&input.phone_number)?;
+    let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
+        .filter(|v| !v.trim().is_empty() && v.len() <= 128).ok_or(StatusCode::BAD_REQUEST)?;
+    let tx = transaction_collection(&s);
+    if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
+    }
+    let id = new_id();
+    tx.insert_one(doc!{"_id":&id,"user_id":&uid,"idempotency_key":key,"type":"deposit","amount_kes":input.amount_kes,
+        "phone_number":&phone,"status":"initiating","created_at":DateTime::now(),"currency":"KES"},None).await
+        .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
+    let token = access_token(&s).await?;
+    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
+    let passkey = config("QOIN_MPESA_PASSKEY")?;
+    let callback = config("QOIN_MPESA_STK_CALLBACK_URL")?;
+    let time = timestamp();
+    let password = stk_password(&shortcode,&passkey,&time);
+    let payload = json!({
+        "BusinessShortCode":shortcode,"Password":password,"Timestamp":time,"TransactionType":"CustomerPayBillOnline",
+        "Amount":input.amount_kes,"PartyA":phone,"PartyB":shortcode,"PhoneNumber":phone,
+        "CallBackURL":callback,"AccountReference":"QOIN","TransactionDesc":"Qoin wallet deposit"
+    });
+    let response = s.http_client.post(format!("{}/mpesa/stkpush/v1/processrequest",base_url()))
+        .bearer_auth(token).json(&payload).timeout(Duration::from_secs(30)).send().await;
+    let response = match response {
+        Ok(value) => value,
+        Err(_) => {
+            let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"unknown","failure_reason":"Daraja request outcome unknown; do not retry without checking status"}},None).await;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+    };
+    let status = response.status();
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    if !status.is_success() || body.get("ResponseCode").and_then(Value::as_str) != Some("0") {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected STK request"}},None).await;
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    let checkout = body.get("CheckoutRequestID").and_then(Value::as_str).ok_or(StatusCode::BAD_GATEWAY)?;
+    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","checkout_request_id":checkout,
+        "merchant_request_id":body.get("MerchantRequestID").cloned().unwrap_or(Value::Null),
+        "response_description":body.get("ResponseDescription").cloned().unwrap_or(Value::Null)}},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Check your phone and enter your M-Pesa PIN to complete the deposit."})))
+}
+
+pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json(input): Json<PaymentRequest>) -> Result<Json<Value>, StatusCode> {
+    let uid = user_id(&headers, &s)?;
+    validate_amount(input.amount_kes)?;
+    let phone = normalize_phone(&input.phone_number)?;
+    let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
+        .filter(|v| !v.trim().is_empty() && v.len() <= 128).ok_or(StatusCode::BAD_REQUEST)?;
+    let tx = transaction_collection(&s);
+    if let Some(existing) = tx.find_one(doc!{"user_id":&uid,"idempotency_key":key},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        return Ok(Json(json!({"transaction_id":existing.get_str("_id").unwrap_or_default(),"status":existing.get_str("status").unwrap_or("pending"),"message":"This request was already received."})));
+    }
+    ensure_wallet(&s,&uid).await?;
+    let id = new_id();
+    tx.insert_one(doc!{"_id":&id,"user_id":&uid,"idempotency_key":key,"type":"withdrawal","amount_kes":input.amount_kes,
+        "phone_number":&phone,"status":"reserving","created_at":DateTime::now(),"currency":"KES"},None).await
+        .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
+    let reserve = wallet_collection(&s).update_one(
+        doc!{"_id":&uid,"balance_kes":{"$gte":input.amount_kes},"reserved_transactions":{"$ne":&id}},
+        doc!{"$inc":{"balance_kes":-input.amount_kes},"$addToSet":{"reserved_transactions":&id}},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if reserve.matched_count == 0 {
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"rejected","failure_reason":"Insufficient wallet balance"}},None).await;
+        return Err(StatusCode::CONFLICT);
+    }
+    let token = match access_token(&s).await {
+        Ok(value)=>value,
+        Err(status)=>{let _=refund_withdrawal(&s,&uid,&id,input.amount_kes).await;let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja authentication unavailable"}},None).await;return Err(status);}
+    };
+    let initiator = config("QOIN_MPESA_B2C_INITIATOR_NAME")?;
+    let credential = config("QOIN_MPESA_B2C_SECURITY_CREDENTIAL")?;
+    let shortcode = config("QOIN_MPESA_SHORTCODE")?;
+    let result_url = config("QOIN_MPESA_B2C_RESULT_URL")?;
+    let timeout_url = config("QOIN_MPESA_B2C_TIMEOUT_URL")?;
+    let payload = json!({
+        "InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
+        "Amount":input.amount_kes,"PartyA":shortcode,"PartyB":phone,
+        "Remarks":"Qoin wallet withdrawal","QueueTimeOutURL":timeout_url,"ResultURL":result_url,
+        "Occasion":"Qoin withdrawal"
+    });
+    let response = s.http_client.post(format!("{}/mpesa/b2c/v3/paymentrequest",base_url()))
+        .bearer_auth(token).json(&payload).timeout(Duration::from_secs(30)).send().await;
+    let response = match response {
+        Ok(value)=>value,
+        Err(_)=>{
+            let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","failure_reason":"Provider response not received; funds remain reserved pending reconciliation"}},None).await;
+            return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal submitted; provider confirmation is pending. Do not submit it again."})));
+        }
+    };
+    let status = response.status();
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    if !status.is_success() || body.get("ResponseCode").and_then(Value::as_str) != Some("0") {
+        refund_withdrawal(&s,&uid,&id,input.amount_kes).await?;
+        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected B2C request"}},None).await;
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
+    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending","originator_conversation_id":conversation,
+        "conversation_id":conversation,"response_description":body.get("ResponseDescription").cloned().unwrap_or(Value::Null)}},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
+}
+
+pub(crate) async fn stk_callback(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+    let callback = &body["Body"]["stkCallback"];
+    let checkout = match callback["CheckoutRequestID"].as_str() {Some(v)=>v,None=>return StatusCode::BAD_REQUEST};
+    let result_code = callback["ResultCode"].as_i64().unwrap_or(-1);
+    let tx = transaction_collection(&s);
+    let existing = match tx.find_one(doc!{"checkout_request_id":checkout,"type":"deposit"},None).await {
+        Ok(Some(value))=>value, _=>return StatusCode::OK
+    };
+    let id=existing.get_str("_id").unwrap_or_default().to_owned();
+    let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
+    let amount=existing.get_i64("amount_kes").unwrap_or(0);
+    if result_code==0 {
+        let items=callback["CallbackMetadata"]["Item"].as_array().cloned().unwrap_or_default();
+        let mut receipt=String::new();
+        for item in items {if item["Name"].as_str()==Some("MpesaReceiptNumber"){receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_else(||item["Value"].to_string());}}
+        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"completed_at":DateTime::now()}},None).await;
+        if apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
+    } else {
+        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
+            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].clone(),"completed_at":DateTime::now()}},None).await;
+    }
+    StatusCode::OK
+}
+
+pub(crate) async fn b2c_result(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+    let result=&body["Result"];
+    let conversation=result["ConversationID"].as_str().unwrap_or_default();
+    let originator=result["OriginatorConversationID"].as_str().unwrap_or_default();
+    let tx=transaction_collection(&s);
+    let existing=match tx.find_one(doc!{"originator_conversation_id":originator,"type":"withdrawal"},None).await {
+        Ok(Some(value))=>value,_=>return StatusCode::OK
+    };
+    let id=existing.get_str("_id").unwrap_or_default().to_owned();
+    let uid=existing.get_str("user_id").unwrap_or_default().to_owned();
+    let amount=existing.get_i64("amount_kes").unwrap_or(0);
+    let code=result["ResultCode"].as_i64().unwrap_or(-1);
+    if code==0 {
+        let mut receipt=String::new();
+        if let Some(items)=result["ResultParameters"]["ResultParameter"].as_array(){
+            for item in items {if item["Key"].as_str()==Some("TransactionReceipt"){receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_default();}}
+        }
+        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"conversation_id":conversation,"completed_at":DateTime::now()}},None).await;
+    } else {
+        let _=tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+            doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].clone(),"completed_at":DateTime::now()}},None).await;
+        if refund_withdrawal(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
+    }
+    StatusCode::OK
+}
+
+pub(crate) async fn b2c_timeout(State(s): State<AppState>, Json(body): Json<Value>) -> StatusCode {
+    let originator=body["Result"]["OriginatorConversationID"].as_str().unwrap_or_default();
+    let _=transaction_collection(&s).update_one(doc!{"originator_conversation_id":originator,"type":"withdrawal","status":"pending"},
+        doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},None).await;
+    StatusCode::OK
+}
