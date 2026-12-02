@@ -1006,25 +1006,21 @@ impl AdaptiveModelState {
         {
             return Err(AdaptiveError::InvalidChronology);
         }
-        let mut fresh = Self::new(first_test_vector, config).map_err(|error| {
-            eprintln!("informed-prior fresh state construction failed: {error:?}");
-            error
-        })?;
-        for (feature, weight) in &prior.shadow_weights {
-            if !config.excluded_features.contains(feature) {
-                fresh.shadow_weights.insert(*feature, *weight);
-            }
-        }
+        let mut fresh = Self::new(first_test_vector, config)?;
+        // Preserve the exact fitted coefficient map so the copied last-good
+        // snapshot remains byte-for-byte consistent. Newly observed features
+        // enter with zero influence on a later observe/decision cycle.
+        fresh.shadow_weights = prior.shadow_weights.iter()
+            .filter(|(feature, _)| !config.excluded_features.contains(feature))
+            .map(|(feature, weight)| (*feature, *weight))
+            .collect();
         fresh.relationship_weights = prior.relationship_weights.clone();
         fresh.version = prior.version;
         fresh.snapshots = prior.snapshots.clone();
         fresh.snapshot_at_ms = 0;
         fresh.persisted_version = 0;
         fresh.persisted_warmup_phase = WarmupPhase::CollectOnly;
-        fresh.validate().map_err(|error| {
-            eprintln!("informed-prior fresh state validation failed: {error:?}; state={fresh:#?}");
-            error
-        })?;
+        fresh.validate()?;
         Ok(fresh)
     }
 
