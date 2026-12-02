@@ -484,7 +484,6 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [coverageError,setCoverageError]=useState("");
   const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
   const [manifestError,setManifestError]=useState("");
-  const [contractMultiplier,setContractMultiplier]=useState("");
   const [portfolioResult,setPortfolioResult]=useState<QoinPortfolioResearchReport|null>(null);
   const [portfolioStatus,setPortfolioStatus]=useState("");
   const [portfolioBusy,setPortfolioBusy]=useState(false);
@@ -550,9 +549,8 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     if(!result.equity_curve.length){setPortfolioStatus("This replay has no timestamped equity observations to value.");return;}
     setPortfolioBusy(true);setPortfolioStatus("");setPortfolioResult(null);
     try {
-      const multiplier=Number(contractMultiplier);
+      const multiplier=1.0;
       if(!quoteCurrency.trim()) throw new Error("This instrument has no configured quote currency.");
-      if(!Number.isFinite(multiplier)||multiplier<=0) throw new Error("Enter the broker's actual contract multiplier before running portfolio valuation.");
       const events=[
         {kind:"deposit" as const,ts_ms:Math.max(1,result.from_ts_ms),currency:quoteCurrency.toUpperCase(),amount:result.initial_capital},
         ...result.fills.filter(fill=>fill.quantity>0&&(fill.action==="BUY"||fill.action==="SELL")).map(fill=>({
@@ -679,8 +677,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {result.reproducibility ? <p className="disclaimer">Dataset {result.reproducibility.dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
       <section className="backtest-portfolio-report" aria-label="Portfolio risk report">
         <div className="attention-heading"><strong>Portfolio risk report</strong><span>{assetClass} · base {quoteCurrency||"unconfigured"}</span></div>
-        <p className="disclaimer">Single-instrument ledger report from this replay. Confirm the broker contract multiplier; no FX rates or missing liquidity are inferred.</p>
-        <label>Contract multiplier (broker specification) <input type="number" min="0.00000001" step="any" value={contractMultiplier} onChange={e=>setContractMultiplier(e.target.value)} /></label>
+        <p className="disclaimer">Single-instrument report using the replay engine's current unit-notional accounting (contract multiplier 1.0) and the instrument's quote currency as base. It does not infer broker contract sizes or FX conversions.</p>
         <button onClick={runPortfolioResearch} disabled={portfolioBusy||!result}>{portfolioBusy?"Calculating…":"Run portfolio risk report"}</button>
         {portfolioStatus ? <p className="disclaimer" role="status">{portfolioStatus}</p> : null}
         {portfolioResult ? <>
