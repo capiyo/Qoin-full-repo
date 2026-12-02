@@ -531,7 +531,7 @@ html, body, #root,
     padding: 11px 12px !important;
     border: 1px solid rgba(104, 169, 255, .075) !important;
     border-radius: 12px !important;
-    background: rgba(7, 15, 10, .30) !important;
+    background: rgba(8, 9, 11, .30) !important;
     gap: 5px !important;
   }
 
@@ -729,7 +729,7 @@ html, body, #root,
 
 /* Google-only authentication: keep the sign-in prompt on Qoin's canvas. */
 .qoin-shell .auth-overlay {
-  background: rgba(5, 11, 7, .88) !important;
+  background: rgba(8, 9, 11, .88) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
