@@ -187,3 +187,284 @@
 @media (prefers-reduced-motion: reduce) {
   .qoin-shell .instrument-card.qoin-instrument-card { transition: none !important; }
 }
+
+
+/* Final Funspot FeedItem/PostCard parity.
+   Funspot owns a 10px feed gutter; content itself uses 14px horizontal insets,
+   a 12px metadata-to-copy rhythm, 10px media spacing and a 14px floor. */
+.qoin-shell .qoin-home-columns .instrument-list > .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-slide .instrument-list > .instrument-card.qoin-instrument-card,
+.qoin-shell .desktop-archive-list > .instrument-card.qoin-instrument-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+.qoin-shell .explore-social-card > .card-main,
+.qoin-shell .explore-social-card > .explore-social-description,
+.qoin-shell .explore-social-card > .explore-comment-preview,
+.qoin-shell .explore-social-card > .explore-social-actions {
+  width: auto !important;
+  margin-left: 14px !important;
+  margin-right: 14px !important;
+}
+.qoin-shell .explore-social-card > .card-main {
+  min-height: 44px !important;
+  margin-top: 14px !important;
+  margin-bottom: 12px !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-card .asset-mark,
+.qoin-shell .archive-card-live-face .asset-mark {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  flex: 0 0 34px !important;
+  display: grid !important;
+  place-items: center !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+.qoin-shell .explore-social-card .asset-copy,
+.qoin-shell .archive-card-live-face .asset-copy {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  gap: 3px !important;
+}
+.qoin-shell .explore-social-card .asset-copy strong,
+.qoin-shell .archive-card-live-face .asset-copy strong {
+  color: var(--qoin-ink) !important;
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em !important;
+}
+.qoin-shell .explore-social-card .asset-copy small,
+.qoin-shell .archive-card-live-face .asset-copy small {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  font-weight: 400 !important;
+  letter-spacing: .015em !important;
+}
+.qoin-shell .explore-social-description {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  color: var(--qoin-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  font-weight: 400 !important;
+}
+.qoin-shell .explore-social-card > .explore-comment-preview {
+  display: block !important;
+  min-height: 0 !important;
+  margin-top: 10px !important;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-card > .explore-social-actions {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 16px !important;
+  min-height: 32px !important;
+  margin-top: 12px !important;
+  margin-bottom: 14px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .explore-social-actions button {
+  min-height: 32px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+.qoin-shell .explore-social-actions button.liked { color: var(--qoin-accent) !important; }
+.qoin-shell .explore-social-card .open-arrow {
+  width: 28px !important;
+  height: 28px !important;
+  flex: 0 0 28px !important;
+  display: grid !important;
+  place-items: center !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 20px !important;
+}
+
+/* Archive uses the same author/caption/footer rhythm; its two swipe faces
+   remain functional, but neither face becomes a nested opaque card. */
+.qoin-shell .archive-swipe-card .archive-card-face-viewport,
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  width: 100% !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-live-face {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 14px 14px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.15), rgba(17,29,21,.045) 58%, transparent) !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading {
+  min-height: 18px !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading span {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+}
+.qoin-shell .archive-card-live-face .card-main-row { margin: 0 0 12px !important; }
+.qoin-shell .archive-card-live-face .card-main {
+  min-height: 44px !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  margin-left: auto !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value strong {
+  color: var(--qoin-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value small {
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  letter-spacing: .04em !important;
+}
+.qoin-shell .archive-card-live-face .archive-broker-section {
+  margin: 0 !important;
+  padding: 10px 0 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-broker-heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 0 7px !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-broker-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+.qoin-shell .archive-broker-item {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  min-height: 30px !important;
+  padding: 5px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(210,235,216,.045) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-broker-item strong {
+  color: var(--qoin-ink) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-broker-item span {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-card-live-face > .archive-comment-preview {
+  min-height: 0 !important;
+  margin: 10px 0 0 !important;
+  padding: 0 0 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-card-chart-face {
+  padding: 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.12), transparent 72%) !important;
+}
+.qoin-shell .archive-card-chart-face .archive-backtest-button {
+  margin-top: 12px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .explore-social-card > .card-main {
+    margin-top: 12px !important;
+  }
+  .qoin-shell .explore-social-card > .explore-social-actions {
+    margin-bottom: 12px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-live-face {
+    padding: 12px 12px 0 !important;
+  }
+  .qoin-shell .archive-card-live-face .archive-broker-item {
+    min-height: 32px !important;
+  }
+}
