@@ -89,11 +89,11 @@ function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;n
     <div className="qoin-historical-chart-frame">
       {loading?<p>Loading imported historical market events…</p>:error?<p>{error}</p>:candles.length===0?<p>No historical provider events have been imported for this instrument and venue yet.</p>:
         <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Historical OHLC price candles with traded volume">
-          {[0,1,2,3].map(index=><line key={index} x1="0" x2="1000" y1={12+index*70} y2={12+index*70} stroke="#244B33" strokeWidth="1"/>)}
+          {[0,1,2,3].map(index=><line key={index} x1="0" x2="1000" y1={12+index*70} y2={12+index*70} stroke="rgba(255,255,255,.045)" strokeWidth="1"/>)}
           {candles.map((candle:QoinHistoricalCandle,index:number)=>{
             const x=index*slot+slot/2;
             const up=candle.close>=candle.open;
-            const color=up?"#7df162":"#D98B83";
+            const color=up?"#7df162":"#ff3d42";
             const top=y(Math.max(candle.open,candle.close));
             const bottom=y(Math.min(candle.open,candle.close));
             const bodyWidth=Math.max(1,slot*0.62);
