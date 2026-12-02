@@ -132,6 +132,64 @@ fn validate_amount(amount: i64) -> Result<(), StatusCode> {
     Ok(())
 }
 
+pub(crate) fn spawn_reconciliation_worker(s: AppState) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            if let Err(status)=reconcile_pending_stk(&s).await {
+                tracing::warn!(?status,"M-Pesa STK reconciliation cycle failed");
+            }
+        }
+    });
+}
+
+async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
+    let token=match access_token(s).await {Ok(value)=>value,Err(_)=>return Ok(())};
+    let shortcode=match config("QOIN_MPESA_SHORTCODE") {Ok(value)=>value,Err(_)=>return Ok(())};
+    let passkey=match config("QOIN_MPESA_PASSKEY") {Ok(value)=>value,Err(_)=>return Ok(())};
+    let cutoff=DateTime::from_millis(chrono::Utc::now().timestamp_millis()-15_000);
+    let options=mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(50).build();
+    let mut cursor=transaction_collection(s).find(
+        doc!{"type":"deposit","status":"pending","checkout_request_id":{"$exists":true},"created_at":{"$lte":cutoff}},
+        options).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    use futures_util::TryStreamExt;
+    while let Some(item)=cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let checkout=item.get_str("checkout_request_id").unwrap_or_default();
+        let id=item.get_str("_id").unwrap_or_default().to_owned();
+        let uid=item.get_str("user_id").unwrap_or_default().to_owned();
+        let amount=item.get_i64("amount_kes").unwrap_or(0);
+        let time=timestamp();
+        let password=stk_password(&shortcode,&passkey,&time);
+        let payload=json!({"BusinessShortCode":shortcode,"Password":password,"Timestamp":time,"CheckoutRequestID":checkout});
+        let response=match s.http_client.post(format!("{}/mpesa/stkpushquery/v1/query",base_url()?))
+            .bearer_auth(&token).json(&payload).timeout(Duration::from_secs(20)).send().await {
+                Ok(value)=>value,Err(_)=>continue
+            };
+        if !response.status().is_success(){continue;}
+        let body=response.json::<Value>().await.unwrap_or(Value::Null);
+        if json_i64(&body["ResponseCode"])!=Some(0){continue;}
+        let code=match json_i64(&body["ResultCode"]){Some(value)=>value,None=>continue};
+        let description=body["ResultDesc"].as_str().unwrap_or("");
+        if code==0 {
+            let updated=transaction_collection(s).update_one(doc!{"_id":&id,"status":"pending"},
+                doc!{"$set":{"status":"succeeded","confirmation_source":"stk_query","result_description":description,"completed_at":DateTime::now()}},None).await
+                .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+            if updated.matched_count>0 {
+                apply_deposit(s,&uid,&id,amount).await?;
+            } else if let Some(current)=transaction_collection(s).find_one(doc!{"_id":&id,"status":"succeeded"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+                if current.get_str("confirmation_source").ok()==Some("stk_query") {
+                    apply_deposit(s,&uid,&id,amount).await?;
+                }
+            }
+        } else if matches!(code,1|17|1032|1037|1019|2001) {
+            let _=transaction_collection(s).update_one(doc!{"_id":&id,"status":"pending"},
+                doc!{"$set":{"status":"failed","result_code":code,"result_description":description,"confirmation_source":"stk_query","completed_at":DateTime::now()}},None).await
+                .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error> {
     let tx = transaction_collection(s);
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"idempotency_key":1})
