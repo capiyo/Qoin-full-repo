@@ -133,6 +133,8 @@ def import_exness_file(
         raise ValueError("QOIN_LEDGER_MAINTENANCE_TOKEN is required")
     raw = Path(input_path).read_bytes()
     file_hash, rows_by_symbol, invalid = parse_exness_tick_file(raw, symbol_override=symbol_override)
+    if invalid:
+        raise ValueError(f"source file contains {invalid} invalid rows; no partial import or manifest was created")
     if gateway_url:
         root = gateway_url.rstrip("/")
         import_path = "api/v1/market-data/import/exness-ticks"
