@@ -27,7 +27,7 @@ type ExploreComment = { id:string; author:string; body:string; createdAt:number 
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
-const EXPLORE_STOCK_COLORS = ["#9DE4B0", "#79A8D8", "#C6A5E8", "#D9A85F", "#7CB6A6", "#D18E8E"];
+const EXPLORE_STOCK_COLORS = ["#7df162", "#4fb83b", "#f9ad26", "#ff3d42", "#89968d", "#e0e6e1"];
 const NYSE_EXPLORE_SYMBOLS = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "ORCL", "TSM", "SAP"]);
 function buildExploreStockItems(registry: Instrument[]): Instrument[] {
   const listed = new Map(registry.filter(item => item.market === "Equities").map(item => [item.symbol.toUpperCase(), item]));
@@ -154,13 +154,13 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
   return (
     <div className="vector-map">
       <svg viewBox="0 0 100 100" role="img" aria-label="Qoin engine bullish and bearish vector space with native Rust motion on desktop">
-        <defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="#EDF3FF" strokeWidth=".45" /></pattern></defs>
+        <defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth=".45" /></pattern></defs>
         <rect width="100" height="100" fill="url(#grid)" />
-        <path d="M10 8V90H94" fill="none" stroke="#3475E8" strokeWidth=".8" />
-        <path d="M10 90L94 90 M10 90L10 8" stroke="#3475E8" strokeWidth=".5" strokeDasharray="2 2" />
-        {points.length > 1 && <polyline points={trajectory} fill="none" stroke="#2867DC" strokeWidth="1.1" strokeLinejoin="round" />}
-        {nativeMotion.length ? nativeMotion.map((item) => <circle key={item.id} cx={10 + (item.x + 1) * 40} cy={90 - (item.y + 1) * 40} r="1.25" fill="#2867DC" opacity=".78" style={{ transition: "cx 420ms ease, cy 420ms ease" }} />) : history.map((item, index) => { const [px, py] = project(item); return <circle key={item.stored_at || index} cx={px} cy={py} r="1.5" fill="#2867DC" />; })}
-        {decision?.decision_vector ? <><line x1="10" y1="90" x2={x} y2={y} stroke="#2867DC" strokeWidth="1.8" /><circle cx={x} cy={y} r="3.8" fill="#2867DC" stroke="white" strokeWidth="1.2" /><circle cx="10" cy="90" r="2" fill="#94a3b8" /></> : <text x="50" y="48" textAnchor="middle" fill="#94a3b8" fontSize="5">NO VECTOR YET</text>}
+        <path d="M10 8V90H94" fill="none" stroke="#4fb83b" strokeWidth=".8" />
+        <path d="M10 90L94 90 M10 90L10 8" stroke="#4fb83b" strokeWidth=".5" strokeDasharray="2 2" />
+        {points.length > 1 && <polyline points={trajectory} fill="none" stroke="#7df162" strokeWidth="1.1" strokeLinejoin="round" />}
+        {nativeMotion.length ? nativeMotion.map((item) => <circle key={item.id} cx={10 + (item.x + 1) * 40} cy={90 - (item.y + 1) * 40} r="1.25" fill="#7df162" opacity=".78" style={{ transition: "cx 420ms ease, cy 420ms ease" }} />) : history.map((item, index) => { const [px, py] = project(item); return <circle key={item.stored_at || index} cx={px} cy={py} r="1.5" fill="#7df162" />; })}
+        {decision?.decision_vector ? <><line x1="10" y1="90" x2={x} y2={y} stroke="#7df162" strokeWidth="1.8" /><circle cx={x} cy={y} r="3.8" fill="#7df162" stroke="white" strokeWidth="1.2" /><circle cx="10" cy="90" r="2" fill="#89968d" /></> : <text x="50" y="48" textAnchor="middle" fill="#89968d" fontSize="5">NO VECTOR YET</text>}
       </svg>
       <div className="axis-label axis-top">BEARISH COMPONENT ↑</div>
       <div className="axis-label axis-bottom">BULLISH COMPONENT →</div>
@@ -186,13 +186,13 @@ function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
       {[14, 24, 34].map((radius) => <polygon key={radius} points={labels.map((_, i) => {
         const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
         return (50 + Math.cos(angle) * radius) + "," + (50 + Math.sin(angle) * radius);
-      }).join(" ")} fill="none" stroke="#e5ebf4" strokeWidth=".5" />)}
+      }).join(" ")} fill="none" stroke="rgba(255,255,255,.10)" strokeWidth=".5" />)}
       {labels.map((label, i) => {
         const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
-        return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="#e5ebf4" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#7f8da1" fontSize="4.5">{label}</text></g>;
+        return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="rgba(255,255,255,.10)" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#89968d" fontSize="4.5">{label}</text></g>;
       })}
-      {completeProfile && <><polygon points={polygon} fill="#3475e8" fillOpacity=".16" stroke="#2867DC" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#2867DC" /> : null)}</>}
-      {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#94a3b8" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
+      {completeProfile && <><polygon points={polygon} fill="#4fb83b" fillOpacity=".16" stroke="#7df162" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#7df162" /> : null)}</>}
+      {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#89968d" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
     </svg>
     <div className="feature-space-values">{labels.map((label,index) => <span key={label} title={explainQoinFeature(QOIN_FEATURE_NAMES[index])}>{label} <strong>{rawValues[index]?.toFixed(3) ?? "—"}</strong></span>)}</div>
     <p className="disclaimer">OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</p>
@@ -320,12 +320,12 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
   return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid #244B33", borderRadius: 16, background: "#14231B" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div><strong style={{ color: "#EDF5EF", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#9AADA0", fontSize: 10 }}>A readable history of engine evaluations and their recorded market evidence.</p></div>
-      <span style={{ color: "#9DE4B0", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
+      <span style={{ color: "#7df162", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
     </div>
     {records.length ? <div style={{ display: "grid", gap: 8 }}>
       {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid #244B33", borderRadius: 11, background: record.kind === "decision" ? "#1B3827" : "#14231B" }}>
         <summary style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer", listStyle: "none", flexWrap: "wrap" }}>
-          <span style={{ minWidth: 76, color: record.kind === "decision" ? "#9DE4B0" : "#9AADA0", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
+          <span style={{ minWidth: 76, color: record.kind === "decision" ? "#7df162" : "#9AADA0", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
           <strong style={{ flex: "1 1 180px", color: "#D7E5DA", fontSize: 11, textTransform: "capitalize" }}>{record.title}</strong>
           <small style={{ color: "#819789", fontSize: 9 }}>{formatTime(record.timestamp)}</small>
         </summary>
@@ -354,7 +354,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
   return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid #244B33", borderRadius: 16, background: "#14231B", color: "#EDF5EF" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       <div><strong style={{ fontSize: 14 }}>Version 2 · Set &amp; relation ledger</strong><p style={{ margin: "4px 0 0", color: "#9AADA0", fontSize: 10 }}>Finite sets derived from persisted source events; separate from V1 signal calculations.</p></div>
-      <span style={{ color: "#9DE4B0", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
+      <span style={{ color: "#7df162", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
     </div>
     <p aria-live="polite" style={{ margin: 0, color: "#9AADA0", fontSize: 9 }}>{status}</p>
     {!ledger ? <p style={{ margin: 0, color: "#9AADA0", fontSize: 11 }}>{status}</p> : <>
@@ -363,8 +363,8 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         {ledger.source_event_count != null ? <span>Source events <strong style={{ color: "#EDF5EF" }}>{ledger.source_event_count}</strong></span> : null}
         {ledger.durable_observation_count != null ? <span>Durable observations <strong style={{ color: "#EDF5EF" }}>{ledger.durable_observation_count}</strong></span> : null}
         {ledger.durable_relation_count != null ? <span>Stored relation records <strong style={{ color: "#EDF5EF" }}>{ledger.durable_relation_count}</strong></span> : null}
-        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#9DE4B0" : "#D9BD84" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
-        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#9DE4B0" : "#D9BD84" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
+        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#7df162" : "#D9BD84" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
+        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#7df162" : "#D9BD84" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
         <span>Sets <strong style={{ color: "#EDF5EF" }}>{ledger.sets.length}</strong></span>
         <span>Relations <strong style={{ color: "#EDF5EF" }}>{ledger.relations.length}</strong></span>
         <span>Invalid skipped <strong style={{ color: "#EDF5EF" }}>{ledger.skipped_invalid_events}</strong></span>
@@ -374,9 +374,9 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       {firstSet && secondSet ? <div className="set-relationship-visual" aria-label="Observed membership overlap between the first two backend evidence sets">
         <div className="set-venn-wrap">
           <svg viewBox="0 0 320 150" role="img" aria-label={firstSet.label + " and " + secondSet.label + " observed set intersection"}>
-            <circle cx="119" cy="72" r="54" fill="#9DE4B0" fillOpacity=".24" stroke="#9DE4B0" strokeWidth="1.5"/>
+            <circle cx="119" cy="72" r="54" fill="#7df162" fillOpacity=".24" stroke="#7df162" strokeWidth="1.5"/>
             <circle cx="201" cy="72" r="54" fill="#6F9D7C" fillOpacity=".24" stroke="#6F9D7C" strokeWidth="1.5"/>
-            <text x="88" y="17" textAnchor="middle" fill="#9DE4B0" fontSize="9" fontWeight="700">{firstSet.label.slice(0,20)}</text>
+            <text x="88" y="17" textAnchor="middle" fill="#7df162" fontSize="9" fontWeight="700">{firstSet.label.slice(0,20)}</text>
             <text x="232" y="17" textAnchor="middle" fill="#6F9D7C" fontSize="9" fontWeight="700">{secondSet.label.slice(0,20)}</text>
             <text x="91" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{Math.max(0, firstSet.measure.counting_measure - intersectionCount)}</text>
             <text x="160" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{intersectionCount}</text>
@@ -420,7 +420,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
           <span>{item.source_set.replaceAll("_"," ")}</span>
           <svg viewBox="0 0 100 24" role="img" aria-label={item.edge_count + " observed temporal precedence edges"}>
             <defs><marker id={"relation-arrow-" + item.relation_id} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="#6F9D7C"/></marker></defs>
-            <circle cx="7" cy="12" r="4" fill="#9DE4B0"/><line x1="12" y1="12" x2="87" y2="12" stroke="#6F9D7C" strokeWidth={item.edge_count ? "1.5" : ".7"} strokeDasharray={item.edge_count ? "none" : "2 2"} markerEnd={"url(#relation-arrow-" + item.relation_id + ")"} opacity={item.edge_count ? "1" : ".45"}/><circle cx="93" cy="12" r="4" fill="#6F9D7C"/>
+            <circle cx="7" cy="12" r="4" fill="#7df162"/><line x1="12" y1="12" x2="87" y2="12" stroke="#6F9D7C" strokeWidth={item.edge_count ? "1.5" : ".7"} strokeDasharray={item.edge_count ? "none" : "2 2"} markerEnd={"url(#relation-arrow-" + item.relation_id + ")"} opacity={item.edge_count ? "1" : ".45"}/><circle cx="93" cy="12" r="4" fill="#6F9D7C"/>
             <text x="50" y="8" textAnchor="middle" fill="#B4C5B8" fontSize="5">{item.edge_count} edges</text>
           </svg>
           <span>{item.target_set.replaceAll("_"," ")}</span>
@@ -431,7 +431,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         <strong style={{ fontSize: 11 }}>Set membership &amp; measure</strong>
         {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#101B14", border: "1px solid #244B33" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#9DE4B0" }}>{item.measure.counting_measure} members</strong>
+            <span>{item.label}</span><strong style={{ color: "#7df162" }}>{item.measure.counting_measure} members</strong>
           </summary>
           <p style={{ margin: "7px 0 4px", color: "#9AADA0", fontSize: 9 }}>Counting measure · {item.measure.counting_measure} events · trade-size measure {item.measure.trade_size_measure.toFixed(6)} {item.measure.trade_size_unit} · observed {item.measure.trade_size_observed_count} / missing {item.measure.trade_size_missing_count}</p>
           <p style={{ margin: 0, color: "#9AADA0", fontSize: 8, overflowWrap: "anywhere" }}>Members: {item.member_event_ids.slice(0, 8).join(", ") || "∅"}{item.member_event_ids.length > 8 ? " … +" + (item.member_event_ids.length - 8) + " more" : ""}</p>
@@ -441,7 +441,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         <strong style={{ fontSize: 11 }}>Temporal relations</strong>
         {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#101B14", border: "1px solid #244B33" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#9DE4B0" }}>{item.edge_count} edges</strong>
+            <span>{item.label}</span><strong style={{ color: "#7df162" }}>{item.edge_count} edges</strong>
           </summary>
           <p style={{ margin: "7px 0 4px", color: "#9AADA0", fontSize: 9 }}>Window {item.window_ms} ms · mean lag {item.mean_lag_ms == null ? "—" : item.mean_lag_ms.toFixed(1) + " ms"}</p>
           <p style={{ margin: "0 0 6px", color: "#9AADA0", fontSize: 8 }}>{item.interpretation}</p>
@@ -461,7 +461,7 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const ledger=algorithmId==="qoin-measure-ledger-v2";
  const values=ledger?Object.entries(decision?.measure_components||{}).map(([name,item])=>({name,value:item.weighted_value})):(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
- return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#9DE4B0":"#D98B83"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
+ return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#7df162":"#D98B83"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
 function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
   const [capital,setCapital]=useState("10000");
@@ -1189,7 +1189,7 @@ export default function App() {
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#e6a23c", "#6477df", "#8b72e8", "#4d91d8", "#76a85a", "#8895a7"];
+      const colors = ["#f9ad26", "#7df162", "#4fb83b", "#89968d", "#7df162", "#e0e6e1"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       setInstruments(canonicalItems.map((item, index) => ({
@@ -1359,7 +1359,7 @@ export default function App() {
       providerStatus: "Sample instrument",
       quoteCurrency: item.quote,
       archived: true,
-      color: ["#9DE4B0", "#79A8D8", "#C6A5E8", "#D9A85F", "#7CB6A6", "#D18E8E"][index % 6],
+      color: ["#7df162", "#4fb83b", "#f9ad26", "#ff3d42", "#89968d", "#e0e6e1"][index % 6],
     }));
   }, [instruments]);
   void CardContributionGraph;
