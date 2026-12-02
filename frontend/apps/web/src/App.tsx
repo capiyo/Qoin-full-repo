@@ -559,6 +559,13 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
   const [showBacktestMore, setShowBacktestMore] = useState(false);
+  const archiveViewportRef = useRef<HTMLDivElement | null>(null);
+  const [activeArchiveFace, setActiveArchiveFace] = useState(0);
+  useEffect(() => {
+    const viewport = archiveViewportRef.current;
+    const activeFace = viewport?.children[activeArchiveFace] as HTMLElement | undefined;
+    if (viewport && activeFace) viewport.style.height = `${activeFace.scrollHeight}px`;
+  }, [activeArchiveFace, showBacktestMore, showArchiveChart]);
   const [archiveCommentDraft, setArchiveCommentDraft] = useState("");
   const [archiveMockComment, setArchiveMockComment] = useState<{ author: string; body: string } | null>(null);
   const [archiveLocalLiked, setArchiveLocalLiked] = useState(false);
@@ -592,7 +599,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   ];
 
   return <article className="instrument-card qoin-instrument-card archive-swipe-card">
-    <div className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { if (event.currentTarget.scrollLeft >= event.currentTarget.clientWidth * 0.45) setShowArchiveChart(true); }}>
+    <div ref={archiveViewportRef} className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { const viewport = event.currentTarget; const page = Math.round(viewport.scrollLeft / Math.max(1, viewport.clientWidth)); setActiveArchiveFace(Math.min(2, Math.max(0, page))); if (page >= 1) setShowArchiveChart(true); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
           <header className="archive-card-topline">
