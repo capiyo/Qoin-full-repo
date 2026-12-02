@@ -489,8 +489,10 @@ int main() {
             const auto venue = req->getParameter("venue");
             const auto limit = req->getParameter("limit");
             bool first = true;
-            for (const auto& item : {std::pair<std::string,std::string>{"symbol",symbol},
-                                     {"venue",venue},{"limit",limit}}) {
+            const std::vector<std::pair<std::string,std::string>> parameters = {
+                {"symbol", symbol}, {"venue", venue}, {"limit", limit}
+            };
+            for (const auto& item : parameters) {
                 if (item.second.empty()) continue;
                 path += first ? "?" : "&";
                 first = false;
