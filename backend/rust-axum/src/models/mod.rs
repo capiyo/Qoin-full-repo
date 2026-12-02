@@ -197,6 +197,21 @@ pub(crate) struct BacktestQuery {
     pub(crate) historical_only: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct ExnessHistoricalTick {
+    pub(crate) row_index: u64,
+    pub(crate) ts_ms: i64,
+    pub(crate) bid: f64,
+    pub(crate) ask: f64,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ExnessHistoricalTickImportRequest {
+    pub(crate) instrument: String,
+    pub(crate) source_file_sha256: String,
+    pub(crate) ticks: Vec<ExnessHistoricalTick>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct WalkForwardBacktestQuery {
     pub(crate) symbol: Option<String>,
