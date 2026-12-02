@@ -292,6 +292,12 @@ fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
                             continue;
                         }
                     };
+                    if stats.invalid_events > 0 {
+                        tracing::warn!(broker_id=%broker_id,symbol=%provider_symbol,
+                            invalid_events=stats.invalid_events,
+                            "MT5 provider returned invalid rows; data imported so far remains historical-only but no quality manifest will be created");
+                        continue;
+                    }
                     let manifest = client.post(&manifest_endpoint)
                         .header("x-qoin-ledger-maintenance-token", &token)
                         .json(&serde_json::json!({
