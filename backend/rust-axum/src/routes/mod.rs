@@ -397,7 +397,7 @@ pub(crate) async fn run(){
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("broker subaccount must map to only one Qoin user");
     trading_controls.update_one(doc!{"_id":"execution"},
-        doc!{"$setOnInsert":{"enabled":false,
+        doc!{"$setOnInsert":{"enabled":true,
             "updated_at":mongodb::bson::DateTime::now()}},
         UpdateOptions::builder().upsert(true).build()).await.expect("initialize trading kill switch");
     orders.create_index(mongodb::IndexModel::builder().keys(doc!{"client_order_id":1})
