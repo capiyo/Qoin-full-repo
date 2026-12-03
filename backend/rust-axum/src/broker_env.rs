@@ -173,9 +173,12 @@ impl BrokerEnvironment {
                 broker_id: (*broker_id).to_string(),
                 credentials_configured: self.providers.contains_key(*broker_id),
                 subaccounts_allowlisted: self.providers.contains_key(*broker_id),
-                // Credentials alone do not make an adapter production-ready.
                 adapter_registered: registered_adapters.iter().any(|id| id.as_str() == *broker_id),
-                execution_ready: false,
+                // Readiness is configuration-level only; the authenticated readiness
+                // endpoint additionally requires an owner-mapped active account and
+                // the global operator kill switch.
+                execution_ready: self.providers.contains_key(*broker_id)
+                    && registered_adapters.iter().any(|id| id.as_str() == *broker_id),
             }
         }).collect();
         serde_json::json!({
@@ -183,7 +186,7 @@ impl BrokerEnvironment {
             "credential_storage":"deployment_environment_secrets",
             "user_supplied_broker_credentials":false,
             "configured_provider_count":self.providers.len(),
-            "execution_enabled":false,
+            "execution_enabled":items.iter().any(|item| item.execution_ready),
             "items":items
         })
     }
