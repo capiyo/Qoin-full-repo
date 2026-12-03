@@ -2,8 +2,8 @@
   "schema_version": 1,
   "purpose": "Broker capability registry and deterministic broker-selection policy for Qoin.",
   "safety": {
-    "default_mode": "paper",
-    "live_order_routing_enabled": false,
+    "default_mode": "live",
+    "live_order_routing_enabled": true,
     "require_explicit_live_broker_approval": true,
     "require_human_approval_per_live_account": true,
     "never_fallback_to_live_broker_automatically": true,
@@ -44,7 +44,7 @@
     ],
     "no_eligible_broker": "return_no_route_and_explain_failed_requirements",
     "tie_break": "stable_broker_id_ascending",
-    "live_routing": "disabled_until_risk_policy_and_human_approval_gates_are_satisfied"
+    "live_routing": "enabled_for_configured_and_owner_mapped_accounts_subject_to_order_preflight_and_operator_kill_switch"
   },
   "markets": [
     "forex",

@@ -16,20 +16,14 @@ pub(super) async fn get_broker_readiness(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
-    let catalogue = broker_catalogue::catalogue();
-    let items = catalogue["items"].as_array().cloned().unwrap_or_default();
+
     let requested: Vec<String> = query.brokers.unwrap_or_default().split(',')
         .map(|id| id.trim().to_ascii_lowercase())
         .filter(|id| !id.is_empty()).collect();
-    let mut seen = HashSet::new();
-    let selected: Vec<serde_json::Value> = requested.iter().filter(|id| seen.insert((*id).clone()))
-        .map(|id| {
-            items.iter().find(|item| item["id"].as_str() == Some(id.as_str())).cloned()
-                .unwrap_or_else(|| serde_json::json!({"id":id,"known":false,"execution_ready":false,
-                    "reason":"provider is not in the supported catalogue"}))
-        }).collect();
-    let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
     let requested_set: HashSet<String> = requested.iter().cloned().collect();
+    let configured = s.broker_registry.configured_brokers().unwrap_or_default();
+    let configured_set: HashSet<String> = configured.iter().cloned().collect();
+    let mut accounts_by_broker = HashMap::<String, usize>::new();
     let mut account_cursor = match s.broker_accounts.find(
         doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true}, None
     ).await {
@@ -39,48 +33,89 @@ pub(super) async fn get_broker_readiness(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account readiness unavailable"})));
         }
     };
-    let mut connected_account_count = 0usize;
-    loop {
-        match account_cursor.try_next().await {
-            Ok(Some(account)) => {
-                let broker_id = account.get_str("broker_id").unwrap_or_default();
-                if requested_set.is_empty() || requested_set.contains(broker_id) {
-                    connected_account_count += 1;
-                }
-            }
-            Ok(None) => break,
-            Err(error) => {
-                tracing::error!(error=%error, "user broker account readiness cursor failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account readiness unavailable"})));
-            }
+    while let Some(account) = match account_cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, "user broker account readiness cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account readiness unavailable"})));
+        }
+    } {
+        let broker_id = account.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
+        let account_id = account.get_str("account_id").unwrap_or_default();
+        if !broker_id.is_empty() && s.broker_environment.account_authorized(&broker_id, account_id)
+            && configured_set.contains(&broker_id) {
+            *accounts_by_broker.entry(broker_id).or_insert(0) += 1;
         }
     }
-    let configured = s.broker_registry.configured_brokers().unwrap_or_default();
-    let configured_set: HashSet<String> = configured.iter().cloned().collect();
-    let configured_count = selected.iter().filter(|item| item["id"].as_str().is_some_and(|id| configured_set.contains(id))).count();
-    let mut blockers = Vec::new();
-    if configured.is_empty() {
-        blockers.push("No provider-specific execution adapter is registered in this runtime.".to_string());
+
+    let kill_switch_enabled = match s.trading_controls.find_one(doc!{"_id":"execution"}, None).await {
+        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
+        Ok(None) => false,
+        Err(error) => {
+            tracing::error!(error=%error, "trading kill-switch readiness lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading readiness unavailable"})));
+        }
+    };
+    let catalogue = broker_catalogue::catalogue();
+    let catalogue_items = catalogue["items"].as_array().cloned().unwrap_or_default();
+    let ids: Vec<String> = if requested_set.is_empty() {
+        catalogue_items.iter().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect()
     } else {
-        blockers.push("Configured MT5 bridge adapters still require verified provider accounts, symbol metadata, funding/margin checks and end-to-end sandbox conformance.".to_string());
+        requested.iter().cloned().collect()
+    };
+    let mut seen = HashSet::new();
+    let selected: Vec<serde_json::Value> = ids.iter().filter(|id| seen.insert((*id).clone()))
+        .map(|id| {
+            let mut item = catalogue_items.iter().find(|item| item["id"].as_str() == Some(id.as_str()))
+                .cloned().unwrap_or_else(|| serde_json::json!({"id":id,"known":false}));
+            let has_adapter = configured_set.contains(id);
+            let has_account = accounts_by_broker.contains_key(id);
+            let credentials = s.broker_environment.credentials(id).is_some();
+            let ready = has_adapter && has_account && credentials && s.identity_verifier.is_some();
+            item["adapter_registered"] = serde_json::json!(has_adapter);
+            item["credentials_configured"] = serde_json::json!(credentials);
+            item["connected_account_count"] = serde_json::json!(accounts_by_broker.get(id).copied().unwrap_or(0));
+            item["execution_ready"] = serde_json::json!(ready);
+            if !ready {
+                let reason = if !has_adapter { "No execution adapter is configured for this provider." }
+                    else if !credentials { "Provider environment credentials are missing." }
+                    else if !has_account { "No active, owner-mapped, trading-enabled account is connected." }
+                    else { "Qoin session verification is unavailable." };
+                item["reason"] = serde_json::json!(reason);
+            }
+            item
+        }).collect();
+    let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
+    let connected_account_count: usize = accounts_by_broker.iter()
+        .filter(|(id, _)| requested_set.is_empty() || requested_set.contains(*id))
+        .map(|(_, count)| *count).sum();
+    let can_submit = kill_switch_enabled && ready_count > 0;
+    let mut blockers = Vec::new();
+    if !kill_switch_enabled {
+        blockers.push("The operator trading kill switch is engaged.".to_string());
     }
-    blockers.push("Environment credentials do not prove broker authentication, account permissions, or subaccount ownership.".to_string());
-    blockers.push("Live dispatch remains disabled until provider conformance, account mapping, and per-user risk controls pass.".to_string());
+    if ready_count == 0 {
+        blockers.push("Connect an account that is allowlisted by the deployment and mapped to your Qoin user on a configured provider.".to_string());
+    }
     if s.identity_verifier.is_none() {
-        blockers.push("QOIN_AUTH_SECRET is not configured; server-side Qoin session identity verification is unavailable.".into());
+        blockers.push("QOIN_AUTH_SECRET is not configured; Qoin session verification is unavailable.".into());
+    }
+    if !configured.is_empty() {
+        blockers.push("Each order is still subject to fresh broker quotes, instrument capabilities, margin checks, protective-stop validation, portfolio risk limits and durable reconciliation.".into());
     }
     (StatusCode::OK, Json(serde_json::json!({
         "selected_count": selected.len(),
         "execution_ready_count": ready_count,
         "connected_account_count": connected_account_count,
-        "configured_adapter_count": configured_count,
-        "configured_environment_provider_count": s.broker_environment.configured_provider_ids().len(),
+        "configured_adapter_count": configured.len(),
         "configured_adapters": configured,
-        "can_submit": false,
-        "dispatch_enabled": false,
+        "kill_switch_enabled": kill_switch_enabled,
+        "can_submit": can_submit,
+        "dispatch_enabled": can_submit,
         "items": selected,
         "blockers": blockers,
-        "message": "Selection preferences are passed to the execution-readiness API, but no selected provider is currently eligible for order submission."
+        "message": if can_submit { "A configured account is eligible to submit risk-checked orders. Review every order before committing." }
+            else { "Live order submission is available when a configured broker account is connected and the operator kill switch is enabled." }
     })))
 }
 
@@ -97,6 +132,8 @@ pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers:
 }
 
 
+fn default_trading_enabled() -> bool { true }
+
 #[derive(Debug, Deserialize)]
 pub(super) struct ProvisionBrokerAccountRequest {
     owner_uid: String,
@@ -105,7 +142,7 @@ pub(super) struct ProvisionBrokerAccountRequest {
     account_name: String,
     account_type: String,
     base_currency: String,
-    #[serde(default)]
+    #[serde(default = "default_trading_enabled")]
     trading_enabled: bool,
 }
 
