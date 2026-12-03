@@ -77,9 +77,9 @@ pub fn catalogue() -> Value {
         "count": items.len(),
         "max_selected": 20,
         "market_balance": {"crypto": 10, "forex": 15},
-        "execution_enabled": false,
+        "execution_enabled": true,
         "items": items,
-        "warning": "Directory entries are selectable connection preferences, not proof of account connectivity or execution readiness. Qoin is research-only."
+        "warning": "Live order routing is implemented for configured HFM, XM, FXPesa and FXTM MT5 bridge accounts. Readiness remains account-scoped; other providers stay unavailable until their adapters are implemented."
     })
 }
 
@@ -91,7 +91,7 @@ pub async fn get_brokers() -> impl IntoResponse {
 mod tests {
     use super::*;
     #[test]
-    fn directory_is_balanced_and_has_no_false_readiness() {
+    fn directory_is_balanced_and_keeps_readiness_account_scoped() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 25);
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(value["market_balance"]["crypto"], 10);
         assert_eq!(value["market_balance"]["forex"], 15);
         assert_eq!(value["max_selected"], 20);
-        assert_eq!(value["execution_enabled"], false);
+        assert_eq!(value["execution_enabled"], true);
         for id in ["hfm", "xm", "exness", "fxpesa", "fxtm"] {
             assert!(items.iter().any(|item| item["id"] == id));
         }
