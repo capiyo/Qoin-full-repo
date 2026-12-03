@@ -396,6 +396,20 @@ pub(crate) async fn run(){
         .keys(doc!{"broker_id":1,"account_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("broker subaccount must map to only one Qoin user");
+    // One-time activation migration: existing deployments previously created
+    // this switch as disabled. Enable order entry once for this release, then
+    // preserve all subsequent operator kill-switch changes across restarts.
+    let live_enable_migration = trading_controls.find_one(doc!{"_id":"live_execution_enable_v1"}, None)
+        .await.expect("read live execution activation migration marker");
+    if live_enable_migration.is_none() {
+        trading_controls.update_one(doc!{"_id":"execution"},
+            doc!{"$set":{"enabled":true,"updated_at":mongodb::bson::DateTime::now()}},
+            UpdateOptions::builder().upsert(true).build()).await
+            .expect("activate live order entry for the initial live-execution release");
+        trading_controls.insert_one(doc!{"_id":"live_execution_enable_v1",
+            "applied_at":mongodb::bson::DateTime::now()}, None).await
+            .expect("persist one-time live execution activation marker");
+    }
     trading_controls.update_one(doc!{"_id":"execution"},
         doc!{"$setOnInsert":{"enabled":true,
             "updated_at":mongodb::bson::DateTime::now()}},
