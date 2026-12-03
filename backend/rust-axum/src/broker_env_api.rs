@@ -74,7 +74,7 @@ pub(super) async fn get_broker_readiness(
             let ready = has_adapter && has_account && credentials && s.identity_verifier.is_some();
             item["adapter_registered"] = serde_json::json!(has_adapter);
             item["credentials_configured"] = serde_json::json!(credentials);
-            item["connected_account_count"] = serde_json::json!(if has_account {1} else {0});
+            item["connected_account_count"] = serde_json::json!(accounts_by_broker.get(id).copied().unwrap_or(0));
             item["execution_ready"] = serde_json::json!(ready);
             if !ready {
                 let reason = if !has_adapter { "No execution adapter is configured for this provider." }
@@ -132,9 +132,9 @@ pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers:
 }
 
 
-#[derive(Debug, Deserialize)]
 fn default_trading_enabled() -> bool { true }
 
+#[derive(Debug, Deserialize)]
 pub(super) struct ProvisionBrokerAccountRequest {
     owner_uid: String,
     broker_id: String,
