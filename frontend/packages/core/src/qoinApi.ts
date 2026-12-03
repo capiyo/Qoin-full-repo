@@ -338,7 +338,7 @@ export type QoinBrokerAccount = {
   account_type: "live" | "demo" | "unknown" | string;
   base_currency: string;
   status: string;
-  trading_enabled: false;
+  trading_enabled: boolean;
 };
 
 export type QoinBrokerEnvironment = {
@@ -346,13 +346,13 @@ export type QoinBrokerEnvironment = {
   credential_storage: "deployment_environment_secrets" | string;
   user_supplied_broker_credentials: false;
   configured_provider_count: number;
-  execution_enabled: false;
+  execution_enabled: boolean;
   items: Array<{
     broker_id: string;
     credentials_configured: boolean;
     subaccounts_allowlisted: boolean;
     adapter_registered: boolean;
-    execution_ready: false;
+    execution_ready: boolean;
   }>;
 };
 
