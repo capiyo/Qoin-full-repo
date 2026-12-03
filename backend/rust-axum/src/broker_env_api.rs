@@ -24,6 +24,7 @@ pub(super) async fn get_broker_readiness(
     let configured = s.broker_registry.configured_brokers().unwrap_or_default();
     let configured_set: HashSet<String> = configured.iter().cloned().collect();
     let mut accounts_by_broker = HashSet::<String>::new();
+    let mut connected_account_count = 0usize;
     let mut account_cursor = match s.broker_accounts.find(
         doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true}, None
     ).await {
@@ -45,6 +46,7 @@ pub(super) async fn get_broker_readiness(
         if !broker_id.is_empty() && s.broker_environment.account_authorized(&broker_id, account_id)
             && configured_set.contains(&broker_id) {
             accounts_by_broker.insert(broker_id);
+            connected_account_count += 1;
         }
     }
 
@@ -86,8 +88,13 @@ pub(super) async fn get_broker_readiness(
             item
         }).collect();
     let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
-    let connected_account_count = accounts_by_broker.iter()
-        .filter(|id| requested_set.is_empty() || requested_set.contains(*id)).count();
+    if !requested_set.is_empty() {
+        // Restrict the reported count to the selected providers without changing
+        // the owner/account eligibility set used to annotate each provider.
+        connected_account_count = connected_account_count.min(
+            accounts_by_broker.iter().filter(|id| requested_set.contains(*id)).count()
+        );
+    }
     let can_submit = kill_switch_enabled && ready_count > 0;
     let mut blockers = Vec::new();
     if !kill_switch_enabled {
