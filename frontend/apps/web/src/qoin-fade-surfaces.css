@@ -1851,3 +1851,118 @@ html, body, #root,
     height: auto !important;
   }
 }
+
+
+/* Qoin card cleanup — one typography scale, one neutral palette, no text dividers. */
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card),
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card),
+.qoin-shell .desktop-archive-list > .archive-swipe-card,
+.qoin-shell .qoin-home-columns .instrument-card.qoin-instrument-card {
+  color: #F1F3F7 !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card)::before,
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card)::after,
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card)::before,
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card)::after {
+  content: none !important;
+  display: none !important;
+}
+/* Remove the horizontal rules between rows/sections inside a card; spacing does the grouping. */
+.qoin-shell .archive-card-live-face .archive-broker-section,
+.qoin-shell .archive-card-live-face .archive-broker-item,
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-card-social-footer,
+.qoin-shell .archive-market-summary,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .archive-card-face-heading,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-pager,
+.qoin-shell .qoin-card-pager {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+/* Shared type scale: consistent size and weight across Archive and Explore. */
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-synthesis: none !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .asset-copy strong,
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-card-face-heading strong {
+  color: #F1F3F7 !important;
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.explore-social-description,.archive-comment-preview,.explore-comment-preview,.archive-card-discussion p) {
+  color: #D5DAE2 !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  font-weight: 400 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.asset-copy small,.archive-card-face-heading span,.archive-broker-item span,.instrument-list-value small,.archive-discussion-heading small,time) {
+  color: #9299A5 !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.archive-broker-heading,.archive-discussion-heading,.explore-social-actions button,.archive-open-link) {
+  color: #AEB6C2 !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+  font-weight: 500 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .instrument-list-value strong,
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-broker-item strong {
+  color: #F1F3F7 !important;
+  font-size: 13px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+}
+/* Eliminate inherited green tint and reserve blue for interactive accents. */
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.archive-broker-section,.archive-broker-item,.archive-chart-placeholder,.explore-comment-preview,.explore-social-actions,.archive-card-discussion,.archive-card-social-footer,.archive-market-summary) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.liked,.archive-open-link:hover) {
+  color: #68A9FF !important;
+}
+/* Speech-bubble composer with a blue send glyph; never render a filled Post button. */
+.qoin-shell .qoin-comment-composer {
+  border: 1px solid rgba(241,243,247,.13) !important;
+  border-radius: 22px 22px 22px 7px !important;
+  background: #111419 !important;
+}
+.qoin-shell .qoin-comment-composer:focus-within {
+  border-color: rgba(104,169,255,.42) !important;
+  background: #111419 !important;
+}
+.qoin-shell .qoin-comment-composer textarea {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #F1F3F7 !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send {
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: #68A9FF !important;
+  font-size: 20px !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
+  background: transparent !important;
+  color: #8FC0FF !important;
+}
