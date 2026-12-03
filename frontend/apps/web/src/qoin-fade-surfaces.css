@@ -1966,3 +1966,18 @@ html, body, #root,
   background: transparent !important;
   color: #8FC0FF !important;
 }
+
+
+/* Neutralize nested legacy green card faces as well as their outer wrappers. */
+.qoin-shell :is(.archive-card-face,.archive-card-live-face,.archive-card-chart-face,.archive-card-face-viewport,.archive-card-face-track,.qoin-card-pager,.archive-card-pager) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(.archive-broker-section,.archive-broker-item,.archive-card-discussion,.archive-card-social-footer,.archive-market-summary,.archive-comment-preview,.explore-comment-preview,.explore-social-actions,.archive-card-face-heading,.archive-card-face-switch,.archive-card-pager,.qoin-card-pager) {
+  border-inline: 0 !important;
+  border-block: 0 !important;
+  outline: 0 !important;
+}
