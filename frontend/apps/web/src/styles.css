@@ -2870,3 +2870,20 @@ html, body, #root {
   border-color: var(--qoin-divider) !important;
   box-shadow: 0 10px 28px #0007 !important;
 }
+
+
+/* Live broker order ticket */
+.qoin-live-trading-panel{display:grid;gap:12px;margin:14px 0;padding:16px;border:1px solid #294a36;border-radius:16px;background:#101a14;color:#e8f1eb}
+.qoin-live-trading-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.qoin-live-trading-heading>div{display:grid;gap:4px}
+.qoin-live-trading-heading small,.qoin-live-trading-panel>small{color:#9eafa4;font-size:11px}
+.qoin-live-status{font-size:10px;font-weight:800;letter-spacing:.08em;color:#e2c17a}
+.qoin-live-status.is-ready{color:#9de4b0}
+.qoin-live-trading-panel label{display:grid;gap:6px;color:#b9c8be;font-size:12px}
+.qoin-live-trading-panel select,.qoin-live-trading-panel input{width:100%;min-width:0;padding:10px 12px;border:1px solid #345440;border-radius:10px;background:#0b120e;color:#edf5ef;font:inherit}
+.qoin-live-order-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.qoin-live-trading-panel button{justify-self:start;padding:11px 18px;border:0;border-radius:999px;background:#9de4b0;color:#102016;font-weight:800;cursor:pointer}
+.qoin-live-trading-panel button:disabled{opacity:.4;cursor:not-allowed}
+.qoin-live-trading-panel ul{margin:0;padding-left:18px;color:#b9c8be;font-size:11px}
+.qoin-live-trading-panel p{margin:0;color:#d6e3d9;font-size:12px;line-height:1.5}
+@media(max-width:640px){.qoin-live-order-grid{grid-template-columns:1fr}.qoin-live-trading-panel{padding:13px}}
