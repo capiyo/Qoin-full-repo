@@ -132,6 +132,8 @@ pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers:
 
 
 #[derive(Debug, Deserialize)]
+fn default_trading_enabled() -> bool { true }
+
 pub(super) struct ProvisionBrokerAccountRequest {
     owner_uid: String,
     broker_id: String,
@@ -139,7 +141,7 @@ pub(super) struct ProvisionBrokerAccountRequest {
     account_name: String,
     account_type: String,
     base_currency: String,
-    #[serde(default)]
+    #[serde(default = "default_trading_enabled")]
     trading_enabled: bool,
 }
 
