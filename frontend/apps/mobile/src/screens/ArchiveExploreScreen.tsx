@@ -161,9 +161,9 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
           <Circle cx="201" cy="72" r="54" fill="#2563EB" fillOpacity=".24" stroke="#2563EB" strokeWidth="1.5"/>
           <SvgText x="88" y="17" fill="#2563EB" fontSize="9" fontWeight="700" textAnchor="middle">{firstSet.label.slice(0,20)}</SvgText>
           <SvgText x="232" y="17" fill="#2563EB" fontSize="9" fontWeight="700" textAnchor="middle">{secondSet.label.slice(0,20)}</SvgText>
-          <SvgText x="91" y="76" fill="#30445F" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,firstSet.measure.counting_measure-intersectionCount)}</SvgText>
-          <SvgText x="160" y="76" fill="#30445F" fontSize="14" fontWeight="700" textAnchor="middle">{intersectionCount}</SvgText>
-          <SvgText x="229" y="76" fill="#30445F" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,secondSet.measure.counting_measure-intersectionCount)}</SvgText>
+          <SvgText x="91" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,firstSet.measure.counting_measure-intersectionCount)}</SvgText>
+          <SvgText x="160" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{intersectionCount}</SvgText>
+          <SvgText x="229" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,secondSet.measure.counting_measure-intersectionCount)}</SvgText>
           <SvgText x="160" y="139" fill="#8794A7" fontSize="8" textAnchor="middle">Exclusive · shared · exclusive</SvgText>
         </Svg>
         <View style={styles.setVennUnion}><Text style={styles.attentionCaption}>Union cardinality</Text><Text style={styles.setOverlapCount}>{unionCount}</Text></View>
@@ -174,14 +174,14 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
         {ledger.source_event_count != null ? <Text style={styles.engineValue}>Source events {ledger.source_event_count}</Text> : null}
         {ledger.durable_observation_count != null ? <Text style={styles.engineValue}>Stored observations {ledger.durable_observation_count}</Text> : null}
         {ledger.durable_relation_count != null ? <Text style={styles.engineValue}>Stored relations {ledger.durable_relation_count}</Text> : null}
-        {ledger.durable_history_complete != null ? <Text style={[styles.engineValue,{color:ledger.durable_history_complete ? "#2563EB" : "#B7791F"}]}>History {ledger.durable_history_complete ? "complete" : "incomplete"}</Text> : null}
-        {ledger.relation_coverage_complete != null ? <Text style={[styles.engineValue,{color:ledger.relation_coverage_complete ? "#2563EB" : "#B7791F"}]}>Relation coverage {ledger.relation_coverage_complete ? "complete" : "bounded"}</Text> : null}
+        {ledger.durable_history_complete != null ? <Text style={[styles.engineValue,{color:ledger.durable_history_complete ? "#2563EB" : "#7B8494"}]}>History {ledger.durable_history_complete ? "complete" : "incomplete"}</Text> : null}
+        {ledger.relation_coverage_complete != null ? <Text style={[styles.engineValue,{color:ledger.relation_coverage_complete ? "#2563EB" : "#7B8494"}]}>Relation coverage {ledger.relation_coverage_complete ? "complete" : "bounded"}</Text> : null}
         <Text style={styles.engineValue}>Sets {ledger.sets.length}</Text>
         <Text style={styles.engineValue}>Relations {ledger.relations.length}</Text>
         <Text style={styles.engineValue}>Skipped {ledger.skipped_invalid_events}</Text>
         <Text style={styles.engineValue}>Limit {ledger.requested_limit}</Text>
       </View>
-      {ledger.universe_truncated ? <Text style={[styles.disclaimer,{color:"#D99528"}]}>Universe capped at {ledger.requested_limit} source documents. Measures below apply only to this returned sample.</Text> : null}
+      {ledger.universe_truncated ? <Text style={[styles.disclaimer,{color:"#7B8494"}]}>Universe capped at {ledger.requested_limit} source documents. Measures below apply only to this returned sample.</Text> : null}
       <Text style={styles.engineLabel}>SET CARDINALITY MAP · COUNTING MEASURE</Text>
       <View style={{gap:8,padding:10,borderRadius:11,backgroundColor:"#F4F6FA"}}>
         {ledger.sets.map((item) => <View key={"measure-"+item.set_id} style={{flexDirection:"row",alignItems:"center",gap:8}}>
@@ -229,7 +229,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
             <Line x1="12" y1="12" x2="87" y2="12" stroke="#2563EB" strokeWidth={item.edge_count ? 1.8 : .7} strokeDasharray={item.edge_count ? undefined : "2 2"}/>
             <SvgText x="85" y="16" fill="#2563EB" fontSize="10" fontWeight="700">›</SvgText>
             <Circle cx="93" cy="12" r="4" fill="#2563EB"/>
-            <SvgText x="50" y="8" fill="#52637A" fontSize="5" textAnchor="middle">{item.edge_count} edges</SvgText>
+            <SvgText x="50" y="8" fill="#7B8494" fontSize="5" textAnchor="middle">{item.edge_count} edges</SvgText>
           </Svg>
           <Text numberOfLines={2} style={{flex:1,textAlign:"right",color:"#2563EB",fontSize:8,fontWeight:"700"}}>{item.target_set.replaceAll("_"," ")}</Text>
         </View>
@@ -379,7 +379,7 @@ function MobileResearchLedger({ decision, history, events }: { decision: QoinVec
         <Text style={{ color: record.kind === "decision" ? "#2563EB" : "#8190A4", fontSize: 9, fontWeight: "800", textTransform: "uppercase" }}>{record.kind}</Text>
         <Text style={{ color: "#7B8494", fontSize: 9 }}>{record.timestamp != null && Number.isFinite(record.timestamp) ? new Date(record.timestamp).toLocaleString() : "Timestamp unavailable"}</Text>
       </View>
-      <Text style={{ color: "#34465F", fontSize: 11, fontWeight: "800", textTransform: "capitalize" }}>{record.title}</Text>
+      <Text style={{ color: "#1D4ED8", fontSize: 11, fontWeight: "800", textTransform: "capitalize" }}>{record.title}</Text>
       <Text style={{ color: "#7B8494", fontSize: 10, lineHeight: 15 }}>{record.summary}</Text>
       <Text selectable style={{ color: "#7B8494", fontSize: 9 }}>Source reference · {record.reference}</Text>
     </View>) : <View style={{ padding: 14, borderRadius: 11, backgroundColor: "#FFFFFF" }}><Text style={{ color: "#7B8494", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</Text></View>}
@@ -444,11 +444,11 @@ function MobileBrokerCollectionPanel() {
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
     {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#DCE4EF"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color:"#1D4ED8",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color:"#7B8494",fontSize:8}}>{broker.kind}</Text></View>
-        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EAF6EF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#2563EB":"#2563EB",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#A36B12",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
+        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EEF3FF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#2563EB":"#2563EB",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#7B8494",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
       <Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>{broker.status}</Text>
-      {broker.minimumDeposit?<Text style={{color:"#B8C8BC",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
-      {broker.fundingStatus?<Text style={{color:"#B8C8BC",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
+      {broker.minimumDeposit?<Text style={{color:"#7B8494",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
+      {broker.fundingStatus?<Text style={{color:"#7B8494",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
     </View>)}
     <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor:"#F4F6FA"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
     <View style={{gap:7,padding:11,borderRadius:11,backgroundColor:"#FFFFFF"}}>
@@ -812,7 +812,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#E6A23C", "#6477DF", "#8B72E8", "#4D91D8", "#2563EB", "#8895A7"];
+      const colors = ["#2563EB", "#6477DF", "#8B72E8", "#4D91D8", "#2563EB", "#8895A7"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       const missingVenueCount = items.length - canonicalItems.length;
@@ -1089,7 +1089,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               ["market_alerts","Market research updates","Changes affecting saved instruments"],
               ["security_alerts","Security alerts","Important account and access events"],
               ["system_alerts","System updates","Service availability and platform notices"],
-            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#DCE4EF"}}><View style={{flex:1,gap:2}}><Text style={{color:"#D7E5DA",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color:"#7B8494",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#2563EB":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color:"#7B8494",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#DCE4EF"}}><View style={{flex:1,gap:2}}><Text style={{color:"#7B8494",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color:"#7B8494",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#2563EB":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color:"#7B8494",fontSize:9}}>{notificationPreferencesStatus}</Text>}
             {notificationPreferences ? <Text style={{color:"#7B8494",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
           </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
@@ -1512,7 +1512,7 @@ const styles = StyleSheet.create({
   cardKicker: { color: "#7B8494", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
   cardPagerValue: { color: "#1D4ED8", fontSize: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
   cardPagerStatus: { color: "#2563EB", fontSize: 7, fontWeight: "900", letterSpacing: 0.8 },
-  cardPagerNegative: { color: "#E47A82" },
+  cardPagerNegative: { color: "#7B8494" },
   cardPagerSecondary: { width: "39%", justifyContent: "center", gap: 4, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
   cardMetaLabel: { color: "#7B8494", fontSize: 7, fontWeight: "800" },
   cardMetaValue: { color: "#7B8494", fontSize: 9, fontWeight: "700" },
@@ -1522,7 +1522,7 @@ const styles = StyleSheet.create({
   cardPagerDots: { flexDirection: "row", alignItems: "center", gap: 5 },
   cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#DCE4EF" },
   cardPagerDotActive: { width: 18, backgroundColor: "#2563EB" },
-  cardSwipeHint: { color: "#687A92", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
+  cardSwipeHint: { color: "#7B8494", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
 
 
   instrumentList: { width: "100%", gap: 0 },
