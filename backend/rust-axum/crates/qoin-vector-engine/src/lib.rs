@@ -81,6 +81,35 @@ pub struct ForceObservation {
 }
 
 impl ForceObservation {
+    /// Build the canonical seven-force input from causal rolling market state.
+    ///
+    /// Both live ingestion and historical replay must call this function so
+    /// feature scaling and quote-freshness semantics cannot drift between
+    /// research and forward execution.
+    pub fn from_rolling_market_state(
+        ofi: f64,
+        liquidity: f64,
+        ewma_abs_return: f64,
+        funding_rate: Option<f64>,
+        open_interest_change: f64,
+        liquidation_pressure: f64,
+        basis_bps: Option<f64>,
+        spread_bps: Option<f64>,
+        spread_age_ms: Option<i64>,
+    ) -> Self {
+        Self {
+            ofi,
+            liquidity,
+            volatility: ewma_abs_return / 0.01,
+            funding: funding_rate.unwrap_or(0.0) * 100.0,
+            open_interest_change: open_interest_change * 100.0,
+            liquidation_pressure: liquidation_pressure / 10.0,
+            basis: basis_bps.map(|basis| basis / 25.0).unwrap_or(0.0),
+            spread_bps,
+            spread_age_ms,
+        }
+    }
+
     pub fn values(self) -> [f64; INPUT_COUNT] {
         [
             self.ofi,
@@ -734,6 +763,31 @@ mod deterministic_audit_tests {
             spread_bps: Some(1.0),
             spread_age_ms: Some(100),
         }
+    }
+
+    #[test]
+    fn canonical_market_state_mapping_is_shared_and_preserves_missing_data() {
+        let observation = ForceObservation::from_rolling_market_state(
+            0.4, -0.2, 0.005, Some(0.0015), 0.03, 2.0,
+            Some(12.5), Some(3.0), Some(250),
+        );
+        assert_eq!(observation.ofi, 0.4);
+        assert_eq!(observation.liquidity, -0.2);
+        assert_eq!(observation.volatility, 0.5);
+        assert_eq!(observation.funding, 0.15);
+        assert_eq!(observation.open_interest_change, 3.0);
+        assert_eq!(observation.liquidation_pressure, 0.2);
+        assert_eq!(observation.basis, 0.5);
+        assert_eq!(observation.spread_bps, Some(3.0));
+        assert_eq!(observation.spread_age_ms, Some(250));
+
+        let unavailable = ForceObservation::from_rolling_market_state(
+            0.0, 0.0, 0.0, None, 0.0, 0.0, None, None, None,
+        );
+        assert_eq!(unavailable.funding, 0.0);
+        assert_eq!(unavailable.basis, 0.0);
+        assert_eq!(unavailable.spread_bps, None);
+        assert_eq!(unavailable.spread_age_ms, None);
     }
 
     #[test]

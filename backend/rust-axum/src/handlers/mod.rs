@@ -1243,18 +1243,18 @@ pub(crate) async fn ingest(State(s):State<AppState>, headers: HeaderMap, Json(ev
     // newly ingested event. All features are derived from the causal rolling
     // state rebuilt from the immutable event log; unavailable basis is zero,
     // and a missing/stale spread forces WAIT inside the engine.
-    let observation = ForceObservation {
-        ofi: snapshot.order_flow_imbalance,
-        liquidity: snapshot.liquidity_imbalance,
-        volatility: snapshot.ewma_abs_return / 0.01,
-        funding: snapshot.funding_rate.unwrap_or(0.0) * 100.0,
-        open_interest_change: snapshot.open_interest_change * 100.0,
-        liquidation_pressure: snapshot.liquidation_pressure / 10.0,
-        basis: snapshot.basis_bps.map(|basis| basis / 25.0).unwrap_or(0.0),
-        spread_bps: snapshot.spread_bps,
-        spread_age_ms: snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms)
+    let observation = ForceObservation::from_rolling_market_state(
+        snapshot.order_flow_imbalance,
+        snapshot.liquidity_imbalance,
+        snapshot.ewma_abs_return,
+        snapshot.funding_rate,
+        snapshot.open_interest_change,
+        snapshot.liquidation_pressure,
+        snapshot.basis_bps,
+        snapshot.spread_bps,
+        snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms)
             .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
-    };
+    );
     let mut signal = match decide_signal(observation, &s.signal_config, false) {
         Ok(value) => value,
         Err(error) => {
