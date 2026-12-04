@@ -235,6 +235,20 @@ pub(crate) struct WalkForwardBacktestQuery {
     pub(crate) embargo_ms: Option<i64>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct ResearchExperimentRequest {
+    pub(crate) experiment_id: String,
+    pub(crate) experiment_fingerprint: String,
+    pub(crate) owner_uid: Option<String>,
+    pub(crate) manifest: serde_json::Value,
+    pub(crate) result: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ResearchExperimentsQuery {
+    pub(crate) limit: Option<i64>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct LedgerCorrectionRequest {
     pub(crate) symbol: String,
