@@ -2844,7 +2844,9 @@ pub(crate) async fn run_walk_forward_backtest(
     if symbol.trim().is_empty() || symbol.len() > 96 || venue.trim().is_empty() || venue.len() > 64
         || from_ts_ms <= 0 || to_ts_ms <= from_ts_ms || !(1..=250_000).contains(&limit)
         || train_days == 0 || train_days > 3650 || test_days == 0 || test_days > 365
-        || step_days == 0 || step_days > 365 {
+        || step_days == 0 || step_days > 365
+        || q.multiple_testing_trials.unwrap_or(1) == 0
+        || q.multiple_testing_trials.unwrap_or(1) > 100_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"symbol, venue, valid time range, bounded event limit and positive train/test/step day counts are required"
         })));
@@ -3027,6 +3029,13 @@ pub(crate) async fn run_walk_forward_backtest(
     let mean = |values: &[f64]| -> Option<f64> {
         (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
     };
+    let inference_seed = u64::from_str_radix(&dataset_version[..16], 16).unwrap_or(0);
+    let research_inference = research_statistics::infer_fold_returns(
+        &test_returns,
+        q.multiple_testing_trials.unwrap_or(1),
+        5_000,
+        inference_seed,
+    );
     (StatusCode::OK, Json(serde_json::json!({
         "evaluation_mode":"fixed_algorithm_walk_forward",
         "parameter_selection":"none; the registered algorithm version is held fixed across all folds",
@@ -3052,6 +3061,7 @@ pub(crate) async fn run_walk_forward_backtest(
             "mean_sortino_ratio":mean(&test_sortinos),
             "max_test_drawdown_pct":max_test_drawdown_pct
         },
+        "research_inference":research_inference,
         "folds":folds,
         "limitations":[
             "This endpoint evaluates a fixed registered algorithm; it does not tune parameters or train adaptive weights.",
