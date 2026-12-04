@@ -4,9 +4,8 @@ import {
   getQoinBrokerAccounts, getQoinBrokerReadiness, submitQoinOrder,
   type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness,
 } from "@qoin/core";
-import { colors } from "../theme";
 
-type Props = { symbol: string; quote?: unknown };
+type Props = { symbol: string };
 
 function newClientOrderId() {
   return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
