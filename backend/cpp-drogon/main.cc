@@ -509,6 +509,17 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/market-data/import/exness-ticks");
     }, {drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/research/experiments", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Post) {
+            proxyPostJson(req, std::move(cb), "/internal/research/experiments");
+        } else {
+            const auto limit = req->getParameter("limit");
+            proxyGet(req, std::move(cb), "/internal/research/experiments" +
+                (limit.empty() ? std::string{} : "?limit=" + drogon::utils::urlEncode(limit)));
+        }
+    }, {drogon::Get, drogon::Post});
+
     drogon::app().registerHandler("/api/v1/research/portfolio", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
@@ -516,7 +527,7 @@ int main() {
 
     drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "train_days", "test_days", "step_days", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version"};
+        const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "train_days", "test_days", "step_days", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version", "multiple_testing_trials", "purge_ms", "embargo_ms"};
         std::string path = "/internal/backtest/walk-forward";
         bool first = true;
         for (const auto* name : names) {
