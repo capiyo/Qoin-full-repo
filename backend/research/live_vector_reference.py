@@ -92,7 +92,7 @@ def decide(input_value: dict, config: dict, has_open_position: bool, *, use_atte
     rank = sorted(enumerate(attended), key=lambda item: (-abs(item[1]), item[0]))
     selected = [False] * 7
     for index, magnitude in rank[:top_k]:
-        if magnitude > 0.0:
+        if magnitude != 0.0:
             selected[index] = True
     attended = [value if selected[index] else 0.0 for index, value in enumerate(attended)]
     active_force_count = sum(selected)
