@@ -693,3 +693,52 @@
   touch-action: pan-x pan-y !important;
   overscroll-behavior-x: contain !important;
 }
+
+
+.qoin-research-archive {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 32px;
+  padding: 0 2px;
+}
+.qoin-research-archive-heading,
+.qoin-research-archive-meta,
+.qoin-research-archive-metrics,
+.qoin-research-archive-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.qoin-research-archive-heading strong {
+  color: var(--qoin-text, #eaf2ff);
+  font-size: 14px;
+  font-weight: 650;
+}
+.qoin-research-archive-heading span,
+.qoin-research-archive-meta span,
+.qoin-research-archive-footer {
+  color: var(--qoin-muted, #8798ad);
+  font-size: 11px;
+}
+.qoin-research-archive-item {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(24, 42, 65, 0.32);
+}
+.qoin-research-archive-meta strong {
+  color: var(--qoin-text, #eaf2ff);
+  font-size: 13px;
+  font-weight: 600;
+}
+.qoin-research-archive-metrics {
+  justify-content: flex-start;
+  color: #a9c9f2;
+  font-size: 12px;
+}
+.qoin-research-archive-footer {
+  justify-content: flex-start;
+}
