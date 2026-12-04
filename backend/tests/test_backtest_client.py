@@ -3,7 +3,7 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
-from research.backtest_client import run_rust_backtest, run_rust_walk_forward
+from research.backtest_client import persist_rust_experiment, run_rust_backtest, run_rust_walk_forward
 
 
 class FakeResponse:
@@ -49,6 +49,39 @@ class RustBacktestClientTests(unittest.TestCase):
         self.assertEqual(params["venue"], ["binance-usdm"])
         self.assertEqual(params["latency_ms"], ["20"])
         self.assertEqual(params["max_participation_rate"], ["0.2"])
+
+    @patch.dict("os.environ", {"QOIN_LEDGER_MAINTENANCE_TOKEN": "test-maintenance-token"})
+    @patch("research.backtest_client.urlopen")
+    def test_persists_immutable_experiment_with_maintenance_token(self, urlopen):
+        urlopen.return_value = FakeResponse({
+            "persisted": True, "experiment_id": "qoin-exp-123", "idempotent": False,
+        })
+        result = persist_rust_experiment(
+            experiment_id="qoin-exp-123",
+            experiment_fingerprint="a" * 64,
+            manifest={"dataset": {"symbol": "EURUSD"}},
+            result={"status": "completed"},
+            base_url="http://127.0.0.1:8081",
+        )
+        self.assertTrue(result["persisted"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:8081/internal/research/experiments")
+        self.assertEqual(request.get_header("X-qoin-ledger-maintenance-token"), "test-maintenance-token")
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["experiment_id"], "qoin-exp-123")
+        self.assertEqual(payload["experiment_fingerprint"], "a" * 64)
+
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("research.backtest_client.urlopen")
+    def test_persistence_requires_maintenance_token(self, urlopen):
+        with self.assertRaises(RuntimeError):
+            persist_rust_experiment(
+                experiment_id="qoin-exp-123",
+                experiment_fingerprint="a" * 64,
+                manifest={},
+                result={},
+            )
+        urlopen.assert_not_called()
 
     @patch("research.backtest_client.urlopen")
     def test_invalid_replay_window_is_rejected_before_http(self, urlopen):
