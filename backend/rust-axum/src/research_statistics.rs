@@ -142,11 +142,11 @@ mod tests {
 
     #[test]
     fn multiple_testing_adjustment_never_increases_significance() {
-        let values = [0.4, 0.2, 0.3, 0.1, 0.5, 0.25, 0.35, 0.15];
+        let values = [0.01, -0.02, 0.015, -0.005, 0.008, -0.01, 0.02, -0.005];
         let single = infer_fold_returns(&values, 1, 1_000, 7);
         let many = infer_fold_returns(&values, 20, 1_000, 7);
         assert!(many.bonferroni_adjusted_psr.unwrap()
-            <= single.bonferroni_adjusted_psr.unwrap());
+            < single.bonferroni_adjusted_psr.unwrap());
     }
 
     #[test]
