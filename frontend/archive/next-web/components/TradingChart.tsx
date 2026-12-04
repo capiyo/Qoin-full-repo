@@ -36,14 +36,14 @@ export function TradingChart({ candles, height = 360 }: { candles: Candle[]; hei
           x2={width - padding}
           y1={padding + chartH * f}
           y2={padding + chartH * f}
-          stroke="#1E222D"
+          stroke="#E5EAF2"
           strokeWidth={1}
         />
       ))}
       {candles.map((c, i) => {
         const x = padding + i * slotW + slotW / 2;
         const up = c.close >= c.open;
-        const color = up ? "#68A9FF" : "#EF4444";
+        const color = up ? "#2563EB" : "#EF4444";
         const bodyTop = y(Math.max(c.open, c.close));
         const bodyBottom = y(Math.min(c.open, c.close));
         return (
