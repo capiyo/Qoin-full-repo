@@ -3136,11 +3136,11 @@ pub(crate) async fn run_walk_forward_backtest(
                 }
                 match backtest::replay_with_algorithm(
                     stressed_events, algorithm_id, &s.signal_config, &s.signal_strategy_version,
-                    initial_capital, fee_bps * multiplier, slippage_bps * multiplier,
-                    latency_ms, participation, impact_bps * multiplier,
+                    initial_capital, fee_bps * *multiplier, slippage_bps * *multiplier,
+                    latency_ms, participation, impact_bps * *multiplier,
                 ) {
                     Ok(result) => serde_json::json!({
-                        "name":name,"status":"completed","cost_multiplier":multiplier,
+                        "name":name,"status":"completed","cost_multiplier":*multiplier,
                         "fills_recomputed":true,"funding_outflows_stressed":true,
                         "net_return_pct":result.net_return_pct,"net_pnl":result.net_pnl,
                         "max_drawdown_pct":result.max_drawdown_pct,"trade_count":result.trade_count,
@@ -3149,7 +3149,7 @@ pub(crate) async fn run_walk_forward_backtest(
                         "net_funding_cashflow":result.net_funding_cashflow
                     }),
                     Err(error) => serde_json::json!({
-                        "name":name,"status":"failed","cost_multiplier":multiplier,
+                        "name":name,"status":"failed","cost_multiplier":*multiplier,
                         "fills_recomputed":false,"error":error
                     }),
                 }
