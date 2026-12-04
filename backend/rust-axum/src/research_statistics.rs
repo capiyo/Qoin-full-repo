@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn insufficient_observations_do_not_fabricate_inference() {
         let result = infer_fold_returns(&[0.1, 0.2], 3, 1_000, 1);
-        assert_eq!(result.mean_fold_return_pct, Some(0.15));
+        assert!((result.mean_fold_return_pct.unwrap() - 0.15).abs() < 1e-12);
         assert!(result.observed_sharpe.is_none());
         assert!(result.bootstrap_mean_ci_95_pct.is_none());
     }
