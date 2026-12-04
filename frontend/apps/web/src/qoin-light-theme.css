@@ -1,17 +1,120 @@
-/* Qoin global light theme. Loaded last so legacy page styles cannot reintroduce dark surfaces. */
-:root{color-scheme:light;--qoin-canvas:#fff;--qoin-surface:#fff;--qoin-surface-muted:#f4f6fa;--qoin-border:#e5eaf2;--qoin-blue:#2563eb;--qoin-blue-strong:#1d4ed8;--qoin-text:#1d4ed8;--qoin-muted:#7b8494;--qoin-soft:#eef3ff;background:#fff;color:var(--qoin-text)}
-html,body,#root{min-height:100%;background:#fff!important;color:#1d4ed8}
-body{background:#fff!important}
-.qoin-shell,.qoin-shell> .topbar,.qoin-shell .qoin-workspace,.qoin-shell .qoin-home-lists,.qoin-shell .qoin-home-columns,.qoin-shell .home-column,.qoin-shell .content-section,.qoin-shell .desktop-funspot-profile,.qoin-shell .instrument-page-shell,.qoin-shell .instrument-page,.qoin-shell .qoin-list-view{background:#fff!important;color:#1d4ed8!important}
-.qoin-shell .instrument-card,.qoin-shell .qoin-instrument-card,.qoin-shell .qoin-home-columns .instrument-card,.qoin-shell .empty-state,.qoin-shell .coverage-card,.qoin-shell .market-pulse-panel,.qoin-shell .algorithm-card,.qoin-shell .account-menu,.qoin-shell .auth-panel,.qoin-shell .notification-panel,.qoin-shell .vector-modal,.qoin-shell .modal-content{background:#fff!important;color:#1d4ed8!important;border-color:#e5eaf2!important;box-shadow:0 4px 18px #1d4ed80a!important}
-.qoin-shell .search-box,.qoin-shell .filter,.qoin-shell .qoin-meta-chip,.qoin-shell .qoin-card-pager,.qoin-shell .auth-panel input,.qoin-shell .notification-item,.qoin-shell .close-button,.qoin-shell .secondary-button{background:#f4f6fa!important;color:#64748b!important;border-color:#e5eaf2!important}
-.qoin-shell h1,.qoin-shell h2,.qoin-shell h3,.qoin-shell h4,.qoin-shell .brand,.qoin-shell .brand-mark,.qoin-shell .section-heading h2,.qoin-shell .asset-copy strong,.qoin-shell .qoin-card-primary>strong,.qoin-shell .instrument-list-value strong,.qoin-shell .desktop-sidebar-profile>strong,.qoin-shell .account-identity strong,.qoin-shell .notification-item strong,.qoin-shell .modal-header h2{color:#1d4ed8!important}
-.qoin-shell p,.qoin-shell small,.qoin-shell label,.qoin-shell .asset-copy small,.qoin-shell .asset-description,.qoin-shell .section-heading p,.qoin-shell .desktop-sidebar-profile>small,.qoin-shell .desktop-profile-details small,.qoin-shell .count-label,.qoin-shell .footer,.qoin-shell .qoin-card-secondary small,.qoin-shell .qoin-card-reason small,.qoin-shell .account-identity small,.qoin-shell .notification-item p{color:#7b8494!important}
-.qoin-shell button,.qoin-shell a,.qoin-shell .text-action,.qoin-shell .desktop-profile-link,.qoin-shell .desktop-sidebar-bottom button,.qoin-shell .tab.active,.qoin-shell .desktop-header-nav-item.active,.qoin-shell .floating-nav-item.active{color:#2563eb!important}
-.qoin-shell .primary-button,.qoin-shell .primary-button:hover,.qoin-shell .tab.active:after,.qoin-shell .filter.active,.qoin-shell .floating-nav-item.active{background:#2563eb!important;color:#fff!important;border-color:#2563eb!important}
-.qoin-shell .floating-navigation{background:#fff!important;border:1px solid #e5eaf2!important;box-shadow:0 8px 28px #1d4ed814!important}
-.qoin-shell .floating-nav-item{color:#7b8494!important}
-.qoin-shell .desktop-profile-sidebar,.qoin-shell .qoin-home-columns>.home-column+.home-column,.qoin-shell .topbar,.qoin-shell .modal-header,.qoin-shell .modal-footer{border-color:#e5eaf2!important}
-.qoin-shell svg text{fill:#64748b}
-.qoin-shell input,.qoin-shell textarea,.qoin-shell select{background:#fff!important;color:#1d4ed8!important;border-color:#dce4ef!important}
-.qoin-shell input::placeholder,.qoin-shell textarea::placeholder{color:#9aa3b2!important}
+/* Qoin global light theme. Loaded last after all legacy page styles. */
+:root {
+  color-scheme: light !important;
+  --qoin-canvas: #ffffff;
+  --qoin-bg: #ffffff;
+  --qoin-surface: #ffffff;
+  --qoin-panel: #ffffff;
+  --qoin-surface-muted: #f4f6fa;
+  --qoin-border: #e5eaf2;
+  --qoin-line: #e5eaf2;
+  --qoin-blue: #2563eb;
+  --qoin-blue-strong: #1d4ed8;
+  --qoin-accent: #2563eb;
+  --qoin-accent-soft: #eef3ff;
+  --qoin-text: #1d4ed8;
+  --qoin-ink: #1d4ed8;
+  --qoin-muted: #7b8494;
+  --qoin-soft: #eef3ff;
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+}
+html, body, #root, #app {
+  min-height: 100%;
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  color-scheme: light !important;
+}
+body { background: #ffffff !important; }
+
+/* Hard guard against legacy dark declarations in the active React app. */
+#root, #root .qoin-shell, #root .qoin-shell * {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #e5eaf2 !important;
+  color: #1d4ed8 !important;
+  box-shadow: none !important;
+}
+
+/* Light-gray controls, secondary surfaces and metadata. */
+#root input, #root textarea, #root select,
+#root .search-box, #root .filter, #root .qoin-meta-chip,
+#root .qoin-card-pager, #root .qoin-mode-switch,
+#root .qoin-model-vector, #root .qoin-model-feature-grid > div,
+#root .qoin-model-stat-grid > div, #root .qoin-live-data-panel,
+#root .backtest-metrics > div, #root .trace-details pre,
+#root .attention-panel, #root .feature-space-panel,
+#root .strategy-map-panel, #root .contribution-panel,
+#root .live-state-panel, #root .coverage-card,
+#root .algorithm-card, #root .news-item, #root .macro-item,
+#root .desktop-profile-details, #root .notification-panel,
+#root .account-menu, #root .auth-panel {
+  background: #f7f9fc !important;
+  color: #64748b !important;
+  border-color: #e5eaf2 !important;
+}
+#root p, #root small, #root label, #root dt, #root dd,
+#root .asset-copy small, #root .asset-description,
+#root .section-heading p, #root .count-label,
+#root .footer, #root .qoin-card-secondary,
+#root .qoin-card-reason, #root .qoin-model-time,
+#root .qoin-card-footer, #root .news-meta,
+#root .coverage-disclaimer, #root .coverage-unavailable,
+#root .desktop-sidebar-profile > small,
+#root .desktop-profile-details small,
+#root .account-identity small, #root .notification-item p {
+  color: #7b8494 !important;
+}
+#root h1, #root h2, #root h3, #root h4,
+#root strong, #root b, #root .brand, #root .brand-mark,
+#root .asset-copy strong, #root .section-heading h2,
+#root .qoin-card-primary > strong {
+  color: #1d4ed8 !important;
+}
+#root a, #root .text-action, #root .desktop-profile-link,
+#root .desktop-sidebar-bottom button, #root button {
+  color: #2563eb !important;
+}
+#root button, #root .secondary-button, #root .close-button {
+  background: #ffffff !important;
+  border-color: #e5eaf2 !important;
+}
+#root .primary-button, #root button.primary,
+#root button[type="submit"], #root .filter.active,
+#root .tab.active, #root .floating-nav-item.active,
+#root .desktop-header-nav-item.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+  border-color: #2563eb !important;
+}
+#root .primary-button *, #root button.primary *,
+#root button[type="submit"] * {
+  color: #ffffff !important;
+}
+#root .floating-navigation, #root .desktop-profile-sidebar,
+#root .qoin-workspace, #root .qoin-home-columns,
+#root .home-column, #root .content-section,
+#root .instrument-page, #root .archive-page,
+#root .explore-page, #root .qoin-mechanics-screen,
+#root .qoin-comments-surface, #root .archive-card,
+#root .explore-card, #root .instrument-card,
+#root .qoin-instrument-card, #root .qoin-news-card,
+#root .qoin-trading-chart-panel, #root .qoin-historical-chart-frame,
+#root .qoin-live-trading, #root .qoin-payments-page,
+#root .auth-dialog, #root .vector-modal, #root .modal-content {
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  border-color: #e5eaf2 !important;
+}
+#root svg { background-color: #ffffff !important; }
+#root svg text { fill: #64748b !important; }
+
+/* Replace dark chart/background fills without changing plotted series colours. */
+#root svg [fill="#08090b"], #root svg [fill="#0b0e14"],
+#root svg [fill="#101010"], #root svg [fill="#111419"],
+#root svg [fill="#121212"], #root svg [fill="#131722"],
+#root svg [fill="#141414"], #root svg [fill="#181818"],
+#root svg [fill="#1c1c1c"], #root svg [fill="#1e222d"],
+#root svg [fill="#1f1f1f"], #root svg [fill="#252525"],
+#root svg [fill="#263b59"] { fill: #ffffff !important; }
+#root input::placeholder, #root textarea::placeholder { color: #9aa3b2 !important; }
