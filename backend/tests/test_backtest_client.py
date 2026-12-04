@@ -80,6 +80,9 @@ class RustBacktestClientTests(unittest.TestCase):
         self.assertEqual(params["train_days"], ["60"])
         self.assertEqual(params["test_days"], ["14"])
         self.assertEqual(params["algorithm_version"], ["edge-map-v1"])
+        self.assertEqual(params["multiple_testing_trials"], ["1"])
+        self.assertEqual(params["purge_ms"], ["86400000"])
+        self.assertEqual(params["embargo_ms"], ["86400000"])
 
     @patch("research.backtest_client.urlopen")
     def test_walk_forward_rejects_invalid_windows_before_http(self, urlopen):
@@ -88,6 +91,16 @@ class RustBacktestClientTests(unittest.TestCase):
                 symbol="EURUSD", venue="fxpesa",
                 from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
                 train_days=0,
+            )
+        urlopen.assert_not_called()
+
+    @patch("research.backtest_client.urlopen")
+    def test_walk_forward_rejects_missing_purge_or_embargo(self, urlopen):
+        with self.assertRaises(ValueError):
+            run_rust_walk_forward(
+                symbol="EURUSD", venue="fxpesa",
+                from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
+                purge_ms=0,
             )
         urlopen.assert_not_called()
 
