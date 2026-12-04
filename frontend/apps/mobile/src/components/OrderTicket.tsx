@@ -142,5 +142,5 @@ const styles=StyleSheet.create({
  readiness:{gap:5,padding:11,borderRadius:10,backgroundColor:"#F4F6FA"},readinessTitle:{color:"#2563EB",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
  review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#E8EEF8"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#E8EEF8"},
  primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor:"#2563EB"},primaryText:{color:"#FFFFFF",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
- error:{color:"#FF9B91",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#E8EEF8"}
+ error:{color:"#7B8494",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#E8EEF8"}
 });
