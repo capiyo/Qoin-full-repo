@@ -1958,7 +1958,7 @@ export default function App() {
                           className="attention-cell"
                           key={columnName}
                           title={weight == null ? `${rowName} → ${columnName}: not reported` : `${rowName} → ${columnName}: ${weight.toFixed(3)}`}
-                          style={weight == null ? undefined : { background: `rgba(125, 241, 98, ${0.08 + weight * 0.82})`, color: "#eaf2ff" }}
+                          style={weight == null ? undefined : { background: `rgba(37, 99, 235, ${0.08 + weight * 0.82})`, color: "#eaf2ff" }}
                         >{weight?.toFixed(2) ?? "—"}</span>;
                       })}
                     </Fragment>
