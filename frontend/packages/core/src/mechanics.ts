@@ -94,12 +94,6 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   return result;
 }
 
-function validPosition(value: unknown): value is MechanicsPoint {
-  if (!value || typeof value !== "object") return false;
-  const point = value as Partial<MechanicsPoint>;
-  return finite(point.x) && finite(point.y);
-}
-
 export function buildMechanicsFrame(input: QoinVectorDecision | null): MechanicsFrame {
   if (!input) return { vectors: [], wires: [] };
   const decision = input as MechanicsDecision;
