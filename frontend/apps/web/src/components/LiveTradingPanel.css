@@ -1,0 +1,31 @@
+.qoin-live-trading{display:grid;gap:12px;width:100%;padding:14px 0;color:#F1F3F7}
+.qoin-live-trading-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.qoin-live-trading-heading .eyebrow{margin:0 0 5px;color:#68A9FF;font-size:9px;font-weight:800;letter-spacing:.12em}
+.qoin-live-trading-heading h3{margin:0;color:#F1F3F7;font-size:15px;font-weight:750}
+.qoin-live-trading-heading p:not(.eyebrow){margin:5px 0 0;color:#9299A5;font-size:10px;line-height:1.5}
+.qoin-live-trading-heading>button,.qoin-live-review-button,.qoin-live-order-review>button{flex:0 0 auto;padding:9px 14px;border:1px solid #34577F;border-radius:999px;background:#10243D;color:#8FC4FF;font-size:10px;font-weight:800;cursor:pointer}
+.qoin-live-trading-heading>button:hover,.qoin-live-review-button:not(:disabled):hover,.qoin-live-order-review>button:not(:disabled):hover{background:#17385D}
+.qoin-live-trading-body{display:grid;gap:12px;padding:14px;border-radius:14px;background:#0C111A}
+.qoin-live-trading-body>label,.qoin-live-order-fields>label{display:grid;gap:6px;color:#A8B4C5;font-size:10px;font-weight:700}
+.qoin-live-trading-body select,.qoin-live-order-fields input{width:100%;min-width:0;padding:10px 11px;border:1px solid #263B59;border-radius:9px;outline:none;background:#08090B;color:#F1F3F7;font-size:12px}
+.qoin-live-trading-body select:focus,.qoin-live-order-fields input:focus{border-color:#68A9FF}
+.qoin-live-account-state{margin:0;color:#9299A5;font-size:9px}
+.qoin-live-order-fields{display:grid;grid-template-columns:140px repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.qoin-live-side-switch{display:flex;gap:5px;padding:3px;border-radius:9px;background:#08090B}
+.qoin-live-side-switch button{flex:1;padding:9px 6px;border:0;border-radius:7px;background:transparent;color:#9299A5;font-size:10px;font-weight:900}
+.qoin-live-side-switch button.active{background:#17385D;color:#9CCBFF}
+.qoin-live-readiness{display:grid;gap:5px;padding:10px 11px;border-radius:9px;background:#111923}
+.qoin-live-readiness strong{color:#9CCBFF;font-size:10px}
+.qoin-live-readiness.blocked strong{color:#E6C58D}
+.qoin-live-readiness small{color:#9299A5;font-size:9px;line-height:1.45}
+.qoin-live-review-button:disabled,.qoin-live-order-review>button:disabled{opacity:.38;cursor:not-allowed}
+.qoin-live-order-review{display:grid;gap:7px;padding:12px;border:1px solid #34577F;border-radius:10px;background:#0D1B2B}
+.qoin-live-order-review>strong{color:#9CCBFF;font-size:11px}
+.qoin-live-order-review>span{color:#F1F3F7;font-size:10px}
+.qoin-live-order-review>p{margin:3px 0;color:#A8B4C5;font-size:9px;line-height:1.5}
+.qoin-live-order-review>button{justify-self:start}
+.qoin-live-error{margin:0;color:#FF9B91;font-size:10px}
+.qoin-live-receipt{display:grid;gap:5px;padding:11px;border-radius:9px;background:#0D1B2B}
+.qoin-live-receipt strong{color:#9CCBFF;font-size:10px}
+.qoin-live-receipt span,.qoin-live-receipt small{color:#A8B4C5;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:650px){.qoin-live-trading-body{padding:11px}.qoin-live-order-fields{grid-template-columns:1fr 1fr}.qoin-live-side-switch{grid-column:1/-1}.qoin-live-order-fields>label:last-child{grid-column:1/-1}.qoin-live-trading-heading{align-items:flex-start}}
