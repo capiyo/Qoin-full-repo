@@ -3176,12 +3176,16 @@ pub(crate) async fn run_walk_forward_backtest(
 
     for (fold_index, window) in windows.iter().enumerate() {
         let training = events.iter().filter(|event|
-            event.ts_ms >= window.train_start_ms && event.ts_ms < window.train_end_ms
+            qoin_portfolio_research::timestamp_in_half_open_window(
+                event.ts_ms, window.train_start_ms, window.train_end_ms,
+            )
         ).cloned().collect::<Vec<_>>();
         // All window ends are exclusive so a boundary event can never
         // appear in two adjacent out-of-sample folds.
         let testing = events.iter().filter(|event|
-            event.ts_ms >= window.test_start_ms && event.ts_ms < window.test_end_ms
+            qoin_portfolio_research::timestamp_in_half_open_window(
+                event.ts_ms, window.test_start_ms, window.test_end_ms,
+            )
         ).cloned().collect::<Vec<_>>();
         if training.len() < 2 || testing.len() < 2 {
             folds.push(serde_json::json!({
