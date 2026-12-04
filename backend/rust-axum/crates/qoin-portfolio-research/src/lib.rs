@@ -436,5 +436,6 @@ mod tests {
  #[test] fn risk_limits_report_instrument_and_gross_exposure(){let mut x=sample();x.risk_limits.max_instrument_exposure_pct=10.0;let r=evaluate_portfolio(&x).unwrap();assert!(r.risk_violations.iter().any(|v|v.code=="instrument_exposure"));}
  #[test] fn walk_forward_windows_are_chronological_and_non_overlapping(){let d=86_400_000;let w=walk_forward_windows(1_000,1_000+100*d,60,20,20).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].train_end_ms,w[0].test_start_ms);assert_eq!(w[0].test_end_ms,w[1].test_start_ms);}
  #[test] fn walk_forward_purge_and_embargo_create_a_strict_gap(){let d=86_400_000;let purge=3_600_000;let embargo=7_200_000;let w=walk_forward_windows_with_purge_embargo(1_000,1_000+100*d,60,20,20,purge,embargo).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].test_start_ms-w[0].train_end_ms,purge+embargo);assert_eq!(w[0].purge_ms,purge);assert_eq!(w[0].embargo_ms,embargo);assert!(w[0].train_end_ms<w[0].test_start_ms);}
+ #[test] fn overlapping_out_of_sample_windows_are_rejected(){let d=86_400_000;assert!(walk_forward_windows(1_000,1_000+100*d,60,20,10).is_err());}
  #[test] fn identical_input_has_identical_fingerprint(){let x=sample();assert_eq!(evaluate_portfolio(&x).unwrap().run_fingerprint,evaluate_portfolio(&x).unwrap().run_fingerprint);}
 }
