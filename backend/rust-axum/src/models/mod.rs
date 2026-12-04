@@ -231,6 +231,8 @@ pub(crate) struct WalkForwardBacktestQuery {
     pub(crate) algorithm_id: Option<String>,
     pub(crate) algorithm_version: Option<String>,
     pub(crate) multiple_testing_trials: Option<usize>,
+    pub(crate) purge_ms: Option<i64>,
+    pub(crate) embargo_ms: Option<i64>,
 }
 
 #[derive(Deserialize)]
