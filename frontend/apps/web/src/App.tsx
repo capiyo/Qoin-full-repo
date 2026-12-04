@@ -1674,11 +1674,14 @@ export default function App() {
                     walk_forward?: {
                       out_of_sample_summary?: { completed_test_folds?: number; mean_net_return_pct?: number | null; max_test_drawdown_pct?: number };
                       research_inference?: { bootstrap_mean_ci_95_pct?: [number, number] | null; bonferroni_adjusted_psr?: number | null };
+                      folds?: Array<{ execution_stress_replays?: Array<{ name: string; net_return_pct?: number; fills_recomputed: boolean }> }>;
                     };
                   };
                   const manifest = item.manifest as { dataset?: { symbol?: string; venue?: string }; algorithm?: { id?: string; version?: string } };
                   const walk = result.walk_forward;
                   const interval = walk?.research_inference?.bootstrap_mean_ci_95_pct;
+                  const lastFold = walk?.folds?.[walk.folds.length - 1];
+                  const moderateStress = lastFold?.execution_stress_replays?.find((item) => item.name === "moderate_cost_stress");
                   return <article className="qoin-research-archive-item" key={item.experiment_id}>
                     <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Qoin algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
                     <div className="qoin-research-archive-metrics">
@@ -1689,6 +1692,8 @@ export default function App() {
                     <div className="qoin-research-archive-footer">
                       <span>{interval ? "95% block-bootstrap CI " + interval[0].toFixed(2) + "% to " + interval[1].toFixed(2) + "%" : "Insufficient OOS folds for confidence interval"}</span>
                       <span>Bonferroni PSR {walk?.research_inference?.bonferroni_adjusted_psr == null ? "—" : walk.research_inference.bonferroni_adjusted_psr.toFixed(3)}</span>
+                      <span>1.5× stressed return {moderateStress?.net_return_pct == null ? "—" : moderateStress.net_return_pct.toFixed(2) + "%"}</span>
+                      <span>{moderateStress?.fills_recomputed ? "Stress fills recalculated" : "Stress replay unavailable"}</span>
                     </div>
                   </article>;
                 })}
