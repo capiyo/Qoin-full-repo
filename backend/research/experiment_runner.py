@@ -211,6 +211,7 @@ def main() -> int:
         "runs": len(records),
         "completed": sum(record["status"] == "completed" for record in records),
         "failed": sum(record["status"] == "failed" for record in records),
+        "persistence_failed": sum(record.get("persistence_status") != "persisted" for record in records),
         "output": str(args.output),
     }, sort_keys=True))
     return 0 if all(record["status"] == "completed" and record.get("persistence_status") == "persisted" for record in records) else 1
