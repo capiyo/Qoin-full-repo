@@ -32,6 +32,20 @@ class ExperimentRunnerTests(unittest.TestCase):
                          [item["experiment_id"] for item in second])
         self.assertNotEqual(first[0]["experiment_id"], first[1]["experiment_id"])
 
+    @patch("research.experiment_runner.persist_rust_experiment")
+    @patch("research.experiment_runner.run_rust_walk_forward")
+    @patch("research.experiment_runner.run_rust_backtest")
+    def test_persists_failed_attempts_for_auditable_matrix_history(self, backtest, walk_forward, persist):
+        backtest.side_effect = RuntimeError("historical replay unavailable")
+        persist.return_value = {"persisted": True, "idempotent": False}
+        with tempfile.TemporaryDirectory() as directory:
+            records = execute_experiments(sample_config(), output_path=Path(directory) / "failed.jsonl")
+        self.assertEqual(len(records), 2)
+        self.assertTrue(all(record["status"] == "failed" for record in records))
+        self.assertTrue(all(record["mongodb_persistence"]["persisted"] for record in records))
+        self.assertEqual(persist.call_count, 2)
+        walk_forward.assert_not_called()
+
     def test_rejects_missing_execution_scenarios(self):
         config = sample_config()
         config["execution_scenarios"] = []
