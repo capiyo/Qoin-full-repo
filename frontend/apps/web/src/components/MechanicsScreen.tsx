@@ -8,6 +8,7 @@ import {
 import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
 import { DemoMechanicsChats } from "./DemoContent";
 import TradingChart from "./TradingChart";
+import LiveTradingPanel from "./LiveTradingPanel";
 
 type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; symbol: string; market: string; name: string; onBack: () => void; };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
@@ -122,6 +123,7 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
       <span>Score <b>{fmt(score)}</b></span><span>Threshold distance <b>{fmt(distance)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span>{stale?<small>STALE</small>:null}
     </button>
+    <LiveTradingPanel symbol={symbol} name={name} />
       </section>
       <aside className="qoin-mechanics-chat-column" aria-label="Chats">
         <DemoMechanicsChats />
