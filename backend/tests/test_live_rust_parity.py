@@ -54,6 +54,10 @@ def build_cases():
             config["interaction_coefficient"] = rng.uniform(-0.2, 0.2)
         spread = None if index % 37 == 0 else rng.uniform(0.0, 35.0)
         age = None if index % 41 == 0 else rng.randint(0, 40_000)
+        if index in (0, 1, 2):
+            spread, age = 1.0, 100
+        elif index == 3:
+            spread, age = None, 100
         observation = dict(zip(
             ("ofi", "liquidity", "volatility", "funding",
              "open_interest_change", "liquidation_pressure", "basis"),
