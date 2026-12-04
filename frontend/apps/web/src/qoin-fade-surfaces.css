@@ -1,10 +1,10 @@
 /* Funspot visual parity: quiet, atmospheric surfaces that dissolve into Qoin's canvas.
    Keep content and engine semantics untouched; this layer changes presentation only. */
 :root {
-  --qoin-canvas: #08090B;
-  --qoin-ink: #F1F3F7;
-  --qoin-muted: #9299A5;
-  --qoin-accent: #68A9FF;
+  --qoin-canvas: #FFFFFF;
+  --qoin-ink: #1D4ED8;
+  --qoin-muted: #7B8494;
+  --qoin-accent: #2563EB;
   --qoin-hairline: rgba(210, 235, 216, .075);
   --qoin-surface-top: rgba(29, 51, 37, .34);
   --qoin-surface-bottom: rgba(8, 9, 11, .04);
@@ -95,7 +95,7 @@
 }
 .qoin-shell .qoin-home-columns .qoin-mechanics-action {
   background: linear-gradient(105deg, rgba(104, 169, 255, .94), rgba(104, 169, 255, .82)) !important;
-  color: #08090B !important;
+  color: #FFFFFF !important;
   box-shadow: none !important;
 }
 .qoin-shell .asset-mark { box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
@@ -927,8 +927,8 @@
 .qoin-shell .qoin-mechanics-screen > *,
 .qoin-shell .instrument-page-shell,
 .qoin-shell .instrument-page {
-  background: var(--qoin-canvas, #08090B) !important;
-  background-color: var(--qoin-canvas, #08090B) !important;
+  background: var(--qoin-canvas, #FFFFFF) !important;
+  background-color: var(--qoin-canvas, #FFFFFF) !important;
 }
 
 /* Archive and Explore cards are content groups, not boxed surfaces. */
@@ -1011,8 +1011,8 @@
 .qoin-shell .qoin-mechanics-screen .chart-container,
 .qoin-shell .qoin-mechanics-screen .vector-map,
 .qoin-shell .qoin-mechanics-screen .chart-frame {
-  background: var(--qoin-canvas, #08090B) !important;
-  background-color: var(--qoin-canvas, #08090B) !important;
+  background: var(--qoin-canvas, #FFFFFF) !important;
+  background-color: var(--qoin-canvas, #FFFFFF) !important;
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -1287,17 +1287,17 @@
    reserved for controls and active states, exactly as in Funspot. */
 :root {
   color-scheme: dark;
-  --qoin-canvas: #08090B;
-  --qoin-bg: #08090B;
-  --qoin-ink: #F1F3F7;
-  --qoin-text: #F1F3F7;
-  --qoin-muted: #89968d;
-  --qoin-accent: #68A9FF;
-  --qoin-blue: #68A9FF;
-  --qoin-blue: #68A9FF;
-  --qoin-canvas: #08090B;
-  --qoin-surface: #111419;
-  --qoin-surface-raised: #111419;
+  --qoin-canvas: #FFFFFF;
+  --qoin-bg: #FFFFFF;
+  --qoin-ink: #1D4ED8;
+  --qoin-text: #1D4ED8;
+  --qoin-muted: #7B8494;
+  --qoin-accent: #2563EB;
+  --qoin-blue: #2563EB;
+  --qoin-blue: #2563EB;
+  --qoin-canvas: #FFFFFF;
+  --qoin-surface: #F4F6FA;
+  --qoin-surface-raised: #F4F6FA;
   --qoin-hairline: rgba(255,255,255,.045);
 }
 
@@ -1331,9 +1331,9 @@ html, body, #root,
 .qoin-shell .modal-footer,
 .qoin-shell .vector-modal,
 .qoin-shell .mechanics-modal {
-  background: #08090B !important;
-  background-color: #08090B !important;
-  color: #F1F3F7 !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  color: #1D4ED8 !important;
 }
 
 /* Funspot header: same canvas, blue styling, restrained divider. */
@@ -1345,19 +1345,19 @@ html, body, #root,
 .qoin-shell > .topbar .desktop-header-nav-item.active,
 .qoin-shell .desktop-sidebar-bottom button:hover,
 .qoin-shell .desktop-profile-link:hover {
-  color: #68A9FF !important;
+  color: #2563EB !important;
 }
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-mechanics-mark,
 .qoin-shell .desktop-funspot-avatar {
-  background: #111419 !important;
-  color: #68A9FF !important;
+  background: #F4F6FA !important;
+  color: #2563EB !important;
 }
 .qoin-shell .desktop-header-nav-item:hover,
 .qoin-shell .desktop-header-nav-item.active,
 .qoin-shell .desktop-sidebar-bottom button:hover,
 .qoin-shell .desktop-profile-link:hover {
-  background-color: #111419 !important;
+  background-color: #F4F6FA !important;
 }
 
 /* Archive and Explore are feed rows, not blue-tinted floating cards. */
@@ -1396,7 +1396,7 @@ html, body, #root,
   box-shadow: none !important;
   background: transparent !important;
   background-color: transparent !important;
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
 }
 .qoin-shell .instrument-card.qoin-instrument-card:hover,
 .qoin-shell .archive-swipe-card:hover,
@@ -1418,21 +1418,21 @@ html, body, #root,
 
 /* Text and semantic accents use Funspot's exact dark palette. */
 .qoin-shell :is(h1,h2,h3,h4,strong,.asset-copy strong,.qoin-card-primary > strong) {
-  color: #F1F3F7;
+  color: #1D4ED8;
 }
 .qoin-shell :is(p,small,label,.asset-copy small,.asset-description,.disclaimer,
   .explore-comment-body,.explore-comment-empty,.archive-comment-preview,
   .qoin-card-secondary small,.qoin-card-reason small) {
-  color: #89968d;
+  color: #7B8494;
 }
 .qoin-shell :is(.eyebrow,.qoin-card-kicker,.qoin-signal-state,.open-arrow,
   .archive-card-face-heading,.explore-comment-author,.text-action,
   .auth-gate-switch,.qoin-mechanics-decision-state) {
-  color: #68A9FF !important;
+  color: #2563EB !important;
 }
 .qoin-shell .connection-dot.connected,
 .qoin-shell .archive-face-live-dot {
-  background: #68A9FF !important;
+  background: #2563EB !important;
   box-shadow: 0 0 0 3px rgba(104, 169, 255, .12) !important;
 }
 
@@ -1446,19 +1446,19 @@ html, body, #root,
   .backtest-method-panel,.trace-source,.raw-tape,.set-ledger-panel,
   .qoin-live-data-panel,.backtest-data-coverage,.backtest-metrics > div) {
   border-color: rgba(255,255,255,.045) !important;
-  background: #111419 !important;
-  color: #F1F3F7 !important;
+  background: #F4F6FA !important;
+  color: #1D4ED8 !important;
   box-shadow: none !important;
 }
 .qoin-shell :is(input,select,textarea)::placeholder {
-  color: #89968d !important;
+  color: #7B8494 !important;
 }
 .qoin-shell :is(.qoin-meta-chip.is-live,.filter.active,
   .archive-card-face-switch > button.active,.qoin-mode-switch button.active,
   .qoin-mechanics-screen .mechanics-tabs button.active) {
   border-color: transparent !important;
-  background: #08090B !important;
-  color: #68A9FF !important;
+  background: #FFFFFF !important;
+  color: #2563EB !important;
 }
 .qoin-shell :is(button,.primary-button,.qoin-mechanics-action,.archive-card-backtest-button) {
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
@@ -1467,21 +1467,21 @@ html, body, #root,
 .qoin-shell .qoin-mechanics-action,
 .qoin-shell .archive-card-backtest-button {
   border: 0 !important;
-  background: #68A9FF !important;
-  color: #08090B !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
 }
 .qoin-shell .floating-navigation {
   border: 0 !important;
-  background: #111419 !important;
+  background: #F4F6FA !important;
   box-shadow: 0 8px 24px rgba(0,0,0,.24) !important;
 }
 .qoin-shell .floating-nav-item {
   background: transparent !important;
-  color: #89968d !important;
+  color: #7B8494 !important;
 }
 .qoin-shell .floating-nav-item.active {
-  background: #68A9FF !important;
-  color: #08090B !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
 }
 
 /* Comments, mechanics and backtesting share the homepage canvas.
@@ -1510,18 +1510,18 @@ html, body, #root,
 .qoin-shell .qoin-live-data-panel {
   border: 0 !important;
   border-radius: 0 !important;
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   box-shadow: none !important;
 }
 .qoin-shell .qoin-mechanics-sheet {
   border: 0 !important;
   border-radius: 16px 16px 0 0 !important;
-  background: #08090B !important;
+  background: #FFFFFF !important;
 }
 .qoin-shell .qoin-mechanics-screen button:focus-visible,
 .qoin-shell :is(button,a,input,select,textarea,[role="button"]):focus-visible {
-  outline: 2px solid #68A9FF !important;
+  outline: 2px solid #2563EB !important;
   outline-offset: 3px !important;
 }
 
@@ -1566,8 +1566,8 @@ html, body, #root,
   border: 0 !important;
   border-color: transparent !important;
   border-radius: 0 !important;
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   box-shadow: none !important;
 }
 .qoin-shell .qoin-mechanics-screen :is(input,select,textarea,button) {
@@ -1588,54 +1588,54 @@ html, body, #root,
   border: 0 !important;
   border-color: transparent !important;
   border-radius: 0 !important;
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   box-shadow: none !important;
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
 }
 .qoin-shell .qoin-comments-header h2,
 .qoin-shell .qoin-comment strong,
 .qoin-shell .qoin-comments-empty strong {
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
 }
 .qoin-shell .qoin-comments-header .eyebrow {
-  color: #68A9FF !important;
+  color: #2563EB !important;
 }
 .qoin-shell .qoin-comment-composer .primary-button {
-  color: #08090B !important;
+  color: #FFFFFF !important;
 }
 .qoin-shell .qoin-comment time,
 .qoin-shell .qoin-comment p,
 .qoin-shell .qoin-comments-empty p {
-  color: #89968d !important;
+  color: #7B8494 !important;
 }
 .qoin-shell .qoin-comments-close,
 .qoin-shell .qoin-comments-back {
   border: 0 !important;
-  background: #111419 !important;
-  color: #68A9FF !important;
+  background: #F4F6FA !important;
+  color: #2563EB !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
   border: 1px solid rgba(255,255,255,.045) !important;
   border-radius: 9px !important;
-  background: #111419 !important;
-  color: #F1F3F7 !important;
+  background: #F4F6FA !important;
+  color: #1D4ED8 !important;
 }
 .qoin-shell .qoin-comment-composer textarea::placeholder {
-  color: #89968d !important;
+  color: #7B8494 !important;
 }
 .qoin-shell .qoin-comment-composer .primary-button {
   border: 0 !important;
-  background: #68A9FF !important;
-  color: #08090B !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
 }
 
 /* This ledger can also appear inside Archive cards, not only Mechanics. */
 .qoin-shell [aria-label="Research decision and evidence ledger"] {
   border: 0 !important;
   border-radius: 0 !important;
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   box-shadow: none !important;
 }
 
@@ -1644,7 +1644,7 @@ html, body, #root,
    Every card must disappear into the exact homepage canvas. Keep blue for
    semantic accents and actions only; never use it as a card fill. */
 .qoin-shell {
-  --qoin-canvas: #08090B;
+  --qoin-canvas: #FFFFFF;
 }
 .qoin-shell,
 .qoin-shell .qoin-workspace,
@@ -1655,8 +1655,8 @@ html, body, #root,
 .qoin-shell .desktop-archive-list,
 .qoin-shell .instrument-page-shell,
 .qoin-shell .instrument-page {
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   background-image: none !important;
 }
 .qoin-shell :is(
@@ -1667,8 +1667,8 @@ html, body, #root,
   [class*="surface"],
   [class*="Surface"]
 ) {
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   background-image: none !important;
   border-color: transparent !important;
   outline: 0 !important;
@@ -1690,8 +1690,8 @@ html, body, #root,
   [class*="surface"],
   [class*="Surface"]
 ):focus-within {
-  background: #08090B !important;
-  background-color: #08090B !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
   background-image: none !important;
   box-shadow: none !important;
 }
@@ -1726,14 +1726,14 @@ html, body, #root,
   padding: 8px 10px 8px 16px !important;
   border: 1px solid rgba(255,255,255,.12) !important;
   border-radius: 22px 22px 22px 7px !important;
-  background: #111419 !important;
+  background: #F4F6FA !important;
   box-sizing: border-box !important;
   box-shadow: none !important;
   transition: border-color .15s ease, background-color .15s ease !important;
 }
 .qoin-shell .qoin-comment-composer:focus-within {
   border-color: rgba(255,255,255,.20) !important;
-  background: #111419 !important;
+  background: #F4F6FA !important;
   outline: none !important;
   box-shadow: none !important;
 }
@@ -1752,8 +1752,8 @@ html, body, #root,
   outline: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  color: #F1F3F7 !important;
-  caret-color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
+  caret-color: #1D4ED8 !important;
   font: inherit !important;
   line-height: 20px !important;
 }
@@ -1774,7 +1774,7 @@ html, body, #root,
   border: 0 !important;
   border-radius: 50% !important;
   background: transparent !important;
-  color: #68A9FF !important;
+  color: #2563EB !important;
   font-size: 19px !important;
   line-height: 1 !important;
   cursor: pointer !important;
@@ -1858,7 +1858,7 @@ html, body, #root,
 .qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card),
 .qoin-shell .desktop-archive-list > .archive-swipe-card,
 .qoin-shell .qoin-home-columns .instrument-card.qoin-instrument-card {
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
   background: transparent !important;
   background-image: none !important;
   border: 0 !important;
@@ -1897,7 +1897,7 @@ html, body, #root,
 }
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .asset-copy strong,
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-card-face-heading strong {
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
   font-size: 14px !important;
   line-height: 1.35 !important;
   font-weight: 600 !important;
@@ -1910,7 +1910,7 @@ html, body, #root,
   font-weight: 400 !important;
 }
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.asset-copy small,.archive-card-face-heading span,.archive-broker-item span,.instrument-list-value small,.archive-discussion-heading small,time) {
-  color: #9299A5 !important;
+  color: #7B8494 !important;
   font-size: 10px !important;
   line-height: 1.4 !important;
   font-weight: 400 !important;
@@ -1924,7 +1924,7 @@ html, body, #root,
 }
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .instrument-list-value strong,
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-broker-item strong {
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
   font-size: 13px !important;
   line-height: 1.35 !important;
   font-weight: 600 !important;
@@ -1935,23 +1935,23 @@ html, body, #root,
   background-color: transparent !important;
 }
 .qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.liked,.archive-open-link:hover) {
-  color: #68A9FF !important;
+  color: #2563EB !important;
 }
 /* Speech-bubble composer with a blue send glyph; never render a filled Post button. */
 .qoin-shell .qoin-comment-composer {
   border: 1px solid rgba(241,243,247,.13) !important;
   border-radius: 22px 22px 22px 7px !important;
-  background: #111419 !important;
+  background: #F4F6FA !important;
 }
 .qoin-shell .qoin-comment-composer:focus-within {
   border-color: rgba(104,169,255,.42) !important;
-  background: #111419 !important;
+  background: #F4F6FA !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
-  color: #F1F3F7 !important;
+  color: #1D4ED8 !important;
   font-family: inherit !important;
   font-size: 13px !important;
 }
@@ -1959,7 +1959,7 @@ html, body, #root,
   border: 0 !important;
   border-radius: 50% !important;
   background: transparent !important;
-  color: #68A9FF !important;
+  color: #2563EB !important;
   font-size: 20px !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {

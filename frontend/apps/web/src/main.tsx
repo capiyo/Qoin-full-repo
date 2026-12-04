@@ -6,6 +6,7 @@ import "./funspot-parity.css";
 import "./qoin-clean-home.css";
 import "./qoin-funspot-surfaces.css";
 import "./qoin-fade-surfaces.css";
+import "./qoin-light-theme.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {

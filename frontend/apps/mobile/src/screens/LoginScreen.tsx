@@ -16,7 +16,7 @@ export function LoginScreen({navigation}:Props){
     <View style={styles.mark}><Text style={styles.markText}>q</Text></View>
     <Text style={styles.kicker}>PRIVATE QOIN WORKSPACE</Text><Text style={styles.brand}>Continue to Qoin</Text>
     <Text style={styles.subtitle}>Sign in when you choose to save research or access private account features. Public market research remains available without an account.</Text>
-    {!codeSent?<><Text style={styles.label}>Email address</Text><TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#718579" keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!busy}/><Pressable style={[styles.button,(busy||!email.trim())&&styles.disabled]} disabled={busy||!email.trim()} onPress={()=>void sendCode()}>{busy?<ActivityIndicator color="#08090B"/>:<Text style={styles.buttonText}>Continue with email</Text>}</Pressable></>:<><Text style={styles.label}>6-digit verification code</Text><TextInput style={styles.input} value={code} onChangeText={value=>setCode(value.replace(/\D/g,"").slice(0,6))} placeholder="000000" placeholderTextColor="#718579" keyboardType="number-pad" autoComplete="one-time-code" maxLength={6} editable={!busy}/><Pressable style={[styles.button,(busy||code.length!==6)&&styles.disabled]} disabled={busy||code.length!==6} onPress={()=>void verify()}>{busy?<ActivityIndicator color="#08090B"/>:<Text style={styles.buttonText}>Verify email and continue</Text>}</Pressable><Pressable style={styles.cancel} disabled={busy} onPress={()=>{setCodeSent(false);setCode("");}}><Text style={styles.cancelText}>Use a different email</Text></Pressable></>}
+    {!codeSent?<><Text style={styles.label}>Email address</Text><TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#7B8494" keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!busy}/><Pressable style={[styles.button,(busy||!email.trim())&&styles.disabled]} disabled={busy||!email.trim()} onPress={()=>void sendCode()}>{busy?<ActivityIndicator color="#FFFFFF"/>:<Text style={styles.buttonText}>Continue with email</Text>}</Pressable></>:<><Text style={styles.label}>6-digit verification code</Text><TextInput style={styles.input} value={code} onChangeText={value=>setCode(value.replace(/\D/g,"").slice(0,6))} placeholder="000000" placeholderTextColor="#7B8494" keyboardType="number-pad" autoComplete="one-time-code" maxLength={6} editable={!busy}/><Pressable style={[styles.button,(busy||code.length!==6)&&styles.disabled]} disabled={busy||code.length!==6} onPress={()=>void verify()}>{busy?<ActivityIndicator color="#FFFFFF"/>:<Text style={styles.buttonText}>Verify email and continue</Text>}</Pressable><Pressable style={styles.cancel} disabled={busy} onPress={()=>{setCodeSent(false);setCode("");}}><Text style={styles.cancelText}>Use a different email</Text></Pressable></>}
     {error?<Text style={styles.error}>{error}</Text>:null}
     <Pressable style={styles.cancel} disabled={busy} onPress={()=>navigation.goBack()}><Text style={styles.cancelText}>Not now</Text></Pressable>
     <Text style={styles.footnote}>Qoin sends a one-time code to your email. No password or third-party sign-in required.</Text>
@@ -25,16 +25,16 @@ export function LoginScreen({navigation}:Props){
 const styles=StyleSheet.create({
  screen:{flex:1,backgroundColor:colors.bgPrimary,justifyContent:"center",padding:20},
  card:{backgroundColor:colors.bgSecondary,borderColor:colors.border,borderWidth:1,borderRadius:22,padding:24},
- mark:{width:42,height:42,borderRadius:14,backgroundColor:"#111419",alignItems:"center",justifyContent:"center",marginBottom:18},
+ mark:{width:42,height:42,borderRadius:14,backgroundColor:"#F4F6FA",alignItems:"center",justifyContent:"center",marginBottom:18},
  markText:{color:colors.accent,fontSize:24,fontWeight:"800"},
  kicker:{color:colors.accent,fontSize:9,fontWeight:"800",letterSpacing:2,marginBottom:9},
  brand:{color:colors.textPrimary,fontSize:27,fontWeight:"800"},
  subtitle:{color:colors.textMuted,fontSize:12,lineHeight:19,marginTop:9,marginBottom:20},
  label:{color:colors.textMuted,fontSize:11,fontWeight:"700",marginTop:8,marginBottom:7},
- input:{backgroundColor:"#08090B",borderColor:"#263B59",borderWidth:1,borderRadius:12,color:colors.textPrimary,paddingHorizontal:14,paddingVertical:14,fontSize:15},
+ input:{backgroundColor:"#FFFFFF",borderColor:"#DCE4EF",borderWidth:1,borderRadius:12,color:colors.textPrimary,paddingHorizontal:14,paddingVertical:14,fontSize:15},
  button:{backgroundColor:colors.accent,borderRadius:13,padding:15,alignItems:"center",marginTop:14},
  disabled:{opacity:0.5},
- buttonText:{color:"#08090B",fontWeight:"800",fontSize:13},
+ buttonText:{color:"#FFFFFF",fontWeight:"800",fontSize:13},
  cancel:{alignItems:"center",padding:14,marginTop:5},
  cancelText:{color:colors.textMuted,fontSize:12,fontWeight:"700"},
  footnote:{color:colors.textMuted,fontSize:10,textAlign:"center",lineHeight:16,marginTop:9},

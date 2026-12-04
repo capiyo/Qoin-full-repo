@@ -86,7 +86,6 @@ impl ForceObservation {
     /// Both live ingestion and historical replay must call this function so
     /// feature scaling and quote-freshness semantics cannot drift between
     /// research and forward execution.
-    #[allow(clippy::too_many_arguments)]
     pub fn from_rolling_market_state(
         ofi: f64,
         liquidity: f64,

@@ -326,13 +326,13 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
     }] : []),
   ].sort((left, right) => (right.timestamp ?? -1) - (left.timestamp ?? -1)).slice(0, 40);
   const formatTime = (value: number | null) => value != null && Number.isFinite(value) ? new Date(value).toLocaleString() : "Timestamp unavailable";
-  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#08090B" }}>
+  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#FFFFFF" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div><strong style={{ color: "#eaf2ff", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>A readable history of engine evaluations and their recorded market evidence.</p></div>
       <span style={{ color: "#82b7ff", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
     </div>
     {records.length ? <div style={{ display: "grid", gap: 8 }}>
-      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid rgba(255,255,255,.045)", borderRadius: 11, background: record.kind === "decision" ? "#08090B" : "#08090B" }}>
+      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid rgba(255,255,255,.045)", borderRadius: 11, background: record.kind === "decision" ? "#FFFFFF" : "#FFFFFF" }}>
         <summary style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer", listStyle: "none", flexWrap: "wrap" }}>
           <span style={{ minWidth: 76, color: record.kind === "decision" ? "#82b7ff" : "#91a2b9", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
           <strong style={{ flex: "1 1 180px", color: "#cbd8eb", fontSize: 11, textTransform: "capitalize" }}>{record.title}</strong>
@@ -341,7 +341,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
         <p style={{ margin: "9px 0 5px", color: "#c5d0c7", fontSize: 10, lineHeight: 1.5 }}>{record.summary}</p>
         <small style={{ color: "#91a2b9", fontSize: 9 }}>Source reference · {record.reference}</small>
       </details>)}
-    </div> : <div style={{ padding: 16, borderRadius: 11, background: "#08090B", color: "#91a2b9", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
+    </div> : <div style={{ padding: 16, borderRadius: 11, background: "#FFFFFF", color: "#91a2b9", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
     <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only research history. These entries reflect records currently returned by the API; this view does not claim that set relationships or ledger-grade immutable audit storage are implemented.</p>
   </section>;
 }
@@ -360,7 +360,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
     const denominator = Math.min(set.measure.counting_measure, other.measure.counting_measure);
     return { count, intensity: denominator > 0 ? count / denominator : 0 };
   }));
-  return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#08090B", color: "#eaf2ff" }}>
+  return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#FFFFFF", color: "#eaf2ff" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       <div><strong style={{ fontSize: 14 }}>Version 2 · Set &amp; relation ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>Finite sets derived from persisted source events; separate from V1 signal calculations.</p></div>
       <span style={{ color: "#82b7ff", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
@@ -438,7 +438,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       </section>
       <div style={{ display: "grid", gap: 7 }}>
         <strong style={{ fontSize: 11 }}>Set membership &amp; measure</strong>
-        {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#08090B", border: "1px solid rgba(255,255,255,.045)" }}>
+        {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FFFFFF", border: "1px solid rgba(255,255,255,.045)" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
             <span>{item.label}</span><strong style={{ color: "#82b7ff" }}>{item.measure.counting_measure} members</strong>
           </summary>
@@ -448,7 +448,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       </div>
       <div style={{ display: "grid", gap: 7 }}>
         <strong style={{ fontSize: 11 }}>Temporal relations</strong>
-        {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#08090B", border: "1px solid rgba(255,255,255,.045)" }}>
+        {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FFFFFF", border: "1px solid rgba(255,255,255,.045)" }}>
           <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
             <span>{item.label}</span><strong style={{ color: "#82b7ff" }}>{item.edge_count} edges</strong>
           </summary>
@@ -707,7 +707,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         <div className="attention-heading"><strong>Equity curve</strong><span>{equityPoints.length.toLocaleString()} sampled observations</span></div>
         {equityPoints.length>1 ? <svg viewBox="0 0 800 170" role="img" aria-label="Timestamped mark-to-market equity curve" preserveAspectRatio="none">
           <line x1="0" y1="150" x2="800" y2="150" stroke="currentColor" opacity=".18" />
-          <polyline points={equityPolyline} fill="none" stroke="#68A9FF" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          <polyline points={equityPolyline} fill="none" stroke="#2563EB" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         </svg> : <p className="disclaimer">Not enough timestamped marks to draw an equity curve.</p>}
       </section>
       {result.reproducibility ? <p className="disclaimer">Replay input {result.reproducibility.replay_dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
