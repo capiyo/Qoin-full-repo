@@ -153,9 +153,15 @@ def execute_experiments(
                 base_url=base_url,
             )
             record["mongodb_persistence"] = persistence
+            record["persistence_status"] = "persisted"
         except Exception as error:  # record failures so a batch does not hide later results
-            record["status"] = "failed"
-            record["error"] = str(error)
+            if persistence_attempted:
+                record["status"] = "completed"
+                record["persistence_status"] = "failed"
+                record["mongodb_persistence_error"] = str(error)
+            else:
+                record["status"] = "failed"
+                record["error"] = str(error)
             if not persistence_attempted:
                 try:
                     failure_fingerprint_payload = json.dumps({
@@ -182,7 +188,9 @@ def execute_experiments(
                         base_url=base_url,
                     )
                     record["mongodb_persistence"] = persistence
+                    record["persistence_status"] = "persisted"
                 except Exception as persistence_error:
+                    record["persistence_status"] = "failed"
                     record["mongodb_persistence_error"] = str(persistence_error)
         with output.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(record, sort_keys=True, allow_nan=False) + "\n")
@@ -204,7 +212,7 @@ def main() -> int:
         "failed": sum(record["status"] == "failed" for record in records),
         "output": str(args.output),
     }, sort_keys=True))
-    return 0 if all(record["status"] == "completed" for record in records) else 1
+    return 0 if all(record["status"] == "completed" and record.get("persistence_status") == "persisted" for record in records) else 1
 
 
 if __name__ == "__main__":
