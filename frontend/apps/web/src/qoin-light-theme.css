@@ -118,3 +118,53 @@ body { background: #ffffff !important; }
 #root svg [fill="#1f1f1f"], #root svg [fill="#252525"],
 #root svg [fill="#263b59"] { fill: #ffffff !important; }
 #root input::placeholder, #root textarea::placeholder { color: #9aa3b2 !important; }
+
+
+/* Charts are content, not nested cards: remove every rectangular chart edge
+   and let the plot dissolve into its surrounding white card/mechanics canvas. */
+#root .qoin-trading-chart-panel,
+#root .qoin-trading-chart-heading,
+#root .qoin-trading-chart-frame,
+#root .qoin-historical-chart,
+#root .qoin-historical-chart-frame,
+#root .qoin-historical-chart-frame svg,
+#root .qoin-mechanics-canvas,
+#root .vector-space-plot,
+#root .vector-space-plot svg,
+#root .decision-output-visual,
+#root .decision-output-layout > svg,
+#root .backtest-equity-curve,
+#root .backtest-equity-curve svg,
+#root .qoin-card-graph,
+#root .qoin-card-graph svg,
+#root .feature-space-panel,
+#root .feature-space-panel svg {
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+#root .qoin-trading-chart-panel,
+#root .qoin-historical-chart,
+#root .qoin-mechanics-canvas,
+#root .vector-space-plot,
+#root .backtest-equity-curve,
+#root .qoin-card-graph {
+  overflow: hidden;
+}
+#root .qoin-trading-chart-frame,
+#root .qoin-historical-chart-frame,
+#root .qoin-historical-chart-frame svg,
+#root .vector-space-plot svg,
+#root .backtest-equity-curve svg,
+#root .qoin-card-graph svg {
+  -webkit-mask-image: radial-gradient(ellipse 88% 92% at center, #000 76%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 92% at center, #000 76%, transparent 100%);
+}
+#root .qoin-trading-chart-frame iframe {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
