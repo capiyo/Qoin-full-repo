@@ -70,7 +70,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
 }
 export default function MechanicsScreen({decision,marketState,streamStatus,symbol,instrumentId,market,name,onBack}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
-  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartExpanded,setChartExpanded]=useState(false);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartExpanded,setChartExpanded]=useState(false),[toolsOpen,setToolsOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[explanationOpen,setExplanationOpen]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
@@ -94,6 +94,13 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <div className="qoin-mechanics-chart-toolbar">
       <span>MARKET PRICE</span>
       <button type="button" aria-expanded={chartExpanded} onClick={()=>setChartExpanded(value=>!value)}>{chartExpanded ? "Collapse chart" : "Expand chart"}</button>
+      <div className="qoin-mechanics-tools">
+        <button type="button" className="qoin-mechanics-tools-trigger" aria-haspopup="menu" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(value=>!value)}>⋯ <span>Menu</span></button>
+        {toolsOpen?<div className="qoin-mechanics-tools-menu" role="menu">
+          <button type="button" role="menuitem" onClick={()=>{setSettingsOpen(true);setToolsOpen(false);}}>Settings</button>
+          <button type="button" role="menuitem" onClick={()=>{setExplanationOpen(true);setToolsOpen(false);}}>Explanation</button>
+        </div>:null}
+      </div>
       </div>
     </div>
     <div className="qoin-mechanics-desktop-columns">
@@ -116,7 +123,7 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
         <span>Open interest <b>{fmt(marketState?.open_interest,4)}</b></span>
         <span>Liquidation pressure <b>{fmt(marketState?.liquidation_pressure,4)}</b></span>
       </div>
-      <small>Depth is aggregated across the subscribed top 20 levels where available. Rolling flow and volume decay with the engine's one-minute half-life. Unsupported provider fields remain unavailable.</small>
+      
     </section>
     <canvas ref={canvas} className="qoin-mechanics-canvas" width={1440} height={900} role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
     <button type="button" className="qoin-mechanics-decision-strip" style={{gap:14-tight*7,padding:14-tight*4}} onClick={()=>setSelection(selectMechanicsDecision())}>
@@ -130,5 +137,7 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       </aside>
     </div>
     {selection.modalOpen?<Details decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    {settingsOpen?<div className="qoin-mechanics-backdrop" onClick={()=>setSettingsOpen(false)} role="presentation"><section className="qoin-mechanics-sheet qoin-mechanics-info-sheet" role="dialog" aria-modal="true" aria-label="Mechanics settings" onClick={e=>e.stopPropagation()}><div className="qoin-mechanics-sheet-handle"/><button type="button" className="qoin-mechanics-sheet-close" onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button><h2>Settings</h2><p>Control how the mechanics workspace is displayed.</p><label className="qoin-mechanics-setting-row"><span><strong>Reduce motion</strong><small>Use a still vector layout instead of animated transitions.</small></span><input type="checkbox" checked={reducedMotion} onChange={e=>setReducedMotion(e.target.checked)}/></label><label className="qoin-mechanics-setting-row"><span><strong>Expanded market chart</strong><small>Give the market chart more vertical space.</small></span><input type="checkbox" checked={chartExpanded} onChange={e=>setChartExpanded(e.target.checked)}/></label></section></div>:null}
+    {explanationOpen?<div className="qoin-mechanics-backdrop" onClick={()=>setExplanationOpen(false)} role="presentation"><section className="qoin-mechanics-sheet qoin-mechanics-info-sheet qoin-mechanics-explanation-sheet" role="dialog" aria-modal="true" aria-label="Mechanics explanation" onClick={e=>e.stopPropagation()}><div className="qoin-mechanics-sheet-handle"/><button type="button" className="qoin-mechanics-sheet-close" onClick={()=>setExplanationOpen(false)} aria-label="Close explanation">×</button><h2>How Qoin mechanics work</h2><p className="qoin-mechanics-info-intro">This workspace exposes the inputs, relationships and decision produced by the selected instrument's active Qoin engine.</p><article><h3>Market inputs</h3><p>Live inputs are measurements received from the connected market-data provider. Price, spread, order-book depth, volume, flow, funding and open interest are shown only when the provider supplies them. Missing values are not fabricated.</p></article><article><h3>Vector space</h3><p>Each plotted vector represents an engine feature. Its direction and magnitude describe its current normalized contribution; selecting a vector opens its raw value, normalized value, scale, weight and reported interactions.</p></article><article><h3>Connections and weights</h3><p>Lines represent relationships reported by the engine's attention or adaptive matrices. The signed weight indicates the relationship's direction and strength. Selecting a vector highlights its connected relationships.</p></article><article><h3>Decision strip</h3><p>The decision, signed score, threshold distance, alignment, angle and magnitude summarize the engine output. They are engine values, not a probability or a guarantee of future performance.</p></article><article><h3>Chats and live trading</h3><p>Chats provide the conversation workspace for the selected instrument. Live trading controls are separate from the mechanics explanation and remain subject to account, broker, funding and risk checks.</p></article></section></div>:null}
   </main>;
 }
