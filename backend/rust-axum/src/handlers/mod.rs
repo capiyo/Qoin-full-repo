@@ -526,7 +526,7 @@ pub(crate) fn execution_token_authorized(headers: &HeaderMap) -> bool {
 
 pub(crate) fn ledger_maintenance_token_authorized(headers: &HeaderMap) -> bool {
     let expected = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
-        Ok(token) if !token.trim().is_empty() => token,
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
         _ => return false,
     };
     let supplied = headers.get("x-qoin-ledger-maintenance-token")
@@ -4528,7 +4528,16 @@ pub(crate) fn stream_number(value: Option<&serde_json::Value>) -> Option<f64> {
     value.and_then(|v|v.as_f64().or_else(||v.as_str().and_then(|s|s.parse::<f64>().ok())))
 }
 pub(crate) async fn submit_market_event(client: &reqwest::Client, endpoint: &str, event: &MarketEvent, provider: &str) {
-    match client.post(endpoint).json(event).send().await {
+    let maintenance_token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
+        _ => {
+            tracing::error!(provider, "market event submission disabled: QOIN_LEDGER_MAINTENANCE_TOKEN is missing or too short");
+            return;
+        }
+    };
+    match client.post(endpoint)
+        .header("x-qoin-ledger-maintenance-token", maintenance_token)
+        .json(event).send().await {
         Ok(response) if !response.status().is_success() => {
             let status=response.status();
             let body=response.text().await.unwrap_or_default();
