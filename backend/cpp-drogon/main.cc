@@ -512,7 +512,7 @@ int main() {
     drogon::app().registerHandler("/api/v1/research/experiments", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Post) {
-            proxyPostJson(req, std::move(cb), "/internal/research/experiments");
+            proxyPostJson(req, std::move(cb), "/internal/research/experiments/user");
         } else {
             const auto limit = req->getParameter("limit");
             proxyGet(req, std::move(cb), "/internal/research/experiments" +
