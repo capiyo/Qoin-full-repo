@@ -28,8 +28,8 @@ function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;s
       {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#DBEAFE"/>
-          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#FFFFFF":"#2563EB"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#2563EB"}/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#FFFFFF":"#7B8494"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#1D4ED8":"#2563EB"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#2563EB"}/></>:null}
+          <SvgText x={o.x} y={o.y+24} fill={active?"#1D4ED8":"#7B8494"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
