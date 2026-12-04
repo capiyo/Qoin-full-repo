@@ -6,7 +6,7 @@ import {
   saveQoinInvestmentPlan,
   type QoinInvestmentPlanInput,
 } from "@qoin/core";
-const palette = { bgPrimary: "#F5F8FC", bgSecondary: "#FFFFFF", border: "#E5EBF3", accentCyan: "#246BDF", textPrimary: "#1B2A41", textMuted: "#7D8BA1" };
+const palette = { bgPrimary: "#FFFFFF", bgSecondary: "#F4F6FA", border: "#E5EAF2", accentCyan: "#2563EB", textPrimary: "#1D4ED8", textMuted: "#7B8494" };
 
 export function InvestmentPlanPanel({ user }: { user: QoinUser | null }) {
   const [expanded, setExpanded] = useState(false);
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   input:{backgroundColor:palette.bgSecondary,borderWidth:1,borderColor:palette.border,borderRadius:7,paddingHorizontal:10,paddingVertical:9,color:palette.textPrimary,fontSize:11},
   currencyRow:{flexDirection:"row",gap:6},
   currencyChip:{borderWidth:1,borderColor:palette.border,borderRadius:14,paddingVertical:6,paddingHorizontal:10},
-  currencySelected:{borderColor:palette.accentCyan,backgroundColor:"#393047"},
+  currencySelected:{borderColor:palette.accentCyan,backgroundColor:"#EEF3FF"},
   currencyText:{color:palette.textMuted,fontSize:9,fontWeight:"700"},
   currencyTextSelected:{color:palette.accentCyan},
   saveButton:{backgroundColor:palette.accentCyan,borderRadius:8,padding:11,alignItems:"center",marginTop:13},
