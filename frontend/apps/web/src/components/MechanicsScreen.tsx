@@ -21,15 +21,7 @@ function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:numb
 function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: string | null) {
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const w=canvas.width,h=canvas.height,xy=(p:{x:number;y:number})=>({x:p.x*w,y:p.y*h});
-  ctx.clearRect(0,0,w,h);ctx.fillStyle="#08090B";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#263B59";ctx.lineWidth=1;
-  for(let x=0;x<=w;x+=w/24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
-  for(let y=0;y<=h;y+=h/16){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
-  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
-  for(const wire of frame.wires){const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
-    const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
-    ctx.globalAlpha = selectedId == null ? .12 + Math.min(1, Math.abs(wire.weight)) * .45 : active ? .82 : .045;
-    arrow(ctx,xy(a.origin),xy(b.origin),"#263B59",.8+Math.min(1,Math.abs(wire.weight))*2);
-  }
+  ctx.clearRect(0,0,w,h);ctx.fillStyle="#08090B";ctx.fillRect(0,0,w,h);
   ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
   for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
     ctx.globalAlpha = muted ? .22 : 1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#F1F3F7";ctx.fill();
