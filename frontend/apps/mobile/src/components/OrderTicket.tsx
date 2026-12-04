@@ -128,7 +128,7 @@ export function OrderTicket({ symbol }: Props) {
 const styles=StyleSheet.create({
  trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#E8EEF8",borderWidth:1,borderColor:"#DCE4EF",elevation:8},
  triggerText:{color:"#2563EB",fontSize:10,fontWeight:"900"},
- overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"#000A"},
+ overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(100,116,139,0.16)"},
  sheet:{maxHeight:"88%",borderTopLeftRadius:22,borderTopRightRadius:22,backgroundColor:"#FFFFFF",borderWidth:1,borderColor:"#DCE4EF"},
  content:{padding:17,paddingBottom:35,gap:10},
  header:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
