@@ -38,15 +38,17 @@ class ExperimentRunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             expand_experiments(config)
 
+    @patch("research.experiment_runner.persist_rust_experiment")
     @patch("research.experiment_runner.run_rust_walk_forward")
     @patch("research.experiment_runner.run_rust_backtest")
-    def test_delegates_every_experiment_to_rust_and_records_results(self, backtest, walk_forward):
+    def test_delegates_every_experiment_to_rust_and_records_results(self, backtest, walk_forward, persist):
         backtest.return_value = {
             "symbol": "EURUSD_FXPESA",
             "reproducibility": {"dataset_version": "sha256:example"},
             "net_return_pct": 1.25,
         }
         walk_forward.return_value = {"evaluation_mode": "fixed_algorithm_walk_forward"}
+        persist.return_value = {"persisted": True, "idempotent": False}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "runs.jsonl"
             records = execute_experiments(sample_config(), output_path=output)
@@ -56,6 +58,8 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertTrue(all(record["status"] == "completed" for record in records))
         self.assertEqual(backtest.call_count, 2)
         self.assertEqual(walk_forward.call_count, 2)
+        self.assertEqual(persist.call_count, 2)
+        self.assertTrue(all(record["mongodb_persistence"]["persisted"] for record in records))
         self.assertEqual(walk_forward.call_args.kwargs["multiple_testing_trials"], 2)
         self.assertEqual(walk_forward.call_args.kwargs["purge_ms"], 86_400_000)
         self.assertEqual(walk_forward.call_args.kwargs["embargo_ms"], 86_400_000)
