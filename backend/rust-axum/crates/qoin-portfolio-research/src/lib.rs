@@ -385,13 +385,35 @@ pub fn size_position(input: &PositionSizingInput) -> Result<PositionSize, Resear
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct EvaluationWindow { pub train_start_ms:i64, pub train_end_ms:i64, pub test_start_ms:i64, pub test_end_ms:i64 }
+pub struct EvaluationWindow {
+    pub train_start_ms:i64, pub train_end_ms:i64, pub test_start_ms:i64, pub test_end_ms:i64,
+    pub purge_ms:i64, pub embargo_ms:i64,
+}
 pub fn walk_forward_windows(start_ms:i64,end_ms:i64,train_days:u32,test_days:u32,step_days:u32)->Result<Vec<EvaluationWindow>,ResearchError>{
-    if start_ms<=0 || end_ms<=start_ms || train_days==0 || test_days==0 || step_days==0 {return Err(ResearchError::Invalid("walk-forward dates and day counts must be positive".into()));}
-    let day=86_400_000_i64; let train=train_days as i64*day; let test=test_days as i64*day; let step=step_days as i64*day;
-    let mut windows=Vec::new(); let mut train_start=start_ms;
-    while train_start.saturating_add(train).saturating_add(test)<=end_ms {
-        let train_end=train_start+train; windows.push(EvaluationWindow{train_start_ms:train_start,train_end_ms:train_end,test_start_ms:train_end,test_end_ms:train_end+test});
+    walk_forward_windows_with_purge_embargo(start_ms,end_ms,train_days,test_days,step_days,0,0)
+}
+pub fn walk_forward_windows_with_purge_embargo(
+    start_ms:i64,end_ms:i64,train_days:u32,test_days:u32,step_days:u32,purge_ms:i64,embargo_ms:i64,
+)->Result<Vec<EvaluationWindow>,ResearchError>{
+    if start_ms<=0 || end_ms<=start_ms || train_days==0 || test_days==0 || step_days==0
+        || purge_ms<0 || embargo_ms<0 {
+        return Err(ResearchError::Invalid("walk-forward dates, day counts and non-negative purge/embargo durations are required".into()));
+    }
+    let day=86_400_000_i64;
+    let train=train_days as i64*day;
+    let test=test_days as i64*day;
+    let step=step_days as i64*day;
+    let gap=purge_ms.saturating_add(embargo_ms);
+    let mut windows=Vec::new();
+    let mut train_start=start_ms;
+    while train_start.saturating_add(train).saturating_add(gap).saturating_add(test)<=end_ms {
+        let train_end=train_start.saturating_add(train);
+        let test_start=train_end.saturating_add(gap);
+        let test_end=test_start.saturating_add(test);
+        windows.push(EvaluationWindow{
+            train_start_ms:train_start,train_end_ms:train_end,test_start_ms:test_start,test_end_ms:test_end,
+            purge_ms,embargo_ms,
+        });
         train_start=train_start.saturating_add(step);
     }
     if windows.is_empty(){return Err(ResearchError::InsufficientData);} Ok(windows)
@@ -413,5 +435,6 @@ mod tests {
  #[test] fn non_base_currency_requires_asof_fx(){let mut x=sample();x.events.push(LedgerEvent::Deposit{ts_ms:5_000,currency:"EUR".into(),amount:100.0});assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::MissingFx(_))));}
  #[test] fn risk_limits_report_instrument_and_gross_exposure(){let mut x=sample();x.risk_limits.max_instrument_exposure_pct=10.0;let r=evaluate_portfolio(&x).unwrap();assert!(r.risk_violations.iter().any(|v|v.code=="instrument_exposure"));}
  #[test] fn walk_forward_windows_are_chronological_and_non_overlapping(){let d=86_400_000;let w=walk_forward_windows(1_000,1_000+100*d,60,20,20).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].train_end_ms,w[0].test_start_ms);assert_eq!(w[0].test_end_ms,w[1].test_start_ms);}
+ #[test] fn walk_forward_purge_and_embargo_create_a_strict_gap(){let d=86_400_000;let purge=3_600_000;let embargo=7_200_000;let w=walk_forward_windows_with_purge_embargo(1_000,1_000+100*d,60,20,20,purge,embargo).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].test_start_ms-w[0].train_end_ms,purge+embargo);assert_eq!(w[0].purge_ms,purge);assert_eq!(w[0].embargo_ms,embargo);assert!(w[0].train_end_ms<w[0].test_start_ms);}
  #[test] fn identical_input_has_identical_fingerprint(){let x=sample();assert_eq!(evaluate_portfolio(&x).unwrap().run_fingerprint,evaluate_portfolio(&x).unwrap().run_fingerprint);}
 }
