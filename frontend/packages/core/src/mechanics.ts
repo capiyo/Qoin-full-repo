@@ -122,8 +122,9 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     const clamped = finite(traceClamped) ? traceClamped : null;
     const contribution = finite(traceContribution) ? traceContribution : null;
     const magnitude = normalized == null ? (contribution == null ? null : Math.abs(contribution)) : Math.abs(normalized);
-    const suppliedPosition = decision.variable_positions?.[name] ?? decision.adaptive_v2?.variable_positions?.[name];
-    const origin = validPosition(suppliedPosition) ? suppliedPosition : fallbackPositions.get(name)!;
+    // Mechanics presentation is a vertical flow: all feature vectors start
+    // at the top and progress downward. Engine positions remain data, not layout.
+    const origin = fallbackPositions.get(name)!;
     const dx = origin.x - 0.5;
     const dy = origin.y - 0.5;
     const baseDirection = Math.atan2(dy, dx);
