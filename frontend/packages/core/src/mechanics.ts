@@ -83,15 +83,13 @@ function payloadNames(decision: MechanicsDecision): string[] {
 function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   const ordered = [...names].sort();
   const result = new Map<string, MechanicsPoint>();
-  const columns = Math.max(1, Math.ceil(Math.sqrt(ordered.length * 1.6)));
-  const rows = Math.max(1, Math.ceil(ordered.length / columns));
+  // Fallback geometry is a top-to-bottom vector stream. The engine's supplied
+  // learned positions still take precedence in buildMechanicsFrame.
+  const top = 0.055;
+  const bottom = 0.76;
   ordered.forEach((name, index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    result.set(name, {
-      x: 0.08 + ((column + 0.5) / columns) * 0.84,
-      y: 0.08 + ((row + 0.5) / rows) * 0.84,
-    });
+    const progress = ordered.length <= 1 ? 0 : index / (ordered.length - 1);
+    result.set(name, { x: 0.5, y: top + (bottom - top) * progress });
   });
   return result;
 }
