@@ -1130,7 +1130,10 @@ pub(crate) async fn persist_set_ledger_records(
     Ok(inserted)
 }
 
-pub(crate) async fn ingest(State(s):State<AppState>,Json(event):Json<MarketEvent>)->impl IntoResponse{
+pub(crate) async fn ingest(State(s):State<AppState>, headers: HeaderMap, Json(event):Json<MarketEvent>)->impl IntoResponse{
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
     // Serialize the full persistence/decision pipeline per canonical symbol.
     // The memory lock alone only protects state mutation; without this guard,
     // concurrent events could persist snapshots and decisions out of order.
@@ -4907,7 +4910,10 @@ pub(crate) async fn get_strategy(State(s):State<AppState>)->impl IntoResponse{
     match s.active_strategy.read(){Ok(v)=>(StatusCode::OK,Json(serde_json::to_value(&*v).unwrap_or_default())),
         Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"strategy lock poisoned"})))}
 }
-pub(crate) async fn put_strategy(State(s):State<AppState>,Json(strategy):Json<EdgeStrategy>)->impl IntoResponse{
+pub(crate) async fn put_strategy(State(s):State<AppState>, headers: HeaderMap, Json(strategy):Json<EdgeStrategy>)->impl IntoResponse{
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
     if let Err(message)=strategy.validate(){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":message})));}
     let mut stored=strategy.clone();
     stored.updated_at_ms=chrono::Utc::now().timestamp_millis();
