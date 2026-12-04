@@ -2935,6 +2935,9 @@ pub(crate) async fn list_research_experiments(
         match cursor.try_next().await {
             Ok(Some(mut document)) => {
                 document.remove("_id");
+                let created_at_ms = document.get_datetime("created_at").ok().map(|value| value.timestamp_millis());
+                document.remove("created_at");
+                if let Some(value) = created_at_ms { document.insert("created_at_ms", value); }
                 match mongodb::bson::from_document::<serde_json::Value>(document) {
                     Ok(value) => items.push(value),
                     Err(error) => tracing::warn!(error=%error,"skipping malformed research Archive document"),
