@@ -2978,6 +2978,28 @@ pub(crate) async fn run_walk_forward_backtest(
             }
         };
         let test_event_count = testing.len();
+        let baseline_comparisons = ["no_trade", "buy_and_hold", "linear_momentum"]
+            .iter()
+            .map(|baseline| {
+                match backtest::replay_baseline(
+                    testing.clone(), baseline, initial_capital, fee_bps, slippage_bps,
+                    latency_ms, participation, impact_bps,
+                ) {
+                    Ok(result) => serde_json::json!({
+                        "name":baseline,"status":"completed",
+                        "net_return_pct":result.net_return_pct,
+                        "net_pnl":result.net_pnl,
+                        "max_drawdown_pct":result.max_drawdown_pct,
+                        "trade_count":result.trade_count,
+                        "sharpe_ratio":result.sharpe_ratio,
+                        "fees_paid":result.fees_paid,
+                        "slippage_paid":result.slippage_paid,
+                        "market_impact_paid":result.market_impact_paid
+                    }),
+                    Err(error) => serde_json::json!({"name":baseline,"status":"failed","error":error}),
+                }
+            })
+            .collect::<Vec<_>>();
         let test_result = match backtest::replay_with_algorithm(
             testing, algorithm_id, &s.signal_config, &s.signal_strategy_version,
             initial_capital, fee_bps, slippage_bps, latency_ms, participation, impact_bps,
@@ -3021,7 +3043,8 @@ pub(crate) async fn run_walk_forward_backtest(
                 "fees_paid":test_result.fees_paid,
                 "slippage_paid":test_result.slippage_paid,
                 "market_impact_paid":test_result.market_impact_paid
-            }
+            },
+            "baseline_comparisons":baseline_comparisons
         }));
     }
     if total_test_events == 0 {
@@ -3070,6 +3093,7 @@ pub(crate) async fn run_walk_forward_backtest(
         "folds":folds,
         "limitations":[
             "This endpoint evaluates a fixed registered algorithm; it does not tune parameters or train adaptive weights.",
+            "No-trade, buy-and-hold and one-feature linear momentum baselines use the same execution simulator and are not optimized.",
             "Each fold's test replay starts with a fresh simulator and no inherited position. Training replay is reported separately and is not used to select parameters.",
             "Results are only as complete as the historical-only source events in the selected venue and time range."
         ]
