@@ -38,5 +38,5 @@ const styles=StyleSheet.create({
  cancel:{alignItems:"center",padding:14,marginTop:5},
  cancelText:{color:colors.textMuted,fontSize:12,fontWeight:"700"},
  footnote:{color:colors.textMuted,fontSize:10,textAlign:"center",lineHeight:16,marginTop:9},
- error:{color:"#E0A4A4",fontSize:11,lineHeight:16,marginTop:10},
+ error:{color:"#7B8494",fontSize:11,lineHeight:16,marginTop:10},
 });
