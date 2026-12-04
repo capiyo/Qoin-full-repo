@@ -102,7 +102,7 @@ class RustBacktestClientTests(unittest.TestCase):
         result = run_rust_walk_forward(
             symbol="EURUSD_FXPESA", venue="fxpesa",
             from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
-            train_days=60, test_days=14, step_days=7,
+            train_days=60, test_days=14, step_days=14,
             algorithm_id="qoin-vector-baseline", algorithm_version="edge-map-v1",
             base_url="http://127.0.0.1:8081",
         )
@@ -124,6 +124,16 @@ class RustBacktestClientTests(unittest.TestCase):
                 symbol="EURUSD", venue="fxpesa",
                 from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
                 train_days=0,
+            )
+        urlopen.assert_not_called()
+
+    @patch("research.backtest_client.urlopen")
+    def test_walk_forward_rejects_overlapping_test_windows(self, urlopen):
+        with self.assertRaises(ValueError):
+            run_rust_walk_forward(
+                symbol="EURUSD", venue="fxpesa",
+                from_ts_ms=1_700_000_000_000, to_ts_ms=1_710_000_000_000,
+                test_days=14, step_days=7,
             )
         urlopen.assert_not_called()
 
