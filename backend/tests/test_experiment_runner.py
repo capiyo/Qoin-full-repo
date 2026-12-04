@@ -47,6 +47,19 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(persist.call_count, 2)
         walk_forward.assert_not_called()
 
+    @patch("research.experiment_runner.persist_rust_experiment")
+    @patch("research.experiment_runner.run_rust_walk_forward")
+    @patch("research.experiment_runner.run_rust_backtest")
+    def test_preserves_completed_research_when_mongodb_is_unavailable(self, backtest, walk_forward, persist):
+        backtest.return_value = {"reproducibility": {"dataset_version": "sha256:example"}, "net_return_pct": 0.5}
+        walk_forward.return_value = {"evaluation_mode": "fixed_algorithm_walk_forward"}
+        persist.side_effect = RuntimeError("MongoDB unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            records = execute_experiments(sample_config(), output_path=Path(directory) / "unpersisted.jsonl")
+        self.assertTrue(all(record["status"] == "completed" for record in records))
+        self.assertTrue(all(record["persistence_status"] == "failed" for record in records))
+        self.assertTrue(all("MongoDB unavailable" in record["mongodb_persistence_error"] for record in records))
+
     def test_rejects_missing_execution_scenarios(self):
         config = sample_config()
         config["execution_scenarios"] = []
