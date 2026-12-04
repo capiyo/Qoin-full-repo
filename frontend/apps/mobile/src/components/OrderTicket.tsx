@@ -5,7 +5,7 @@ import {
   type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness,
 } from "@qoin/core";
 
-type Props = { symbol: string };
+type Props = { symbol: string; quote?: unknown };
 
 function newClientOrderId() {
   return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
