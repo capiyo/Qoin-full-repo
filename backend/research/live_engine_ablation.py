@@ -270,6 +270,7 @@ def build_report(
         "research_only": True,
         "synthetic_data_only": True,
         "rust_parity_reference": "backend/research/live_vector_reference.py",
+        "execution_mode": "python_reference_after_rust_parity_gate",
         "parity_suite": "backend/tests/test_live_rust_parity.py",
         "seed_count": seeds,
         "steps_per_seed": steps,
