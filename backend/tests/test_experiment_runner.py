@@ -75,6 +75,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(walk_forward.call_count, 2)
         self.assertEqual(persist.call_count, 2)
         self.assertTrue(all(record["mongodb_persistence"]["persisted"] for record in records))
+        self.assertTrue(all(record["persistence_status"] == "persisted" for record in records))
         self.assertEqual(walk_forward.call_args.kwargs["multiple_testing_trials"], 2)
         self.assertEqual(walk_forward.call_args.kwargs["purge_ms"], 86_400_000)
         self.assertEqual(walk_forward.call_args.kwargs["embargo_ms"], 86_400_000)
