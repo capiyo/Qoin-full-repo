@@ -537,15 +537,29 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       const toMs=to?Date.parse(to):coverage?.last_event_ts_ms??undefined;
       const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
       if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
-      if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<1) throw new Error("Train, test and step windows must be positive whole days.");
+      if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<test) throw new Error("Train/test windows must be positive whole days and step must be at least the test window to avoid overlapping OOS folds.");
       const output=await runQoinWalkForwardBacktest({
         symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs,train_days:train,test_days:test,step_days:step,
         initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),latency_ms:Number(latency),
         max_participation_rate:Number(participation),market_impact_bps:Number(impact),
-        algorithm_id:algorithmId,algorithm_version:algorithmVersion,limit:250000
+        algorithm_id:algorithmId,algorithm_version:algorithmVersion,limit:250000,
+        multiple_testing_trials:1,purge_ms:86400000,embargo_ms:86400000
       });
       setWalkForwardResult(output);
-      setWalkForwardStatus("Chronological out-of-sample evaluation completed.");
+      if (onPersistResearch) {
+        const manifest = {
+          dataset:{symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs},
+          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
+          execution:{initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),
+            latency_ms:Number(latency),max_participation_rate:Number(participation),market_impact_bps:Number(impact)},
+          walk_forward:{train_days:train,test_days:test,step_days:step,purge_ms:86400000,embargo_ms:86400000},
+          engine:"qoin-rust-axum-authoritative",source:"qoin-web-backtest-panel"
+        };
+        await onPersistResearch(manifest,{status:"completed",walk_forward:output});
+        setWalkForwardStatus("Chronological out-of-sample evaluation completed and saved to your Archive.");
+      } else {
+        setWalkForwardStatus("Chronological out-of-sample evaluation completed. Sign in to save it to Archive.");
+      }
     } catch(error) {
       setWalkForwardStatus(error instanceof Error?error.message:"Walk-forward evaluation failed");
     } finally { setWalkForwardBusy(false); }
