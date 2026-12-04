@@ -5,7 +5,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinNotificationPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinResearchExperiments, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -1057,6 +1057,7 @@ export default function App() {
     }
   }
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
+  const [researchExperiments, setResearchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [authEmail, setAuthEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
@@ -1121,9 +1122,15 @@ export default function App() {
         if (user) setAuthPromptOpen(false);
         archivedSymbolsRef.current = null;
         if (!user) {
+          setResearchExperiments([]);
           setInstruments((items) => items.map((item) => ({ ...item, archived: false })));
           return;
         }
+        void getQoinResearchExperiments(30).then((response) => {
+          if (requestGeneration === generation) setResearchExperiments(response.items);
+        }).catch(() => {
+          if (requestGeneration === generation) setResearchExperiments([]);
+        });
         void getQoinArchivedSymbols().then((symbols) => {
           if (requestGeneration !== generation) return;
           const pendingAction = pendingArchiveActionRef.current;
@@ -1659,6 +1666,33 @@ export default function App() {
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
+              {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
+                <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
+                {researchExperiments.map((item) => {
+                  const result = item.result as {
+                    backtest?: { net_return_pct?: number; max_drawdown_pct?: number; trade_count?: number };
+                    walk_forward?: {
+                      out_of_sample_summary?: { completed_test_folds?: number; mean_net_return_pct?: number | null; max_test_drawdown_pct?: number };
+                      research_inference?: { bootstrap_mean_ci_95_pct?: [number, number] | null; bonferroni_adjusted_psr?: number | null };
+                    };
+                  };
+                  const manifest = item.manifest as { dataset?: { symbol?: string; venue?: string }; algorithm?: { id?: string; version?: string } };
+                  const walk = result.walk_forward;
+                  const interval = walk?.research_inference?.bootstrap_mean_ci_95_pct;
+                  return <article className="qoin-research-archive-item" key={item.experiment_id}>
+                    <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Qoin algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
+                    <div className="qoin-research-archive-metrics">
+                      <span>OOS mean {walk?.out_of_sample_summary?.mean_net_return_pct == null ? "—" : walk.out_of_sample_summary.mean_net_return_pct.toFixed(2) + "%"}</span>
+                      <span>Drawdown {walk?.out_of_sample_summary?.max_test_drawdown_pct == null ? "—" : walk.out_of_sample_summary.max_test_drawdown_pct.toFixed(2) + "%"}</span>
+                      <span>Folds {walk?.out_of_sample_summary?.completed_test_folds ?? "—"}</span>
+                    </div>
+                    <div className="qoin-research-archive-footer">
+                      <span>{interval ? "95% block-bootstrap CI " + interval[0].toFixed(2) + "% to " + interval[1].toFixed(2) + "%" : "Insufficient OOS folds for confidence interval"}</span>
+                      <span>Bonferroni PSR {walk?.research_inference?.bonferroni_adjusted_psr == null ? "—" : walk.research_inference.bonferroni_adjusted_psr.toFixed(3)}</span>
+                    </div>
+                  </article>;
+                })}
+              </section>}
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label="Explore stocks" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
               <div className="instrument-list">
