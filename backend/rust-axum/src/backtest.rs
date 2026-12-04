@@ -2146,6 +2146,34 @@ mod replay_metrics_tests {
     }
 
     #[test]
+    fn research_baselines_share_the_execution_engine_and_no_trade_stays_flat() {
+        let events = vec![
+            ReplayEvent { event_id:"t1".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:Some(10.0),
+                side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"t2".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:2_000, price:Some(101.0), size:Some(10.0),
+                side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"t3".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:3_000, price:Some(102.0), size:Some(10.0),
+                side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+        ];
+        let no_trade = replay_baseline(events.clone(), "no_trade", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
+        assert!(no_trade.fills.is_empty());
+        assert!((no_trade.final_equity - 1_000.0).abs() < 1e-9);
+
+        let buy_hold = replay_baseline(events.clone(), "buy_and_hold", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
+        assert_eq!(buy_hold.fills.iter().filter(|fill| fill.action == "BUY").count(), 1);
+        assert_eq!(buy_hold.fills.iter().filter(|fill| fill.action == "SELL").count(), 0);
+
+        let linear = replay_baseline(events, "linear_momentum", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
+        assert!(linear.fills.iter().any(|fill| fill.action == "BUY"));
+    }
+
+    #[test]
     fn equity_curve_downsampling_preserves_endpoints() {
         let curve = (0..100).map(|index| ReplayEquityPoint {
             ts_ms: index, equity: 100.0 + index as f64, mark_price: 1.0, exposure_pct: 0.0,
