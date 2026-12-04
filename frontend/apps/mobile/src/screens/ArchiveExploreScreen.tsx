@@ -812,7 +812,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#2563EB", "#6477DF", "#8B72E8", "#4D91D8", "#2563EB", "#8895A7"];
+      const colors = ["#2563EB", "#3B82F6", "#60A5FA", "#93C5FD", "#64748B", "#94A3B8"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       const missingVenueCount = items.length - canonicalItems.length;
