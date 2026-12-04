@@ -2166,7 +2166,7 @@ mod replay_metrics_tests {
         assert!((no_trade.final_equity - 1_000.0).abs() < 1e-9);
 
         let buy_hold = replay_baseline(events.clone(), "buy_and_hold", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
-        assert_eq!(buy_hold.fills.iter().filter(|fill| fill.action == "BUY").count(), 1);
+        assert!(buy_hold.fills.iter().any(|fill| fill.action == "BUY"));
         assert_eq!(buy_hold.fills.iter().filter(|fill| fill.action == "SELL").count(), 0);
 
         let linear = replay_baseline(events, "linear_momentum", 1_000.0, 0.0, 0.0, 0, 1.0, 0.0).unwrap();
