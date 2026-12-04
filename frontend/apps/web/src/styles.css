@@ -3323,3 +3323,41 @@ html, body, #root {
   background: transparent !important;
   background-image: none !important;
 }
+
+
+/* Hard reset card internals too: remove nested perimeter and horizontal/vertical rules. */
+.qoin-shell [class*="card"],
+.qoin-shell [class*="panel"],
+.qoin-shell [class*="tile"],
+.qoin-shell [class*="surface"],
+.qoin-shell [class*="card"] *,
+.qoin-shell [class*="panel"] *,
+.qoin-shell [class*="tile"] *,
+.qoin-shell [class*="surface"] * {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell [class*="card"]::before,
+.qoin-shell [class*="card"]::after,
+.qoin-shell [class*="card"] *::before,
+.qoin-shell [class*="card"] *::after,
+.qoin-shell [class*="panel"]::before,
+.qoin-shell [class*="panel"]::after,
+.qoin-shell [class*="panel"] *::before,
+.qoin-shell [class*="panel"] *::after,
+.qoin-shell [class*="tile"]::before,
+.qoin-shell [class*="tile"]::after,
+.qoin-shell [class*="surface"]::before,
+.qoin-shell [class*="surface"]::after {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background-image: none !important;
+}
+.qoin-shell [class*="card"] hr,
+.qoin-shell [class*="panel"] hr,
+.qoin-shell [class*="tile"] hr,
+.qoin-shell [class*="surface"] hr {
+  display: none !important;
+}
