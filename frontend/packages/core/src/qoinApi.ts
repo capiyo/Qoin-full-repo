@@ -338,7 +338,7 @@ export type QoinBrokerAccount = {
   account_type: "live" | "demo" | "unknown" | string;
   base_currency: string;
   status: string;
-  trading_enabled: false;
+  trading_enabled: boolean;
 };
 
 export type QoinBrokerEnvironment = {
