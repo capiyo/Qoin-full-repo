@@ -3201,3 +3201,49 @@ html, body, #root {
 .qoin-mechanics-setting-row input{width:18px;height:18px;accent-color:#2563EB;flex:0 0 auto}
 @keyframes qoin-mechanics-sheet-rise{from{transform:translateY(38px);opacity:.65}to{transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.qoin-mechanics-info-sheet{animation:none}}
+
+
+/* Give Archive's second, full-chart card face more vertical room. */
+.qoin-shell .archive-swipe-card .archive-card-chart-face {
+  min-height: 470px !important;
+  height: 470px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  gap: 14px !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-stage,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-placeholder {
+  flex: 1 1 auto !important;
+  min-height: 390px !important;
+  height: 390px !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-panel {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 370px !important;
+  flex: 1 1 auto !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+  min-height: 320px !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-chart-face {
+    min-height: 390px !important;
+    height: 390px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-stage,
+  .qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-placeholder {
+    min-height: 320px !important;
+    height: 320px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-panel {
+    min-height: 300px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+  .qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+    min-height: 260px !important;
+  }
+}
