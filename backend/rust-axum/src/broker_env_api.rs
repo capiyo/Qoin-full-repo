@@ -20,10 +20,14 @@ pub(super) async fn get_broker_readiness(
     let catalogue = broker_catalogue::catalogue();
     let catalogue_items = catalogue["items"].as_array().cloned().unwrap_or_default();
     let mut seen_requested = HashSet::new();
-    let requested: Vec<String> = query.brokers.unwrap_or_default().split(',')
-        .map(|id| id.trim().to_ascii_lowercase())
-        .filter(|id| !id.is_empty() && seen_requested.insert(id.clone()))
-        .take(20).collect();
+    let mut requested = Vec::new();
+    for raw_id in query.brokers.unwrap_or_default().split(',') {
+        let id = raw_id.trim().to_ascii_lowercase();
+        if !id.is_empty() && seen_requested.insert(id.clone()) {
+            requested.push(id);
+            if requested.len() == 20 { break; }
+        }
+    }
     let requested_set: HashSet<String> = requested.iter().cloned().collect();
     let mut selected: Vec<serde_json::Value> = requested.iter().map(|id| {
         catalogue_items.iter().find(|item| item["id"].as_str() == Some(id.as_str())).cloned()
@@ -54,13 +58,15 @@ pub(super) async fn get_broker_readiness(
     let mut connected_account_count = 0usize;
     let mut ready_provider_ids = HashSet::new();
     let mut account_blockers = Vec::new();
-    while let Some(account) = match account_cursor.try_next().await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error, "user broker account readiness cursor failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account readiness unavailable"})));
-        }
-    } {
+    loop {
+        let account = match account_cursor.try_next().await {
+            Ok(Some(account)) => account,
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, "user broker account readiness cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account readiness unavailable"})));
+            }
+        };
         let broker_id = account.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
         if !requested_set.contains(&broker_id) { continue; }
         if !account.get_bool("trading_enabled").unwrap_or(false) {
