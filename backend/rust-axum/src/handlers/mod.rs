@@ -813,7 +813,7 @@ pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: Head
                 "account_type":document.get_str("account_type").unwrap_or("unknown"),
                 "base_currency":document.get_str("base_currency").unwrap_or_default(),
                 "status":document.get_str("status").unwrap_or("unknown"),
-                "trading_enabled":false
+                "trading_enabled":document.get_bool("trading_enabled").unwrap_or(false)
             })),
             Ok(None) => break,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker accounts unavailable"}))),
