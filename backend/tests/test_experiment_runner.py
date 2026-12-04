@@ -56,6 +56,9 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertTrue(all(record["status"] == "completed" for record in records))
         self.assertEqual(backtest.call_count, 2)
         self.assertEqual(walk_forward.call_count, 2)
+        self.assertEqual(walk_forward.call_args.kwargs["multiple_testing_trials"], 2)
+        self.assertEqual(walk_forward.call_args.kwargs["purge_ms"], 86_400_000)
+        self.assertEqual(walk_forward.call_args.kwargs["embargo_ms"], 86_400_000)
         self.assertEqual(records[0]["reproducibility"]["dataset_version"], "sha256:example")
         self.assertEqual(len(records[0]["experiment_fingerprint"]), 64)
 
