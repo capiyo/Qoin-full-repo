@@ -175,6 +175,8 @@ def run_rust_walk_forward(
         raise ValueError("invalid walk-forward time range")
     if not all(isinstance(value, int) and value > 0 for value in (train_days, test_days, step_days)):
         raise ValueError("train_days, test_days and step_days must be positive integers")
+    if step_days < test_days:
+        raise ValueError("step_days must be at least test_days to prevent overlapping out-of-sample folds")
     if not 1 <= limit <= 250_000:
         raise ValueError("limit must be between 1 and 250000")
     if not isinstance(multiple_testing_trials, int) or not 1 <= multiple_testing_trials <= 100_000:
