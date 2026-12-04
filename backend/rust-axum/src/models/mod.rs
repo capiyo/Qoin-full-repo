@@ -230,6 +230,7 @@ pub(crate) struct WalkForwardBacktestQuery {
     pub(crate) market_impact_bps: Option<f64>,
     pub(crate) algorithm_id: Option<String>,
     pub(crate) algorithm_version: Option<String>,
+    pub(crate) multiple_testing_trials: Option<usize>,
 }
 
 #[derive(Deserialize)]
