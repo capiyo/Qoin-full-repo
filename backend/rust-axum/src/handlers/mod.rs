@@ -830,6 +830,15 @@ pub(crate) async fn submit_live_order(
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
     }
+    let live_release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
+        .unwrap_or(false);
+    if !live_release_approved {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"live execution release approval is not enabled; no order was submitted",
+            "dispatch_started":false
+        })));
+    }
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
@@ -853,7 +862,7 @@ pub(crate) async fn submit_live_order(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id is required"})));
     }
     let _owned_account = match s.broker_accounts.find_one(
-        doc!{"owner_uid":&owner_uid,"account_id":&submission.order.account_id,"broker_id":&broker_id,"status":"active","trading_enabled":true},
+        doc!{"owner_uid":&owner_uid,"account_id":&submission.order.account_id,"broker_id":&broker_id,"account_type":"live","status":"active","trading_enabled":true},
         None
     ).await {
         Ok(Some(account)) => account,
