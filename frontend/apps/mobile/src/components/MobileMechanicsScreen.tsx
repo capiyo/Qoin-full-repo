@@ -45,7 +45,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
   const limits=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([k,v])=>typeof v==="number"&&/threshold|limit/i.test(k)):[];
   const composition=decision?.adaptive_v2?.composition;
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-    <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"#0009"}]} onPress={onDismiss}/>
+    <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
     <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
       <View style={styles.handle}/>
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
