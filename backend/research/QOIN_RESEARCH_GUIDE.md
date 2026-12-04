@@ -47,7 +47,9 @@ Example:
 
 Set QOIN_AXUM_INTERNAL_URL to the reachable Axum internal service URL when it is not localhost. Set QOIN_LEDGER_MAINTENANCE_TOKEN to the same protected maintenance token configured on Axum; completed runs are not marked successful unless the Rust service acknowledges MongoDB persistence. Failed experiments are recorded with status=failed and do not hide later matrix runs. Do not commit experiment output files containing account-specific or licensed source data.
 
-Every walk-forward matrix should specify positive purge_ms and embargo_ms durations in its walk_forward object. The example uses one day for each as a conservative starting point; choose gaps that cover the strategy's actual label/holding horizon rather than treating one day as universally sufficient. The runner sends the total number of matrix configurations to Rust so its fold-level probabilistic Sharpe significance is Bonferroni-adjusted across the tested family.
+Every walk-forward matrix should specify positive purge_ms and embargo_ms durations in its walk_forward object. The example uses one day for each as a conservative starting point; choose gaps that cover the strategy's actual label/holding horizon rather than treating one day as universally sufficient. Step days must be at least test days so OOS folds do not reuse the same boundary events; train and test interval ends are exclusive. The runner sends the total number of matrix configurations to Rust so its fold-level probabilistic Sharpe significance is Bonferroni-adjusted across the tested family.
+
+Each OOS fold is also replayed at 1.5x and 2.0x fee, slippage and market-impact assumptions, with positive funding-rate outflows scaled by the same multiplier. These stress runs recompute the execution path and fills; the older per-replay stress summary remains a cost-only estimate and must not be confused with the new execution_stress_replays results.
 
 ## Immutable MongoDB research Archive
 
