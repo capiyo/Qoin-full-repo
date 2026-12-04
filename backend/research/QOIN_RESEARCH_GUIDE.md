@@ -74,3 +74,23 @@ Exness public tick history is quote data (bid/ask), not a record of actual trade
 The Mechanics backtest panel also lists recent immutable dataset manifests for the selected instrument and venue, including observed event counts, invalid rows, largest observed gaps and the explicit source-completeness limitation.
 
 The Mechanics page can also submit the selected replay's fills, marks and equity series to the portfolio research endpoint. Its single-instrument display uses unit-notional accounting (contract multiplier 1.0) to match the current replay engine and uses the instrument's quote currency as base; it does not infer broker contract sizes or FX conversion. The API remains multi-asset and accepts explicit instrument contract multipliers, FX rates, correlations and ledger events for portfolio-wide analysis.
+
+## Live seven-force Rust-engine parity, null and ablation
+
+The authoritative live decision function is `qoin-vector-engine::decide` (seven forces). The older `backend/research/vector_model.py` is a separate six-feature legacy model and must not be used as a live-engine parity reference.
+
+Run the cross-language parity suite first. It compares the Python seven-force reference against the Rust engine on 672 deterministic observations, including BUY, SELL, CLOSE and WAIT cases:
+
+```bash
+PYTHONPATH=backend python -m unittest discover -s backend/tests -p "test_live_rust_parity.py" -v
+```
+
+Then run the Rust-parity-backed synthetic null and ablation harness:
+
+```bash
+PYTHONPATH=backend python -m research.live_engine_ablation --seeds 12 --steps 8000 --output backend/research/live_engine_ablation_report.json
+```
+
+The report compares full attention, the same seven-force model without attention, OFI-only, seven leave-one-feature-out variants and a random-entry control. It evaluates a null world where returns are independent of the inputs and a positive-control world with a planted linear directional edge. Every strategy is evaluated at 1.0x, 1.5x and 2.0x round-trip costs. The default cost is 14 bps.
+
+These runs validate the research machinery and expose whether attention or individual features help under the stated synthetic assumptions. They are not recorded-market evidence, do not establish a tradable edge, and do not authorize live execution. Real-data replay must still use the causal event pipeline, a frozen configuration and an untouched out-of-sample window.
