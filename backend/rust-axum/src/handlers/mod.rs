@@ -2852,6 +2852,11 @@ pub(crate) async fn persist_research_experiment(
             "error":"experiment identity, SHA-256 fingerprint, owner and object manifest/result are required"
         })));
     }
+    let payload_size = serde_json::to_vec(&(&input.manifest, &input.result))
+        .map(|payload| payload.len()).unwrap_or(usize::MAX);
+    if payload_size > 12 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"research experiment exceeds the 12 MiB persistence limit"})));
+    }
     let collection = s.database.collection::<Document>("research_experiments");
     let filter = doc! {"experiment_id":experiment_id};
     match collection.find_one(filter.clone(), None).await {
@@ -2934,6 +2939,11 @@ pub(crate) async fn persist_user_research_experiment(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"experiment identity, SHA-256 fingerprint and object manifest/result are required"
         })));
+    }
+    let payload_size = serde_json::to_vec(&(&input.manifest, &input.result))
+        .map(|payload| payload.len()).unwrap_or(usize::MAX);
+    if payload_size > 12 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"research experiment exceeds the 12 MiB persistence limit"})));
     }
     let collection = s.database.collection::<Document>("research_experiments");
     let filter = doc! {"experiment_id":experiment_id};
