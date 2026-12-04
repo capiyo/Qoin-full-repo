@@ -3177,7 +3177,11 @@ pub(crate) async fn run_walk_forward_backtest(
     let mean = |values: &[f64]| -> Option<f64> {
         (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
     };
-    let inference_seed = u64::from_str_radix(&dataset_version[..16], 16).unwrap_or(0);
+    let inference_seed = dataset_version.strip_prefix("sha256:")
+        .unwrap_or(&dataset_version)
+        .get(..16)
+        .and_then(|prefix| u64::from_str_radix(prefix, 16).ok())
+        .unwrap_or(0);
     let research_inference = research_statistics::infer_fold_returns(
         &test_returns,
         q.multiple_testing_trials.unwrap_or(1),
