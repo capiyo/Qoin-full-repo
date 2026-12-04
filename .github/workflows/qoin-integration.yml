@@ -266,6 +266,8 @@ jobs:
           test "$conflict_status" = "409"
           unauthenticated_research_status=$(curl -sS -o /tmp/research-experiment-unauthorized.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' --data-binary @/tmp/research-experiment.json)
           test "$unauthenticated_research_status" = "401"
+          unauthenticated_archive_read_status=$(curl -sS -o /tmp/research-archive-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/research/experiments?limit=10')
+          test "$unauthenticated_archive_read_status" = "401"
           MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'const doc=db.research_experiments.findOne({experiment_id:"ci-research-experiment-1"}); print(EJSON.stringify({found:!!doc,owner_uid:doc?.owner_uid,fingerprint:doc?.experiment_fingerprint,manifest:doc?.manifest?.dataset?.symbol}))' >/tmp/research-experiment-mongo.json
           jq -e '.found == true and .owner_uid == "research-global" and .fingerprint == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and .manifest == "BTCUSDT"' /tmp/research-experiment-mongo.json
