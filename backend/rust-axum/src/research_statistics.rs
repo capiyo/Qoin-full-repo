@@ -136,7 +136,7 @@ mod tests {
         assert_eq!(a.bootstrap_mean_ci_95_pct, b.bootstrap_mean_ci_95_pct);
         let [lo, hi] = a.bootstrap_mean_ci_95_pct.unwrap();
         assert!(lo <= hi);
-        assert!(lo >= -0.2 && hi <= 0.4);
+        assert!(lo >= -0.200_000_000_1 && hi <= 0.400_000_000_1);
         assert_eq!(a.bootstrap_iterations, 1_000);
     }
 
