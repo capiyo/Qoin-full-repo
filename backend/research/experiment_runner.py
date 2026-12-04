@@ -42,6 +42,7 @@ def expand_experiments(config: dict[str, Any]) -> list[dict[str, Any]]:
                 "algorithm": algorithm,
                 "execution": scenario,
                 "walk_forward": config.get("walk_forward"),
+                "owner_uid": str(config.get("owner_uid", "research-global")),
             }
             canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
             run_id = "qoin-exp-" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
