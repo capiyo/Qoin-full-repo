@@ -5,11 +5,11 @@
     "scheme": "qoin",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0E1612",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FFFFFF",
     "icon": "./assets/icon.png",
     "splash": {
-      "backgroundColor": "#0E1612"
+      "backgroundColor": "#FFFFFF"
     },
     "ios": {
       "supportsTablet": true
@@ -17,7 +17,7 @@
     "android": {
       "package": "co.qoin.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0E1612"
+        "backgroundColor": "#FFFFFF"
       }
     },
     "plugins": [
