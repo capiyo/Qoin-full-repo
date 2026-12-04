@@ -29,7 +29,9 @@ type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
 async function researchFingerprint(value: unknown): Promise<string> {
-  const encoded = new TextEncoder().encode(JSON.stringify(value));
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new Error("Research result could not be fingerprinted.");
+  const encoded = new TextEncoder().encode(serialized);
   const digest = await window.crypto.subtle.digest("SHA-256", encoded);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
