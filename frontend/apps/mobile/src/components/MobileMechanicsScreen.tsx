@@ -20,8 +20,10 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 }
 function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
+  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   return <View style={{height,position:"relative",backgroundColor:"#08090B",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
+      {frame.wires.map(w=>{const a=byName.get(w.from),b=byName.get(w.to);if(!a||!b)return null;const x1=a.origin.x*1000,y1=a.origin.y*700,x2=b.origin.x*1000,y2=b.origin.y*700,mid=(x1+x2)/2+(w.from.localeCompare(w.to)<=0?28:-28);return <G key={w.from+":"+w.to} opacity={selectedId==null?.42:(selectedId===w.from||selectedId===w.to)?.95:.08}><Line x1={x1} y1={y1} x2={mid} y2={(y1+y2)/2} stroke={w.weight>=0?"#68A9FF":"#D6A85C"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><Line x1={mid} y1={(y1+y2)/2} x2={x2} y2={y2} stroke={w.weight>=0?"#68A9FF":"#D6A85C"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><SvgText x={mid} y={(y1+y2)/2-5} fill={w.weight>=0?"#9CCBFF":"#E6C58D"} fontSize="11" textAnchor="middle">{w.weight.toFixed(2)}</SvgText></G>;})}
       {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#D5EBDD"/>
