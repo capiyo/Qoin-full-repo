@@ -865,6 +865,14 @@ export type QoinResearchExperiment = {
 export function getQoinResearchExperiments(limit = 50): Promise<{ items: QoinResearchExperiment[]; count: number }> {
   return authenticatedQoinRequest("/api/v1/research/experiments?limit=" + encodeURIComponent(String(limit)));
 }
+export function saveQoinResearchExperiment(input: {
+  experiment_id: string; experiment_fingerprint: string;
+  manifest: Record<string, unknown>; result: Record<string, unknown>;
+}): Promise<{ persisted: boolean; idempotent: boolean; experiment_id: string; experiment_fingerprint: string }> {
+  return authenticatedQoinRequest("/api/v1/research/experiments", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
 
 export type QoinWalkForwardFold = {
   fold: number; window: { train_start_ms: number; train_end_ms: number; test_start_ms: number; test_end_ms: number; purge_ms: number; embargo_ms: number };
