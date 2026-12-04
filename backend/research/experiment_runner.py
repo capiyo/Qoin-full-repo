@@ -134,8 +134,10 @@ def execute_experiments(
             record["experiment_fingerprint"] = hashlib.sha256(
                 fingerprint_payload.encode("utf-8")
             ).hexdigest()
+            record["matrix_experiment_id"] = run["experiment_id"]
+            record["experiment_id"] = run["experiment_id"] + "-" + record["experiment_fingerprint"][:12]
             persistence = persist_rust_experiment(
-                experiment_id=run["experiment_id"],
+                experiment_id=record["experiment_id"],
                 experiment_fingerprint=record["experiment_fingerprint"],
                 owner_uid=str(config.get("owner_uid", "research-global")),
                 manifest={
