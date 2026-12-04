@@ -10,7 +10,7 @@ import { DemoMechanicsChats } from "./DemoContent";
 import TradingChart from "./TradingChart";
 import LiveTradingPanel from "./LiveTradingPanel";
 
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; symbol: string; market: string; name: string; onBack: () => void; };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; symbol: string; instrumentId?: string; market: string; name: string; onBack: () => void; };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 
 function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
@@ -68,7 +68,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
     </>}
   </section></div>;
 }
-export default function MechanicsScreen({decision,marketState,streamStatus,symbol,market,name,onBack}:Props){
+export default function MechanicsScreen({decision,marketState,streamStatus,symbol,instrumentId,market,name,onBack}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartExpanded,setChartExpanded]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
@@ -123,7 +123,7 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <span className="qoin-mechanics-decision-state">{decision?.decision??decision?.action?.toUpperCase()??"—"}</span>
       <span>Score <b>{fmt(score)}</b></span><span>Threshold distance <b>{fmt(distance)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span>{stale?<small>STALE</small>:null}
     </button>
-    <LiveTradingPanel symbol={symbol} name={name} />
+    <LiveTradingPanel symbol={instrumentId || symbol} name={name} />
       </section>
       <aside className="qoin-mechanics-chat-column" aria-label="Chats">
         <DemoMechanicsChats />
