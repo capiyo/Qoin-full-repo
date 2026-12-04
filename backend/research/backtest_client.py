@@ -90,6 +90,60 @@ def run_rust_backtest(
         raise RuntimeError("Rust backtest endpoint returned an invalid replay result")
     return result
 
+def persist_rust_experiment(
+    *,
+    experiment_id: str,
+    experiment_fingerprint: str,
+    manifest: dict[str, Any],
+    result: dict[str, Any],
+    owner_uid: str = "research-global",
+    base_url: str | None = None,
+    timeout_seconds: float = 30.0,
+) -> dict[str, Any]:
+    """Persist an immutable experiment snapshot through the Rust MongoDB service."""
+    token = os.environ.get("QOIN_LEDGER_MAINTENANCE_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("QOIN_LEDGER_MAINTENANCE_TOKEN is required for MongoDB research persistence")
+    if not experiment_id.strip() or len(experiment_id) > 96:
+        raise ValueError("experiment_id must contain 1 to 96 characters")
+    if len(experiment_fingerprint) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in experiment_fingerprint):
+        raise ValueError("experiment_fingerprint must be a SHA-256 hex digest")
+    if not owner_uid.strip() or len(owner_uid) > 128:
+        raise ValueError("owner_uid must contain 1 to 128 characters")
+    if not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 120:
+        raise ValueError("timeout_seconds must be in (0, 120]")
+    payload = {
+        "experiment_id": experiment_id,
+        "experiment_fingerprint": experiment_fingerprint.lower(),
+        "owner_uid": owner_uid,
+        "manifest": manifest,
+        "result": result,
+    }
+    root = (base_url or os.environ.get("QOIN_AXUM_INTERNAL_URL") or "http://127.0.0.1:8081").rstrip("/")
+    request = Request(
+        f"{root}/internal/research/experiments",
+        data=json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "content-type": "application/json",
+            "x-qoin-ledger-maintenance-token": token,
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout_seconds) as response:
+            persisted = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        raise RuntimeError(f"Rust research persistence returned HTTP {error.code}") from None
+    except (URLError, TimeoutError, OSError):
+        raise RuntimeError("Rust MongoDB research persistence endpoint is unavailable") from None
+    if not isinstance(persisted, dict) or persisted.get("persisted") is not True:
+        raise RuntimeError("Rust research persistence returned an invalid acknowledgement")
+    if persisted.get("experiment_id") != experiment_id:
+        raise RuntimeError("Rust research persistence acknowledged a different experiment")
+    return persisted
+
+
 def run_rust_walk_forward(
     *,
     symbol: str,
