@@ -1753,7 +1753,7 @@ export default function App() {
                     <div className="qoin-research-archive-footer">
                       <span>{interval ? "95% block-bootstrap CI " + interval[0].toFixed(2) + "% to " + interval[1].toFixed(2) + "%" : "Insufficient OOS folds for confidence interval"}</span>
                       <span>Bonferroni PSR {walk?.research_inference?.bonferroni_adjusted_psr == null ? "—" : walk.research_inference.bonferroni_adjusted_psr.toFixed(3)}</span>
-                      <span>1.5× stressed return {moderateStress?.net_return_pct == null ? "—" : moderateStress.net_return_pct.toFixed(2) + "%"}</span>
+                      <span>Last fold 1.5× stress {moderateStress?.net_return_pct == null ? "—" : moderateStress.net_return_pct.toFixed(2) + "%"}</span>
                       <span>{moderateStress?.fills_recomputed ? "Stress fills recalculated" : "Stress replay unavailable"}</span>
                     </div>
                   </article>;
