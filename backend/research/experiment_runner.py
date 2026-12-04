@@ -78,6 +78,7 @@ def execute_experiments(
             "engine": "qoin-rust-axum-authoritative",
             "research_only": True,
         }
+        persistence_attempted = False
         try:
             result = run_rust_backtest(
                 symbol=dataset["symbol"],
@@ -136,6 +137,7 @@ def execute_experiments(
             ).hexdigest()
             record["matrix_experiment_id"] = run["experiment_id"]
             record["experiment_id"] = run["experiment_id"] + "-" + record["experiment_fingerprint"][:12]
+            persistence_attempted = True
             persistence = persist_rust_experiment(
                 experiment_id=record["experiment_id"],
                 experiment_fingerprint=record["experiment_fingerprint"],
@@ -154,6 +156,34 @@ def execute_experiments(
         except Exception as error:  # record failures so a batch does not hide later results
             record["status"] = "failed"
             record["error"] = str(error)
+            if not persistence_attempted:
+                try:
+                    failure_fingerprint_payload = json.dumps({
+                        "experiment_id": run["experiment_id"],
+                        "failed_record": record,
+                    }, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                    record["experiment_fingerprint"] = hashlib.sha256(
+                        failure_fingerprint_payload.encode("utf-8")
+                    ).hexdigest()
+                    record["matrix_experiment_id"] = run["experiment_id"]
+                    record["experiment_id"] = run["experiment_id"] + "-" + record["experiment_fingerprint"][:12]
+                    persistence = persist_rust_experiment(
+                        experiment_id=record["experiment_id"],
+                        experiment_fingerprint=record["experiment_fingerprint"],
+                        owner_uid=str(config.get("owner_uid", "research-global")),
+                        manifest={
+                            "dataset": dataset,
+                            "algorithm": algorithm,
+                            "execution": execution,
+                            "walk_forward": run["walk_forward"],
+                            "engine": "qoin-rust-axum-authoritative",
+                        },
+                        result=record,
+                        base_url=base_url,
+                    )
+                    record["mongodb_persistence"] = persistence
+                except Exception as persistence_error:
+                    record["mongodb_persistence_error"] = str(persistence_error)
         with output.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(record, sort_keys=True, allow_nan=False) + "\n")
         records.append(record)
