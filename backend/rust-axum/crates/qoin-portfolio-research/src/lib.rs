@@ -384,6 +384,11 @@ pub fn size_position(input: &PositionSizingInput) -> Result<PositionSize, Resear
     Ok(PositionSize{quantity,notional_base:notional,loss_at_stop_base:loss,risk_budget_base:risk_budget,binding_constraint:binding.into()})
 }
 
+/// Timestamp membership for chronological train/test windows; end is exclusive.
+pub fn timestamp_in_half_open_window(ts_ms:i64,start_ms:i64,end_ms:i64)->bool {
+    start_ms <= ts_ms && ts_ms < end_ms
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct EvaluationWindow {
     pub train_start_ms:i64, pub train_end_ms:i64, pub test_start_ms:i64, pub test_end_ms:i64,
@@ -437,5 +442,6 @@ mod tests {
  #[test] fn walk_forward_windows_are_chronological_and_non_overlapping(){let d=86_400_000;let w=walk_forward_windows(1_000,1_000+100*d,60,20,20).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].train_end_ms,w[0].test_start_ms);assert_eq!(w[0].test_end_ms,w[1].test_start_ms);}
  #[test] fn walk_forward_purge_and_embargo_create_a_strict_gap(){let d=86_400_000;let purge=3_600_000;let embargo=7_200_000;let w=walk_forward_windows_with_purge_embargo(1_000,1_000+100*d,60,20,20,purge,embargo).unwrap();assert_eq!(w.len(),2);assert_eq!(w[0].test_start_ms-w[0].train_end_ms,purge+embargo);assert_eq!(w[0].purge_ms,purge);assert_eq!(w[0].embargo_ms,embargo);assert!(w[0].train_end_ms<w[0].test_start_ms);}
  #[test] fn overlapping_out_of_sample_windows_are_rejected(){let d=86_400_000;assert!(walk_forward_windows(1_000,1_000+100*d,60,20,10).is_err());}
+ #[test] fn half_open_boundaries_assign_each_event_to_one_window(){assert!(timestamp_in_half_open_window(99,0,100));assert!(!timestamp_in_half_open_window(100,0,100));assert!(timestamp_in_half_open_window(100,100,200));assert!(!timestamp_in_half_open_window(200,100,200));}
  #[test] fn identical_input_has_identical_fingerprint(){let x=sample();assert_eq!(evaluate_portfolio(&x).unwrap().run_fingerprint,evaluate_portfolio(&x).unwrap().run_fingerprint);}
 }
