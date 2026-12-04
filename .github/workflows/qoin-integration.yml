@@ -258,11 +258,11 @@ jobs:
             manifest:{dataset:{symbol:"BTCUSDT",venue:"ci",from_ts_ms:1792860000000,to_ts_ms:1792860000300},algorithm:{id:"qoin-vector-baseline"}},
             result:{status:"completed",walk_forward:{research_only:true}}
           }' >/tmp/research-experiment.json
-          curl -fsS -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-created.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-created.json
           jq -e '.persisted == true and .idempotent == false and .experiment_id == "ci-research-experiment-1"' /tmp/research-experiment-created.json
-          curl -fsS -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-duplicate.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-duplicate.json
           jq -e '.persisted == true and .idempotent == true' /tmp/research-experiment-duplicate.json
-          conflict_status=$(jq '.experiment_fingerprint = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' /tmp/research-experiment.json | curl -sS -X POST -o /tmp/research-experiment-conflict.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @-)
+          conflict_status=$(jq '.experiment_fingerprint = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' /tmp/research-experiment.json | curl -sS -X POST -o /tmp/research-experiment-conflict.json -w '%{http_code}' http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @-)
           test "$conflict_status" = "409"
           unauthenticated_research_status=$(curl -sS -o /tmp/research-experiment-unauthorized.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' --data-binary @/tmp/research-experiment.json)
           test "$unauthenticated_research_status" = "401"
