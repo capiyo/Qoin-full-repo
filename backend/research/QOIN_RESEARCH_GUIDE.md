@@ -55,7 +55,7 @@ Each OOS fold is also replayed at 1.5x and 2.0x fee, slippage and market-impact 
 
 The Rust service stores completed experiment snapshots in the research_experiments MongoDB collection. Each record contains the experiment ID, immutable SHA-256 fingerprint, owner UID, schema version, full manifest and full result. A unique experiment_id index makes retries idempotent; reusing an ID with a different fingerprint returns HTTP 409 rather than overwriting the historical record. The write route is protected by x-qoin-ledger-maintenance-token. Read access is available through GET /api/v1/research/experiments and requires a valid Qoin sign-in; a user sees their own experiments plus records owned by research-global.
 
-The Qoin Archive renders persisted research records with out-of-sample return, maximum drawdown, fold count, moving-block bootstrap interval and Bonferroni-adjusted probabilistic Sharpe. The interval and significance score are diagnostics, not a profitability guarantee. The multiple-testing result is explicitly Bonferroni-adjusted PSR, not a Deflated Sharpe Ratio; do not label it DSR.
+The Qoin Archive renders persisted research records with out-of-sample return, maximum drawdown, fold count, moving-block bootstrap interval, Bonferroni-adjusted probabilistic Sharpe and recomputed 1.5x execution stress. The interactive Backtest panel saves completed walk-forward results to the signed-in user's private Archive; the batch runner can save to a configured owner UID or research-global. The interval and significance score are diagnostics, not a profitability guarantee. The multiple-testing result is explicitly Bonferroni-adjusted PSR, not a Deflated Sharpe Ratio; do not label it DSR.
 
 ## Multi-asset portfolio research endpoint
 
