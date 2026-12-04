@@ -19,11 +19,11 @@ pub(super) async fn get_broker_readiness(
 
     let catalogue = broker_catalogue::catalogue();
     let catalogue_items = catalogue["items"].as_array().cloned().unwrap_or_default();
+    let mut seen_requested = HashSet::new();
     let requested: Vec<String> = query.brokers.unwrap_or_default().split(',')
         .map(|id| id.trim().to_ascii_lowercase())
-        .filter(|id| !id.is_empty())
-        .collect::<HashSet<_>>()
-        .into_iter().take(20).collect();
+        .filter(|id| !id.is_empty() && seen_requested.insert(id.clone()))
+        .take(20).collect();
     let requested_set: HashSet<String> = requested.iter().cloned().collect();
     let mut selected: Vec<serde_json::Value> = requested.iter().map(|id| {
         catalogue_items.iter().find(|item| item["id"].as_str() == Some(id.as_str())).cloned()
