@@ -157,6 +157,7 @@ body { background: #ffffff !important; }
 #root .qoin-trading-chart-frame,
 #root .qoin-historical-chart-frame,
 #root .qoin-historical-chart-frame svg,
+#root .qoin-mechanics-canvas,
 #root .vector-space-plot svg,
 #root .backtest-equity-curve svg,
 #root .qoin-card-graph svg {
