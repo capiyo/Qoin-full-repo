@@ -22,7 +22,7 @@ export function CandleChart({ candles, width = 340, height = 220 }: { candles: C
       {candles.map((c, i) => {
         const x = padding + i * slotW + slotW / 2;
         const up = c.close >= c.open;
-        const color = up ? "#2563EB" : "#EF4444";
+        const color = up ? "#2563EB" : "#64748B";
         const bodyTop = y(Math.max(c.open, c.close));
         const bodyBottom = y(Math.min(c.open, c.close));
         return (
