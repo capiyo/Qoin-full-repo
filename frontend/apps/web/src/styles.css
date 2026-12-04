@@ -3167,3 +3167,15 @@ html, body, #root {
 .desktop-profile-actions button { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:40px; padding:0 2px; border:0; border-bottom:1px solid var(--qoin-divider); background:transparent; color:var(--qoin-muted); text-align:left; font-size:11px; }
 .desktop-profile-actions button span { color:var(--qoin-blue); font-size:10px; }
 @media (max-width: 1099px) { .desktop-profile-column { display:none !important; } }
+
+/* Final desktop surface override: Archive has no vertical separators. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-mechanics-dock {
+    border-left: 0 !important;
+    border-right: 0 !important;
+    box-shadow: none !important;
+    background: var(--qoin-canvas);
+  }
+}
