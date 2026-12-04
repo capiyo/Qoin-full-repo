@@ -3179,3 +3179,25 @@ html, body, #root {
     background: var(--qoin-canvas);
   }
 }
+
+
+/* Mechanics tools menu and bottom-sheet information panels. */
+.qoin-mechanics-chart-toolbar{position:relative;display:flex;align-items:center;gap:10px;min-width:0}
+.qoin-mechanics-tools{position:relative;flex:0 0 auto}
+.qoin-mechanics-tools-trigger{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;border:1px solid #E5EAF2;border-radius:18px;background:#FFFFFF;color:#334155;font-size:11px;font-weight:700}
+.qoin-mechanics-tools-menu{position:absolute;z-index:95;top:calc(100% + 8px);right:0;display:grid;min-width:150px;padding:5px;border:1px solid #E5EAF2;border-radius:13px;background:#FFFFFF;box-shadow:0 12px 32px rgba(15,23,42,.12)}
+.qoin-mechanics-tools-menu button{min-height:38px;padding:0 11px;border:0;border-radius:8px;background:transparent;color:#334155;text-align:left;font-size:12px}
+.qoin-mechanics-tools-menu button:hover{background:#F1F5F9}
+.qoin-mechanics-info-sheet{position:relative;animation:qoin-mechanics-sheet-rise .28s cubic-bezier(.2,.75,.25,1) both}
+.qoin-mechanics-sheet-close{position:absolute;top:12px;right:16px;width:30px;height:30px;border:0;border-radius:50%;background:#F1F5F9;color:#475569;font-size:21px;line-height:1}
+.qoin-mechanics-info-sheet>p{max-width:680px;margin:0 0 14px;font-size:12px;line-height:1.65}
+.qoin-mechanics-info-sheet article{padding:10px 0;border-top:1px solid #EEF2F7}
+.qoin-mechanics-info-sheet article h3{margin:0 0 5px;color:#2563EB;font-size:11px}
+.qoin-mechanics-info-sheet article p{margin:0;font-size:11px;line-height:1.65}
+.qoin-mechanics-setting-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-top:1px solid #EEF2F7;color:var(--qoin-text)}
+.qoin-mechanics-setting-row span{display:grid;gap:4px}
+.qoin-mechanics-setting-row strong{font-size:12px}
+.qoin-mechanics-setting-row small{color:var(--qoin-muted);font-size:10px;line-height:1.5}
+.qoin-mechanics-setting-row input{width:18px;height:18px;accent-color:#2563EB;flex:0 0 auto}
+@keyframes qoin-mechanics-sheet-rise{from{transform:translateY(38px);opacity:.65}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.qoin-mechanics-info-sheet{animation:none}}
