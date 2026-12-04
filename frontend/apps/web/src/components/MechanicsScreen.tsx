@@ -69,7 +69,7 @@ function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|
 }
 export default function MechanicsScreen({decision,marketState,streamStatus,symbol,market,name,onBack}:Props){
   const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
-  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartVisible,setChartVisible]=useState(true);
+  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[chartExpanded,setChartExpanded]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
@@ -92,12 +92,12 @@ export default function MechanicsScreen({decision,marketState,streamStatus,symbo
       <button type="button" className="qoin-mechanics-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-mechanics-chart-toolbar">
       <span>MARKET PRICE</span>
-      <button type="button" aria-expanded={chartVisible} onClick={()=>setChartVisible(value=>!value)}>{chartVisible ? "Hide chart" : "Show chart"}</button>
+      <button type="button" aria-expanded={chartExpanded} onClick={()=>setChartExpanded(value=>!value)}>{chartExpanded ? "Collapse chart" : "Expand chart"}</button>
       </div>
     </div>
     <div className="qoin-mechanics-desktop-columns">
       <section className="qoin-mechanics-market-column" aria-label="Market workspace">
-    {chartVisible ? <TradingChart symbol={symbol} market={market} name={name} /> : null}
+    <div className={`qoin-mechanics-chart-wrap ${chartExpanded ? "is-expanded" : "is-compact"}`}><TradingChart symbol={symbol} market={market} name={name} /></div>
     <section className="qoin-live-data-panel" aria-label="Live provider market data">
       <div className="qoin-live-data-heading"><strong>Live market inputs · {marketState?.venue || "No source yet"}</strong><span>{marketState?.event_count ? String(marketState.event_count.toLocaleString()) + " events" : "Waiting for source events"}</span></div>
       <div className="qoin-live-data-grid">
