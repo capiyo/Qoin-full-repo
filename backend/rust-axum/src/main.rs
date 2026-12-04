@@ -22,6 +22,7 @@ mod algorithm_catalogue;
 mod algorithm_entitlements;
 mod edge_strategy;
 mod backtest;
+mod research_statistics;
 mod set_ledger;
 mod order_safety;
 mod execution_lifecycle;
