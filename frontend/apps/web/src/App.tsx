@@ -1594,6 +1594,28 @@ export default function App() {
     });
   }
 
+  async function persistResearchRun(manifest: Record<string, unknown>, result: Record<string, unknown>) {
+    if (!qoinUser) throw new Error("Sign in to save backtest results to your private Archive.");
+    const experimentId = "ui-" + Date.now().toString(36) + "-" + window.crypto.randomUUID().replace(/-/g, "");
+    const fingerprint = await researchFingerprint({ experiment_id: experimentId, manifest, result });
+    const acknowledgement = await saveQoinResearchExperiment({
+      experiment_id: experimentId,
+      experiment_fingerprint: fingerprint,
+      manifest,
+      result,
+    });
+    if (!acknowledgement.persisted) throw new Error("The research result was not saved.");
+    setResearchExperiments((items) => [{
+      experiment_id: experimentId,
+      experiment_fingerprint: fingerprint,
+      owner_uid: qoinUser.uid,
+      schema_version: 1,
+      manifest,
+      result,
+      created_at_ms: Date.now(),
+    }, ...items.filter((item) => item.experiment_id !== experimentId)]);
+  }
+
   return (
     <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
@@ -1685,7 +1707,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
