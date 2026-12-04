@@ -3090,6 +3090,23 @@ html, body, #root {
 @media(max-width:650px){.qoin-connected-broker-list>article{align-items:flex-start;flex-direction:column;gap:6px}}
 
 
+
+/* Keep the desktop workspace as one continuous page: no vertical dividers around Archive. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-mechanics-dock {
+    border-left: 0 !important;
+    border-right: 0 !important;
+    box-shadow: none !important;
+    background: var(--qoin-canvas);
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
+
 /* Desktop workspace: profile left, archive centre, mechanics right. */
 @media (min-width: 1100px) {
   .qoin-shell { padding-bottom: 0 !important; }
