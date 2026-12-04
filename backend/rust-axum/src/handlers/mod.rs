@@ -2846,13 +2846,17 @@ pub(crate) async fn run_walk_forward_backtest(
         || train_days == 0 || train_days > 3650 || test_days == 0 || test_days > 365
         || step_days == 0 || step_days > 365
         || q.multiple_testing_trials.unwrap_or(1) == 0
-        || q.multiple_testing_trials.unwrap_or(1) > 100_000 {
+        || q.multiple_testing_trials.unwrap_or(1) > 100_000
+        || !(1..=31_536_000_000).contains(&q.purge_ms.unwrap_or(86_400_000))
+        || !(1..=31_536_000_000).contains(&q.embargo_ms.unwrap_or(86_400_000)) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"symbol, venue, valid time range, bounded event limit and positive train/test/step day counts are required"
         })));
     }
-    let windows = match qoin_portfolio_research::walk_forward_windows(
-        from_ts_ms, to_ts_ms, train_days, test_days, step_days,
+    let purge_ms = q.purge_ms.unwrap_or(86_400_000);
+    let embargo_ms = q.embargo_ms.unwrap_or(86_400_000);
+    let windows = match qoin_portfolio_research::walk_forward_windows_with_purge_embargo(
+        from_ts_ms, to_ts_ms, train_days, test_days, step_days, purge_ms, embargo_ms,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
@@ -3048,7 +3052,8 @@ pub(crate) async fn run_walk_forward_backtest(
         "algorithm_id":algorithm_id,"algorithm_version":manifest.version,
         "signal_strategy_version":s.signal_strategy_version,
         "signal_config":serde_json::to_value(&s.signal_config).unwrap_or_default(),
-        "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days},
+        "window_config":{"train_days":train_days,"test_days":test_days,"step_days":step_days,
+            "purge_ms":purge_ms,"embargo_ms":embargo_ms},
         "execution_assumptions":{
             "initial_capital":initial_capital,"fee_bps":fee_bps,"slippage_bps":slippage_bps,
             "latency_ms":latency_ms,"max_participation_rate":participation,"market_impact_bps":impact_bps
