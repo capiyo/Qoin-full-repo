@@ -28,7 +28,7 @@ def _softmax(values: list[float]) -> list[float]:
     return [value / total for value in exps]
 
 
-def decide(input_value: dict, config: dict, has_open_position: bool) -> dict:
+def decide(input_value: dict, config: dict, has_open_position: bool, *, use_attention: bool = True) -> dict:
     raw = [
         input_value["ofi"],
         input_value["liquidity"],
@@ -79,12 +79,15 @@ def decide(input_value: dict, config: dict, has_open_position: bool) -> dict:
     clipped = [max(-input_clip, min(input_clip, value)) for value in raw]
     attention: list[list[float]] = []
     attended: list[float] = []
-    for row in range(7):
-        weights = _softmax([clipped[row] * clipped[column] for column in range(7)])
-        attention.append(weights)
-        attended.append(clipped[row] + sum(
-            weights[column] * clipped[column] for column in range(7)
-        ))
+    if use_attention:
+        for row in range(7):
+            weights = _softmax([clipped[row] * clipped[column] for column in range(7)])
+            attention.append(weights)
+            attended.append(clipped[row] + sum(
+                weights[column] * clipped[column] for column in range(7)
+            ))
+    else:
+        attended = list(clipped)
 
     rank = sorted(enumerate(attended), key=lambda item: (-abs(item[1]), item[0]))
     selected = [False] * 7
