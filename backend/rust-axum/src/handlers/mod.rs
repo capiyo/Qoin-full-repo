@@ -2743,7 +2743,11 @@ pub(crate) async fn import_exness_historical_ticks(
     let mut seen_rows = std::collections::BTreeSet::new();
     for tick in &request.ticks {
         if tick.ts_ms <= 0 || !tick.bid.is_finite() || !tick.ask.is_finite()
-            || tick.bid <= 0.0 || tick.ask < tick.bid || !seen_rows.insert(tick.row_index) {
+            || tick.bid <= 0.0 || tick.ask < tick.bid
+            || tick.bid_size.is_some() != tick.ask_size.is_some()
+            || tick.bid_size.is_some_and(|size| !size.is_finite() || size <= 0.0)
+            || tick.ask_size.is_some_and(|size| !size.is_finite() || size <= 0.0)
+            || !seen_rows.insert(tick.row_index) {
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
                 "error":"tick rows must have unique row_index values, positive timestamps and valid bid/ask quotes"
             })));
@@ -2761,8 +2765,8 @@ pub(crate) async fn import_exness_historical_ticks(
             side: None,
             bid: Some(tick.bid),
             ask: Some(tick.ask),
-            bid_size: None,
-            ask_size: None,
+            bid_size: tick.bid_size,
+            ask_size: tick.ask_size,
             funding_rate: None,
             open_interest: None,
             liquidation_side: None,
