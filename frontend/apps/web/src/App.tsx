@@ -1671,11 +1671,7 @@ export default function App() {
           </>}
         </section>}
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
-        {notificationsOpen && <section className="notification-panel" aria-label="Notification centre">
-          <div className="notification-panel-heading"><div><strong>Notifications</strong><small>{unreadNotifications} unread · live engine events</small></div><button onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark read</button></div>
-          <button className="notification-permission" disabled>Push delivery unavailable</button>
-          <div className="notification-list">{notifications.length ? notifications.map((item) => <article className={"notification-item " + (item.read ? "is-read" : "")} key={item.id}><div className="notification-item-top"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div><strong>{item.title}</strong><p>{item.body}</p><details><summary>Inspect trigger payload</summary><pre>{item.details}</pre></details></article>) : <p className="notification-empty">No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</p>}</div>
-        </section>}
+
       </header>
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
@@ -1783,26 +1779,32 @@ export default function App() {
             </section>
           </div>
         </main>}
-        <aside className="desktop-funspot-profile" aria-label="Profile">
-          <div className="desktop-funspot-profile-top">
-            <div className="desktop-funspot-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
-            <strong>{qoinUser?.displayName || "Qoin"}</strong>
-            <small>{qoinUser?.email || "Your research workspace"}</small>
-            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to access your Qoin profile.")}>{qoinUser ? "View profile" : "Create account / Sign in"}</button>
+        <aside className="desktop-notifications-column" aria-label="Notifications">
+          <div className="desktop-notifications-heading">
+            <div><p className="eyebrow">ACTIVITY</p><strong>Notifications</strong></div>
+            <span className="desktop-notification-count">{unreadNotifications}</span>
           </div>
-          <div className="desktop-profile-metadata" aria-label="Profile information">
-            <div className="desktop-profile-meta-row"><span>Profile</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div>
-            <div className="desktop-profile-meta-row"><span>Workspace</span><strong>Qoin research</strong></div>
-            <div className="desktop-profile-meta-row"><span>Archive</span><strong>{archived.length} instruments</strong></div>
-            <div className="desktop-profile-meta-row"><span>Research access</span><strong>Live · Backtesting</strong></div>
-            <div className="desktop-profile-meta-row"><span>Session</span><strong>{qoinUser ? "Account synced" : "Local guest session"}</strong></div>
+          <div className="desktop-notifications-summary">
+            <span>{unreadNotifications} unread</span>
+            <button type="button" disabled={!unreadNotifications} onClick={() => {
+              const unread = notifications.filter((item) => !item.read);
+              const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id));
+              void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {});
+              setNotifications((current) => current.map((item) => ({ ...item, read: true })));
+            }}>Mark all read</button>
           </div>
-          <div className="desktop-funspot-profile-bottom">
-            <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? ` · ${unreadNotifications}` : ""}</button>
-            <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
-            <button type="button" onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
-            <button type="button" onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
-            {qoinUser ? <button type="button" onClick={() => void signOutQoinUser().catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed."))}>Sign out</button> : null}
+          <div className="desktop-notifications-list">
+            {notifications.length ? notifications.map((item) => (
+              <article className={"desktop-notification-item " + (item.read ? "is-read" : "")} key={item.id}>
+                <div className="desktop-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div>
+                <strong>{item.title}</strong>
+                <p>{item.body}</p>
+                <details><summary>Inspect event</summary><pre>{item.details}</pre></details>
+              </article>
+            )) : <p className="desktop-notifications-empty">No notifications yet. Live signal transitions and market events will appear here.</p>}
+          </div>
+          <div className="desktop-notifications-footer">
+            <button type="button" onClick={() => openAccountPage("notifications")}>Open notification centre</button>
           </div>
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
