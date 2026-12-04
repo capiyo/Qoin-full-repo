@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from research.backtest_client import run_rust_backtest, run_rust_walk_forward
+from research.backtest_client import persist_rust_experiment, run_rust_backtest, run_rust_walk_forward
 
 
 def expand_experiments(config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -97,13 +97,6 @@ def execute_experiments(
             )
             record["backtest"] = result
             record["reproducibility"] = result.get("reproducibility")
-            fingerprint_payload = json.dumps({
-                "experiment_id": run["experiment_id"],
-                "reproducibility": record["reproducibility"],
-            }, sort_keys=True, separators=(",", ":"), allow_nan=False)
-            record["experiment_fingerprint"] = hashlib.sha256(
-                fingerprint_payload.encode("utf-8")
-            ).hexdigest()
             walk_forward = run["walk_forward"]
             if walk_forward:
                 record["walk_forward"] = run_rust_walk_forward(
@@ -129,6 +122,33 @@ def execute_experiments(
                     base_url=base_url,
                 )
             record["status"] = "completed"
+            fingerprint_payload = json.dumps({
+                "experiment_id": run["experiment_id"],
+                "dataset": dataset,
+                "algorithm": algorithm,
+                "execution": execution,
+                "reproducibility": record["reproducibility"],
+                "backtest": record["backtest"],
+                "walk_forward": record.get("walk_forward"),
+            }, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            record["experiment_fingerprint"] = hashlib.sha256(
+                fingerprint_payload.encode("utf-8")
+            ).hexdigest()
+            persistence = persist_rust_experiment(
+                experiment_id=run["experiment_id"],
+                experiment_fingerprint=record["experiment_fingerprint"],
+                owner_uid=str(config.get("owner_uid", "research-global")),
+                manifest={
+                    "dataset": dataset,
+                    "algorithm": algorithm,
+                    "execution": execution,
+                    "walk_forward": walk_forward,
+                    "engine": "qoin-rust-axum-authoritative",
+                },
+                result=record,
+                base_url=base_url,
+            )
+            record["mongodb_persistence"] = persistence
         except Exception as error:  # record failures so a batch does not hide later results
             record["status"] = "failed"
             record["error"] = str(error)
