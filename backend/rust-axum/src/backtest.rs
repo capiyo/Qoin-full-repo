@@ -343,6 +343,51 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
 }
 
 
+/// Run a non-optimizing benchmark through the exact same event ordering,
+/// fill model, capital accounting, fees, slippage, latency and impact simulator.
+pub fn replay_baseline(
+    events: Vec<ReplayEvent>, baseline: &str, initial_capital: f64, fee_bps: f64,
+    slippage_bps: f64, latency_ms: i64, max_participation_rate: f64, market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    let mut entered = false;
+    let baseline_name = baseline.to_owned();
+    replay_with_decider(
+        events,
+        format!("baseline-{baseline}"),
+        "research-baseline-v1".into(),
+        move |_symbol, state, event| {
+            let action = match baseline_name.as_str() {
+                "no_trade" => "wait",
+                "buy_and_hold" => {
+                    if !entered && event_mark_price(event).is_some() {
+                        entered = true;
+                        "buy"
+                    } else { "wait" }
+                }
+                "linear_momentum" => {
+                    let mut trades = state.history.iter().rev()
+                        .filter(|item| item.event_type == "trade")
+                        .filter_map(|item| item.price.filter(|price| price.is_finite() && *price > 0.0));
+                    match (trades.next(), trades.next()) {
+                        (Some(current), Some(previous)) if current > previous => "buy",
+                        (Some(current), Some(previous)) if current < previous => "sell",
+                        _ => "wait",
+                    }
+                }
+                _ => return Err("unsupported research baseline".into()),
+            };
+            Ok(ReplayDecision {
+                action: action.into(),
+                reason: format!("non-optimized {baseline_name} research baseline"),
+                score: None, alignment: None, angle_radians: None,
+                feature_trace: None, measure_trace: None,
+            })
+        },
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    )
+}
+
 /// Construct the same qualified adaptive coordinates from replay-visible state.
 /// Single-instrument replay cannot synthesize cross-asset coordinates.
 fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<MarketVector> {
