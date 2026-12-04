@@ -768,8 +768,15 @@ mod deterministic_audit_tests {
     #[test]
     fn canonical_market_state_mapping_is_shared_and_preserves_missing_data() {
         let observation = ForceObservation::from_rolling_market_state(
-            0.4, -0.2, 0.005, Some(0.0015), 0.03, 2.0,
-            Some(12.5), Some(3.0), Some(250),
+            0.4,
+            -0.2,
+            0.005,
+            Some(0.0015),
+            0.03,
+            2.0,
+            Some(12.5),
+            Some(3.0),
+            Some(250),
         );
         assert_eq!(observation.ofi, 0.4);
         assert_eq!(observation.liquidity, -0.2);
