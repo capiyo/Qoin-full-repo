@@ -133,7 +133,8 @@ std::string upstream() {
 }
 void proxyGet(const drogon::HttpRequestPtr& incoming,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-              const std::string& path) {
+              const std::string& path,
+              bool injectExecutionToken = false) {
     auto client = drogon::HttpClient::newHttpClient(upstream());
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Get);
@@ -141,10 +142,21 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
     request->addHeader("accept", "application/json");
     const auto authorization = incoming->getHeader("authorization");
     if (!authorization.empty()) request->addHeader("authorization", authorization);
-    // Privileged credentials are caller-supplied, never injected from gateway
-    // environment variables into otherwise public proxy requests.
-    const auto executionToken = incoming->getHeader("x-qoin-execution-token");
-    if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
+    // Public clients never receive the operator execution secret. Only the
+    // explicitly privileged order/reconciliation routes inject it server-side.
+    if (injectExecutionToken) {
+        const char* executionToken = std::getenv("QOIN_EXECUTION_TOKEN");
+        if (!executionToken || !*executionToken) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "live execution is not configured on the gateway"}});
+            error->setStatusCode(drogon::k503ServiceUnavailable);
+            callback(error);
+            return;
+        }
+        request->addHeader("x-qoin-execution-token", executionToken);
+    } else {
+        const auto executionToken = incoming->getHeader("x-qoin-execution-token");
+        if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
+    }
     const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
     if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
     client->sendRequest(request, [callback = std::move(callback)](drogon::ReqResult result,
@@ -165,7 +177,8 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
 
 void proxyPostJson(const drogon::HttpRequestPtr& incoming,
                    std::function<void(const drogon::HttpResponsePtr&)>&& callback,
-                   const std::string& path) {
+                   const std::string& path,
+                   bool injectExecutionToken = false) {
     auto client = drogon::HttpClient::newHttpClient(upstream());
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Post);
@@ -177,10 +190,21 @@ void proxyPostJson(const drogon::HttpRequestPtr& incoming,
     if (!authorization.empty()) request->addHeader("authorization", authorization);
     const auto idempotencyKey = incoming->getHeader("idempotency-key");
     if (!idempotencyKey.empty()) request->addHeader("idempotency-key", idempotencyKey);
-    // Privileged credentials are caller-supplied, never injected from gateway
-    // environment variables into otherwise public proxy requests.
-    const auto executionToken = incoming->getHeader("x-qoin-execution-token");
-    if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
+    // Public clients never receive the operator execution secret. Only the
+    // explicitly privileged order/reconciliation routes inject it server-side.
+    if (injectExecutionToken) {
+        const char* executionToken = std::getenv("QOIN_EXECUTION_TOKEN");
+        if (!executionToken || !*executionToken) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "live execution is not configured on the gateway"}});
+            error->setStatusCode(drogon::k503ServiceUnavailable);
+            callback(error);
+            return;
+        }
+        request->addHeader("x-qoin-execution-token", executionToken);
+    } else {
+        const auto executionToken = incoming->getHeader("x-qoin-execution-token");
+        if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
+    }
     const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
     if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
     client->sendRequest(request, [callback = std::move(callback)](
@@ -658,6 +682,25 @@ int main() {
     drogon::app().registerHandler("/api/v1/broker-accounts", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
+    }, {drogon::Get});
+
+    // Authenticated live order requests are proxied through the gateway. The
+    // operator token is injected from the gateway environment and is never
+    // accepted from or exposed to browser/mobile clients.
+    drogon::app().registerHandler("/api/v1/orders", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/orders", true);
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/orders/{1}/reconcile", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto clientOrderId = req->getParameter("1");
+        if (clientOrderId.empty() || clientOrderId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid client order ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/orders/" + drogon::utils::urlEncode(clientOrderId) + "/reconcile", true);
     }, {drogon::Get});
 
     // Live order submission and reconciliation remain private Axum operations.
