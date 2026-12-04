@@ -1156,7 +1156,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [, setNotificationsOpen] = useState(false);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
