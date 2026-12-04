@@ -1,4 +1,4 @@
-name: Qoin research ablation
+name: Qoin seven-force and legacy research ablation
 
 on:
   pull_request:
@@ -29,16 +29,20 @@ jobs:
       - name: Run research unit tests
         working-directory: backend
         run: python -m unittest discover -s tests -v
-      - name: Run null-world exhaustive ablation
+      - name: Run legacy six-feature null-world exhaustive ablation
         working-directory: backend
         run: python -m research.feature_ablation --seeds 2 --steps 500 --edge 0.0 --output feature_ablation_null.json
-      - name: Run positive-control exhaustive ablation
+      - name: Run legacy six-feature positive-control exhaustive ablation
         working-directory: backend
         run: python -m research.feature_ablation --seeds 2 --steps 500 --edge 1.0 --output feature_ablation_positive.json
+      - name: Run live seven-force null and ablation smoke
+        working-directory: backend
+        run: python -m research.live_engine_ablation --seeds 2 --steps 500 --output research/live_engine_ablation_report.json
       - name: Upload synthetic research reports
         uses: actions/upload-artifact@v4
         with:
-          name: qoin-feature-ablation-reports
+          name: qoin-legacy-and-live-engine-ablation-reports
           path: |
             backend/feature_ablation_null.json
             backend/feature_ablation_positive.json
+            backend/research/live_engine_ablation_report.json
