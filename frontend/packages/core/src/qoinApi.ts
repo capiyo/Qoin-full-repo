@@ -886,7 +886,8 @@ export type QoinWalkForwardFold = {
     max_drawdown_pct?: number; trade_count?: number; sharpe_ratio?: number | null; error?: string }>;
   execution_stress_replays?: Array<{ name: string; status: string; cost_multiplier: number;
     fills_recomputed: boolean; spread_stressed?: boolean; spread_observations?: number;
-    funding_outflows_stressed?: boolean; funding_outflow_observations?: number; net_return_pct?: number;
+    funding_outflows_stressed?: boolean; positive_funding_rate_observations?: number;
+    funding_settlements?: number; net_return_pct?: number;
     net_pnl?: number; max_drawdown_pct?: number; trade_count?: number; fill_count?: number;
     fees_paid?: number; slippage_paid?: number; market_impact_paid?: number; net_funding_cashflow?: number; error?: string }>;
   error?: string;
