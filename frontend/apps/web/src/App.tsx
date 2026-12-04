@@ -1646,10 +1646,6 @@ export default function App() {
     <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <a className="brand" href="/" aria-label="Qoin home">Qoin</a>
-        <nav className="desktop-header-navigation" aria-label="Primary navigation">
-          <button type="button" className={tab === "Archive" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
-          <button type="button" className={tab === "Explore" ? "desktop-header-nav-item active" : "desktop-header-nav-item"} aria-current={tab === "Explore" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
-        </nav>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img className="mobile-header-avatar" src={qoinUser.photoURL} alt="" /> : <span aria-hidden="true">☰</span>}</button>
         <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
@@ -1779,36 +1775,22 @@ export default function App() {
             </section>
           </div>
         </main>}
-        <aside className="desktop-notifications-column" aria-label="Notifications">
-          <div className="desktop-notifications-heading">
-            <div><p className="eyebrow">ACTIVITY</p><strong>Notifications</strong></div>
-            <span className="desktop-notification-count">{unreadNotifications}</span>
+        <aside className="desktop-profile-column" aria-label="Profile">
+          <div className="desktop-profile-identity">
+            <div className="desktop-profile-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "G").slice(0,1).toUpperCase()}</div>
+            <div className="desktop-profile-copy">
+              <strong>{qoinUser?.displayName || "Guest"}</strong>
+              <span>{qoinUser?.email || "Guest profile"}</span>
+              <small>{qoinUser ? "Qoin account" : "Browsing Qoin"}</small>
+            </div>
           </div>
-          <div className="desktop-notifications-summary">
-            <span>{unreadNotifications} unread</span>
-            <button type="button" disabled={!unreadNotifications} onClick={() => {
-              const unread = notifications.filter((item) => !item.read);
-              const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id));
-              void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {});
-              setNotifications((current) => current.map((item) => ({ ...item, read: true })));
-            }}>Mark all read</button>
-          </div>
-          <div className="desktop-notifications-list">
-            {notifications.length ? notifications.map((item) => (
-              <article className={"desktop-notification-item " + (item.read ? "is-read" : "")} key={item.id}>
-                <div className="desktop-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleTimeString()}</time></div>
-                <strong>{item.title}</strong>
-                <p>{item.body}</p>
-                <details><summary>Inspect event</summary><pre>{item.details}</pre></details>
-              </article>
-            )) : <p className="desktop-notifications-empty">No notifications yet. Live signal transitions and market events will appear here.</p>}
-          </div>
-          <div className="desktop-notifications-footer">
-            <button type="button" onClick={() => openAccountPage("notifications")}>Open notification centre</button>
+          <div className="desktop-profile-actions">
+            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to manage your Qoin profile.")}>{qoinUser ? "Account" : "Sign in"}</button>
+            <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? <span>{unreadNotifications}</span> : null}</button>
+            <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
           </div>
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
-          <div className="desktop-archive-heading"><strong>Archive</strong><span>{archived.length}</span></div>
           <div className="desktop-archive-list">
             {archived.length ? archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; }) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
@@ -1827,14 +1809,14 @@ export default function App() {
             />
           ) : selected ? (
             <div className="desktop-mechanics-backtest-state">
-              <p className="eyebrow">MECHANICS · HISTORICAL RESEARCH</p>
+              
               <h2>{selected.name}</h2>
               <p>Backtesting is open for {selected.symbol}. Switch this card to Live research to inspect the live variable mechanics.</p>
               <button type="button" onClick={() => switchInstrumentMode(selected, "live")}>Open live mechanics</button>
             </div>
           ) : (
             <div className="desktop-mechanics-empty">
-              <p className="eyebrow">MECHANICS</p>
+              
               <p>Loading the first archived instrument…</p>
             </div>
           )}
