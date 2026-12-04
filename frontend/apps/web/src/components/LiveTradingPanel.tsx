@@ -3,6 +3,7 @@ import {
   getQoinBrokerAccounts,
   getQoinBrokerReadiness,
   submitQoinOrder,
+  reconcileQoinOrder,
   type QoinBrokerAccount,
   type QoinBrokerOrderReceipt,
   type QoinBrokerReadiness,
@@ -28,6 +29,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<QoinBrokerOrderReceipt | null>(null);
+  const [lastClientOrderId, setLastClientOrderId] = useState("");
+  const [reconciledReceipt, setReconciledReceipt] = useState<QoinBrokerOrderReceipt["broker_receipt"] | null>(null);
+  const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
 
   useEffect(() => {
@@ -84,11 +88,14 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     setBusy(true);
     setError("");
     setReceipt(null);
+    setReconciledReceipt(null);
+    const orderId = clientOrderId();
+    setLastClientOrderId(orderId);
     try {
       const result = await submitQoinOrder({
         broker_id: selectedAccount.broker_id,
         order: {
-          client_order_id: clientOrderId(),
+          client_order_id: orderId,
           account_id: selectedAccount.account_id,
           instrument_id: symbol,
           side,
@@ -107,6 +114,20 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       setError(reason instanceof Error ? reason.message : "The broker did not accept the order.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function reconcileOrder() {
+    if (!lastClientOrderId || reconcileBusy) return;
+    setReconcileBusy(true);
+    setError("");
+    try {
+      const result = await reconcileQoinOrder(lastClientOrderId);
+      setReconciledReceipt(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The broker order could not be reconciled.");
+    } finally {
+      setReconcileBusy(false);
     }
   }
 
@@ -147,7 +168,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
       </>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
+      {error.toLowerCase().includes("reconcil") && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile existing order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker acknowledgement received</strong><span>{receipt.broker_receipt.status} · {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small></div> : null}
+      {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker order reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
     </div> : null}
   </section>;
 }
