@@ -352,6 +352,7 @@ pub(crate) async fn run(){
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
+    let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
@@ -407,6 +408,12 @@ pub(crate) async fn run(){
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
     dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"dataset_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("immutable dataset version index");
+    research_experiments.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"experiment_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None)
+        .await.expect("immutable research experiment idempotency index");
+    research_experiments.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"owner_uid":1,"created_at":-1}).build(),None)
+        .await.expect("owner-scoped research Archive index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
@@ -583,6 +590,7 @@ pub(crate) async fn run(){
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
+        .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment))
         .route("/internal/research/portfolio",post(evaluate_portfolio_research))
         .route("/internal/market-data/import/exness-ticks",post(import_exness_historical_ticks))
         .route("/internal/instruments",get(get_instruments))
