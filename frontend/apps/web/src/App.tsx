@@ -528,7 +528,21 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
       const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
         initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:true});
-      setResult(output);setStatus("Replay completed from persisted events.");
+      setResult(output);
+      if (onPersistResearch) {
+        const manifest = {
+          dataset:{symbol,venue,from_ts_ms:output.from_ts_ms,to_ts_ms:output.to_ts_ms},
+          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
+          execution:{initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,
+            latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps},
+          evaluation_mode:"single_historical_replay",engine:"qoin-rust-axum-authoritative",
+          source:"qoin-web-backtest-panel"
+        };
+        await onPersistResearch(manifest,{status:"completed",backtest:output});
+        setStatus("Replay completed and saved to your Archive.");
+      } else {
+        setStatus("Replay completed from persisted events. Sign in to save it to Archive.");
+      }
     } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
     finally {setBusy(false);}
   };
