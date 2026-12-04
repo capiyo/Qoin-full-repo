@@ -2921,7 +2921,7 @@ pub(crate) async fn list_research_experiments(
     };
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let collection = s.database.collection::<Document>("research_experiments");
-    let filter = doc! {"owner_uid":{"$in":[&owner_uid,"research-global"]}};
+    let filter = doc! {"owner_uid":{"$in":[owner_uid.clone(),"research-global"]}};
     let options = FindOptions::builder().sort(doc!{"created_at":-1}).limit(limit).build();
     let mut cursor = match collection.find(filter, Some(options)).await {
         Ok(value) => value,
@@ -2950,7 +2950,8 @@ pub(crate) async fn list_research_experiments(
             }
         }
     }
-    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":items.len()})))
+    let count = items.len();
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count})))
 }
 
 pub(crate) async fn run_walk_forward_backtest(
