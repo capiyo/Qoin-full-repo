@@ -47,9 +47,6 @@ const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
   liquidation_pressure: "Forced position closures observed in the market data.",
   basis: "The price difference between related spot and derivatives markets.",
 };
-function explainQoinFeature(name: string): string {
-  return QOIN_FEATURE_EXPLANATIONS[name] || name.replaceAll("_", " ");
-}
 
 type PercentageWidth = `${number}%`;
 
