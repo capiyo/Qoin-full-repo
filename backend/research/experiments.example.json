@@ -36,9 +36,12 @@
       "market_impact_bps": 10
     }
   ],
+  "owner_uid": "research-global",
   "walk_forward": {
     "train_days": 60,
     "test_days": 14,
-    "step_days": 14
+    "step_days": 14,
+    "purge_ms": 86400000,
+    "embargo_ms": 86400000
   }
 }
