@@ -3031,3 +3031,48 @@ html, body, #root {
     min-height: 540px !important;
   }
 }
+
+
+/* Mechanics market chart: compact by default, user-expandable without changing chart data. */
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap {
+  display:flex!important;
+  width:100%!important;
+  min-width:0!important;
+  flex:0 0 auto!important;
+  overflow:hidden!important;
+  transition:height .22s ease, flex-basis .22s ease!important;
+}
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap.is-compact {
+  height:148px!important;
+  min-height:148px!important;
+}
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap.is-expanded {
+  height:clamp(300px,48vh,440px)!important;
+  min-height:300px!important;
+}
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap > .qoin-trading-chart-panel {
+  display:flex!important;
+  width:100%!important;
+  height:100%!important;
+  min-height:0!important;
+  flex:1 1 auto!important;
+  margin:0!important;
+}
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap .qoin-trading-chart-frame {
+  min-height:0!important;
+  flex:1 1 auto!important;
+}
+.qoin-mechanics-market-column > .qoin-mechanics-chart-wrap iframe {
+  min-height:0!important;
+  height:100%!important;
+}
+@media(max-width:650px) {
+  .qoin-mechanics-market-column > .qoin-mechanics-chart-wrap.is-compact {
+    height:126px!important;
+    min-height:126px!important;
+  }
+  .qoin-mechanics-market-column > .qoin-mechanics-chart-wrap.is-expanded {
+    height:340px!important;
+    min-height:300px!important;
+  }
+}
