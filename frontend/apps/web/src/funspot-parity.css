@@ -1616,7 +1616,7 @@ a { color: inherit; }
 .qoin-mechanics-screen .qoin-mechanics-decision-strip{flex:0 0 auto}
 @media(max-width:650px){.qoin-demo-collection{padding:0;margin:8px 0}.qoin-demo-instrument-grid{grid-template-columns:minmax(0,1fr)}.qoin-demo-instrument{padding:14px}.qoin-demo-instrument>footer{flex-direction:row;gap:8px}.qoin-mechanics-screen .qoin-mechanics-canvas{flex-basis:48vh;min-height:280px}.demo-mechanics-chats{max-height:none}.demo-mechanics-chats .demo-chat-list{grid-template-columns:minmax(0,1fr)}}
 
-.qoin-demo-profile-label{margin:0 0 10px;color:#25D9E8;font-size:8px;font-weight:850;letter-spacing:.1em}
+.qoin-demo-profile-label{margin:0 0 10px;color:#2563EB;font-size:8px;font-weight:850;letter-spacing:.1em}
 
 @media(max-width:650px){
   /* Phone browsers and Android WebView show one large feed card at a time.
