@@ -860,7 +860,7 @@ export type QoinResearchExperiment = {
   schema_version: number;
   manifest: Record<string, unknown>;
   result: Record<string, unknown>;
-  created_at?: string;
+  created_at_ms?: number;
 };
 export function getQoinResearchExperiments(limit = 50): Promise<{ items: QoinResearchExperiment[]; count: number }> {
   return authenticatedQoinRequest("/api/v1/research/experiments?limit=" + encodeURIComponent(String(limit)));
