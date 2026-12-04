@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import {
-  getQoinBrokerAccounts, getQoinBrokerReadiness, submitQoinOrder,
+  getQoinBrokerAccounts, getQoinBrokerReadiness, submitQoinOrder, reconcileQoinOrder,
   type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness,
 } from "@qoin/core";
 
@@ -24,6 +24,9 @@ export function OrderTicket({ symbol }: Props) {
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
   const [receipt,setReceipt]=useState<QoinBrokerOrderReceipt|null>(null);
+  const [lastClientOrderId,setLastClientOrderId]=useState("");
+  const [reconciledReceipt,setReconciledReceipt]=useState<QoinBrokerOrderReceipt["broker_receipt"]|null>(null);
+  const [reconcileBusy,setReconcileBusy]=useState(false);
 
   useEffect(()=>{
     if(!open||accounts.length)return;
@@ -54,11 +57,12 @@ export function OrderTicket({ symbol }: Props) {
 
   async function commit(){
     if(!selected||!canReview)return;
-    setBusy(true);setError("");setReceipt(null);
+    setBusy(true);setError("");setReceipt(null);setReconciledReceipt(null);
+    const orderId=newClientOrderId();setLastClientOrderId(orderId);
     try{
       const result=await submitQoinOrder({
         broker_id:selected.broker_id,
-        order:{client_order_id:newClientOrderId(),account_id:selected.account_id,instrument_id:symbol,
+        order:{client_order_id:orderId,account_id:selected.account_id,instrument_id:symbol,
           side,order_type:"market",quantity:quantity.trim(),limit_price:null,stop_price:null,
           time_in_force:"GTC",reduce_only:false},
         preflight:{protective_stop_price:stop.trim()},
@@ -66,6 +70,14 @@ export function OrderTicket({ symbol }: Props) {
       setReceipt(result);setReview(false);
     }catch(reason){setError(reason instanceof Error?reason.message:"The broker did not accept the order.");}
     finally{setBusy(false);}
+  }
+
+  async function reconcile(){
+    if(!lastClientOrderId||reconcileBusy)return;
+    setReconcileBusy(true);setError("");
+    try{setReconciledReceipt(await reconcileQoinOrder(lastClientOrderId));}
+    catch(reason){setError(reason instanceof Error?reason.message:"The broker order could not be reconciled.");}
+    finally{setReconcileBusy(false);}
   }
 
   return <>
@@ -104,7 +116,9 @@ export function OrderTicket({ symbol }: Props) {
             </View>:<Pressable disabled={!canReview} style={[styles.primary,!canReview&&styles.disabled]} onPress={()=>setReview(true)}><Text style={styles.primaryText}>Review live order</Text></Pressable>}
           </>}
           {error?<Text style={styles.error}>{error}</Text>:null}
+          {error.toLowerCase().includes("reconcil")&&lastClientOrderId?<Pressable style={styles.secondary} disabled={reconcileBusy} onPress={()=>void reconcile()}><Text style={styles.sideText}>{reconcileBusy?"Checking broker…":"Reconcile existing order"}</Text></Pressable>:null}
           {receipt?<View style={styles.receipt}><Text style={styles.readinessTitle}>Broker acknowledgement received</Text><Text style={styles.note}>{receipt.broker_receipt.status} · {receipt.broker_receipt.broker_order_id}</Text><Text style={styles.note}>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</Text></View>:null}
+          {reconciledReceipt?<View style={styles.receipt}><Text style={styles.readinessTitle}>Broker order reconciled</Text><Text style={styles.note}>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</Text></View>:null}
         </ScrollView>
       </View>
     </Modal>
@@ -126,7 +140,7 @@ const styles=StyleSheet.create({
  sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor:"#08090B",borderWidth:1,borderColor:"#263B59"},sideActive:{backgroundColor:"#17385D",borderColor:"#68A9FF"},sideText:{color:"#9CCBFF",fontWeight:"900",fontSize:10},
  input:{padding:11,borderRadius:9,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B",color:"#F1F3F7",fontSize:12},
  readiness:{gap:5,padding:11,borderRadius:10,backgroundColor:"#111923"},readinessTitle:{color:"#9CCBFF",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
- review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor:"#34577F",backgroundColor:"#0D1B2B"},
+ review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor:"#34577F",backgroundColor:"#0D1B2B"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor:"#34577F",backgroundColor:"#10243D"},
  primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor:"#68A9FF"},primaryText:{color:"#08090B",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
  error:{color:"#FF9B91",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#0D1B2B"}
 });
