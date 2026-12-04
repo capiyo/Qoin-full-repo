@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -87,6 +88,7 @@ def assert_nested_close(testcase, expected, actual, path="value"):
         testcase.assertEqual(expected, actual, path)
 
 
+@unittest.skipUnless(shutil.which("cargo"), "Rust toolchain is required; parity runs in the rust-engine CI job")
 class LiveRustParityTests(unittest.TestCase):
     def test_python_reference_matches_authoritative_rust_decide(self):
         cases = build_cases()
