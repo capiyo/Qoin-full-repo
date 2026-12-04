@@ -3247,3 +3247,31 @@ html, body, #root {
     min-height: 260px !important;
   }
 }
+
+
+/* Archive comment composer uses the same compact blue send affordance as chat. */
+.qoin-shell .archive-comment-composer .archive-comment-send {
+  display:grid !important;
+  width:34px !important;
+  min-width:34px !important;
+  height:34px !important;
+  min-height:34px !important;
+  flex:0 0 34px !important;
+  place-items:center !important;
+  padding:0 !important;
+  border:0 !important;
+  border-radius:50% !important;
+  background:#EAF2FF !important;
+  color:#2563EB !important;
+  font-size:17px !important;
+  line-height:1 !important;
+  cursor:pointer;
+}
+.qoin-shell .archive-comment-composer .archive-comment-send span {
+  display:block;
+  transform:translate(-1px,1px);
+}
+.qoin-shell .archive-comment-composer .archive-comment-send:disabled {
+  opacity:.42;
+  cursor:not-allowed;
+}
