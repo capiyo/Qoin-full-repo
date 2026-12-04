@@ -158,6 +158,15 @@ mod tests {
     }
 
     #[test]
+    fn constant_fold_returns_have_no_fabricated_sharpe_probability() {
+        let result = infer_fold_returns(&[0.0, 0.0, 0.0, 0.0], 10, 1_000, 9);
+        assert_eq!(result.bootstrap_mean_ci_95_pct, Some([0.0, 0.0]));
+        assert!(result.observed_sharpe.is_none());
+        assert!(result.probabilistic_sharpe.is_none());
+        assert!(result.bonferroni_adjusted_psr.is_none());
+    }
+
+    #[test]
     fn non_finite_observations_are_excluded() {
         let result = infer_fold_returns(&[0.1, f64::NAN, 0.3, f64::INFINITY, 0.2], 1, 1_000, 1);
         assert_eq!(result.observations, 3);
