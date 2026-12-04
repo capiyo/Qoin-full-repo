@@ -1740,12 +1740,15 @@ export default function App() {
                   const interval = walk?.research_inference?.bootstrap_mean_ci_95_pct;
                   const lastFold = walk?.folds?.[walk.folds.length - 1];
                   const moderateStress = lastFold?.execution_stress_replays?.find((item) => item.name === "moderate_cost_stress");
+                  const displayedReturn = walk?.out_of_sample_summary?.mean_net_return_pct ?? result.backtest?.net_return_pct;
+                  const displayedDrawdown = walk?.out_of_sample_summary?.max_test_drawdown_pct ?? result.backtest?.max_drawdown_pct;
+                  const displayedFolds = walk?.out_of_sample_summary?.completed_test_folds ?? (result.backtest ? "Replay" : "—");
                   return <article className="qoin-research-archive-item" key={item.experiment_id}>
                     <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Qoin algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
                     <div className="qoin-research-archive-metrics">
-                      <span>OOS mean {walk?.out_of_sample_summary?.mean_net_return_pct == null ? "—" : walk.out_of_sample_summary.mean_net_return_pct.toFixed(2) + "%"}</span>
-                      <span>Drawdown {walk?.out_of_sample_summary?.max_test_drawdown_pct == null ? "—" : walk.out_of_sample_summary.max_test_drawdown_pct.toFixed(2) + "%"}</span>
-                      <span>Folds {walk?.out_of_sample_summary?.completed_test_folds ?? "—"}</span>
+                      <span>{walk ? "OOS mean " : "Replay return "}{displayedReturn == null ? "—" : displayedReturn.toFixed(2) + "%"}</span>
+                      <span>Drawdown {displayedDrawdown == null ? "—" : displayedDrawdown.toFixed(2) + "%"}</span>
+                      <span>{walk ? "Folds " : "Type "}{displayedFolds}</span>
                     </div>
                     <div className="qoin-research-archive-footer">
                       <span>{interval ? "95% block-bootstrap CI " + interval[0].toFixed(2) + "% to " + interval[1].toFixed(2) + "%" : "Insufficient OOS folds for confidence interval"}</span>
