@@ -124,6 +124,8 @@ def execute_experiments(
                     max_participation_rate=float(execution.get("max_participation_rate", 0.1)),
                     market_impact_bps=float(execution.get("market_impact_bps", 5.0)),
                     multiple_testing_trials=multiple_testing_trials,
+                    purge_ms=int(walk_forward.get("purge_ms", 86_400_000)),
+                    embargo_ms=int(walk_forward.get("embargo_ms", 86_400_000)),
                     base_url=base_url,
                 )
             record["status"] = "completed"
