@@ -10,6 +10,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import zipfile
@@ -99,7 +100,7 @@ def parse_exness_tick_file(
                 timestamp = _timestamp_ms(str(row.get(columns["timestamp"], "")))
                 bid = float(str(row.get(columns["bid"], "")).strip())
                 ask = float(str(row.get(columns["ask"], "")).strip())
-                if timestamp <= 0 or not (bid > 0 and ask >= bid and bid.is_finite() and ask.is_finite()):
+                if timestamp <= 0 or not (bid > 0 and ask >= bid and math.isfinite(bid) and math.isfinite(ask)):
                     raise ValueError("invalid timestamp or bid/ask quote")
                 rows_by_symbol[instrument].append({
                     "row_index": current_index,
