@@ -19,8 +19,12 @@ pub(super) struct DiscoverRelationshipsRequest {
 
 pub(super) async fn discover_relationships(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(request): Json<DiscoverRelationshipsRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"}))));
+    }
     if request.candidates.is_empty() || request.candidates.len() > 500
         || request.recorded_at_ms <= 0 || request.model_version.trim().is_empty()
         || request.model_version.len() > 128
@@ -126,8 +130,12 @@ pub(super) async fn discover_relationships(
 
 pub(super) async fn append_relationship_event(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(event): Json<RelationshipLedgerEvent>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"}))));
+    }
     event.validate().map_err(|error| (
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({"error": error.to_string()})),
