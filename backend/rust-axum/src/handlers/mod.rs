@@ -2829,6 +2829,127 @@ pub(crate) async fn evaluate_portfolio_research(
     }
 }
 
+pub(crate) async fn persist_research_experiment(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ResearchExperimentRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let experiment_id = input.experiment_id.trim();
+    let fingerprint = input.experiment_fingerprint.trim().to_ascii_lowercase();
+    let owner_uid = input.owner_uid.as_deref().unwrap_or("research-global").trim();
+    if experiment_id.is_empty() || experiment_id.len() > 96
+        || !experiment_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' ))
+        || fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || owner_uid.is_empty() || owner_uid.len() > 128
+        || !input.manifest.is_object() || !input.result.is_object() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"experiment identity, SHA-256 fingerprint, owner and object manifest/result are required"
+        })));
+    }
+    let collection = s.database.collection::<Document>("research_experiments");
+    let filter = doc! {"experiment_id":experiment_id};
+    match collection.find_one(filter.clone(), None).await {
+        Ok(Some(existing)) => {
+            let stored_fingerprint = existing.get_str("experiment_fingerprint").unwrap_or_default();
+            if stored_fingerprint != fingerprint {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({
+                    "error":"experiment ID already exists with a different immutable fingerprint",
+                    "experiment_id":experiment_id
+                })));
+            }
+            return (StatusCode::OK, Json(serde_json::json!({
+                "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                "experiment_fingerprint":fingerprint
+            })));
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,"research experiment lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment storage unavailable"})));
+        }
+    }
+    let manifest = match mongodb::bson::to_bson(&input.manifest) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment manifest","detail":error.to_string()}))),
+    };
+    let result = match mongodb::bson::to_bson(&input.result) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment result","detail":error.to_string()}))),
+    };
+    let document = doc! {
+        "experiment_id":experiment_id,
+        "experiment_fingerprint":fingerprint,
+        "owner_uid":owner_uid,
+        "schema_version":1_i32,
+        "manifest":manifest,
+        "result":result,
+        "created_at":mongodb::bson::DateTime::now()
+    };
+    match collection.insert_one(document, None).await {
+        Ok(_) => (StatusCode::CREATED, Json(serde_json::json!({
+            "persisted":true,"idempotent":false,"experiment_id":experiment_id,
+            "experiment_fingerprint":fingerprint
+        }))),
+        Err(error) if error.to_string().contains("E11000") => {
+            match collection.find_one(filter, None).await {
+                Ok(Some(existing)) if existing.get_str("experiment_fingerprint").ok() == Some(fingerprint.as_str()) =>
+                    (StatusCode::OK, Json(serde_json::json!({
+                        "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                        "experiment_fingerprint":fingerprint
+                    }))),
+                _ => (StatusCode::CONFLICT, Json(serde_json::json!({"error":"experiment identity conflict"}))),
+            }
+        }
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,"research experiment persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment persistence failed"})))
+        }
+    }
+}
+
+pub(crate) async fn list_research_experiments(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ResearchExperimentsQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(value) => value,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let collection = s.database.collection::<Document>("research_experiments");
+    let filter = doc! {"owner_uid":{"$in":[&owner_uid,"research-global"]}};
+    let options = FindOptions::builder().sort(doc!{"created_at":-1}).limit(limit).build();
+    let mut cursor = match collection.find(filter, Some(options)).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"research Archive query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research Archive unavailable"})));
+        }
+    };
+    let mut items = Vec::<serde_json::Value>::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                match mongodb::bson::from_document::<serde_json::Value>(document) {
+                    Ok(value) => items.push(value),
+                    Err(error) => tracing::warn!(error=%error,"skipping malformed research Archive document"),
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,owner_uid=%owner_uid,"research Archive cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research Archive read failed"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":items.len()})))
+}
+
 pub(crate) async fn run_walk_forward_backtest(
     State(s): State<AppState>,
     Query(q): Query<WalkForwardBacktestQuery>,
