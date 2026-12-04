@@ -109,6 +109,8 @@ def run_rust_walk_forward(
     max_participation_rate: float = 0.1,
     market_impact_bps: float = 5.0,
     multiple_testing_trials: int = 1,
+    purge_ms: int = 86_400_000,
+    embargo_ms: int = 86_400_000,
     base_url: str | None = None,
     timeout_seconds: float = 60.0,
 ) -> dict[str, Any]:
@@ -123,6 +125,10 @@ def run_rust_walk_forward(
         raise ValueError("limit must be between 1 and 250000")
     if not isinstance(multiple_testing_trials, int) or not 1 <= multiple_testing_trials <= 100_000:
         raise ValueError("multiple_testing_trials must be between 1 and 100000")
+    if not isinstance(purge_ms, int) or not 1 <= purge_ms <= 31_536_000_000:
+        raise ValueError("purge_ms must be between 1 and 31536000000")
+    if not isinstance(embargo_ms, int) or not 1 <= embargo_ms <= 31_536_000_000:
+        raise ValueError("embargo_ms must be between 1 and 31536000000")
     if not math.isfinite(initial_capital) or initial_capital <= 0:
         raise ValueError("initial_capital must be finite and positive")
     if not math.isfinite(fee_bps) or fee_bps < 0:
@@ -144,6 +150,7 @@ def run_rust_walk_forward(
         "latency_ms": latency_ms, "max_participation_rate": max_participation_rate,
         "market_impact_bps": market_impact_bps, "algorithm_id": algorithm_id,
         "multiple_testing_trials": multiple_testing_trials,
+        "purge_ms": purge_ms, "embargo_ms": embargo_ms,
     }
     if algorithm_version:
         params["algorithm_version"] = algorithm_version
