@@ -85,7 +85,7 @@ Run the cross-language parity suite first. It compares the Python seven-force re
 PYTHONPATH=backend python -m unittest discover -s backend/tests -p "test_live_rust_parity.py" -v
 ```
 
-Then run the Rust-parity-backed synthetic null and ablation harness:
+Then run the Rust-parity-backed synthetic null and ablation harness. For speed, repeated sweeps use the Python mirror after the Rust parity suite passes; this is not a separate Rust process for every ablation row:
 
 ```bash
 PYTHONPATH=backend python -m research.live_engine_ablation --seeds 12 --steps 8000 --output backend/research/live_engine_ablation_report.json
