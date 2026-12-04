@@ -8,9 +8,10 @@ import {
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
+import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Explore";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; onNavigateTab: (tab: Tab) => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -61,7 +62,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,onNavigateTab}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
@@ -103,6 +104,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(decision?.magnitude)}</Text></Text>
       {stale?<Text style={styles.stale}>STALE</Text>:null}
     </Pressable>
+    <OrderTicket symbol={symbol} />
     {selection.modalOpen?<DetailSheet decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <View style={styles.nav}>
       {(["Archive","Explore"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}><Text style={[styles.navText,mode===tab&&styles.navTextActive]}>{tab==="Archive"?"◈":"⌕"}</Text></Pressable>)}
