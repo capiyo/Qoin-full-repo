@@ -28,6 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Compile and run Rust tests
         run: cargo test --manifest-path backend/rust-axum/Cargo.toml
+      - name: Verify Python parity against authoritative Rust decisions
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests -p "test_live_rust_parity.py" -v
 
