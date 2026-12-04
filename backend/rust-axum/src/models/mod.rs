@@ -203,6 +203,8 @@ pub(crate) struct ExnessHistoricalTick {
     pub(crate) ts_ms: i64,
     pub(crate) bid: f64,
     pub(crate) ask: f64,
+    #[serde(default)] pub(crate) bid_size: Option<f64>,
+    #[serde(default)] pub(crate) ask_size: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
