@@ -3219,12 +3219,18 @@ pub(crate) async fn run_walk_forward_backtest(
             .iter()
             .map(|(name, multiplier)| {
                 let mut stressed_events = testing.clone();
+                let spread_observations = stressed_events.iter()
+                    .filter(|event| event.bid.is_some() && event.ask.is_some()).count();
+                let funding_outflow_observations = stressed_events.iter()
+                    .filter(|event| event.funding_rate.unwrap_or(0.0) > 0.0).count();
                 for event in &mut stressed_events {
                     if let (Some(bid), Some(ask)) = (event.bid.as_mut(), event.ask.as_mut()) {
                         let midpoint = (*bid + *ask) / 2.0;
                         let stressed_half_spread = (*ask - *bid) / 2.0 * *multiplier;
-                        if midpoint.is_finite() && stressed_half_spread.is_finite() && stressed_half_spread >= 0.0 {
-                            *bid = midpoint - stressed_half_spread;
+                        let stressed_bid = midpoint - stressed_half_spread;
+                        if midpoint.is_finite() && stressed_half_spread.is_finite()
+                            && stressed_half_spread >= 0.0 && stressed_bid.is_finite() && stressed_bid > 0.0 {
+                            *bid = stressed_bid;
                             *ask = midpoint + stressed_half_spread;
                         }
                     }
@@ -3239,7 +3245,10 @@ pub(crate) async fn run_walk_forward_backtest(
                 ) {
                     Ok(result) => serde_json::json!({
                         "name":name,"status":"completed","cost_multiplier":*multiplier,
-                        "fills_recomputed":true,"spread_stressed":true,"funding_outflows_stressed":true,
+                        "fills_recomputed":true,"spread_stressed":spread_observations > 0,
+                        "spread_observations":spread_observations,
+                        "funding_outflows_stressed":funding_outflow_observations > 0,
+                        "funding_outflow_observations":funding_outflow_observations,
                         "net_return_pct":result.net_return_pct,"net_pnl":result.net_pnl,
                         "max_drawdown_pct":result.max_drawdown_pct,"trade_count":result.trade_count,
                         "fill_count":result.fills.len(),"fees_paid":result.fees_paid,
