@@ -2854,7 +2854,8 @@ pub(crate) async fn persist_research_experiment(
     match collection.find_one(filter.clone(), None).await {
         Ok(Some(existing)) => {
             let stored_fingerprint = existing.get_str("experiment_fingerprint").unwrap_or_default();
-            if stored_fingerprint != fingerprint {
+            let stored_owner_uid = existing.get_str("owner_uid").unwrap_or_default();
+            if stored_fingerprint != fingerprint || stored_owner_uid != owner_uid {
                 return (StatusCode::CONFLICT, Json(serde_json::json!({
                     "error":"experiment ID already exists with a different immutable fingerprint",
                     "experiment_id":experiment_id
@@ -2895,7 +2896,9 @@ pub(crate) async fn persist_research_experiment(
         }))),
         Err(error) if error.to_string().contains("E11000") => {
             match collection.find_one(filter, None).await {
-                Ok(Some(existing)) if existing.get_str("experiment_fingerprint").ok() == Some(fingerprint.as_str()) =>
+                Ok(Some(existing))
+                    if existing.get_str("experiment_fingerprint").ok() == Some(fingerprint.as_str())
+                        && existing.get_str("owner_uid").ok() == Some(owner_uid) =>
                     (StatusCode::OK, Json(serde_json::json!({
                         "persisted":true,"idempotent":true,"experiment_id":experiment_id,
                         "experiment_fingerprint":fingerprint
