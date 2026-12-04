@@ -853,14 +853,29 @@ export function runQoinPortfolioResearch(input: QoinPortfolioResearchInput): Pro
   });
 }
 
+export type QoinResearchExperiment = {
+  experiment_id: string;
+  experiment_fingerprint: string;
+  owner_uid: string;
+  schema_version: number;
+  manifest: Record<string, unknown>;
+  result: Record<string, unknown>;
+  created_at?: string;
+};
+export function getQoinResearchExperiments(limit = 50): Promise<{ items: QoinResearchExperiment[]; count: number }> {
+  return authenticatedQoinRequest("/api/v1/research/experiments?limit=" + encodeURIComponent(String(limit)));
+}
+
 export type QoinWalkForwardFold = {
-  fold: number; window: { train_start_ms: number; train_end_ms: number; test_start_ms: number; test_end_ms: number };
+  fold: number; window: { train_start_ms: number; train_end_ms: number; test_start_ms: number; test_end_ms: number; purge_ms: number; embargo_ms: number };
   status: string; training_event_count?: number; test_event_count?: number;
   training?: { net_return_pct: number; max_drawdown_pct: number; trade_count: number; sharpe_ratio: number | null; sortino_ratio: number | null };
   out_of_sample?: { net_return_pct: number; net_pnl: number; max_drawdown_pct: number; trade_count: number;
     win_rate_pct: number | null; profit_factor: number | null; expectancy_per_exit_order: number | null;
     sharpe_ratio: number | null; sortino_ratio: number | null; calmar_ratio: number | null;
     fees_paid: number; slippage_paid: number; market_impact_paid: number };
+  baseline_comparisons?: Array<{ name: string; status: string; net_return_pct?: number; net_pnl?: number;
+    max_drawdown_pct?: number; trade_count?: number; sharpe_ratio?: number | null; error?: string }>;
   error?: string;
 };
 export type QoinWalkForwardResult = {
@@ -868,7 +883,13 @@ export type QoinWalkForwardResult = {
   symbol: string; venue: string; dataset_range: { from_ts_ms: number; to_ts_ms: number };
   dataset_event_count: number; replay_dataset_version: string; algorithm_id: string; algorithm_version: string;
   signal_strategy_version: string; signal_config: Record<string, unknown>;
-  window_config: { train_days: number; test_days: number; step_days: number };
+  window_config: { train_days: number; test_days: number; step_days: number; purge_ms: number; embargo_ms: number };
+  research_inference?: {
+    observations: number; mean_fold_return_pct: number | null; bootstrap_mean_ci_95_pct: [number, number] | null;
+    bootstrap_iterations: number; bootstrap_block_length: number; observed_sharpe: number | null;
+    probabilistic_sharpe: number | null; multiple_testing_trials: number; bonferroni_adjusted_psr: number | null;
+    inference_method: string; caveats: string[];
+  };
   out_of_sample_summary: { completed_test_folds: number; test_event_count: number; exit_orders: number;
     mean_net_return_pct: number | null; mean_sharpe_ratio: number | null; mean_sortino_ratio: number | null;
     max_test_drawdown_pct: number };
@@ -880,6 +901,7 @@ export type QoinWalkForwardRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number; latency_ms?: number;
   max_participation_rate?: number; market_impact_bps?: number;
   algorithm_id?: string; algorithm_version?: string;
+  multiple_testing_trials?: number; purge_ms?: number; embargo_ms?: number;
 };
 export function runQoinWalkForwardBacktest(input: QoinWalkForwardRequest): Promise<QoinWalkForwardResult> {
   const query = new URLSearchParams();
