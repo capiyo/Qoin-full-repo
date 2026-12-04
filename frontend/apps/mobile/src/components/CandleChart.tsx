@@ -18,7 +18,7 @@ export function CandleChart({ candles, width = 340, height = 220 }: { candles: C
   const y = (v: number) => padding + (1 - (v - min) / range) * chartH;
 
   return (
-    <View style={{width,height,borderRadius:10,overflow:"hidden",backgroundColor:"#FFFFFF"}}>
+    <View style={{width,height,overflow:"hidden",backgroundColor:"transparent"}}>
     <Svg width={width} height={height} style={{backgroundColor:"transparent"}} opacity={0.94}>
       {candles.map((c, i) => {
         const x = padding + i * slotW + slotW / 2;
