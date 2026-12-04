@@ -3076,3 +3076,15 @@ html, body, #root {
     min-height:300px!important;
   }
 }
+
+
+/* Signed-in account connections: show the exact broker accounts mapped to this Qoin user. */
+.qoin-connected-broker-accounts{display:grid;gap:12px}
+.qoin-connected-broker-list{display:grid;gap:8px}
+.qoin-connected-broker-list>article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #E8EDF4;border-radius:12px;background:#FFFFFF}
+.qoin-connected-broker-list>article>div{display:grid;gap:4px;min-width:0}
+.qoin-connected-broker-list strong{overflow:hidden;color:#243750;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.qoin-connected-broker-list small{color:#8794A7;font-size:9px;letter-spacing:.04em}
+.qoin-connected-broker-list>article>span{flex:0 0 auto;color:#8794A7;font-size:9px;font-weight:800}
+.qoin-connected-broker-list>article>span:has(+ *){color:#2867DC}
+@media(max-width:650px){.qoin-connected-broker-list>article{align-items:flex-start;flex-direction:column;gap:6px}}
