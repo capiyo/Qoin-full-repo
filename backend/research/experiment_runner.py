@@ -64,7 +64,9 @@ def execute_experiments(
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
-    for run in expand_experiments(config):
+    runs = expand_experiments(config)
+    multiple_testing_trials = len(runs)
+    for run in runs:
         dataset = run["dataset"]
         algorithm = run["algorithm"]
         execution = run["execution"]
@@ -121,6 +123,7 @@ def execute_experiments(
                     latency_ms=int(execution.get("latency_ms", 0)),
                     max_participation_rate=float(execution.get("max_participation_rate", 0.1)),
                     market_impact_bps=float(execution.get("market_impact_bps", 5.0)),
+                    multiple_testing_trials=multiple_testing_trials,
                     base_url=base_url,
                 )
             record["status"] = "completed"
