@@ -823,7 +823,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             </div>
             <form className="archive-comment-composer" onSubmit={(event) => { event.preventDefault(); const body = archiveCommentDraft.trim(); if (!body) return; setArchiveMockComment({ author: "You", body }); setArchiveCommentDraft(""); }}>
               <input aria-label="Write a comment" value={archiveCommentDraft} onChange={(event) => setArchiveCommentDraft(event.target.value)} placeholder="Add to the discussion…" maxLength={240} />
-              <button type="submit" disabled={!archiveCommentDraft.trim()}>Post</button>
+              <button type="submit" className="archive-comment-send" aria-label="Send comment" title="Send comment" disabled={!archiveCommentDraft.trim()}><span aria-hidden="true">➤</span></button>
             </form>
             <div className="archive-card-social-footer">
               <button type="button" className={(social?.liked || archiveLocalLiked) ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked || archiveLocalLiked)} onClick={() => { if (onLike) onLike(); else setArchiveLocalLiked(value => !value); }}>
