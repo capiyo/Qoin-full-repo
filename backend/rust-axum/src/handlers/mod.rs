@@ -1046,7 +1046,12 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     let sole_configured_adapter=if configured_adapter_count==1 {
         configured_adapters.first().cloned()
     } else { None };
-    let live_order_status=if configured_adapters.is_empty() {
+    let live_release_approved=env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
+        .unwrap_or(false);
+    let live_order_status=if !live_release_approved {
+        "disabled_by_release_gate"
+    } else if configured_adapters.is_empty() {
         "disabled_no_execution_adapter"
     } else if !order_entry_enabled {
         "disabled_by_kill_switch"
