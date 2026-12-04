@@ -1,47 +1,133 @@
-import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  getQoinBrokerAccounts, getQoinBrokerReadiness, submitQoinOrder,
+  type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness,
+} from "@qoin/core";
 import { colors } from "../theme";
-import type { TickerQuote } from "@qoin/core";
 
-/**
- * Deliberately read-only until an authenticated, risk-checked execution API
- * and exchange reconciliation are available. Never present a local UI state
- * change as a successfully filled exchange order.
- */
-export function OrderTicket({ symbol }: { symbol: string; quote?: TickerQuote }) {
-  return (
-    <View style={styles.card} accessibilityRole="summary">
-      <Text style={styles.title}>Trading unavailable</Text>
-      <Text style={styles.symbol}>{symbol}</Text>
-      <Text style={styles.message}>
-        Live order execution is not connected. No order has been submitted and
-        no funds have been moved. Market research and backtesting remain available.
-      </Text>
-    </View>
-  );
+type Props = { symbol: string; quote?: unknown };
+
+function newClientOrderId() {
+  return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.bgSecondary,
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 12,
-  },
-  title: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  symbol: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: 4,
-  },
-  message: {
-    color: colors.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 8,
-  },
+export function OrderTicket({ symbol }: Props) {
+  const [open,setOpen]=useState(false);
+  const [accounts,setAccounts]=useState<QoinBrokerAccount[]>([]);
+  const [accountKey,setAccountKey]=useState("");
+  const [readiness,setReadiness]=useState<QoinBrokerReadiness|null>(null);
+  const [side,setSide]=useState<"buy"|"sell">("buy");
+  const [quantity,setQuantity]=useState("0.01");
+  const [stop,setStop]=useState("");
+  const [review,setReview]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [receipt,setReceipt]=useState<QoinBrokerOrderReceipt|null>(null);
+
+  useEffect(()=>{
+    if(!open||accounts.length)return;
+    let active=true;setLoading(true);
+    getQoinBrokerAccounts().then(result=>{
+      if(!active)return;
+      setAccounts(result.items);
+      const live=result.items.find(item=>item.account_type==="live");
+      if(live)setAccountKey(live.broker_id+":"+live.account_id);
+    }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Broker accounts could not be loaded.");})
+      .finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[open,accounts.length]);
+
+  const selected=useMemo(()=>accounts.find(item=>item.broker_id+":"+item.account_id===accountKey)??null,[accounts,accountKey]);
+  useEffect(()=>{
+    if(!open||!selected){setReadiness(null);return;}
+    let active=true;setReadiness(null);
+    getQoinBrokerReadiness([selected.broker_id]).then(result=>{if(active)setReadiness(result);})
+      .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Live account readiness could not be checked.");});
+    return()=>{active=false;};
+  },[open,selected?.broker_id,selected?.account_id]);
+
+  const qty=Number(quantity),protectiveStop=Number(stop);
+  const canReview=!!selected&&selected.account_type==="live"&&selected.status==="active"
+    &&selected.trading_enabled&&!!readiness?.can_submit&&readiness.dispatch_enabled
+    &&Number.isFinite(qty)&&qty>0&&Number.isFinite(protectiveStop)&&protectiveStop>0&&!busy;
+
+  async function commit(){
+    if(!selected||!canReview)return;
+    setBusy(true);setError("");setReceipt(null);
+    try{
+      const result=await submitQoinOrder({
+        broker_id:selected.broker_id,
+        order:{client_order_id:newClientOrderId(),account_id:selected.account_id,instrument_id:symbol,
+          side,order_type:"market",quantity:quantity.trim(),limit_price:null,stop_price:null,
+          time_in_force:"GTC",reduce_only:false},
+        preflight:{protective_stop_price:stop.trim()},
+      });
+      setReceipt(result);setReview(false);
+    }catch(reason){setError(reason instanceof Error?reason.message:"The broker did not accept the order.");}
+    finally{setBusy(false);}
+  }
+
+  return <>
+    <Pressable style={styles.trigger} onPress={()=>{setOpen(true);setError("");}} accessibilityRole="button">
+      <Text style={styles.triggerText}>Go live</Text>
+    </Pressable>
+    <Modal visible={open} transparent animationType="slide" onRequestClose={()=>setOpen(false)}>
+      <View style={styles.overlay}>
+        <ScrollView style={styles.sheet} contentContainerStyle={styles.content}>
+          <View style={styles.header}><View><Text style={styles.eyebrow}>REAL-MONEY EXECUTION</Text><Text style={styles.title}>Live trading · {symbol}</Text></View>
+            <Pressable onPress={()=>setOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
+          </View>
+          <Text style={styles.note}>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</Text>
+          {loading?<ActivityIndicator color="#68A9FF"/>:accounts.length===0?<Text style={styles.note}>No broker accounts are mapped to this Qoin user yet. An operator must verify and map a live account before orders can be sent.</Text>:<>
+            <Text style={styles.label}>Select broker account</Text>
+            {accounts.map(account=>{
+              const key=account.broker_id+":"+account.account_id,active=key===accountKey;
+              return <Pressable key={key} onPress={()=>{setAccountKey(key);setReview(false);setReceipt(null);}}
+                style={[styles.account,active&&styles.accountActive]}>
+                <View style={{flex:1}}><Text style={styles.accountName}>{account.account_name}</Text><Text style={styles.accountMeta}>{account.broker_id.toUpperCase()} · {account.account_type.toUpperCase()} · {account.base_currency}</Text></View>
+                <Text style={styles.accountPermission}>{account.trading_enabled?"ENABLED":"LOCKED"}</Text>
+              </Pressable>;
+            })}
+            <View style={styles.sideRow}>
+              <Pressable style={[styles.side,side==="buy"&&styles.sideActive]} onPress={()=>{setSide("buy");setReview(false);}}><Text style={styles.sideText}>BUY</Text></Pressable>
+              <Pressable style={[styles.side,side==="sell"&&styles.sideActive]} onPress={()=>{setSide("sell");setReview(false);}}><Text style={styles.sideText}>SELL</Text></Pressable>
+            </View>
+            <Text style={styles.label}>Quantity</Text><TextInput value={quantity} onChangeText={value=>{setQuantity(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input}/>
+            <Text style={styles.label}>Protective stop price</Text><TextInput value={stop} onChangeText={value=>{setStop(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input} placeholder="Required for a new position" placeholderTextColor="#8190A5"/>
+            {readiness?<View style={styles.readiness}><Text style={styles.readinessTitle}>{readiness.can_submit?"Live account ready":"Live execution blocked"}</Text>{readiness.blockers.map(item=><Text key={item} style={styles.blocker}>{item}</Text>)}</View>:<Text style={styles.note}>Checking broker account and operator release gates…</Text>}
+            {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
+              <Text style={styles.note}>This sends a real-money order. Server-side quote, margin, instrument and risk checks run before dispatch.</Text>
+              <Pressable disabled={!canReview||busy} style={[styles.primary,(!canReview||busy)&&styles.disabled]} onPress={()=>Alert.alert("Confirm real-money order",side.toUpperCase()+" "+quantity+" "+symbol+" will be sent to "+(selected?.account_name??"the selected account")+".",[ {text:"Cancel",style:"cancel"},{text:"Confirm & submit",style:"destructive",onPress:()=>void commit()} ])}>
+                {busy?<ActivityIndicator color="#08090B"/>:<Text style={styles.primaryText}>Confirm & submit live order</Text>}
+              </Pressable>
+            </View>:<Pressable disabled={!canReview} style={[styles.primary,!canReview&&styles.disabled]} onPress={()=>setReview(true)}><Text style={styles.primaryText}>Review live order</Text></Pressable>}
+          </>}
+          {error?<Text style={styles.error}>{error}</Text>:null}
+          {receipt?<View style={styles.receipt}><Text style={styles.readinessTitle}>Broker acknowledgement received</Text><Text style={styles.note}>{receipt.broker_receipt.status} · {receipt.broker_receipt.broker_order_id}</Text><Text style={styles.note}>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</Text></View>:null}
+        </ScrollView>
+      </View>
+    </Modal>
+  </>;
+}
+
+const styles=StyleSheet.create({
+ trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#17385D",borderWidth:1,borderColor:"#34577F",elevation:8},
+ triggerText:{color:"#9CCBFF",fontSize:10,fontWeight:"900"},
+ overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"#000A"},
+ sheet:{maxHeight:"88%",borderTopLeftRadius:22,borderTopRightRadius:22,backgroundColor:"#0C111A",borderWidth:1,borderColor:"#263B59"},
+ content:{padding:17,paddingBottom:35,gap:10},
+ header:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
+ eyebrow:{color:"#68A9FF",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color:"#F1F3F7",fontSize:18,fontWeight:"800",marginTop:4},
+ close:{width:34,height:34,borderRadius:17,alignItems:"center",justifyContent:"center",backgroundColor:"#172231"},closeText:{color:"#F1F3F7",fontSize:22},
+ note:{color:"#A8B4C5",fontSize:10,lineHeight:16},label:{color:"#A8B4C5",fontSize:10,fontWeight:"800",marginTop:4},
+ account:{flexDirection:"row",alignItems:"center",gap:8,padding:11,borderRadius:10,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B"},
+ accountActive:{borderColor:"#68A9FF",backgroundColor:"#10243D"},accountName:{color:"#F1F3F7",fontSize:11,fontWeight:"800"},accountMeta:{color:"#9299A5",fontSize:8,marginTop:3},accountPermission:{color:"#9299A5",fontSize:8,fontWeight:"900"},
+ sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor:"#08090B",borderWidth:1,borderColor:"#263B59"},sideActive:{backgroundColor:"#17385D",borderColor:"#68A9FF"},sideText:{color:"#9CCBFF",fontWeight:"900",fontSize:10},
+ input:{padding:11,borderRadius:9,borderWidth:1,borderColor:"#263B59",backgroundColor:"#08090B",color:"#F1F3F7",fontSize:12},
+ readiness:{gap:5,padding:11,borderRadius:10,backgroundColor:"#111923"},readinessTitle:{color:"#9CCBFF",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
+ review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor:"#34577F",backgroundColor:"#0D1B2B"},
+ primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor:"#68A9FF"},primaryText:{color:"#08090B",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
+ error:{color:"#FF9B91",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#0D1B2B"}
 });
