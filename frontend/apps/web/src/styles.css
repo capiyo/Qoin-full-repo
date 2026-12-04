@@ -2961,3 +2961,73 @@ html, body, #root {
   border-radius: 0 !important;
   box-shadow: none !important;
 }
+
+
+/* Ambient chart treatment: taller, borderless, and softly blended into Qoin's canvas. */
+.qoin-shell .qoin-chart-ambient,
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-heading,
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-frame,
+.qoin-shell .qoin-chart-ambient .qoin-historical-chart-frame {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-chart-ambient {
+  display: flex !important;
+  height: 620px !important;
+  min-height: 620px !important;
+  flex-direction: column !important;
+  overflow: hidden;
+}
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-heading {
+  min-height: 38px !important;
+  padding: 7px 0 !important;
+  opacity: .62;
+}
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-heading strong {
+  color: var(--qoin-text) !important;
+}
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-heading span,
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-heading > small {
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .qoin-chart-ambient .qoin-trading-chart-frame {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  opacity: .78;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 82%, transparent 100%);
+}
+.qoin-shell .qoin-chart-ambient iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-chart-ambient.qoin-historical-chart .qoin-historical-chart-frame {
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  opacity: .76;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 86%, transparent 100%);
+}
+.qoin-shell .qoin-chart-ambient .qoin-historical-chart-frame svg {
+  background: transparent !important;
+}
+.qoin-shell .qoin-chart-ambient .qoin-historical-chart-meta,
+.qoin-shell .qoin-chart-ambient .qoin-historical-chart-note {
+  color: var(--qoin-muted) !important;
+  opacity: .48;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-chart-ambient {
+    height: 540px !important;
+    min-height: 540px !important;
+  }
+}
