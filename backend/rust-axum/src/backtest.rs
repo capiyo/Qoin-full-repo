@@ -322,17 +322,17 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
               max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String> {
     replay_with_decider(events, "qoin-vector-baseline".to_owned(), strategy_version.to_owned(),
         |_symbol, state, _event| {
-            let observation = ForceObservation::from_rolling_market_state(
-                state.ofi,
-                state.liquidity_imbalance,
-                state.ewma_abs_return,
-                state.funding_rate,
-                state.open_interest_change,
-                state.liquidation_pressure,
-                state.basis_bps,
-                state.spread_bps,
-                state.last_book_ts_ms.map(|book_ts| _event.ts_ms.saturating_sub(book_ts)),
-            );
+            let observation = ForceObservation {
+                ofi: state.ofi,
+                liquidity: state.liquidity_imbalance,
+                volatility: state.ewma_abs_return / 0.01,
+                funding: state.funding_rate.unwrap_or(0.0) * 100.0,
+                open_interest_change: state.open_interest_change * 100.0,
+                liquidation_pressure: state.liquidation_pressure / 10.0,
+                basis: state.basis_bps.map(|basis| basis / 25.0).unwrap_or(0.0),
+                spread_bps: state.spread_bps,
+                spread_age_ms: state.last_book_ts_ms.map(|book_ts| _event.ts_ms.saturating_sub(book_ts)),
+            };
             let mut signal = decide_vector(observation, config, false)
                 .map_err(|error| error.to_string())?;
             signal.strategy_version = strategy_version.to_owned();
