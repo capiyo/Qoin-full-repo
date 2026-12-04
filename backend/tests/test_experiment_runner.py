@@ -43,6 +43,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(len(records), 2)
         self.assertTrue(all(record["status"] == "failed" for record in records))
         self.assertTrue(all(record["mongodb_persistence"]["persisted"] for record in records))
+        self.assertTrue(all(record["persistence_status"] == "persisted" for record in records))
         self.assertEqual(persist.call_count, 2)
         walk_forward.assert_not_called()
 
