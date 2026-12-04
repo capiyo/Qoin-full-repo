@@ -22,7 +22,24 @@ function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: str
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const w=canvas.width,h=canvas.height,xy=(p:{x:number;y:number})=>({x:p.x*w,y:p.y*h});
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#08090B";ctx.fillRect(0,0,w,h);
-  ctx.globalAlpha=1;const cols=Math.max(1,Math.ceil(Math.sqrt(frame.vectors.length*1.6))),cellW=w/cols;
+  // Render only relationships supplied by the attention/adaptive matrices.
+  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
+  for(const wire of frame.wires){
+    const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
+    const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
+    ctx.globalAlpha=selectedId==null?.34:active?.9:.07;
+    const p=xy(a.origin),q=xy(b.origin),dx=q.x-p.x,dy=q.y-p.y;
+    const bend=Math.max(18,Math.min(90,Math.abs(dx)*.35+Math.abs(dy)*.08));
+    const side=(wire.from.localeCompare(wire.to)<=0?1:-1);
+    const control={x:(p.x+q.x)/2+side*bend,y:(p.y+q.y)/2};
+    ctx.strokeStyle=wire.weight>=0?"#68A9FF":"#D6A85C";ctx.lineWidth=1+Math.min(2,Math.abs(wire.weight)*2);
+    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.quadraticCurveTo(control.x,control.y,q.x,q.y);ctx.stroke();
+    const t=.88,tx=(1-t)*(1-t)*p.x+2*(1-t)*t*control.x+t*t*q.x,ty=(1-t)*(1-t)*p.y+2*(1-t)*t*control.y+t*t*q.y;
+    const angle=Math.atan2(q.y-control.y,q.x-control.x),head=7;
+    ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x-head*Math.cos(angle-.48),q.y-head*Math.sin(angle-.48));ctx.lineTo(q.x-head*Math.cos(angle+.48),q.y-head*Math.sin(angle+.48));ctx.closePath();ctx.fill();
+    if(active||selectedId==null){ctx.font="10px 'DM Sans',sans-serif";ctx.textAlign="center";ctx.fillStyle=wire.weight>=0?"#9CCBFF":"#E6C58D";ctx.fillText(wire.weight.toFixed(2),tx,ty-5);}
+  }
+  ctx.globalAlpha=1;const cellW=w;
   for(const v of frame.vectors){const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
     ctx.globalAlpha = muted ? .22 : 1;ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle="#F1F3F7";ctx.fill();
     if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,active?"#FFFFFF":"#68A9FF",v.weight==null?1.3:1.1+Math.min(1,Math.abs(v.weight))*4);
