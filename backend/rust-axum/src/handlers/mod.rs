@@ -3220,6 +3220,14 @@ pub(crate) async fn run_walk_forward_backtest(
             .map(|(name, multiplier)| {
                 let mut stressed_events = testing.clone();
                 for event in &mut stressed_events {
+                    if let (Some(bid), Some(ask)) = (event.bid.as_mut(), event.ask.as_mut()) {
+                        let midpoint = (*bid + *ask) / 2.0;
+                        let stressed_half_spread = (*ask - *bid) / 2.0 * *multiplier;
+                        if midpoint.is_finite() && stressed_half_spread.is_finite() && stressed_half_spread >= 0.0 {
+                            *bid = midpoint - stressed_half_spread;
+                            *ask = midpoint + stressed_half_spread;
+                        }
+                    }
                     if let Some(rate) = event.funding_rate.as_mut() {
                         if *rate > 0.0 { *rate *= *multiplier; }
                     }
@@ -3231,7 +3239,7 @@ pub(crate) async fn run_walk_forward_backtest(
                 ) {
                     Ok(result) => serde_json::json!({
                         "name":name,"status":"completed","cost_multiplier":*multiplier,
-                        "fills_recomputed":true,"funding_outflows_stressed":true,
+                        "fills_recomputed":true,"spread_stressed":true,"funding_outflows_stressed":true,
                         "net_return_pct":result.net_return_pct,"net_pnl":result.net_pnl,
                         "max_drawdown_pct":result.max_drawdown_pct,"trade_count":result.trade_count,
                         "fill_count":result.fills.len(),"fees_paid":result.fees_paid,
