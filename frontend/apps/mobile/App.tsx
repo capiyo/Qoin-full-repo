@@ -29,16 +29,16 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
             {tab === "Archive" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#68A9FF" : "#9299A5"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             ) : tab === "Explore" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#68A9FF" : "#9299A5"} strokeWidth={1.8} />
-                <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#68A9FF" : "#9299A5"} strokeWidth={1.8} strokeLinecap="round" />
+                <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} />
+                <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" />
               </Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM4 11h16M8 15h3" fill="none" stroke={active ? "#68A9FF" : "#9299A5"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 7.5h16v12H4zM4 11h16M8 15h3" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             )}
           </Pressable>
@@ -73,7 +73,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
         <NavigationContainer>
-          <StatusBar style="light" backgroundColor="#08090B" />
+          <StatusBar style="dark" backgroundColor="#FFFFFF" />
           {authReady ? (
             <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
               <Stack.Screen name="Dashboard" component={MainTabs} />
@@ -89,9 +89,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  main: { flex: 1, backgroundColor: "#08090B" },
+  main: { flex: 1, backgroundColor: "#FFFFFF" },
   screen: { flex: 1 },
-  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#08090B", borderWidth: 1, borderColor: "#263B59", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#263B59", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
-  tabItemActive: { backgroundColor: "#111419" },
+  tabItemActive: { backgroundColor: "#EEF3FF" },
 });
