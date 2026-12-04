@@ -623,8 +623,8 @@
 
 /* The second Archive swipe face is a chart-first surface; load its chart only after it is revealed. */
 .qoin-shell .archive-card-chart-face {
-  min-height: 320px !important;
-  height: 320px !important;
+  min-height: 500px !important;
+  height: 500px !important;
   justify-content: stretch !important;
   gap: 8px !important;
   padding: 0 !important;
@@ -640,8 +640,8 @@
 .qoin-shell .archive-chart-stage .qoin-trading-chart-panel {
   display: flex !important;
   width: 100% !important;
-  height: 276px !important;
-  min-height: 276px !important;
+  height: 456px !important;
+  min-height: 456px !important;
   flex: 1 1 auto !important;
   margin: 0 !important;
   border: 0 !important;
@@ -649,13 +649,13 @@
   background: rgba(8, 9, 11, .42) !important;
 }
 .qoin-shell .archive-chart-stage .qoin-trading-chart-frame {
-  min-height: 220px !important;
+  min-height: 400px !important;
   flex: 1 1 auto !important;
 }
 .qoin-shell .archive-chart-placeholder {
   display: grid !important;
   flex: 1 1 auto !important;
-  min-height: 276px !important;
+  min-height: 456px !important;
   place-items: center !important;
   color: #9299A5 !important;
   font-size: 11px !important;
@@ -679,9 +679,9 @@
   letter-spacing: .04em !important;
 }
 @media (max-width: 650px) {
-  .qoin-shell .archive-card-chart-face { min-height: 290px !important; height: 290px !important; }
-  .qoin-shell .archive-chart-stage .qoin-trading-chart-panel { height: 246px !important; min-height: 246px !important; }
-  .qoin-shell .archive-chart-placeholder { min-height: 246px !important; }
+  .qoin-shell .archive-card-chart-face { min-height: 460px !important; height: 460px !important; }
+  .qoin-shell .archive-chart-stage .qoin-trading-chart-panel { height: 416px !important; min-height: 416px !important; }
+  .qoin-shell .archive-chart-placeholder { min-height: 416px !important; }
 }
 
 /* Allow horizontal gestures to bubble through the Archive card so the chart
