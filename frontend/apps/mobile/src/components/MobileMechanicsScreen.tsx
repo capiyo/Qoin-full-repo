@@ -19,16 +19,9 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
 function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
-  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
   return <View style={{height,position:"relative",backgroundColor:"#08090B",borderRadius:13,overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700">
-      {Array.from({length:25},(_,i)=><Line key={"x"+i} x1={i*1000/24} y1="0" x2={i*1000/24} y2="700" stroke="#08090B" strokeWidth=".8"/>)}
-      {Array.from({length:17},(_,i)=><Line key={"y"+i} x1="0" y1={i*700/16} x2="1000" y2={i*700/16} stroke="#08090B" strokeWidth=".8"/>)}
-      {frame.wires.map((wire)=>{const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)return null;const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId),opacity=selectedId==null ? .12+Math.min(1,Math.abs(wire.weight))*.45 : active ? .82 : .045;
-        const from={x:a.origin.x*1000,y:a.origin.y*700},to={x:b.origin.x*1000,y:b.origin.y*700};
-        return <G key={wire.from+":"+wire.to} opacity={opacity}><Line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#D6A85C" strokeWidth={.8+Math.min(1,Math.abs(wire.weight))*2}/><Polygon points={arrowHead(from,to,8)} fill="#D6A85C"/></G>;
-      })}
       {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#D5EBDD"/>
