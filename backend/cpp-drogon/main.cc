@@ -282,7 +282,7 @@ int main() {
     drogon::app().registerPreRoutingAdvice(
         [](const drogon::HttpRequestPtr& req, drogon::AdviceCallback&& stop,
            drogon::AdviceChainCallback&& pass) {
-            if (req->path().rfind("/api/v1/", 0) != 0 || !req->isCorsPreflightRequest()) {
+            if (req->path().rfind("/api/v1/", 0) != 0 || req->method() != drogon::Options) {
                 pass();
                 return;
             }
