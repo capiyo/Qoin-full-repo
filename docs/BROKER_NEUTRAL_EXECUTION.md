@@ -17,7 +17,7 @@ Binance is not the execution core. The old Binance-only order handler and execut
 7. The adapter receives the protective stop separately from the order-type trigger and must submit the entry plus native attached protection atomically. Providers that cannot guarantee native protection are rejected for opening orders.
 8. The broker acknowledgement is persisted. Timeouts, mismatches or failed persistence require client-order-ID reconciliation; they must never trigger blind resubmission.
 
-The public gateway does not expose order submission or reconciliation. Those Axum paths remain private and fail closed until the complete operator release gates pass.
+The public gateway exposes only the authenticated order submission and owner-scoped reconciliation paths. Drogon forwards the Qoin session and injects `QOIN_EXECUTION_TOKEN` from its server environment; that operator secret is never accepted from or returned to browser/mobile clients. Axum still enforces the operator token, verified Qoin identity, account ownership, active account mapping, environment allowlist, kill switch, durable idempotency ledger and broker-side risk checks.
 
 ## Contract coverage
 
@@ -30,7 +30,7 @@ The public gateway does not expose order submission or reconciliation. Those Axu
 
 ## API shape
 
-`POST /internal/orders` is a private Axum-only route and is not proxied by the public Drogon gateway. Its normalized request shape, when an operator explicitly enables the private execution path, is:
+`POST /api/v1/orders` is the authenticated public-gateway route for the normalized order request. Drogon proxies it to private Axum `POST /internal/orders` and injects the server-side operator token. Its request shape is:
 
 ```json
 {
@@ -55,13 +55,13 @@ The public gateway does not expose order submission or reconciliation. Those Axu
 
 Decimal fields are serialized as decimal strings by the Rust decimal serializer. The client supplies no reference quote or timestamp: the selected provider adapter returns fresh bid/ask and the Axum server supplies the current time. The protective stop is passed to the provider as an attached bracket instruction, not confused with a stop-entry trigger. The execution token is required at the internal service boundary.
 
-`GET /internal/orders/{client_order_id}/reconcile` is private to the Axum service and resolves the adapter from the persisted broker ID for authoritative lookup.
+`GET /api/v1/orders/{client_order_id}/reconcile` is the authenticated public-gateway route. Drogon proxies it to private Axum `GET /internal/orders/{client_order_id}/reconcile` with the server-side operator token; Axum resolves the adapter from the persisted broker ID for authoritative lookup.
 
 ## Current honest capability state
 
-The generic contract, owner-scoped adapter interface, runtime registry, server-sourced quote preflight, native protective-stop submission contract, shared risk-checked submission sequence, durable intent-before-submit path, Qoin email-verified session identity verification, owner-scoped reconciliation, server-side broker environment loader, and operator-provisioned account mapping are implemented. Broker secrets are read only from QOIN_BROKER_* deployment environment variables, zeroized on drop, never serialized, and never returned by status endpoints. Account IDs must also be present in each provider's backend allowlist. The registry is empty by default. HFM, XM, FXPesa and FXTM register the shared MT5 bridge adapter only when provider-specific bridge URL, bearer token and account allowlist are configured. Exness is a native read-only market-data connector and is not registered for execution. Live dispatch remains disabled. The previous Binance-only order implementation has been removed rather than silently retained as the universal path.
+The generic contract, owner-scoped adapter interface, runtime registry, server-sourced quote preflight, native protective-stop submission contract, shared risk-checked submission sequence, durable intent-before-submit path, Qoin email-verified session identity verification, owner-scoped reconciliation, server-side broker environment loader, and operator-provisioned account mapping are implemented. The public order/reconciliation gateway routes are now connected, but live dispatch remains disabled until the operator release gates and kill-switch activation are completed. Broker secrets are read only from QOIN_BROKER_* deployment environment variables, zeroized on drop, never serialized, and never returned by status endpoints. Account IDs must also be present in each provider's backend allowlist. The registry is empty by default. HFM, XM, FXPesa and FXTM register the shared MT5 bridge adapter only when provider-specific bridge URL, bearer token and account allowlist are configured. Exness is a native read-only market-data connector and is not registered for execution. Live dispatch remains disabled. The previous Binance-only order implementation has been removed rather than silently retained as the universal path.
 
-The broker catalogue is a discovery/selection directory, not a claim that all listed APIs are implemented. A provider becomes executable only after its adapter implements every required contract method, passes provider-specific conformance and sandbox tests, proves account ownership and trading permissions, and is registered by the backend using deployment environment secrets. Broker accounts are mapped to Qoin email-authenticated user IDs only by an operator-authorized private provisioning route after the account ID passes the server-side allowlist. Users never submit broker credentials, and the public gateway does not expose credential connection or live-order routes.
+The broker catalogue is a discovery/selection directory, not a claim that all listed APIs are implemented. A provider becomes executable only after its adapter implements every required contract method, passes provider-specific conformance and sandbox tests, proves account ownership and trading permissions, and is registered by the backend using deployment environment secrets. Broker accounts are mapped to Qoin email-authenticated user IDs only by an operator-authorized private provisioning route after the account ID passes the server-side allowlist. Users never submit broker credentials, and the public gateway does not expose credential connection or kill-switch administration routes. Authenticated order submission and reconciliation are exposed through the narrow gateway routes only.
 
 ## Release gates
 
