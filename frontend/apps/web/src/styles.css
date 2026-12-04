@@ -2927,3 +2927,37 @@ html, body, #root {
     min-height: 340px !important;
   }
 }
+
+
+/* Mechanics is a vector field: remove decorative grids, panel rules and card separators. */
+.qoin-mechanics-screen,
+.qoin-mechanics-screen .qoin-mechanics-topbar,
+.qoin-mechanics-screen .qoin-mechanics-market-column,
+.qoin-mechanics-screen .qoin-live-data-panel,
+.qoin-mechanics-screen .qoin-mechanics-chat-column {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-mechanics-screen .qoin-mechanics-canvas {
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  background-image: none !important;
+}
+.qoin-mechanics-screen .qoin-live-data-panel,
+.qoin-mechanics-screen .qoin-mechanics-decision-strip {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-mechanics-screen .qoin-live-data-grid,
+.qoin-mechanics-screen .qoin-mechanics-detail-row {
+  border: 0 !important;
+}
+.qoin-mechanics-screen .qoin-trading-chart-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
