@@ -3361,3 +3361,12 @@ html, body, #root {
 .qoin-shell [class*="surface"] hr {
   display: none !important;
 }
+
+
+/* Desktop has no bottom floating action/navigation dock; keep it mobile-only. */
+html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
