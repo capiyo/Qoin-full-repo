@@ -45,7 +45,15 @@ Example:
     cd backend
     python -m research.experiment_runner --config research/experiments.example.json --output research/experiment-results.jsonl
 
-Set QOIN_AXUM_INTERNAL_URL to the reachable Axum internal service URL when it is not localhost. Failed experiments are recorded with status=failed and do not hide later matrix runs. Do not commit experiment output files containing account-specific or licensed source data.
+Set QOIN_AXUM_INTERNAL_URL to the reachable Axum internal service URL when it is not localhost. Set QOIN_LEDGER_MAINTENANCE_TOKEN to the same protected maintenance token configured on Axum; completed runs are not marked successful unless the Rust service acknowledges MongoDB persistence. Failed experiments are recorded with status=failed and do not hide later matrix runs. Do not commit experiment output files containing account-specific or licensed source data.
+
+Every walk-forward matrix should specify positive purge_ms and embargo_ms durations in its walk_forward object. The example uses one day for each as a conservative starting point; choose gaps that cover the strategy's actual label/holding horizon rather than treating one day as universally sufficient. The runner sends the total number of matrix configurations to Rust so its fold-level probabilistic Sharpe significance is Bonferroni-adjusted across the tested family.
+
+## Immutable MongoDB research Archive
+
+The Rust service stores completed experiment snapshots in the research_experiments MongoDB collection. Each record contains the experiment ID, immutable SHA-256 fingerprint, owner UID, schema version, full manifest and full result. A unique experiment_id index makes retries idempotent; reusing an ID with a different fingerprint returns HTTP 409 rather than overwriting the historical record. The write route is protected by x-qoin-ledger-maintenance-token. Read access is available through GET /api/v1/research/experiments and requires a valid Qoin sign-in; a user sees their own experiments plus records owned by research-global.
+
+The Qoin Archive renders persisted research records with out-of-sample return, maximum drawdown, fold count, moving-block bootstrap interval and Bonferroni-adjusted probabilistic Sharpe. The interval and significance score are diagnostics, not a profitability guarantee. The multiple-testing result is explicitly Bonferroni-adjusted PSR, not a Deflated Sharpe Ratio; do not label it DSR.
 
 ## Multi-asset portfolio research endpoint
 
