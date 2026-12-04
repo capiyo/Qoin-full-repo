@@ -1,6 +1,6 @@
 # Qoin M-Pesa wallet payments
 
-Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot services, identities, databases or application code.
+Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot services, identities, databases or application code. It is owned by the authenticated Qoin user. A Qoin wallet deposit does not automatically fund a third-party brokerage account or provide broker margin; broker funding remains subject to that broker's own supported deposit rails and account mapping.
 
 ## Flow and ownership
 
