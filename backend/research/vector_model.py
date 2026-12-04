@@ -1,4 +1,7 @@
-"""Pure-Python reference for Qoin's geometric vector baseline (not live trading)."""
+"""Legacy six-feature EdgeStrategy reference; not the live seven-force Rust engine.
+
+Use live_vector_reference.py and test_live_rust_parity.py for live-engine parity.
+"""
 from __future__ import annotations
 import math
 
