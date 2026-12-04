@@ -2882,7 +2882,7 @@ pub(crate) async fn persist_research_experiment(
     };
     let document = doc! {
         "experiment_id":experiment_id,
-        "experiment_fingerprint":fingerprint,
+        "experiment_fingerprint":fingerprint.clone(),
         "owner_uid":owner_uid,
         "schema_version":1_i32,
         "manifest":manifest,
@@ -2964,7 +2964,7 @@ pub(crate) async fn persist_user_research_experiment(
     };
     let document = doc! {
         "experiment_id":experiment_id,
-        "experiment_fingerprint":fingerprint,
+        "experiment_fingerprint":fingerprint.clone(),
         "owner_uid":&owner_uid,
         "schema_version":1_i32,
         "manifest":manifest,
