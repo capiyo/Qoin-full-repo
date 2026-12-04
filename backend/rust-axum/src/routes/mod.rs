@@ -591,6 +591,7 @@ pub(crate) async fn run(){
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
         .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment))
+        .route("/internal/research/experiments/user",post(persist_user_research_experiment))
         .route("/internal/research/portfolio",post(evaluate_portfolio_research))
         .route("/internal/market-data/import/exness-ticks",post(import_exness_historical_ticks))
         .route("/internal/instruments",get(get_instruments))
