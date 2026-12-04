@@ -395,9 +395,9 @@ pub fn walk_forward_windows(start_ms:i64,end_ms:i64,train_days:u32,test_days:u32
 pub fn walk_forward_windows_with_purge_embargo(
     start_ms:i64,end_ms:i64,train_days:u32,test_days:u32,step_days:u32,purge_ms:i64,embargo_ms:i64,
 )->Result<Vec<EvaluationWindow>,ResearchError>{
-    if start_ms<=0 || end_ms<=start_ms || train_days==0 || test_days==0 || step_days==0
+    if start_ms<=0 || end_ms<=start_ms || train_days==0 || test_days==0 || step_days<test_days
         || purge_ms<0 || embargo_ms<0 {
-        return Err(ResearchError::Invalid("walk-forward dates, day counts and non-negative purge/embargo durations are required".into()));
+        return Err(ResearchError::Invalid("walk-forward dates must be positive; step_days must be at least test_days; purge/embargo durations cannot be negative".into()));
     }
     let day=86_400_000_i64;
     let train=train_days as i64*day;
