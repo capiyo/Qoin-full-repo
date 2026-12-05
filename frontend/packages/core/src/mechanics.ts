@@ -3,6 +3,11 @@ import type { QoinVectorDecision } from "./qoinApi";
 export const QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF = 0.18;
 export const QOIN_MECHANICS_MOTION_DURATION_MS = 180;
 export const QOIN_MECHANICS_VECTOR_HIT_RADIUS = 0.055;
+export const QOIN_MECHANICS_RING_RADIUS_X = 0.36;
+export const QOIN_MECHANICS_RING_RADIUS_Y = 0.26;
+export const QOIN_MECHANICS_RING_CENTER_Y = 0.39;
+export const QOIN_MECHANICS_INNER_RING_SCALE = 0.56;
+export const QOIN_MECHANICS_RING_CAPACITY = 14;
 
 export type MechanicsPoint = { x: number; y: number };
 export type MechanicsVector = {
@@ -83,13 +88,23 @@ function payloadNames(decision: MechanicsDecision): string[] {
 function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   const ordered = [...names].sort();
   const result = new Map<string, MechanicsPoint>();
-  // Fallback geometry is a top-to-bottom vector stream. The engine's supplied
-  // learned positions still take precedence in buildMechanicsFrame.
-  const top = 0.055;
-  const bottom = 0.76;
+  // Fallback geometry fills the whole canvas: variables sit on an ellipse
+  // around the centre (large sets alternate onto a second inner ring), so the
+  // vector space uses the full width and height on every screen shape. The
+  // engine's supplied learned positions still take precedence.
+  const count = ordered.length;
+  const twoRings = count > QOIN_MECHANICS_RING_CAPACITY;
+  const round = (value: number) => Math.round(value * 1000) / 1000;
   ordered.forEach((name, index) => {
-    const progress = ordered.length <= 1 ? 0 : index / (ordered.length - 1);
-    result.set(name, { x: 0.5, y: top + (bottom - top) * progress });
+    const inner = twoRings && index % 2 === 1;
+    const ringSize = twoRings ? Math.ceil(count / 2) : count;
+    const ringIndex = twoRings ? Math.floor(index / 2) : index;
+    const angle = -Math.PI / 2 + (ringIndex / Math.max(1, ringSize)) * Math.PI * 2 + (inner ? Math.PI / Math.max(1, ringSize) : 0);
+    const scale = inner ? QOIN_MECHANICS_INNER_RING_SCALE : 1;
+    result.set(name, {
+      x: round(0.5 + Math.cos(angle) * QOIN_MECHANICS_RING_RADIUS_X * scale),
+      y: round(QOIN_MECHANICS_RING_CENTER_Y + Math.sin(angle) * QOIN_MECHANICS_RING_RADIUS_Y * scale),
+    });
   });
   return result;
 }

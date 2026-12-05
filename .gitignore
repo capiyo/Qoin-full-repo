@@ -23,3 +23,7 @@ secrets/
 # Downloaded market data and generated research artifacts
 backend/data/
 backend/feature_ablation_*.json
+
+# Rust build output
+target/
+**/target/

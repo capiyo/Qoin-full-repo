@@ -27,10 +27,10 @@ const payload = (count) => {
 test("golden positions are identical for web, mobile and desktop renderers", () => {
   const frame = buildMechanicsFrame(payload(7));
   const golden = [
-    ["variable_0", { x: 0.185, y: 0.29 }], ["variable_1", { x: 0.395, y: 0.29 }],
-    ["variable_2", { x: 0.605, y: 0.29 }], ["variable_3", { x: 0.815, y: 0.29 }],
-    ["variable_4", { x: 0.185, y: 0.71 }], ["variable_5", { x: 0.395, y: 0.71 }],
-    ["variable_6", { x: 0.605, y: 0.71 }],
+    ["variable_0", { x: 0.5, y: 0.13 }], ["variable_1", { x: 0.781, y: 0.228 }],
+    ["variable_2", { x: 0.851, y: 0.448 }], ["variable_3", { x: 0.656, y: 0.624 }],
+    ["variable_4", { x: 0.344, y: 0.624 }], ["variable_5", { x: 0.149, y: 0.448 }],
+    ["variable_6", { x: 0.219, y: 0.228 }],
   ];
   assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), golden);
   assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), buildMechanicsFrame(payload(7)).vectors.map(({ name, origin }) => [name, origin]));
