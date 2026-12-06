@@ -7,12 +7,12 @@ import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { auth, onAuthStateChanged } from "./src/firebase";
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
 import { WalletScreen } from "./src/screens/WalletScreen";
-import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
+
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -64,9 +64,10 @@ function MainTabs({ navigation }: MainTabsProps) {
 export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState(false);
   useEffect(() => {
-    setQoinAuthStorage(AsyncStorage);
-    return subscribeQoinAuth(() => { setAuthReady(true); });
+    if (!auth) { setAuthReady(true); return; }
+    return onAuthStateChanged(auth, (user) => { setFirebaseUser(Boolean(user)); setAuthReady(true); });
   }, []);
 
   return (
@@ -75,11 +76,8 @@ export default function App() {
         <NavigationContainer>
           <StatusBar style="dark" backgroundColor="#FFFFFF" />
           {authReady ? (
-            <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="Dashboard" component={MainTabs} />
-              <Stack.Screen name="Login">
-                {(props) => <LoginScreen {...props} />}
-              </Stack.Screen>
+            <Stack.Navigator screenOptions={{ headerShown: false }}>
+              {firebaseUser ? <Stack.Screen name="Dashboard" component={MainTabs} /> : <Stack.Screen name="Login" component={LoginScreen} />}
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
