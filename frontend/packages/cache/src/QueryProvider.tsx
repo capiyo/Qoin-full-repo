@@ -11,7 +11,7 @@ export function QoinQueryProvider({ children, persister }: { children: ReactNode
   setQoinCachePersister(persister);
   useEffect(() => {
     const unsubscribe = subscribeToQoinCacheBoundary();
-    return () => { setQoinCachePersister(undefined); unsubscribe(); };
+    return () => { unsubscribe(); };
   }, [persister]);
   return (
     <PersistQueryClientProvider client={qoinQueryClient} persistOptions={{
