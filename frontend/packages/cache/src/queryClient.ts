@@ -1,7 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { DehydrateOptions } from "@tanstack/react-query";
 
-const DAY = 24 * 60 * 60 * 1000;
 const INACTIVE_QUERY_GC_TIME = 30 * 60 * 1000;
 const MAX_IN_MEMORY_QUERIES = 250;
 const PERSISTED_DOMAINS = new Set([
