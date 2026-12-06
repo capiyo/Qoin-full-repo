@@ -21,8 +21,12 @@ function createAuth() {
   if (!firebaseApp) return null;
   try {
     return initializeAuth(firebaseApp, { persistence: getReactNativePersistence(AsyncStorage) });
-  } catch {
-    return getAuth(firebaseApp);
+  } catch (error) {
+    // Expo Fast Refresh may evaluate this module after Firebase Auth is initialized.
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "auth/already-initialized") {
+      return getAuth(firebaseApp);
+    }
+    throw error;
   }
 }
 export const auth = createAuth();
