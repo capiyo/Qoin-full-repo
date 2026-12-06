@@ -1,18 +1,20 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
+import { Platform } from "react-native";
 import { getAuth, initializeAuth, GoogleAuthProvider, signInWithCredential, signOut, onIdTokenChanged, type User } from "firebase/auth";
 // @ts-expect-error This helper is exported by Firebase's React Native runtime entry, selected by Expo Metro for native targets.
 import { getReactNativePersistence } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 import { getStorage } from "firebase/storage";
 
+const isIos = Platform.OS === "ios";
 const config = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+  apiKey: isIos ? process.env.EXPO_PUBLIC_FIREBASE_IOS_API_KEY : process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
   projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
   storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+  appId: isIos ? process.env.EXPO_PUBLIC_FIREBASE_IOS_APP_ID : process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
 };
 export const firebaseConfigured = Object.values(config).every((value) => typeof value === "string" && value.length > 0);
 export const firebaseApp = firebaseConfigured ? (getApps().length ? getApp() : initializeApp(config)) : null;
