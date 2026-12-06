@@ -125,9 +125,8 @@ export function invalidateQoinCachesForMutation(client: QueryClient, path: strin
 
 let activePersister: { removeClient?: () => PromiseLike<void> | void } | undefined;
 
-export function registerQoinCachePersister(persister: { removeClient?: () => PromiseLike<void> | void }): () => void {
+export function setQoinCachePersister(persister: { removeClient?: () => PromiseLike<void> | void } | undefined): void {
   activePersister = persister;
-  return () => { if (activePersister === persister) activePersister = undefined; };
 }
 
 export async function clearQoinPrivateCache(broadcast = true): Promise<void> {
