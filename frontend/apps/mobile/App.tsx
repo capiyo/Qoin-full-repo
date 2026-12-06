@@ -7,7 +7,7 @@ import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { auth, onAuthStateChanged } from "./src/firebase";
+import { subscribeQoinAuth } from "@qoin/core";
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
@@ -65,10 +65,10 @@ export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(false);
-  useEffect(() => {
-    if (!auth) { setAuthReady(true); return; }
-    return onAuthStateChanged(auth, (user) => { setFirebaseUser(Boolean(user)); setAuthReady(true); });
-  }, []);
+  useEffect(() => subscribeQoinAuth((user) => {
+    setFirebaseUser(Boolean(user));
+    setAuthReady(true);
+  }), []);
 
   return (
     <QueryClientProvider client={queryClient}>
