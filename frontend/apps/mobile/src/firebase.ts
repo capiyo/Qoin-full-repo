@@ -1,6 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, initializeAuth, getReactNativePersistence, GoogleAuthProvider, signInWithCredential, signOut, onIdTokenChanged as firebaseOnIdTokenChanged, type User } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, signInWithCredential, signOut, onIdTokenChanged, type User } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 import { getStorage } from "firebase/storage";
 
@@ -14,16 +13,7 @@ const config = {
 };
 export const firebaseConfigured = Object.values(config).every((value) => typeof value === "string" && value.length > 0);
 export const firebaseApp = firebaseConfigured ? (getApps().length ? getApp() : initializeApp(config)) : null;
-
-function createAuth() {
-  if (!firebaseApp) return null;
-  try {
-    return initializeAuth(firebaseApp, { persistence: getReactNativePersistence(AsyncStorage) });
-  } catch {
-    return getAuth(firebaseApp);
-  }
-}
-export const auth = createAuth();
+export const auth = firebaseApp ? getAuth(firebaseApp) : null;
 export const storage = firebaseApp ? getStorage(firebaseApp) : null;
 
 const asQoinUser = (user: User | null) => user ? ({
@@ -33,7 +23,7 @@ setQoinFirebaseAuthAdapter({
   currentUser: () => asQoinUser(auth?.currentUser ?? null),
   getIdToken: async () => auth?.currentUser ? auth.currentUser.getIdToken() : null,
   onAuthStateChanged: (callback) => auth
-    ? firebaseOnIdTokenChanged(auth, (user) => callback(asQoinUser(user)))
+    ? onIdTokenChanged(auth, (user) => callback(asQoinUser(user)))
     : (() => { callback(null); return () => undefined; })(),
   signOut: async () => { if (auth) await signOut(auth); },
 });
@@ -47,4 +37,4 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<User> {
 export async function signOutFunspot(): Promise<void> {
   if (auth) await signOut(auth);
 }
-export const onAuthStateChanged = firebaseOnIdTokenChanged;
+export const onAuthStateChanged = onIdTokenChanged;
