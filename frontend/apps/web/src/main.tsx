@@ -1,8 +1,8 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { QoinQueryProvider } from "@qoin/cache/provider";
-import { webQoinPersister } from "@qoin/cache/web";
+import { QoinQueryProvider } from "../../../packages/cache/src/QueryProvider";
+import { webQoinPersister } from "../../../packages/cache/src/persistence/webPersister";
 import "./styles.css";
 import "./funspot-parity.css";
 import "./qoin-clean-home.css";
