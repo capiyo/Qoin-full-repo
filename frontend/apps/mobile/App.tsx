@@ -4,7 +4,8 @@ import "./src/firebase";
 import { StatusBar } from "expo-status-bar";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QoinQueryProvider, clearQoinPrivateCache } from "@qoin/cache";
+import { nativeQoinPersister } from "@qoin/cache/native";
 import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
@@ -20,7 +21,7 @@ import { WalletScreen } from "./src/screens/WalletScreen";
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const queryClient = new QueryClient();
+
 type MainTab = "Archive" | "Explore" | "Wallet";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
@@ -69,13 +70,16 @@ export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
   const [authenticatedUser, setAuthenticatedUser] = useState(false);
+  const previousUserId = React.useRef<string | null | undefined>(undefined);
   useEffect(() => subscribeQoinAuth((user) => {
+    if (previousUserId.current !== undefined && previousUserId.current !== (user?.uid ?? null)) void clearQoinPrivateCache();
+    previousUserId.current = user?.uid ?? null;
     setAuthenticatedUser(Boolean(user));
     setAuthReady(true);
   }), []);
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <QoinQueryProvider persister={nativeQoinPersister}>
       <SafeAreaProvider>
         <NavigationContainer>
           <StatusBar style="dark" backgroundColor="#FFFFFF" />
@@ -86,7 +90,7 @@ export default function App() {
           ) : null}
         </NavigationContainer>
       </SafeAreaProvider>
-    </QueryClientProvider>
+    </QoinQueryProvider>
   );
 }
 
