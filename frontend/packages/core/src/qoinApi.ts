@@ -251,8 +251,10 @@ function getBaseUrl(): string {
 }
 
 async function performRequest<T>(path: string, init?: RequestInit, authenticated = false): Promise<T> {
-  const authHeaders = authenticated ? { authorization: "Bearer " + await getQoinSessionTokenAsync() } : {};
-  const response = await fetch(getBaseUrl() + path, { ...init, headers: { "content-type": "application/json", ...init?.headers, ...authHeaders } });
+  const headers = new Headers(init?.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  if (authenticated) headers.set("authorization", "Bearer " + await getQoinSessionTokenAsync());
+  const response = await fetch(getBaseUrl() + path, { ...init, headers });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     try {
