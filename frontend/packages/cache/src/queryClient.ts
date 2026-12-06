@@ -60,7 +60,7 @@ export const qoinQueryClient = createQoinQueryClient();
 // updated inactive queries are removed first.
 let trimmingQoinCache = false;
 qoinQueryClient.getQueryCache().subscribe(event => {
-  if (trimmingQoinCache || event.type !== "updated") return;
+  if (trimmingQoinCache || (event.type !== "updated" && event.type !== "observerRemoved")) return;
   const cache = qoinQueryClient.getQueryCache();
   const all = cache.getAll();
   const excess = all.length - MAX_IN_MEMORY_QUERIES;
