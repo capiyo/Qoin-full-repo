@@ -14,7 +14,7 @@ The Android package is intentionally identical to Future's package for this deve
 ## Implemented on this branch
 
 - Expo app identity renamed to Funspot and Android package set to `com.tech.Funzy`.
-- Mobile Firebase SDK initializes React Native Auth with AsyncStorage persistence and Google ID-token sign-in.
+- Native Firebase Auth initializes with AsyncStorage persistence in `firebase.native.ts`; the generic Firebase entry uses the platform default. Both register the shared auth adapter.
 - Mobile startup imports the Firebase adapter before subscribing to shared Qoin auth, so the Firebase identity state actually reaches the app shell.
 - Web app now uses Firebase Google popup sign-in.
 - Shared `@qoin/core` auth adapter observes Firebase auth state, obtains refreshed Firebase ID tokens, calls the API identity endpoint, and attaches refreshed tokens to authenticated API, preference, wallet and research requests.
