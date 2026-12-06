@@ -10,7 +10,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "backgroundColor": "#FFFFFF",
-    "icon": "./assets/icon.png",
     "splash": {
       "backgroundColor": "#FFFFFF"
     },
