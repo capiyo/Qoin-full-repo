@@ -6,7 +6,8 @@ const PERSISTED_DOMAINS = new Set([
   "archivedSymbols", "brokerSelections", "algorithmSelections", "notificationPreferences",
   "notifications", "researchExperiments", "backtestResults", "qoinVector", "qoinVectorHistory",
   "marketCoverage", "datasetManifests", "strategy", "algorithmCatalogue", "brokerCatalogue",
-  "preferences", "paperSession",
+  "preferences", "paperSession", "paperSessionHistory", "investmentPlan", "news", "instruments",
+  "calendar", "setLedger", "marketEvents", "marketHorizons",
 ]);
 
 const SECRET_FIELD = /(^auth$|(^|[_-])auth[_-]?(token|header|secret|credential)|session[_-]?(token|secret|credential|cookie)|token|password|passwd|secret|credential|authorization|api.?key|access.?key|private.?key|cookie|bearer|jwt)/i;
@@ -55,7 +56,7 @@ export const qoinQueryClient = createQoinQueryClient();
 const CACHE_POLICY: Array<{ match: RegExp; domain: string; staleTime: number }> = [
   { match: /\/me\/preferences(?:\?|$)/, domain: "preferences", staleTime: 5 * 60_000 },
   { match: /\/market-data\/coverage(?:\?|$)/, domain: "marketCoverage", staleTime: 60_000 },
-  { match: /\/market-data\/datasets(?:\?|$)|\/dataset-manifests(?:\?|$)/, domain: "datasetManifests", staleTime: 60_000 },
+  { match: /\/datasets(?:\?|$)|\/market-data\/datasets(?:\?|$)|\/dataset-manifests(?:\?|$)/, domain: "datasetManifests", staleTime: 60_000 },
   { match: /\/market-data\/candles(?:\?|$)/, domain: "marketCandles", staleTime: 30_000 },
   { match: /\/state(?:\?|$)/, domain: "marketState", staleTime: 2_000 },
   { match: /\/vector\/history(?:\?|$)|\/market-vector\/history(?:\?|$)/, domain: "qoinVectorHistory", staleTime: 15_000 },
@@ -70,7 +71,11 @@ const CACHE_POLICY: Array<{ match: RegExp; domain: string; staleTime: number }> 
   { match: /\/research-experiments(?:\?|$)/, domain: "researchExperiments", staleTime: 30_000 },
   { match: /\/backtest(?:\/|\?|$)|\/walk-forward(?:\/|\?|$)/, domain: "backtestResults", staleTime: 60_000 },
   { match: /\/operating-cycle(?:\?|$)/, domain: "operatingCycle", staleTime: 5_000 },
+  { match: /\/paper-session\/history(?:\?|$)|\/paper-session\/runs(?:\?|$)/, domain: "paperSessionHistory", staleTime: 15_000 },
   { match: /\/paper-session(?:\?|$)/, domain: "paperSession", staleTime: 5_000 },
+  { match: /\/investment-plan(?:\?|$)/, domain: "investmentPlan", staleTime: 60_000 },
+  { match: /\/me\/algorithm-selections(?:\?|$)/, domain: "algorithmSelections", staleTime: 60_000 },
+  { match: /\/me\/algorithm-decision(?:\?|$)/, domain: "algorithmDecision", staleTime: 3_000 },
   { match: /\/news(?:\?|$)/, domain: "news", staleTime: 2 * 60_000 },
   { match: /\/instruments(?:\?|$)/, domain: "instruments", staleTime: 5 * 60_000 },
   { match: /\/calendar(?:\?|$)/, domain: "calendar", staleTime: 10 * 60_000 },
@@ -108,8 +113,10 @@ export function invalidateQoinCachesForMutation(client: QueryClient, path: strin
   else if (root === "me") prefixes.push(["preferences"], ["archivedSymbols"], ["brokerSelections"], ["algorithmSelections"]);
   else if (root === "trading" || root === "broker-accounts" || root === "brokers") prefixes.push(["brokerAccounts"], ["brokerCatalogue"], ["brokerReadiness"]);
   else if (root === "operating-cycle") prefixes.push(["operatingCycle"], ["paperSession"]);
-  else if (root === "paper-session") prefixes.push(["paperSession"], ["operatingCycle"]);
-  else if (root === "research-experiments") prefixes.push(["researchExperiments"], ["backtestResults"]);
+  else if (root === "paper-session") prefixes.push(["paperSession"], ["paperSessionHistory"], ["operatingCycle"]);
+  else if (root === "investment-plan") prefixes.push(["investmentPlan"]);
+  else if (root === "orders") prefixes.push(["brokerAccounts"], ["brokerReadiness"], ["notifications"]);
+  else if (root === "research" || root === "research-experiments") prefixes.push(["researchExperiments"], ["backtestResults"]);
   else if (root === "backtest" || root === "walk-forward") prefixes.push(["backtestResults"], ["researchExperiments"]);
   else if (root === "market-data") prefixes.push(["marketCoverage"], ["datasetManifests"], ["qoinVector"], ["qoinVectorHistory"]);
   else if (root === "vector" || root === "market-vector" || root === "state") prefixes.push(["qoinVector"], ["qoinVectorHistory"]);
