@@ -42,12 +42,17 @@ export const nativeQoinPersister: Persister = {
     catch (error) { startupError = error; memorySnapshot = serialized; }
   },
   restoreClient: async () => {
+    const currentGeneration = generation;
     const active = await nativeQoinCacheReady;
+    if (currentGeneration !== generation) return undefined;
     let serialized: string | undefined;
     try { serialized = active?.getString(SNAPSHOT_KEY) ?? memorySnapshot; }
     catch { serialized = memorySnapshot; }
-    if (!serialized) return undefined;
-    try { return deserializePersistedClient(serialized); }
+    if (!serialized || currentGeneration !== generation) return undefined;
+    try {
+      const restored = deserializePersistedClient(serialized);
+      return currentGeneration === generation ? restored : undefined;
+    }
     catch { try { active?.delete(SNAPSHOT_KEY); } catch { /* memory fallback only */ } memorySnapshot = undefined; return undefined; }
   },
   removeClient: async () => {
