@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import "./src/firebase";
 import { StatusBar } from "expo-status-bar";
 import { NavigationContainer } from "@react-navigation/native";
@@ -8,7 +9,9 @@ import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { subscribeQoinAuth } from "@qoin/core";
+import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
+
+setQoinAuthStorage(AsyncStorage);
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
@@ -65,9 +68,9 @@ function MainTabs({ navigation }: MainTabsProps) {
 export default function App() {
   useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState(false);
+  const [authenticatedUser, setAuthenticatedUser] = useState(false);
   useEffect(() => subscribeQoinAuth((user) => {
-    setFirebaseUser(Boolean(user));
+    setAuthenticatedUser(Boolean(user));
     setAuthReady(true);
   }), []);
 
@@ -78,7 +81,7 @@ export default function App() {
           <StatusBar style="dark" backgroundColor="#FFFFFF" />
           {authReady ? (
             <Stack.Navigator screenOptions={{ headerShown: false }}>
-              {firebaseUser ? <Stack.Screen name="Dashboard" component={MainTabs} /> : <Stack.Screen name="Login" component={LoginScreen} />}
+              {authenticatedUser ? <Stack.Screen name="Dashboard" component={MainTabs} /> : <Stack.Screen name="Login" component={LoginScreen} />}
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
