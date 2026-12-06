@@ -13,6 +13,7 @@ declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
 let sessionToken: string | null = null;
 let emailSessionUser:QoinUser|null=null;
 let activeAuthMethod:"firebase"|"email"|null=null;
+let authRevision=0;
 let firebaseAdapter:QoinFirebaseAuthAdapter|null=null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
 function isBrowser(){return typeof document!=="undefined";}
@@ -29,7 +30,7 @@ async function persistToken(token:string|null){
   if(isBrowser()){if(token)window.localStorage.setItem(TOKEN_KEY,token);else window.localStorage.removeItem(TOKEN_KEY);return;}
   const native=storage();if(native){if(token)await native.setItem(TOKEN_KEY,token);else await native.removeItem(TOKEN_KEY);}
 }
-function notify(user:QoinUser|null){listeners.forEach(listener=>listener(user));if(isBrowser())window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
+function notify(user:QoinUser|null){authRevision++;listeners.forEach(listener=>listener(user));if(isBrowser())window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
 export function setQoinAuthStorage(value:AuthStorage){runtime.__QOIN_AUTH_STORAGE=value;}
 export function setQoinFirebaseAuthAdapter(adapter:QoinFirebaseAuthAdapter){firebaseAdapter=adapter;}
 export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(isBrowser()){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
@@ -71,6 +72,7 @@ export async function signOutQoinUser():Promise<void>{
   await persistToken(null);notify(null);
 }
 async function readFirebaseUser(callback:(user:QoinUser|null)=>void,user:QoinFirebaseUser|null){
+  const revision=authRevision;
   if(!user){activeAuthMethod=null;await readEmailSession(callback);return;}
   activeAuthMethod="firebase";
   emailSessionUser=null;
@@ -81,21 +83,26 @@ async function readFirebaseUser(callback:(user:QoinUser|null)=>void,user:QoinFir
     const response=await fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}});
     if(!response.ok){callback(null);return;}
     const data=await response.json();
+    if(revision!==authRevision)return;
     callback({uid:data.user.id,email:data.user.email||user.email||"",displayName:data.user.display_name||user.displayName||"Funspot user",photoURL:user.photoURL});
-  }catch{callback(null);}
+  }catch{if(revision===authRevision)callback(null);}
 }
 async function readEmailSession(callback:(user:QoinUser|null)=>void){
+  const revision=authRevision;
   try{
     const token=await readStoredToken();
+    if(revision!==authRevision)return;
     if(!token){emailSessionUser=null;callback(null);return;}
     const response=await fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}});
-    if(response.status===401||response.status===403){await persistToken(null);emailSessionUser=null;callback(null);return;}
+    if(revision!==authRevision)return;
+    if(response.status===401||response.status===403){await persistToken(null);emailSessionUser=null;if(revision===authRevision)callback(null);return;}
     if(!response.ok){callback(null);return;}
     const data=await response.json();
+    if(revision!==authRevision)return;
     activeAuthMethod="email";
     emailSessionUser={uid:data.user.id,email:data.user.email||"",displayName:data.user.display_name||"Funspot user",photoURL:null};
     callback(emailSessionUser);
-  }catch{callback(null);}
+  }catch{if(revision===authRevision)callback(null);}
 }
 export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   listeners.add(callback);
