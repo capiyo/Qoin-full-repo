@@ -1166,10 +1166,16 @@ export default function App() {
     let generation = 0;
     try {
       let previousUserId: string | null | undefined;
-      return subscribeQoinAuth((user) => {
-        if (previousUserId !== undefined && previousUserId !== (user?.uid ?? null)) void clearQoinPrivateCache();
-        previousUserId = user?.uid ?? null;
+      return subscribeQoinAuth(async (user) => {
         const requestGeneration = ++generation;
+        const nextUserId = user?.uid ?? null;
+        const accountChanged = previousUserId !== undefined && previousUserId !== nextUserId;
+        previousUserId = nextUserId;
+        if (accountChanged) {
+          setQoinUser(null);
+          await clearQoinPrivateCache();
+        }
+        if (requestGeneration !== generation) return;
         setQoinUser(user);
         if (user) setAuthPromptOpen(false);
         archivedSymbolsRef.current = null;
