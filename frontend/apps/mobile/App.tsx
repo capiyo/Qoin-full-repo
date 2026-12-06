@@ -73,7 +73,7 @@ export default function App() {
   const [authenticatedUser, setAuthenticatedUser] = useState(false);
   const previousUserId = React.useRef<string | null | undefined>(undefined);
   useEffect(() => subscribeQoinAuth((user) => {
-    if (previousUserId.current === undefined ? !user : previousUserId.current !== (user?.uid ?? null)) void clearQoinPrivateCache();
+    if (previousUserId.current !== undefined && previousUserId.current !== (user?.uid ?? null)) void clearQoinPrivateCache();
     previousUserId.current = user?.uid ?? null;
     setAuthenticatedUser(Boolean(user));
     setAuthReady(true);
