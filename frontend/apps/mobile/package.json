@@ -26,7 +26,8 @@
     "expo-auth-session": "~5.5.2",
     "expo-web-browser": "~13.0.3",
     "firebase": "^10.14.1",
-    "expo-image-picker": "~15.0.7"
+    "expo-image-picker": "~15.0.7",
+    "@babel/runtime": "^7.25.0"
   },
   "devDependencies": {
     "@types/react": "~18.2.79",
