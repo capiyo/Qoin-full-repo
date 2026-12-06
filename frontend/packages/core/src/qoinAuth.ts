@@ -36,8 +36,9 @@ export function setQoinFirebaseAuthAdapter(adapter:QoinFirebaseAuthAdapter){fire
 export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(isBrowser()){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
 export async function getQoinSessionTokenAsync():Promise<string>{
   if(activeAuthMethod==="firebase"&&firebaseAdapter){const token=await firebaseAdapter.getIdToken();if(token)return token;}
+  if(activeAuthMethod!=="email"&&firebaseAdapter?.currentUser()){const token=await firebaseAdapter.getIdToken();if(token)return token;}
   const emailToken=await readStoredToken();
-  if(activeAuthMethod==="email"&&emailToken)return emailToken;
+  if(emailToken)return emailToken;
   const firebaseToken=await firebaseAdapter?.getIdToken();
   if(firebaseToken)return firebaseToken;
   if(emailToken)return emailToken;
@@ -79,9 +80,9 @@ async function readFirebaseUser(callback:(user:QoinUser|null)=>void,user:QoinFir
   await persistToken(null);
   try{
     const token=await firebaseAdapter?.getIdToken();
-    if(!token){callback(null);return;}
+    if(!token){if(revision===authRevision)callback(null);return;}
     const response=await fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}});
-    if(!response.ok){callback(null);return;}
+    if(!response.ok){if(revision===authRevision)callback(null);return;}
     const data=await response.json();
     if(revision!==authRevision)return;
     callback({uid:data.user.id,email:data.user.email||user.email||"",displayName:data.user.display_name||user.displayName||"Funspot user",photoURL:user.photoURL});
