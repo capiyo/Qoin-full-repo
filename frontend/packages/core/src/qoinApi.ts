@@ -274,7 +274,7 @@ async function request<T>(path: string, init?: RequestInit, authenticated = fals
   const key = qoinRequestKey(getQoinAuthUserId() ?? "public", path);
   const policy = cachePolicyForPath(path);
   if (!key || !policy) return performRequest<T>(path, init, authenticated);
-  return qoinQueryClient.fetchQuery({ queryKey: key, queryFn: () => performRequest<T>(path, init, authenticated), staleTime: policy.staleTime, gcTime: 24 * 60 * 60 * 1000 });
+  return qoinQueryClient.fetchQuery({ queryKey: key, queryFn: () => performRequest<T>(path, init, authenticated), staleTime: policy.staleTime, gcTime: 30 * 60 * 1000 });
 }
 
 export function getQoinHealth(): Promise<QoinHealth> {
