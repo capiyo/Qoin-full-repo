@@ -1,4 +1,5 @@
 export type QoinUser = { uid: string; email: string; displayName: string; photoURL: string | null };
+import { qoinQueryClient, qoinRequestKey, cachePolicyForPath, invalidateQoinCachesForMutation } from "@qoin/cache";
 type AuthStorage = { getItem(key:string):Promise<string|null>; setItem(key:string,value:string):Promise<void>; removeItem(key:string):Promise<void> };
 export type QoinFirebaseUser = { uid:string; email:string|null; displayName:string|null; photoURL:string|null };
 export type QoinFirebaseAuthAdapter = {
@@ -120,10 +121,19 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   if(isBrowser())window.addEventListener("storage",onStorage);
   return()=>{listeners.delete(callback);unsubscribe?.();if(isBrowser())window.removeEventListener("storage",onStorage);};
 }
-async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
+async function performPreferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
  const token=await getQoinSessionTokenAsync();
  const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Funspot preferences.");return data as T;
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Qoin preferences.");
+ if(method!=="GET")invalidateQoinCachesForMutation(qoinQueryClient,"/api/v1/me/preferences",method);
+ return data as T;
+}
+async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
+ if(method!=="GET")return performPreferenceRequest<T>(method,body);
+ const key=qoinRequestKey(getQoinAuthUserId()??"public","/api/v1/me/preferences");
+ const policy=cachePolicyForPath("/api/v1/me/preferences");
+ if(!key||!policy)return performPreferenceRequest<T>(method,body);
+ return qoinQueryClient.fetchQuery({queryKey:key,queryFn:()=>performPreferenceRequest<T>(method,body),staleTime:policy.staleTime,gcTime:24*60*60*1000});
 }
 export async function getQoinArchivedSymbols():Promise<string[]>{const data=await preferenceRequest<{archived_symbols?:unknown[]}>("GET");return Array.isArray(data.archived_symbols)?data.archived_symbols.filter((x):x is string=>typeof x==="string"):[];}
 export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{await preferenceRequest("PUT",{archived_symbols:[...new Set(symbols)].slice(0,500)});}

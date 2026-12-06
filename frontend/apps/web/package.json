@@ -16,7 +16,8 @@
     "firebase": "^10.14.1",
     "@qoin/cache": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
-    "@tanstack/react-query-persist-client": "^5.59.0"
+    "@tanstack/react-query-persist-client": "^5.59.0",
+    "@tanstack/query-persist-client-core": "^5.59.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.11",

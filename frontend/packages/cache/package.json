@@ -17,5 +17,16 @@
     ".": "./src/index.ts",
     "./web": "./src/web.ts",
     "./native": "./src/native.ts"
+  },
+  "peerDependenciesMeta": {
+    "expo-crypto": {
+      "optional": true
+    },
+    "expo-secure-store": {
+      "optional": true
+    },
+    "react-native-mmkv": {
+      "optional": true
+    }
   }
 }

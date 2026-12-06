@@ -32,7 +32,8 @@
     "@tanstack/react-query-persist-client": "^5.59.0",
     "expo-crypto": "~13.0.2",
     "expo-secure-store": "~13.0.2",
-    "react-native-mmkv": "2.12.2"
+    "react-native-mmkv": "2.12.2",
+    "@tanstack/query-persist-client-core": "^5.59.0"
   },
   "devDependencies": {
     "@types/react": "~18.2.79",
