@@ -63,7 +63,7 @@ export function LoginScreen() {
           ) : (
             <>
               <Text style={styles.codeHint}>Enter the six-digit code sent to {email}. It expires in 10 minutes.</Text>
-              <TextInput value={code} onChangeText={value => setCode(value.replace(/\\D/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#98A2B3" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
+              <TextInput value={code} onChangeText={value => setCode(value.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#98A2B3" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
               <Pressable accessibilityRole="button" disabled={emailBusy || code.length !== 6} style={[styles.button, (emailBusy || code.length !== 6) && styles.disabled]} onPress={() => void confirmCode()}>
                 {emailBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Verify email and continue</Text>}
               </Pressable>
