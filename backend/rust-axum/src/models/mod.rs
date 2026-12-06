@@ -81,7 +81,7 @@ pub(crate) struct AppState {
     pub(crate) broker_accounts: Collection<Document>,
     pub(crate) broker_registry: broker_contract::BrokerRegistry,
     pub(crate) broker_environment: Arc<broker_env::BrokerEnvironment>,
-    pub(crate) identity_verifier: Option<qoin_identity::QoinIdentityVerifier>,
+    pub(crate) identity_verifier: Option<qoin_identity::IdentityVerifier>,
     pub(crate) auth_secret: String,
     pub(crate) auth_email_api_key: String,
     pub(crate) auth_email_from: String,
