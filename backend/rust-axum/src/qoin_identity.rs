@@ -124,4 +124,13 @@ mod tests {
         let c=format!("firebase_{}",hex::encode(Sha256::digest(b"project-b:uid-1")));
         assert_ne!(a,b);assert_ne!(a,c);assert_eq!(a,format!("firebase_{}",hex::encode(Sha256::digest(b"project-a:uid-1"))));
     }
+    #[tokio::test] async fn rejects_malformed_firebase_token_before_network(){
+        let verifier=FirebaseIdentityVerifier::new("funzy-d56d7".into(),reqwest::Client::new()).unwrap();
+        assert!(verifier.verify("not-a-jwt").await.is_err());
+    }
+    #[tokio::test] async fn rejects_non_rs256_firebase_token_before_network(){
+        let verifier=FirebaseIdentityVerifier::new("funzy-d56d7".into(),reqwest::Client::new()).unwrap();
+        let token="eyJhbGciOiJIUzI1NiIsImtpZCI6Im5vdC1hLXJlYWwta2V5In0.eyJzdWIiOiJ1aWQifQ.signature";
+        assert!(verifier.verify(token).await.unwrap_err().contains("RS256"));
+    }
 }
