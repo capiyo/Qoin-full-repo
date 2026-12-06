@@ -6,7 +6,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
-import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import { type QoinUser, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 type Instrument = {
@@ -1106,9 +1106,6 @@ export default function App() {
   }
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
   const [researchExperiments, setResearchExperiments] = useState<QoinResearchExperiment[]>([]);
-  const [authEmail, setAuthEmail] = useState("");
-  const [authCode, setAuthCode] = useState("");
-  const [authCodeSent, setAuthCodeSent] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | null>(null);
@@ -1250,7 +1247,7 @@ export default function App() {
     }
   }
 
-  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); setAuthCodeSent(false); setAuthCode(""); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
+  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications" | "payments", paymentMode: "deposit" | "withdraw" = "deposit") {
     if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Qoin profile." : page === "payments" ? "Sign in to manage your Qoin wallet." : "Sign in to view private research notifications."); return; }
