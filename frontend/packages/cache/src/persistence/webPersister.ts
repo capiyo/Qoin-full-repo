@@ -61,15 +61,17 @@ async function removeSnapshot(db?: IDBDatabase): Promise<void> {
     });
   } finally { if (!db) ownDb.close(); }
 }
-async function readClient(): Promise<PersistedClient | undefined> {
+async function readClient(currentGeneration: number): Promise<PersistedClient | undefined> {
   const db = await openDb();
   try {
     const stored = await requestValue(db.transaction(SNAPSHOTS, "readonly").objectStore(SNAPSHOTS).get(SNAPSHOT_KEY)) as EncryptedSnapshot | string | undefined;
     if (typeof stored === "string") { await removeSnapshot(db); return undefined; }
     if (!stored) return undefined;
     const key = await getKey(db);
+    if (currentGeneration !== generation) return undefined;
     const iv = new Uint8Array(stored.iv).buffer as ArrayBuffer;
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, stored.ciphertext);
+    if (currentGeneration !== generation) return undefined;
     return deserializePersistedClient(new TextDecoder().decode(plain));
   } finally { db.close(); }
 }
@@ -98,6 +100,12 @@ export const webQoinPersister: Persister = {
     try { await writeClient(compacted); memoryFallback = undefined; }
     catch { memoryFallback = compacted; }
   },
-  restoreClient: async () => { try { return await readClient() ?? memoryFallback; } catch { return memoryFallback; } },
+  restoreClient: async () => {
+    const currentGeneration = generation;
+    try {
+      const restored = await readClient(currentGeneration);
+      return currentGeneration === generation ? restored ?? memoryFallback : undefined;
+    } catch { return currentGeneration === generation ? memoryFallback : undefined; }
+  },
   removeClient: async () => { memoryFallback = undefined; try { await removeSnapshot(); } catch { /* remain memory-only */ } },
 };
