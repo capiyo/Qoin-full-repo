@@ -33,6 +33,7 @@ async function persistToken(token:string|null){
 function notify(user:QoinUser|null){authRevision++;listeners.forEach(listener=>listener(user));if(isBrowser())window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
 export function setQoinAuthStorage(value:AuthStorage){runtime.__QOIN_AUTH_STORAGE=value;}
 export function setQoinFirebaseAuthAdapter(adapter:QoinFirebaseAuthAdapter){firebaseAdapter=adapter;}
+export function getQoinAuthUserId():string|null{return emailSessionUser?.uid??firebaseAdapter?.currentUser()?.uid??null;}
 export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(isBrowser()){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
 export async function getQoinSessionTokenAsync():Promise<string>{
   if(activeAuthMethod==="firebase"&&firebaseAdapter){const token=await firebaseAdapter.getIdToken();if(token)return token;}

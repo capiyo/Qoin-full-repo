@@ -1,5 +1,6 @@
 import type { QoinMarketVector } from "./marketVector";
-import { getQoinSessionTokenAsync } from "./qoinAuth";
+import { getQoinSessionTokenAsync, getQoinAuthUserId } from "./qoinAuth";
+import { qoinQueryClient, qoinRequestKey, cachePolicyForPath, invalidateQoinCachesForMutation } from "@qoin/cache";
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string; EXPO_PUBLIC_QOIN_WS_URL?: string } };
 
 export type MarketForceObservation = {
@@ -249,11 +250,8 @@ function getBaseUrl(): string {
   return "http://127.0.0.1:8080";
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${getBaseUrl()}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...init?.headers },
-  });
+async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(getBaseUrl() + path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     try {
@@ -262,7 +260,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch { /* preserve the HTTP error below */ }
     throw new Error(`Qoin API ${response.status}: ${detail || response.statusText}`);
   }
+  const method = (init?.method || "GET").toUpperCase();
+  if (!/^(GET|HEAD|OPTIONS)$/.test(method)) invalidateQoinCachesForMutation(qoinQueryClient, path, method);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  if (!/^(GET|HEAD|OPTIONS)$/.test(method)) return performRequest<T>(path, init);
+  const key = qoinRequestKey(getQoinAuthUserId() ?? "public", path);
+  const policy = cachePolicyForPath(path);
+  if (!key || !policy) return performRequest<T>(path, init);
+  return qoinQueryClient.fetchQuery({ queryKey: key, queryFn: () => performRequest<T>(path, init), staleTime: policy.staleTime, gcTime: 24 * 60 * 60 * 1000 });
 }
 
 export function getQoinHealth(): Promise<QoinHealth> {
