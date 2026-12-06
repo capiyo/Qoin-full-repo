@@ -1,9 +1,17 @@
 export type QoinUser = { uid: string; email: string; displayName: string; photoURL: string | null };
 type AuthStorage = { getItem(key:string):Promise<string|null>; setItem(key:string,value:string):Promise<void>; removeItem(key:string):Promise<void> };
+export type QoinFirebaseUser = { uid:string; email:string|null; displayName:string|null; photoURL:string|null };
+export type QoinFirebaseAuthAdapter = {
+  currentUser():QoinFirebaseUser|null;
+  getIdToken():Promise<string|null>;
+  onAuthStateChanged(callback:(user:QoinFirebaseUser|null)=>void):()=>void;
+  signOut():Promise<void>;
+};
 const TOKEN_KEY = "qoin:session:v1";
 const runtime = globalThis as typeof globalThis & { __QOIN_API_URL?: string; __QOIN_AUTH_STORAGE?: AuthStorage; process?: { env?: Record<string,string|undefined> } };
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
 let sessionToken: string | null = null;
+let firebaseAdapter:QoinFirebaseAuthAdapter|null=null;
 const listeners = new Set<(user:QoinUser|null)=>void>();
 function isBrowser(){return typeof document!=="undefined";}
 function endpoint(path:string){const base=runtime.__QOIN_API_URL || (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined) || (isBrowser()?"":"http://127.0.0.1:8080");return base.replace(/\/$/,"")+"/api/v1"+path;}
@@ -15,7 +23,12 @@ async function persistToken(token:string|null){
 }
 function notify(user:QoinUser|null){listeners.forEach(listener=>listener(user));if(isBrowser())window.dispatchEvent(new CustomEvent("qoin:auth-change",{detail:user}));}
 export function setQoinAuthStorage(value:AuthStorage){runtime.__QOIN_AUTH_STORAGE=value;}
+export function setQoinFirebaseAuthAdapter(adapter:QoinFirebaseAuthAdapter){firebaseAdapter=adapter;for(const listener of listeners)void readFirebaseUser(listener,adapter.currentUser());}
 export function getQoinSessionToken():string{if(sessionToken)return sessionToken;if(isBrowser()){sessionToken=window.localStorage.getItem(TOKEN_KEY);if(sessionToken)return sessionToken;}throw new Error("Sign in to continue.");}
+export async function getQoinSessionTokenAsync():Promise<string>{
+  if(firebaseAdapter){const token=await firebaseAdapter.getIdToken();if(token)return token;throw new Error("Sign in to continue.");}
+  return getQoinSessionToken();
+}
 async function authRequest<T>(path:string,body:unknown):Promise<T>{
   const response=await fetch(endpoint(path),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
@@ -29,9 +42,27 @@ export async function verifyQoinEmailCode(email:string,code:string):Promise<Qoin
   const user={uid:result.user.id,email:result.user.email,displayName:result.user.display_name,photoURL:null};
   notify(user);return user;
 }
-export async function signOutQoinUser():Promise<void>{await persistToken(null);notify(null);}
+export async function signOutQoinUser():Promise<void>{
+  if(firebaseAdapter?.currentUser()){await firebaseAdapter.signOut();return;}
+  await persistToken(null);notify(null);
+}
+async function readFirebaseUser(callback:(user:QoinUser|null)=>void,user:QoinFirebaseUser|null){
+  if(!user){callback(null);return;}
+  try{
+    const token=await firebaseAdapter?.getIdToken();
+    if(!token){callback(null);return;}
+    const response=await fetch(endpoint("/auth/me"),{headers:{authorization:"Bearer "+token}});
+    if(!response.ok){callback(null);return;}
+    const data=await response.json();
+    callback({uid:data.user.id,email:data.user.email||user.email||"",displayName:data.user.display_name||user.displayName||"Funspot user",photoURL:user.photoURL});
+  }catch{callback(null);}
+}
 export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   listeners.add(callback);
+  if(firebaseAdapter){
+    const unsubscribe=firebaseAdapter.onAuthStateChanged(user=>void readFirebaseUser(callback,user));
+    return()=>{listeners.delete(callback);unsubscribe();};
+  }
   const read=async()=>{
     let token=sessionToken;
     try{
@@ -51,10 +82,10 @@ export function subscribeQoinAuth(callback:(user:QoinUser|null)=>void){
   if(isBrowser())window.addEventListener("storage",onStorage);
   return()=>{listeners.delete(callback);if(isBrowser())window.removeEventListener("storage",onStorage);};
 }
-
 async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>{
- const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+getQoinSessionToken(),"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Qoin preferences.");return data as T;
+ const token=await getQoinSessionTokenAsync();
+ const response=await fetch(endpoint("/me/preferences"),{method,headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error("Could not synchronize your Funspot preferences.");return data as T;
 }
 export async function getQoinArchivedSymbols():Promise<string[]>{const data=await preferenceRequest<{archived_symbols?:unknown[]}>("GET");return Array.isArray(data.archived_symbols)?data.archived_symbols.filter((x):x is string=>typeof x==="string"):[];}
 export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{await preferenceRequest("PUT",{archived_symbols:[...new Set(symbols)].slice(0,500)});}
