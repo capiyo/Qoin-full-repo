@@ -133,7 +133,7 @@ async function preferenceRequest<T>(method:"GET"|"PUT",body?:unknown):Promise<T>
  const key=qoinRequestKey(getQoinAuthUserId()??"public","/api/v1/me/preferences");
  const policy=cachePolicyForPath("/api/v1/me/preferences");
  if(!key||!policy)return performPreferenceRequest<T>(method,body);
- return qoinQueryClient.fetchQuery({queryKey:key,queryFn:()=>performPreferenceRequest<T>(method,body),staleTime:policy.staleTime,gcTime:24*60*60*1000});
+ return qoinQueryClient.fetchQuery({queryKey:key,queryFn:()=>performPreferenceRequest<T>(method,body),staleTime:policy.staleTime,gcTime:30*60*1000});
 }
 export async function getQoinArchivedSymbols():Promise<string[]>{const data=await preferenceRequest<{archived_symbols?:unknown[]}>("GET");return Array.isArray(data.archived_symbols)?data.archived_symbols.filter((x):x is string=>typeof x==="string"):[];}
 export async function saveQoinArchivedSymbols(symbols:string[]):Promise<void>{await preferenceRequest("PUT",{archived_symbols:[...new Set(symbols)].slice(0,500)});}
