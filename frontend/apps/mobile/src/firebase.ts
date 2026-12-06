@@ -1,5 +1,16 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithCredential, signOut, onIdTokenChanged, type User } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  getReactNativePersistence,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signOut,
+  onIdTokenChanged,
+  type Auth,
+  type User,
+} from "firebase/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 import { getStorage } from "firebase/storage";
 
@@ -13,12 +24,32 @@ const config = {
 };
 export const firebaseConfigured = Object.values(config).every((value) => typeof value === "string" && value.length > 0);
 export const firebaseApp = firebaseConfigured ? (getApps().length ? getApp() : initializeApp(config)) : null;
-export const auth = firebaseApp ? getAuth(firebaseApp) : null;
+
+function initializePersistentAuth(): Auth | null {
+  if (!firebaseApp) return null;
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: getReactNativePersistence(AsyncStorage),
+    });
+  } catch (error) {
+    // Expo Fast Refresh can evaluate this module again after Firebase Auth is initialized.
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "auth/already-initialized") {
+      return getAuth(firebaseApp);
+    }
+    throw error;
+  }
+}
+
+export const auth = initializePersistentAuth();
 export const storage = firebaseApp ? getStorage(firebaseApp) : null;
 
 const asQoinUser = (user: User | null) => user ? ({
   uid: user.uid, email: user.email, displayName: user.displayName, photoURL: user.photoURL,
 }) : null;
+
+// Register the Firebase adapter before App subscribes to Qoin auth state. The
+// shared core then verifies the ID token through Funspot's own API and uses
+// refreshed Firebase tokens on all owner-scoped API requests.
 setQoinFirebaseAuthAdapter({
   currentUser: () => asQoinUser(auth?.currentUser ?? null),
   getIdToken: async () => auth?.currentUser ? auth.currentUser.getIdToken() : null,
