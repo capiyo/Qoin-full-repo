@@ -72,12 +72,23 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authenticatedUser, setAuthenticatedUser] = useState(false);
   const previousUserId = React.useRef<string | null | undefined>(undefined);
-  useEffect(() => subscribeQoinAuth((user) => {
-    if (previousUserId.current !== undefined && previousUserId.current !== (user?.uid ?? null)) void clearQoinPrivateCache();
-    previousUserId.current = user?.uid ?? null;
-    setAuthenticatedUser(Boolean(user));
-    setAuthReady(true);
-  }), []);
+  useEffect(() => {
+    let generation = 0;
+    return subscribeQoinAuth(async (user) => {
+      const requestGeneration = ++generation;
+      const nextUserId = user?.uid ?? null;
+      const accountChanged = previousUserId.current !== undefined && previousUserId.current !== nextUserId;
+      previousUserId.current = nextUserId;
+      if (accountChanged) {
+        setAuthReady(false);
+        setAuthenticatedUser(false);
+        await clearQoinPrivateCache();
+      }
+      if (requestGeneration !== generation) return;
+      setAuthenticatedUser(Boolean(user));
+      setAuthReady(true);
+    });
+  }, []);
 
   return (
     <QoinQueryProvider persister={nativeQoinPersister}>
