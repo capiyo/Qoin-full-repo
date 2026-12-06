@@ -114,9 +114,17 @@ export function invalidateQoinCachesForMutation(client: QueryClient, path: strin
   for (const queryKey of prefixes) void client.invalidateQueries({ queryKey });
 }
 
+let activePersister: { removeClient?: () => PromiseLike<void> | void } | undefined;
+
+export function registerQoinCachePersister(persister: { removeClient?: () => PromiseLike<void> | void }): () => void {
+  activePersister = persister;
+  return () => { if (activePersister === persister) activePersister = undefined; };
+}
+
 export async function clearQoinPrivateCache(broadcast = true): Promise<void> {
   await qoinQueryClient.cancelQueries();
   qoinQueryClient.clear();
+  await activePersister?.removeClient?.();
   if (broadcast && typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("qoin-private-cache-boundary");
     channel.postMessage({ type: "clear-private-cache", occurredAt: Date.now() });

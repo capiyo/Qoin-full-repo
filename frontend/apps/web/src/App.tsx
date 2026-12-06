@@ -1167,7 +1167,7 @@ export default function App() {
     try {
       let previousUserId: string | null | undefined;
       return subscribeQoinAuth((user) => {
-        if (previousUserId !== undefined && previousUserId !== (user?.uid ?? null)) void clearQoinPrivateCache();
+        if (previousUserId === undefined ? !user : previousUserId !== (user?.uid ?? null)) void clearQoinPrivateCache();
         previousUserId = user?.uid ?? null;
         const requestGeneration = ++generation;
         setQoinUser(user);
