@@ -6,7 +6,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
-import { type QoinUser, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 type Instrument = {
@@ -1114,6 +1114,9 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Qoin account.");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authCode, setAuthCode] = useState("");
+  const [authCodeSent, setAuthCodeSent] = useState(false);
   const archivedSymbolsRef = useRef<string[] | null>(null);
   const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
   const pendingInstrumentRef = useRef<Instrument | null>(null);
@@ -1331,6 +1334,34 @@ export default function App() {
     setSelected((current) => current?.symbol === item.symbol ? current : item);
   }, [routePath, instruments, exploreStocks, qoinUser]);
   async function requestEmailVerificationCode() {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      await requestQoinEmailCode(authEmail);
+      setAuthCodeSent(true);
+      setAuthCode("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not send the verification code.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+  async function verifyEmailCode() {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      await verifyQoinEmailCode(authEmail, authCode);
+      setAccountOpen(false);
+      setAuthPromptOpen(false);
+      setAuthCodeSent(false);
+      setAuthCode("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Email verification failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+  async function continueWithGoogle() {
     setAuthError("");
     setAuthBusy(true);
     try {
@@ -1661,11 +1692,24 @@ export default function App() {
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
           <h2 id="qoin-auth-title">Welcome to Funspot</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
-          <button type="button" className="qoin-email-auth-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy}>
+          <form onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
+            <label htmlFor="funspot-auth-email" style={{ display:"block", color:"#667085", fontSize:13, marginBottom:6 }}>Email address</label>
+            <input id="funspot-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #D0D5DD", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#FFFFFF", color:"#172033" }} />
+            {authCodeSent ? <>
+              <p className="auth-gate-copy">Enter the six-digit code sent to {authEmail}. It expires in 10 minutes.</p>
+              <input aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\\D/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #D0D5DD", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#FFFFFF", color:"#172033", letterSpacing:6, textAlign:"center" }} />
+            </> : null}
+            <button type="submit" className="qoin-email-auth-button" disabled={authBusy || (authCodeSent && authCode.length !== 6)}>
+              {authBusy ? "Please wait…" : authCodeSent ? "Verify email and continue" : "Continue with email"}
+            </button>
+          </form>
+          {authCodeSent ? <button type="button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy} style={{ background:"none", border:0, color:"#2563EB", padding:"10px 0", cursor:"pointer" }}>Resend code</button> : null}
+          <div style={{ display:"flex", alignItems:"center", gap:12, margin:"16px 0", color:"#98A2B3", fontSize:11 }}><span style={{ flex:1, height:1, background:"#EAECF0" }} />OR<span style={{ flex:1, height:1, background:"#EAECF0" }} /></div>
+          <button type="button" className="qoin-email-auth-button" onClick={() => void continueWithGoogle()} disabled={authBusy}>
             {authBusy ? "Connecting…" : "Continue with Google"}
           </button>
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
-          <p className="auth-gate-footnote">Your Google account is authenticated by Firebase. Your private research remains associated with your Funspot account.</p>
+          <p className="auth-gate-footnote">Use an email verification code or your Google account. Your private research remains associated with your authenticated Funspot account.</p>
         </section>
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
