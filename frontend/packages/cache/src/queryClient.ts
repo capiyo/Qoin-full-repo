@@ -2,6 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import type { DehydrateOptions } from "@tanstack/react-query";
 
 const DAY = 24 * 60 * 60 * 1000;
+const INACTIVE_QUERY_GC_TIME = 30 * 60 * 1000;
+const MAX_IN_MEMORY_QUERIES = 250;
 const PERSISTED_DOMAINS = new Set([
   "archivedSymbols", "brokerSelections", "algorithmSelections", "notificationPreferences",
   "notifications", "researchExperiments", "backtestResults", "qoinVector", "qoinVectorHistory",
@@ -39,7 +41,7 @@ export function createQoinQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 15_000,
-        gcTime: DAY,
+        gcTime: INACTIVE_QUERY_GC_TIME,
         networkMode: "offlineFirst",
         retry: 2,
         retryDelay: attempt => Math.min(1000 * 2 ** attempt, 8000),
@@ -52,6 +54,32 @@ export function createQoinQueryClient(): QueryClient {
 }
 
 export const qoinQueryClient = createQoinQueryClient();
+
+// Bound the shared in-memory cache on web, mobile and the Tauri desktop shell.
+// Active observers and in-flight requests are never evicted; least-recently
+// updated inactive queries are removed first.
+let trimmingQoinCache = false;
+qoinQueryClient.getQueryCache().subscribe(event => {
+  if (trimmingQoinCache || event.type !== "updated") return;
+  const cache = qoinQueryClient.getQueryCache();
+  const all = cache.getAll();
+  const excess = all.length - MAX_IN_MEMORY_QUERIES;
+  if (excess <= 0) return;
+  const candidates = all
+    .filter(query => !query.isActive() && query.state.fetchStatus !== "fetching")
+    .sort((a, b) => {
+      const aTime = Math.max(a.state.dataUpdatedAt, a.state.errorUpdatedAt);
+      const bTime = Math.max(b.state.dataUpdatedAt, b.state.errorUpdatedAt);
+      return aTime - bTime;
+    });
+  if (!candidates.length) return;
+  trimmingQoinCache = true;
+  try {
+    for (const query of candidates.slice(0, excess)) cache.remove(query);
+  } finally {
+    trimmingQoinCache = false;
+  }
+});
 
 const CACHE_POLICY: Array<{ match: RegExp; domain: string; staleTime: number }> = [
   { match: /\/me\/preferences(?:\?|$)/, domain: "preferences", staleTime: 5 * 60_000 },
