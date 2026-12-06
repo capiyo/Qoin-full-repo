@@ -29,8 +29,7 @@
         {
           "photosPermission": "Allow Funspot to select a profile picture from your photo library."
         }
-      ],
-      "expo-web-browser"
+      ]
     ]
   }
 }
