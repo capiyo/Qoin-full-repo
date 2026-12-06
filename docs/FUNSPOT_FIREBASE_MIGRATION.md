@@ -36,29 +36,29 @@ Keep `QOIN_AUTH_SECRET` only while legacy email-code sessions are still enabled.
 Mobile client:
 
 ```dotenv
-EXPO_PUBLIC_FIREBASE_API_KEY=<Firebase Web API key>
+EXPO_PUBLIC_FIREBASE_API_KEY=AIzaSyAJx50VfAYcAa_C-9OxFaXNb_UYBYWv3BM
 EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=funzy-d56d7.firebaseapp.com
 EXPO_PUBLIC_FIREBASE_PROJECT_ID=funzy-d56d7
 EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=funzy-d56d7.firebasestorage.app
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=661929781606
 EXPO_PUBLIC_FIREBASE_APP_ID=1:661929781606:android:56a13272d99e6865f780a7
 EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=661929781606-c3lj4r1ufg1350tdd8vsdlemois1j1cb.apps.googleusercontent.com
-EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<Google Cloud OAuth Web client ID>
-EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=<Google Cloud OAuth iOS client ID>
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=661929781606-i8b8cvrbhig3sddfstupqmt0d9n5h4qf.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID= (still needs a separate iOS OAuth client ID)
 ```
 
 Web client (Vite):
 
 ```dotenv
-VITE_FIREBASE_API_KEY=<Firebase Web API key>
+VITE_FIREBASE_API_KEY=AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
 VITE_FIREBASE_AUTH_DOMAIN=funzy-d56d7.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=funzy-d56d7
 VITE_FIREBASE_STORAGE_BUCKET=funzy-d56d7.firebasestorage.app
 VITE_FIREBASE_MESSAGING_SENDER_ID=661929781606
-VITE_FIREBASE_APP_ID=<Firebase Web app ID>
+VITE_FIREBASE_APP_ID=1:661929781606:web:3f306a659ae64ac7f780a7
 ```
 
-The Firebase API key and app IDs are public client configuration, not service-account credentials. Obtain the actual API key and Web app ID from Firebase project settings. Enable Google in Firebase Authentication and register the web app's authorized domains. The Android OAuth client must match the actual package and signing certificate fingerprints. Do not guess the missing Web/iOS OAuth client IDs.
+The Firebase API keys, app IDs and OAuth client IDs above are public client configuration, not service-account credentials. The Web OAuth client is also used by Expo's native Google ID-token flow. The iOS app has its own Firebase API key/app ID, selected by the native config; a separate Google iOS OAuth client ID is still required. Enable Google in Firebase Authentication and register the production web app's authorized domain. The Android OAuth client is registered for package `com.tech.Funzy` and the Future/Funspot upload-key SHA-1; verify the release keystore fingerprint before building.
 
 ## Verification still required
 
