@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, initializeAuth, getReactNativePersistence, GoogleAuthProvider, signInWithCredential, signOut, onAuthStateChanged, type User } from "firebase/auth";
+import { getAuth, initializeAuth, getReactNativePersistence, GoogleAuthProvider, signInWithCredential, signOut, onAuthStateChanged as firebaseOnAuthStateChanged, type User } from "firebase/auth";
+import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 import { getStorage } from "firebase/storage";
 
 const config = {
@@ -25,6 +26,18 @@ function createAuth() {
 export const auth = createAuth();
 export const storage = firebaseApp ? getStorage(firebaseApp) : null;
 
+const asQoinUser = (user: User | null) => user ? ({
+  uid: user.uid, email: user.email, displayName: user.displayName, photoURL: user.photoURL,
+}) : null;
+setQoinFirebaseAuthAdapter({
+  currentUser: () => asQoinUser(auth?.currentUser ?? null),
+  getIdToken: async () => auth?.currentUser ? auth.currentUser.getIdToken() : null,
+  onAuthStateChanged: (callback) => auth
+    ? firebaseOnAuthStateChanged(auth, (user) => callback(asQoinUser(user)))
+    : (() => { callback(null); return () => undefined; })(),
+  signOut: async () => { if (auth) await signOut(auth); },
+});
+
 export async function signInWithGoogleIdToken(idToken: string): Promise<User> {
   if (!auth) throw new Error("Firebase is not configured. Add the Funspot Firebase client environment values.");
   if (!idToken) throw new Error("Google did not return an ID token. Check the OAuth client configuration.");
@@ -34,4 +47,4 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<User> {
 export async function signOutFunspot(): Promise<void> {
   if (auth) await signOut(auth);
 }
-export { onAuthStateChanged };
+export const onAuthStateChanged = firebaseOnAuthStateChanged;
