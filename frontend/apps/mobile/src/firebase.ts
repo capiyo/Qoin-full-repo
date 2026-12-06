@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, initializeAuth, getReactNativePersistence, GoogleAuthProvider, signInWithCredential, signOut, onAuthStateChanged as firebaseOnAuthStateChanged, type User } from "firebase/auth";
+import { getAuth, initializeAuth, getReactNativePersistence, GoogleAuthProvider, signInWithCredential, signOut, onIdTokenChanged as firebaseOnIdTokenChanged, type User } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 import { getStorage } from "firebase/storage";
 
@@ -33,7 +33,7 @@ setQoinFirebaseAuthAdapter({
   currentUser: () => asQoinUser(auth?.currentUser ?? null),
   getIdToken: async () => auth?.currentUser ? auth.currentUser.getIdToken() : null,
   onAuthStateChanged: (callback) => auth
-    ? firebaseOnAuthStateChanged(auth, (user) => callback(asQoinUser(user)))
+    ? firebaseOnIdTokenChanged(auth, (user) => callback(asQoinUser(user)))
     : (() => { callback(null); return () => undefined; })(),
   signOut: async () => { if (auth) await signOut(auth); },
 });
@@ -47,4 +47,4 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<User> {
 export async function signOutFunspot(): Promise<void> {
   if (auth) await signOut(auth);
 }
-export const onAuthStateChanged = firebaseOnAuthStateChanged;
+export const onAuthStateChanged = firebaseOnIdTokenChanged;
