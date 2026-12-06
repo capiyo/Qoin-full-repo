@@ -2,6 +2,8 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 
+(globalThis as typeof globalThis & { __QOIN_API_URL?: string }).__QOIN_API_URL = import.meta.env.VITE_QOIN_API_URL;
+
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
