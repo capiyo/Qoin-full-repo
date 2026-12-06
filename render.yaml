@@ -22,6 +22,8 @@ services:
         value: qoin
       - key: QOIN_AUTH_SECRET
         generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        value: funzy-d56d7
       - key: QOIN_RESEND_API_KEY
         sync: false
       - key: QOIN_AUTH_EMAIL_FROM
@@ -133,4 +135,16 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_QOIN_API_URL
+        sync: false
+      - key: VITE_FIREBASE_API_KEY
+        sync: false
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        value: funzy-d56d7.firebaseapp.com
+      - key: VITE_FIREBASE_PROJECT_ID
+        value: funzy-d56d7
+      - key: VITE_FIREBASE_STORAGE_BUCKET
+        value: funzy-d56d7.firebasestorage.app
+      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
+        value: "661929781606"
+      - key: VITE_FIREBASE_APP_ID
         sync: false
