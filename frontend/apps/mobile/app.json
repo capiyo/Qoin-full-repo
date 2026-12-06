@@ -1,21 +1,24 @@
 {
   "expo": {
-    "name": "Qoin",
-    "slug": "qoin",
-    "scheme": "qoin",
+    "name": "Funspot",
+    "slug": "funspot",
+    "scheme": [
+      "funspot",
+      "com.tech.Funzy"
+    ],
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "backgroundColor": "#FFFFFF",
-    "icon": "./assets/icon.png",
     "splash": {
       "backgroundColor": "#FFFFFF"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.futa.clasha"
     },
     "android": {
-      "package": "co.qoin.app",
+      "package": "com.tech.Funzy",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF"
       }
@@ -24,9 +27,10 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Qoin to select a profile picture from your photo library."
+          "photosPermission": "Allow Funspot to select a profile picture from your photo library."
         }
-      ]
+      ],
+      "expo-web-browser"
     ]
   }
 }

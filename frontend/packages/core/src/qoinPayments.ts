@@ -1,4 +1,4 @@
-import { getQoinSessionToken } from "./qoinAuth";
+import { getQoinSessionTokenAsync } from "./qoinAuth";
 
 // Expo replaces this public environment reference in React Native builds.
 // The declaration keeps the shared package type-safe in Vite/web builds
@@ -24,10 +24,11 @@ function apiUrl(path: string): string {
   return base.replace(/\/$/, "") + "/api/v1" + path;
 }
 async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const idToken = await getQoinSessionTokenAsync();
   const response = await fetch(apiUrl(path), {
     ...init,
     headers: {
-      authorization: `Bearer ${getQoinSessionToken()}`,
+      authorization: `Bearer ${idToken}`,
       "content-type": "application/json",
       ...(init.headers as Record<string, string> | undefined),
     },

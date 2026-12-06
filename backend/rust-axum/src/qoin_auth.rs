@@ -81,9 +81,20 @@ pub(crate) fn verify_session(secret:&str, token:&str)->Result<(String,String),St
 pub(crate) async fn me(State(s):State<AppState>, headers:axum::http::HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
     let authorization=headers.get(axum::http::header::AUTHORIZATION).and_then(|v|v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;
     let token=authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
-    let (id,email)=verify_session(&s.auth_secret,token)?;
+    let verifier=s.identity_verifier.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let identity=verifier.verify_token(token).await.map_err(|error|{
+        tracing::warn!(reason=%error,"Funspot identity endpoint rejected an ID token");
+        StatusCode::UNAUTHORIZED
+    })?;
     let users:Collection<Document>=s.database.collection("qoin_users");
-    let user=users.find_one(doc!{"_id":&id,"status":"active"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
-    let display_name=user.get_str("display_name").ok().map(str::to_owned).unwrap_or_else(||email.split('@').next().unwrap_or("Qoin user").to_owned());
-    Ok(Json(serde_json::json!({"user":{"id":id,"email":email,"display_name":display_name}})))
+    let mut set_on_insert=doc!{"status":"active","created_at":DateTime::now(),"auth_provider":&identity.provider};
+    if let Some(project_id)=identity.project_id.as_deref(){set_on_insert.insert("firebase_project_id",project_id);}
+    if let Some(firebase_uid)=identity.firebase_uid.as_deref(){set_on_insert.insert("firebase_uid",firebase_uid);}
+    let mut set=doc!{"last_login_at":DateTime::now(),"display_name":&identity.display_name};
+    if let Some(email)=identity.email.as_deref(){set.insert("email",email);}
+    users.update_one(doc!{"_id":&identity.owner_uid},doc!{"$setOnInsert":set_on_insert,"$set":set},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let user=users.find_one(doc!{"_id":&identity.owner_uid,"status":"active"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+    let email=user.get_str("email").ok().map(str::to_owned).or(identity.email).unwrap_or_default();
+    let display_name=user.get_str("display_name").ok().map(str::to_owned).unwrap_or(identity.display_name);
+    Ok(Json(serde_json::json!({"user":{"id":identity.owner_uid,"email":email,"display_name":display_name}})))
 }

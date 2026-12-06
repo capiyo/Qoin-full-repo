@@ -602,7 +602,7 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
 
 
 pub(crate) async fn qoin_uid_from_headers(
-    verifier: Option<&qoin_identity::QoinIdentityVerifier>,
+    verifier: Option<&qoin_identity::IdentityVerifier>,
     headers: &HeaderMap,
 ) -> Result<String, StatusCode> {
     let verifier = verifier.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -610,8 +610,8 @@ pub(crate) async fn qoin_uid_from_headers(
         .and_then(|value| value.to_str().ok())
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let token = authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
-    verifier.verify_session(token).await.map_err(|error| {
-        tracing::warn!(reason=%error, "Qoin session verification rejected an authenticated request");
+    verifier.verify_token(token).await.map(|identity| identity.owner_uid).map_err(|error| {
+        tracing::warn!(reason=%error, "Firebase/Qoin identity verification rejected an authenticated request");
         StatusCode::UNAUTHORIZED
     })
 }

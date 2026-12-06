@@ -499,7 +499,14 @@ pub(crate) async fn run(){
     email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await.expect("email verification code expiry index");
     email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"email":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one active email verification code per address");
     let auth_secret = env::var("QOIN_AUTH_SECRET").unwrap_or_default();
-    let identity_verifier = if auth_secret.len() >= 32 { Some(qoin_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
+    let legacy_verifier = if auth_secret.len() >= 32 { Some(qoin_identity::QoinIdentityVerifier::new(auth_secret.clone()).expect("valid QOIN_AUTH_SECRET")) } else { None };
+    let firebase_project_id = env::var("FIREBASE_PROJECT_ID").or_else(|_| env::var("QOIN_FIREBASE_PROJECT_ID")).unwrap_or_default();
+    let firebase_verifier = if firebase_project_id.trim().is_empty() { None } else {
+        Some(qoin_identity::FirebaseIdentityVerifier::new(firebase_project_id, reqwest::Client::new()).expect("valid Firebase project ID"))
+    };
+    let identity_verifier = if legacy_verifier.is_some() || firebase_verifier.is_some() {
+        Some(qoin_identity::IdentityVerifier::new(firebase_verifier, legacy_verifier))
+    } else { None };
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");

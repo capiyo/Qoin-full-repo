@@ -1,5 +1,5 @@
 import type { QoinMarketVector } from "./marketVector";
-import { getQoinSessionToken } from "./qoinAuth";
+import { getQoinSessionTokenAsync } from "./qoinAuth";
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string; EXPO_PUBLIC_QOIN_WS_URL?: string } };
 
 export type MarketForceObservation = {
@@ -357,7 +357,7 @@ export type QoinBrokerEnvironment = {
 };
 
 async function authenticatedQoinRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const idToken = getQoinSessionToken();
+  const idToken = await getQoinSessionTokenAsync();
   return request<T>(path, {
     ...init,
     headers: { ...init?.headers, authorization: `Bearer ${idToken}` },
@@ -483,7 +483,7 @@ export type QoinBrokerOrderReceipt = {
 };
 /** Submit through the shared broker-neutral adapter route using the signed-in Qoin session. */
 export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<QoinBrokerOrderReceipt> {
-  const idToken = await getQoinSessionToken();
+  const idToken = await getQoinSessionTokenAsync();
   return request<QoinBrokerOrderReceipt>("/api/v1/orders", {
     method: "POST",
     headers: { authorization: `Bearer ${idToken}` },
@@ -493,7 +493,7 @@ export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<
 
 /** Reconciliation is owner-scoped on the server and uses the original broker adapter. */
 export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinBrokerOrderReceipt["broker_receipt"]> {
-  const idToken = await getQoinSessionToken();
+  const idToken = await getQoinSessionTokenAsync();
   return request<QoinBrokerOrderReceipt["broker_receipt"]>(
     "/api/v1/orders/" + encodeURIComponent(clientOrderId) + "/reconcile",
     { headers: { authorization: `Bearer ${idToken}` } },
