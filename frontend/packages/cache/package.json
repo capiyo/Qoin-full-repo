@@ -16,7 +16,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./web": "./src/web.ts",
-    "./native": "./src/native.ts"
+    "./native": "./src/native.ts",
+    "./provider": "./src/QueryProvider.tsx"
   },
   "peerDependenciesMeta": {
     "expo-crypto": {

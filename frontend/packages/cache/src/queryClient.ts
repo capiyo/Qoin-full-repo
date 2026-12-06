@@ -90,7 +90,9 @@ export function qoinRequestKey(userId: string, path: string): readonly unknown[]
   if (!policy) return null;
   const [pathname, query = ""] = path.split("?", 2);
   const safeParams = new URLSearchParams(query);
-  for (const key of [...safeParams.keys()]) if (SECRET_FIELD.test(key)) safeParams.delete(key);
+  const secretKeys: string[] = [];
+  safeParams.forEach((_value, key) => { if (SECRET_FIELD.test(key)) secretKeys.push(key); });
+  for (const key of secretKeys) safeParams.delete(key);
   const normalized = safeParams.toString();
   return [policy.domain, userId || "public", pathname + (normalized ? "?" + normalized : "")] as const;
 }
