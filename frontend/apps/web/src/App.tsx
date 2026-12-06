@@ -1,3 +1,5 @@
+import "./firebase";
+import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
 import PaymentsPage from "./components/PaymentsPage";
@@ -1335,25 +1337,11 @@ export default function App() {
     setAuthError("");
     setAuthBusy(true);
     try {
-      await requestQoinEmailCode(authEmail);
-      setAuthCodeSent(true);
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Could not send your verification code.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-  async function verifyEmailAuthentication() {
-    setAuthError("");
-    setAuthBusy(true);
-    try {
-      await verifyQoinEmailCode(authEmail, authCode);
+      await signInWithGoogle();
       setAccountOpen(false);
       setAuthPromptOpen(false);
-      setAuthCode("");
-      setAuthCodeSent(false);
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "That verification code could not be confirmed.");
+      setAuthError(error instanceof Error ? error.message : "Google sign-in could not be completed.");
     } finally {
       setAuthBusy(false);
     }
@@ -1663,7 +1651,7 @@ export default function App() {
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
             <button onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
-            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with email</button>
+            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with Google</button>
           </>}
         </section>}
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
@@ -1674,24 +1662,13 @@ export default function App() {
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-brand" aria-hidden="true">Q</div>
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
-          <h2 id="qoin-auth-title">Welcome to Qoin</h2>
+          <h2 id="qoin-auth-title">Welcome to Funspot</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
-          {!authCodeSent ? <>
-            <label className="qoin-auth-field-label" htmlFor="qoin-auth-email">Email address</label>
-            <input id="qoin-auth-email" className="qoin-auth-input" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" required />
-            <button type="button" className="qoin-email-auth-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy || !authEmail.trim()}>
-              {authBusy ? "Sending code…" : "Continue with email"}
-            </button>
-          </> : <>
-            <label className="qoin-auth-field-label" htmlFor="qoin-auth-code">6-digit verification code</label>
-            <input id="qoin-auth-code" className="qoin-auth-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" />
-            <button type="button" className="qoin-email-auth-button" onClick={() => void verifyEmailAuthentication()} disabled={authBusy || authCode.length !== 6}>
-              {authBusy ? "Verifying…" : "Verify email and continue"}
-            </button>
-            <button type="button" className="qoin-auth-resend" onClick={() => { setAuthCodeSent(false); setAuthCode(""); }} disabled={authBusy}>Use a different email</button>
-          </>}
+          <button type="button" className="qoin-email-auth-button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy}>
+            {authBusy ? "Connecting…" : "Continue with Google"}
+          </button>
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
-          <p className="auth-gate-footnote">A one-time code will be sent to your email. No password or third-party identity account required.</p>
+          <p className="auth-gate-footnote">Your Google account is authenticated by Firebase. Your private research remains associated with your Funspot account.</p>
         </section>
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
