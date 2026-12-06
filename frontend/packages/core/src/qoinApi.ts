@@ -250,8 +250,9 @@ function getBaseUrl(): string {
   return "http://127.0.0.1:8080";
 }
 
-async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(getBaseUrl() + path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+async function performRequest<T>(path: string, init?: RequestInit, authenticated = false): Promise<T> {
+  const authHeaders = authenticated ? { authorization: "Bearer " + await getQoinSessionTokenAsync() } : {};
+  const response = await fetch(getBaseUrl() + path, { ...init, headers: { "content-type": "application/json", ...init?.headers, ...authHeaders } });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     try {
@@ -265,13 +266,13 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, authenticated = false): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
-  if (!/^(GET|HEAD|OPTIONS)$/.test(method)) return performRequest<T>(path, init);
+  if (!/^(GET|HEAD|OPTIONS)$/.test(method)) return performRequest<T>(path, init, authenticated);
   const key = qoinRequestKey(getQoinAuthUserId() ?? "public", path);
   const policy = cachePolicyForPath(path);
-  if (!key || !policy) return performRequest<T>(path, init);
-  return qoinQueryClient.fetchQuery({ queryKey: key, queryFn: () => performRequest<T>(path, init), staleTime: policy.staleTime, gcTime: 24 * 60 * 60 * 1000 });
+  if (!key || !policy) return performRequest<T>(path, init, authenticated);
+  return qoinQueryClient.fetchQuery({ queryKey: key, queryFn: () => performRequest<T>(path, init, authenticated), staleTime: policy.staleTime, gcTime: 24 * 60 * 60 * 1000 });
 }
 
 export function getQoinHealth(): Promise<QoinHealth> {
@@ -366,11 +367,9 @@ export type QoinBrokerEnvironment = {
 };
 
 async function authenticatedQoinRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const idToken = await getQoinSessionTokenAsync();
-  return request<T>(path, {
-    ...init,
-    headers: { ...init?.headers, authorization: `Bearer ${idToken}` },
-  });
+  // Resolve the token inside the request function, not in the queryFn closure.
+  // It never becomes part of a query key, query result or persisted cache.
+  return request<T>(path, init, true);
 }
 
 /** Lists only broker accounts explicitly mapped to the signed-in Qoin account. */
