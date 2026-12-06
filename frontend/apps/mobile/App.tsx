@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import "./src/firebase";
 import { StatusBar } from "expo-status-bar";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
