@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import * as Google from "expo-auth-session/providers/google";
+import { requestQoinEmailCode, verifyQoinEmailCode } from "@qoin/core";
 import { firebaseConfigured, signInWithGoogleIdToken } from "../firebase";
 
 WebBrowser.maybeCompleteAuthSession();
 
 export function LoginScreen() {
   const [busy, setBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
     webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
@@ -29,28 +34,74 @@ export function LoginScreen() {
     }
     return () => { active = false; };
   }, [response]);
+
+  async function sendCode() {
+    setError(null); setEmailBusy(true);
+    try { await requestQoinEmailCode(email); setCodeSent(true); setCode(""); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not send the verification code."); }
+    finally { setEmailBusy(false); }
+  }
+  async function confirmCode() {
+    setError(null); setEmailBusy(true);
+    try { await verifyQoinEmailCode(email, code); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Email verification failed."); }
+    finally { setEmailBusy(false); }
+  }
+
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.card}>
-        <Text style={styles.brand}>Funspot</Text>
-        <Text style={styles.subtitle}>Sign in securely with your Google account.</Text>
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        <Pressable accessibilityRole="button" disabled={!request || busy || !firebaseConfigured} style={[styles.button, (!request || busy || !firebaseConfigured) && styles.disabled]} onPress={() => { setError(null); void promptAsync(); }}>
-          {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Continue with Google</Text>}
-        </Pressable>
-        {!firebaseConfigured ? <Text style={styles.hint}>Firebase client configuration is missing. Add the EXPO_PUBLIC_FIREBASE_* values to the mobile environment.</Text> : null}
-      </View>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
+        <View style={styles.card}>
+          <Text style={styles.brand}>Funspot</Text>
+          <Text style={styles.subtitle}>Sign in or create your account to keep your research in sync.</Text>
+          <Text style={styles.fieldLabel}>Email address</Text>
+          <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#98A2B3" autoCapitalize="none" autoComplete="email" keyboardType="email-address" editable={!emailBusy} style={styles.input} accessibilityLabel="Email address" />
+          {!codeSent ? (
+            <Pressable accessibilityRole="button" disabled={emailBusy || !email.trim()} style={[styles.button, (emailBusy || !email.trim()) && styles.disabled]} onPress={() => void sendCode()}>
+              {emailBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Continue with email</Text>}
+            </Pressable>
+          ) : (
+            <>
+              <Text style={styles.codeHint}>Enter the six-digit code sent to {email}. It expires in 10 minutes.</Text>
+              <TextInput value={code} onChangeText={value => setCode(value.replace(/\\D/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#98A2B3" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
+              <Pressable accessibilityRole="button" disabled={emailBusy || code.length !== 6} style={[styles.button, (emailBusy || code.length !== 6) && styles.disabled]} onPress={() => void confirmCode()}>
+                {emailBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Verify email and continue</Text>}
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={emailBusy} onPress={() => void sendCode()} style={styles.textButton}><Text style={styles.textButtonLabel}>Resend code</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={emailBusy} onPress={() => { setCodeSent(false); setCode(""); setError(null); }} style={styles.textButton}><Text style={styles.textButtonLabel}>Change email address</Text></Pressable>
+            </>
+          )}
+          <View style={styles.separator}><View style={styles.rule} /><Text style={styles.orText}>OR</Text><View style={styles.rule} /></View>
+          <Pressable accessibilityRole="button" disabled={!request || busy || !firebaseConfigured} style={[styles.googleButton, (!request || busy || !firebaseConfigured) && styles.disabled]} onPress={() => { setError(null); void promptAsync(); }}>
+            {busy ? <ActivityIndicator color="#2563EB" /> : <Text style={styles.googleButtonText}>Continue with Google</Text>}
+          </Pressable>
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          {!firebaseConfigured ? <Text style={styles.hint}>Google sign-in needs Firebase configuration. Email sign-in remains available when the API email service is configured.</Text> : null}
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#FFFFFF", justifyContent: "center", padding: 20 },
+  keyboard: { width: "100%" },
   card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 24 },
   brand: { color: "#172033", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
   subtitle: { color: "#667085", fontSize: 14, textAlign: "center", marginBottom: 24 },
+  fieldLabel: { color: "#344054", fontSize: 13, fontWeight: "600", marginBottom: 7 },
+  input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, paddingHorizontal: 13, paddingVertical: 13, color: "#172033", fontSize: 15, marginBottom: 12 },
+  codeInput: { textAlign: "center", letterSpacing: 8, fontSize: 22, fontWeight: "700" },
+  codeHint: { color: "#667085", fontSize: 13, lineHeight: 19, marginBottom: 10 },
   button: { backgroundColor: "#2563EB", borderRadius: 10, padding: 14, alignItems: "center", minHeight: 48, justifyContent: "center" },
   buttonText: { color: "#FFFFFF", fontWeight: "700" },
+  googleButton: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 14, alignItems: "center", minHeight: 48, justifyContent: "center" },
+  googleButtonText: { color: "#2563EB", fontWeight: "700" },
+  separator: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 },
+  rule: { flex: 1, height: 1, backgroundColor: "#EAECF0" },
+  orText: { color: "#98A2B3", fontSize: 11, fontWeight: "600" },
+  textButton: { paddingVertical: 10, alignItems: "center" },
+  textButtonLabel: { color: "#2563EB", fontSize: 13, fontWeight: "600" },
   disabled: { opacity: 0.5 },
-  error: { color: "#B42318", marginBottom: 14, textAlign: "center" },
+  error: { color: "#B42318", marginTop: 14, textAlign: "center" },
   hint: { color: "#667085", marginTop: 14, fontSize: 12, textAlign: "center" },
 });
