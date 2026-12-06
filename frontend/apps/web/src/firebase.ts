@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 
 (globalThis as typeof globalThis & { __QOIN_API_URL?: string }).__QOIN_API_URL = import.meta.env.VITE_QOIN_API_URL;
@@ -23,7 +23,7 @@ setQoinFirebaseAuthAdapter({
   currentUser: () => asQoinUser(auth?.currentUser ?? null),
   getIdToken: async () => auth?.currentUser ? auth.currentUser.getIdToken() : null,
   onAuthStateChanged: (callback) => auth
-    ? onAuthStateChanged(auth, (user) => callback(asQoinUser(user)))
+    ? onIdTokenChanged(auth, (user) => callback(asQoinUser(user)))
     : (() => { callback(null); return () => undefined; })(),
   signOut: async () => { if (auth) await signOut(auth); },
 });
