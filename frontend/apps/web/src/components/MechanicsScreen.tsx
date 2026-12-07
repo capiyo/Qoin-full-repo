@@ -256,22 +256,22 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}{lastPrice != null ? " · " + lastPrice.toFixed(2) : ""}</span></div>
       <div className="qoin-vector-header-actions">
         <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
-        <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 4D</button>
+        <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 3D</button>
       </div>
     </header>
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
-      <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D SPACE · TIME EVOLUTION</small></div>
+      <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Neutral nodes · no local outcomes</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
-      <div className="qoin-vector-terminal-copy"><span>4D FUNCTION · SPACE × TIME</span><strong>{resolved && result ? "Field resolved" : resolving ? "Evolving through time…" : "Terminal resolution"}</strong><small>{resolved ? "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
+      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
       <div className="qoin-vector-terminal-action">
-        {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 4D resolve"}</button>}
+        {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 3D resolve"}</button>}
       </div>
-      {resolving ? <div className="qoin-vector-time-track"><i /></div> : null}
+      {resolving ? <div className="qoin-vector-progress-track"><i /></div> : null}
       {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
       {resolved ? <small className="qoin-vector-research-note">Engine-derived research display only · no order submitted · score {decision?.score?.toFixed(5) ?? "—"}</small> : null}
     </section>
