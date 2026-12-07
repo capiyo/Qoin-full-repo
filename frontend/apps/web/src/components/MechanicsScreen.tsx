@@ -47,7 +47,7 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
 }
 function makeScene(mode: "main" | "feeder", domainIndex: number): { nodes: SceneNode[]; edges: SceneEdge[] } {
   if (mode === "main") {
-    const nodes = DOMAINS.map((domain, i): SceneNode => ({ id: domain.name, label: domain.name, point: fibonacciSphere(7, 2.45, 0.42)[i], kind: "main", radius: 16 }));
+    const positions = fibonacciSphere(7, 2.45, 0.42);\n    const nodes = DOMAINS.map((domain, i): SceneNode => ({ id: domain.name, label: domain.name, point: positions[i], kind: "main", radius: 16 }));
     const edges: SceneEdge[] = [];
     for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
     return { nodes, edges };
@@ -107,7 +107,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
     };
     const arrowHead = (from: Vec3, control: Vec3, to: Vec3, t: number, direction: 1 | -1, alpha: number) => {
       const at = project(bezier(from, control, to, t));
-      const before = project(bezier(from, control, to, Math.max(0, Math.min(1, t + direction * 0.018))));
+      const before = project(bezier(from, control, to, Math.max(0, Math.min(1, t - direction * 0.018))));
       const angle = Math.atan2(at.y - before.y, at.x - before.x);
       const size = 5.5;
       ctx!.save(); ctx!.globalAlpha = alpha; ctx!.fillStyle = "rgba(113,181,255,.8)";
@@ -151,6 +151,18 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
           ctx!.fillStyle = mode === "main" ? "rgba(163,214,255,.95)" : "rgba(255,208,122,.9)"; ctx!.fill();
         }
       });
+      if (mode === "main") {
+        // The seventh pointer for each mainstream vector is its self-interaction loop.
+        scene.nodes.forEach((node, index) => {
+          const p = projected[index], radius = node.radius * Math.max(0.68, p.perspective) * 1.72;
+          ctx!.save(); ctx!.strokeStyle = "rgba(89,171,246,.42)"; ctx!.lineWidth = 1.05;
+          ctx!.beginPath(); ctx!.ellipse(p.x, p.y, radius, radius * 0.72, -0.48, 0.22, Math.PI * 1.82); ctx!.stroke();
+          const angle = -0.48 + Math.PI * 1.82;
+          const ax = p.x + Math.cos(angle) * radius, ay = p.y + Math.sin(angle) * radius * 0.72;
+          ctx!.fillStyle = "rgba(145,204,255,.82)"; ctx!.beginPath(); ctx!.moveTo(ax, ay);
+          ctx!.lineTo(ax - 5, ay - 2.5); ctx!.lineTo(ax - 1.5, ay + 4.5); ctx!.closePath(); ctx!.fill(); ctx!.restore();
+        });
+      }
       scene.nodes.map((node, index) => ({ node, p: projected[index] })).sort((a, b) => a.p.z - b.p.z).forEach(({ node, p }) => {
         const depthScale = Math.max(0.62, Math.min(1.12, p.perspective));
         const radius = node.radius * depthScale;
@@ -215,12 +227,12 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return null;
 }
 
-export default function MechanicsScreen({ decision, marketState: _marketState, streamStatus, symbol, instrumentId, market, name, onBack }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
-  const result = terminalOutcome(decision);
+  const result = terminalOutcome(decision);\n  const lastPrice = marketState?.last_price;
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
@@ -241,7 +253,7 @@ export default function MechanicsScreen({ decision, marketState: _marketState, s
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}</span></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}{lastPrice != null ? " · " + lastPrice.toFixed(2) : ""}</span></div>
       <div className="qoin-vector-header-actions">
         <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
         <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 4D</button>
@@ -251,7 +263,7 @@ export default function MechanicsScreen({ decision, marketState: _marketState, s
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D SPACE · TIME EVOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} />
-      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>21 pairwise links · 42 directed influences</span><span>Neutral nodes · no local outcomes</span></div>
+      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Neutral nodes · no local outcomes</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
