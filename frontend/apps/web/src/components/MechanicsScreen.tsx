@@ -297,7 +297,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       <section className="qoin-vector-market-modal" role="dialog" aria-modal="true" aria-label="Market data">
         <header className="qoin-vector-modal-header"><div><span>MARKET CONTEXT</span><h2>{name} · {symbol}</h2><p>Existing market chart and broker controls.</p></div><button type="button" onClick={() => setMarketOpen(false)} aria-label="Close market data">×</button></header>
         <TradingChart symbol={symbol} market={market} name={name} />
-        <LiveTradingPanel symbol={instrumentId || symbol} name={name} />
+        {demo ? <small className="qoin-vector-research-note">Demo instrument · broker execution controls are disabled for mock data.</small> : <LiveTradingPanel symbol={instrumentId || symbol} name={name} />}
       </section>
     </div> : null}
   </main>;
