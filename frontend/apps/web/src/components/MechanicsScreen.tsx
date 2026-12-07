@@ -12,6 +12,7 @@ type Props = {
   instrumentId?: string;
   market: string;
   name: string;
+  demo?: boolean;
   onBack: () => void;
 };
 type Vec3 = [number, number, number];
@@ -227,12 +228,20 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, onBack }: Props) {
+function demoMarketValue(symbol: string): { outcome: "BUY" | "SELL"; price: number; score: number } {
+  const seed = Array.from(symbol.toUpperCase()).reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
+  const score = ((seed % 2001) - 1000) / 1000;
+  return { outcome: score >= 0 ? "BUY" : "SELL", score, price: 20 + (seed % 48000) / 100 };
+}
+
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
-  const result = terminalOutcome(decision);\n  const lastPrice = marketState?.last_price;
+  const demoSnapshot = demo ? demoMarketValue(symbol) : null;
+  const result = terminalOutcome(decision) ?? demoSnapshot?.outcome ?? null;
+  const lastPrice = marketState?.last_price ?? demoSnapshot?.price;
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
@@ -248,7 +257,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
     resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
   };
-  const streamLabel = streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
+  const streamLabel = demo ? "MOCK MARKET · DEMO SIMULATION" : streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
 
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
@@ -267,13 +276,13 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
-      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
+      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? demo ? "Demo field resolved" : "Field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? demo ? "Illustrative mock-market output. It is not a live engine decision." : "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
       <div className="qoin-vector-terminal-action">
         {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 3D resolve"}</button>}
       </div>
       {resolving ? <div className="qoin-vector-progress-track"><i /></div> : null}
       {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
-      {resolved ? <small className="qoin-vector-research-note">Engine-derived research display only · no order submitted · score {decision?.score?.toFixed(5) ?? "—"}</small> : null}
+      {resolved ? <small className="qoin-vector-research-note">{demo ? "DEMO SIMULATION · deterministic sample · not a signal · no order submitted · score " + demoSnapshot?.score.toFixed(3) : "Engine-derived research display only · no order submitted · score " + (decision?.score?.toFixed(5) ?? "—")}</small> : null}
     </section>
 
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
