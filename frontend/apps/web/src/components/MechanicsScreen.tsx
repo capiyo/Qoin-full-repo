@@ -1,159 +1,283 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import {
-  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, findMechanicsVectorAtPoint,
-  dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
-  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
-  updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
-} from "@qoin/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import LiveTradingPanel from "./LiveTradingPanel";
+import "./VectorFieldMechanics.css";
 
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; symbol: string; instrumentId?: string; market: string; name: string; onBack: () => void; };
-const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
+type Props = {
+  decision: QoinVectorDecision | null;
+  marketState?: QoinMarketState | null;
+  streamStatus: string;
+  symbol: string;
+  instrumentId?: string;
+  market: string;
+  name: string;
+  onBack: () => void;
+};
+type Vec3 = [number, number, number];
+type Domain = { name: string; short: string; feeders: string[] };
+type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
+type SceneEdge = { from: number; to: number };
 
-const BLUE = "47,107,255", ROSE = "255,77,109", SLATE = "120,132,158", INK = "#0B1220";
-const FONT = "'Inter','SF Pro Display','Segoe UI',system-ui,sans-serif";
+const DOMAINS: Domain[] = [
+  { name: "Directional Pressure", short: "Direction", feeders: ["Buy pressure", "Sell pressure", "Order-flow imbalance", "Cumulative volume delta", "Momentum", "Directional acceleration"] },
+  { name: "Market Stability", short: "Stability", feeders: ["Volatility", "Volatility acceleration", "Volatility persistence", "Regime shiftingness", "Price-shock sensitivity", "Market resilience"] },
+  { name: "Market Participation", short: "Participation", feeders: ["Trading volume", "Trade frequency", "Buyer participation", "Seller participation", "Volume concentration", "Participation divergence"] },
+  { name: "Market Positioning", short: "Positioning", feeders: ["Open interest", "Open-interest change", "Funding pressure", "Long positioning", "Short positioning", "Leverage concentration"] },
+  { name: "Liquidity Conditions", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Bid-ask spread", "Order-book imbalance", "Liquidity replenishment", "Liquidity withdrawal"] },
+  { name: "Market Structure", short: "Structure", feeders: ["Trend structure", "Support / resistance", "Price displacement", "Breakout strength", "Structural exhaustion", "Structure persistence"] },
+  { name: "External Conditions", short: "External", feeders: ["Macroeconomic conditions", "Economic-event pressure", "Related-market movement", "Cross-asset correlation", "External volatility", "News impact"] },
+];
 
-function arrow(ctx: CanvasRenderingContext2D, a: {x:number;y:number}, b: {x:number;y:number}, color: string, width: number) {
-  const angle = Math.atan2(b.y-a.y,b.x-a.x), head = Math.max(8,width*3.4);
-  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=width;ctx.lineCap="round";
-  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x-Math.cos(angle)*head*.6,b.y-Math.sin(angle)*head*.6);ctx.stroke();
-  ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-head*Math.cos(angle-Math.PI/7),b.y-head*Math.sin(angle-Math.PI/7));ctx.lineTo(b.x-head*Math.cos(angle+Math.PI/7),b.y-head*Math.sin(angle+Math.PI/7));ctx.closePath();ctx.fill();
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const normalize = (v: Vec3): Vec3 => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+const midpoint = (a: Vec3, b: Vec3): Vec3 => scale3(add(a, b), 0.5);
+
+function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  return Array.from({ length: count }, (_, i) => {
+    const y = 1 - (i / Math.max(1, count - 1)) * 2;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const angle = golden * i + phase;
+    return [Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius];
+  });
 }
-function paint(canvas: HTMLCanvasElement, frame: MechanicsFrame, selectedId: string | null, stale: boolean) {
-  const ctx=canvas.getContext("2d");if(!ctx)return;
-  const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
-  const dpr=canvas.width/w;ctx.setTransform(dpr,0,0,dpr,0,0);
-  const xy=(p:{x:number;y:number})=>({x:p.x*w,y:p.y*h});
-  ctx.clearRect(0,0,w,h);ctx.fillStyle="#FFFFFF";ctx.fillRect(0,0,w,h);
-  const glow=ctx.createRadialGradient(w*.5,h*.39,0,w*.5,h*.39,Math.max(w,h)*.55);
-  glow.addColorStop(0,"rgba("+BLUE+",.07)");glow.addColorStop(1,"rgba("+BLUE+",0)");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
-  ctx.globalAlpha=stale?.55:1;
-  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
-  const maxWire=Math.max(.0001,...frame.wires.map(x=>Math.abs(x.weight)));
-  for(const wire of frame.wires){
-    const a=byName.get(wire.from),b=byName.get(wire.to);if(!a||!b)continue;
-    const active=selectedId!=null&&(wire.from===selectedId||wire.to===selectedId);
-    const strength=Math.min(1,Math.abs(wire.weight)/maxWire);
-    const rgb=wire.weight>=0?BLUE:SLATE;
-    const p=xy(a.origin),q=xy(b.origin),dx=q.x-p.x,dy=q.y-p.y;
-    const bend=Math.max(20,Math.min(120,Math.hypot(dx,dy)*.22));
-    const side=(wire.from.localeCompare(wire.to)<=0?1:-1),len=Math.hypot(dx,dy)||1;
-    const control={x:(p.x+q.x)/2-dy/len*bend*side,y:(p.y+q.y)/2+dx/len*bend*side};
-    const alpha=selectedId==null?.08+.34*strength:active?.55+.4*strength:.025;
-    const g=ctx.createLinearGradient(p.x,p.y,q.x,q.y);g.addColorStop(0,"rgba("+rgb+","+(alpha*.35)+")");g.addColorStop(1,"rgba("+rgb+","+alpha+")");
-    ctx.strokeStyle=g;ctx.lineWidth=(active?2.6:1.2)+strength*(active?2.4:1.6);ctx.lineCap="round";
-    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.quadraticCurveTo(control.x,control.y,q.x,q.y);ctx.stroke();
-    if(active){const t=.5,tx=(1-t)*(1-t)*p.x+2*(1-t)*t*control.x+t*t*q.x,ty=(1-t)*(1-t)*p.y+2*(1-t)*t*control.y+t*t*q.y;
-      ctx.font="600 12px "+FONT;ctx.textAlign="center";ctx.textBaseline="middle";const text=wire.weight.toFixed(2),tw=ctx.measureText(text).width+16;
-      ctx.fillStyle="#FFFFFF";ctx.beginPath();ctx.roundRect(tx-tw/2,ty-11,tw,22,11);ctx.fill();ctx.fillStyle="rgb("+rgb+")";ctx.fillText(text,tx,ty+.5);}
+function makeScene(mode: "main" | "feeder", domainIndex: number): { nodes: SceneNode[]; edges: SceneEdge[] } {
+  if (mode === "main") {
+    const nodes = DOMAINS.map((domain, i): SceneNode => ({ id: domain.name, label: domain.name, point: fibonacciSphere(7, 2.45, 0.42)[i], kind: "main", radius: 16 }));
+    const edges: SceneEdge[] = [];
+    for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
+    return { nodes, edges };
   }
-  const count=frame.vectors.length,labelSize=Math.max(12,Math.min(17,18-count*.18));
-  for(const v of frame.vectors){
-    const active=selectedId===v.name,muted=selectedId!=null&&!active,o=xy(v.origin),e=xy(v.end);
-    const rgb=v.normalizedValue==null?SLATE:v.normalizedValue>=0?BLUE:ROSE;
-    ctx.globalAlpha=(stale?.55:1)*(muted?.28:1);
-    const mag=v.magnitude==null?0:Math.min(1,v.magnitude);
-    const halo=ctx.createRadialGradient(o.x,o.y,0,o.x,o.y,18+mag*26+(active?10:0));halo.addColorStop(0,"rgba("+rgb+",.28)");halo.addColorStop(1,"rgba("+rgb+",0)");
-    ctx.fillStyle=halo;ctx.beginPath();ctx.arc(o.x,o.y,18+mag*26+(active?10:0),0,Math.PI*2);ctx.fill();
-    if(v.direction!=null&&v.magnitude!=null)arrow(ctx,o,e,"rgb("+rgb+")",v.weight==null?2.4:2+Math.min(1,Math.abs(v.weight))*3.2);
-    ctx.beginPath();ctx.arc(o.x,o.y,active?10:7.5,0,Math.PI*2);ctx.fillStyle="#FFFFFF";ctx.fill();
-    ctx.beginPath();ctx.arc(o.x,o.y,active?7:4.8,0,Math.PI*2);ctx.fillStyle="rgb("+rgb+")";ctx.fill();
-    const below=e.y<=o.y;const label=v.name.replaceAll("_"," ");
-    ctx.font=(active?"700 ":"600 ")+(labelSize+(active?1:0))+"px "+FONT;ctx.textAlign="center";ctx.textBaseline="middle";
-    const ly=o.y+(below?24:-24),maxW=Math.max(96,w*.42),tw=Math.min(maxW,ctx.measureText(label).width),lx=Math.min(w-tw/2-10,Math.max(tw/2+10,o.x));ctx.lineJoin="round";ctx.lineWidth=5;ctx.strokeStyle="rgba(255,255,255,.96)";ctx.strokeText(label,lx,ly,maxW);
-    ctx.fillStyle=active?"rgb("+rgb+")":INK;ctx.fillText(label,lx,ly,maxW);
-  }
-  ctx.globalAlpha=1;
+  const domain = DOMAINS[domainIndex];
+  const nodes: SceneNode[] = [
+    { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
+    ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((point, i): SceneNode => ({
+      id: domain.feeders[i], label: domain.feeders[i], point, kind: "feeder", radius: 11,
+    })),
+  ];
+  const edges: SceneEdge[] = [];
+  for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
+  return { nodes, edges };
 }
-function Details({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;onDismiss:()=>void}){
-  const touch=useRef<number|null>(null),trace=decision?.feature_trace?.find(x=>x.name===vector?.name);
-  const interactions=vector?frame.wires.filter(w=>w.from===vector.name||w.to===vector.name).sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight)):[];
-  const strategy=decision?.strategy_parameters as {bullish_weights?:Record<string,number>;bearish_weights?:Record<string,number>;feature_scales?:Record<string,number>}|undefined;
-  const gates=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([,v])=>typeof v==="boolean"):[];
-  const limits=decision?.diagnostics?Object.entries(decision.diagnostics).filter(([k,v])=>typeof v==="number"&&/threshold|limit/i.test(k)):[];
-  const composition=decision?.adaptive_v2?.composition;
-  return <div className="qm-backdrop" onClick={onDismiss} role="presentation"><section className="qm-sheet" role="dialog" aria-modal="true" aria-label={vector?.name??"Decision details"} onClick={e=>e.stopPropagation()} onTouchStart={e=>{touch.current=e.touches[0]?.clientY??null;}} onTouchEnd={e=>{const y=e.changedTouches[0]?.clientY;if(touch.current!=null&&y!=null&&y-touch.current>70)onDismiss();touch.current=null;}}>
-    <div className="qm-handle"/>
-    {vector?<><h2>{vector.name.replaceAll("_"," ")}</h2><div className="qm-detail-grid">
-      <span>Raw value <b>{fmt(vector.rawValue)}</b></span><span>Normalized <b>{fmt(vector.normalizedValue)}</b></span><span>Scale <b>{fmt(vector.scale)}</b></span><span>Clamped <b>{fmt(vector.clampedValue)}</b></span><span>Direction <b>{fmt(vector.direction,4)} rad</b></span><span>Magnitude <b>{fmt(vector.magnitude)}</b></span><span>Weight <b>{fmt(vector.weight)}</b></span><span>Spacing <b>{fmt(vector.spacing)}</b></span>
-    </div><h3>Interactions</h3>{interactions.length?interactions.map(w=><div className="qm-detail-row" key={w.from+":"+w.to}><span>{w.from} → {w.to}</span><b>{fmt(w.weight)}</b></div>):<p>No reported interactions for this variable.</p>}{trace?<p className="qoin-mechanics-detail-note">{trace.transform}</p>:null}</>
-    :<><h2>Decision</h2><div className="qm-detail-grid"><span>State <b>{decision?.decision??decision?.action?.toUpperCase()??"—"}</b></span><span>Signed score <b>{fmt(decision?.score)}</b></span><span>Alignment <b>{fmt(decision?.alignment)}</b></span><span>Angle <b>{fmt(decision?.angle_radians)} rad</b></span><span>Magnitude <b>{fmt(decision?.magnitude)}</b></span></div>
-      <h3>Contributions</h3>{(decision?.feature_trace??[]).map(x=><div className="qm-detail-row" key={x.name}><span>{x.name.replaceAll("_"," ")}</span><b>B {fmt(x.bullish_weighted_term,4)} · S {fmt(x.bearish_weighted_term,4)}</b></div>)}
-      <h3>Strategy weights</h3>{(decision?.feature_trace??[]).map(x=>{const b=strategy?.bullish_weights?.[x.name],s=strategy?.bearish_weights?.[x.name],scale=strategy?.feature_scales?.[x.name];return b==null&&s==null&&scale==null?null:<div className="qm-detail-row" key={x.name}><span>{x.name.replaceAll("_"," ")}</span><b>{b==null?"—":fmt(b,4)} / {s==null?"—":fmt(s,4)} / {scale==null?"—":fmt(scale,4)}</b></div>;})}
-      <h3>Gate diagnostics</h3>{gates.map(([k,v])=><div className="qm-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{v?"Yes":"No"}</b></div>)}{limits.map(([k,v])=><div className="qm-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{fmt(v as number)}</b></div>)}
-      {composition&&Object.values(composition).some(v=>v!=null)?<><h3>Live / learned composition</h3>{Object.entries(composition).filter(([,v])=>v!=null).map(([k,v])=><div className="qm-detail-row" key={k}><span>{k.replaceAll("_"," ")}</span><b>{typeof v==="boolean"?String(v):typeof v==="number"?fmt(v):String(v)}</b></div>)}</>:null}
-    </>}
-  </section></div>;
+
+function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
+  mode: "main" | "feeder";
+  domainIndex: number;
+  resolving: boolean;
+  onSelect?: (index: number) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const scene = useMemo(() => makeScene(mode, domainIndex), [mode, domainIndex]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, frame = 0, raf = 0;
+    let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
+    const project = (point: Vec3) => {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch);
+      const x = point[0] * cy - point[2] * sy;
+      const z1 = point[0] * sy + point[2] * cy;
+      const y = point[1] * cx - z1 * sx;
+      const z = point[1] * sx + z1 * cx;
+      const perspective = 5.9 / (5.9 + z);
+      const unit = Math.min(width, height) * 0.205 * zoom;
+      return { x: width / 2 + x * unit * perspective, y: height / 2 - y * unit * perspective, z, perspective };
+    };
+    const curveControl = (a: Vec3, b: Vec3, index: number): Vec3 => {
+      const direction = normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+      let normal = normalize(cross(direction, [0.23, 1, 0.31]));
+      if (!Number.isFinite(normal[0]) || Math.hypot(...normal) < 0.1) normal = normalize(cross(direction, [1, 0, 0]));
+      const outward = normalize(midpoint(a, b));
+      const bend = mode === "main" ? 0.42 : 0.52;
+      const sign = index % 2 ? -1 : 1;
+      return add(midpoint(a, b), add(scale3(normal, bend * sign), scale3(outward, 0.12)));
+    };
+    const bezier = (a: Vec3, c: Vec3, b: Vec3, t: number): Vec3 => {
+      const u = 1 - t;
+      return add(add(scale3(a, u * u), scale3(c, 2 * u * t)), scale3(b, t * t));
+    };
+    const arrowHead = (from: Vec3, control: Vec3, to: Vec3, t: number, direction: 1 | -1, alpha: number) => {
+      const at = project(bezier(from, control, to, t));
+      const before = project(bezier(from, control, to, Math.max(0, Math.min(1, t + direction * 0.018))));
+      const angle = Math.atan2(at.y - before.y, at.x - before.x);
+      const size = 5.5;
+      ctx!.save(); ctx!.globalAlpha = alpha; ctx!.fillStyle = "rgba(113,181,255,.8)";
+      ctx!.beginPath(); ctx!.moveTo(at.x, at.y);
+      ctx!.lineTo(at.x - Math.cos(angle - 0.48) * size, at.y - Math.sin(angle - 0.48) * size);
+      ctx!.lineTo(at.x - Math.cos(angle + 0.48) * size, at.y - Math.sin(angle + 0.48) * size);
+      ctx!.closePath(); ctx!.fill(); ctx!.restore();
+    };
+    const draw = (time: number) => {
+      if (!width || !height) return;
+      ctx!.clearRect(0, 0, width, height);
+      const background = ctx!.createRadialGradient(width * 0.5, height * 0.46, 8, width * 0.5, height * 0.46, Math.max(width, height) * 0.68);
+      background.addColorStop(0, "rgba(34,91,160,.19)"); background.addColorStop(1, "rgba(4,9,20,0)");
+      ctx!.fillStyle = background; ctx!.fillRect(0, 0, width, height);
+      // Reference shell: three orthogonal projected great-circle guides.
+      ctx!.save(); ctx!.strokeStyle = "rgba(91,157,226,.11)"; ctx!.lineWidth = 1;
+      ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.35, Math.min(width, height) * 0.19, -0.24, 0, Math.PI * 2); ctx!.stroke();
+      ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.23, Math.min(width, height) * 0.35, 0.36, 0, Math.PI * 2); ctx!.stroke();
+      ctx!.restore();
+      const projected = scene.nodes.map((node) => project(node.point));
+      scene.edges.forEach((edge, index) => {
+        const a = scene.nodes[edge.from].point, b = scene.nodes[edge.to].point, control = curveControl(a, b, index);
+        const p = project(a), q = project(b), c = project(control);
+        const depth = (p.z + q.z + c.z) / 3;
+        const alpha = Math.max(0.075, Math.min(0.34, 0.24 - depth * 0.035));
+        ctx!.beginPath();
+        for (let step = 0; step <= 24; step++) {
+          const pt = project(bezier(a, control, b, step / 24));
+          if (step === 0) ctx!.moveTo(pt.x, pt.y); else ctx!.lineTo(pt.x, pt.y);
+        }
+        ctx!.strokeStyle = mode === "main" ? `rgba(81,157,237,${alpha})` : `rgba(232,173,80,${alpha + 0.08})`;
+        ctx!.lineWidth = mode === "main" ? 1.15 : 1.0; ctx!.lineCap = "round"; ctx!.stroke();
+        if (mode === "main") {
+          arrowHead(a, control, b, 0.84, 1, alpha + 0.1);
+          arrowHead(a, control, b, 0.16, -1, alpha + 0.1);
+        }
+        if (resolving) {
+          const t = (time * 0.00034 + index * 0.071) % 1;
+          const pulse = project(bezier(a, control, b, t));
+          ctx!.beginPath(); ctx!.arc(pulse.x, pulse.y, 2.1, 0, Math.PI * 2);
+          ctx!.fillStyle = mode === "main" ? "rgba(163,214,255,.95)" : "rgba(255,208,122,.9)"; ctx!.fill();
+        }
+      });
+      scene.nodes.map((node, index) => ({ node, p: projected[index] })).sort((a, b) => a.p.z - b.p.z).forEach(({ node, p }) => {
+        const depthScale = Math.max(0.62, Math.min(1.12, p.perspective));
+        const radius = node.radius * depthScale;
+        const rgb = node.kind === "feeder" ? "245,184,75" : "56,168,248";
+        const halo = ctx!.createRadialGradient(p.x, p.y, 1, p.x, p.y, radius * 3.1);
+        halo.addColorStop(0, `rgba(${rgb},.32)`); halo.addColorStop(1, `rgba(${rgb},0)`);
+        ctx!.fillStyle = halo; ctx!.beginPath(); ctx!.arc(p.x, p.y, radius * 3.1, 0, Math.PI * 2); ctx!.fill();
+        ctx!.beginPath(); ctx!.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx!.fillStyle = `rgba(${rgb},${0.9 * depthScale})`; ctx!.fill();
+        ctx!.strokeStyle = `rgba(219,239,255,${0.72 * depthScale})`; ctx!.lineWidth = 1.1; ctx!.stroke();
+        const label = node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label;
+        ctx!.font = `${node.kind === "main" || node.kind === "center" ? "700 12px" : "600 10px"} Inter, "DM Sans", system-ui, sans-serif`;
+        ctx!.textAlign = "center"; ctx!.textBaseline = "middle"; ctx!.fillStyle = `rgba(234,243,255,${Math.max(0.58, depthScale)})`;
+        ctx!.fillText(label, p.x, p.y + radius + (node.kind === "main" ? 15 : 13), 178);
+      });
+      ctx!.font = "700 9px Inter, system-ui"; ctx!.textAlign = "left"; ctx!.fillStyle = "rgba(130,165,207,.62)";
+      ctx!.fillText(mode === "main" ? "SHARED 3D VECTOR FIELD · 7 DOMAINS" : "3D FEEDER FIELD · COMPLETE K7", 14, 19);
+    };
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (!width || !height) return;
+      canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); ctx!.setTransform(dpr, 0, 0, dpr, 0, 0); draw(performance.now());
+    };
+    const hitTest = (x: number, y: number) => {
+      let best = -1, distance = 34;
+      scene.nodes.forEach((node, index) => { const p = project(node.point); const d = Math.hypot(p.x - x, p.y - y); if (d < distance) { distance = d; best = index; } });
+      return best;
+    };
+    const pointerDown = (event: PointerEvent) => {
+      drag = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+      canvas.setPointerCapture(event.pointerId);
+    };
+    const pointerMove = (event: PointerEvent) => {
+      if (!drag) return;
+      const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
+      if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4) drag.moved = true;
+      yaw += dx * 0.008; pitch = Math.max(-1.22, Math.min(1.22, pitch + dy * 0.008));
+      drag.lastX = event.clientX; drag.lastY = event.clientY; draw(performance.now());
+    };
+    const pointerUp = (event: PointerEvent) => {
+      if (drag && !drag.moved && mode === "main") {
+        const rect = canvas.getBoundingClientRect(); const index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
+        if (index >= 0) selectRef.current?.(index);
+      }
+      drag = null;
+    };
+    const wheel = (event: WheelEvent) => { event.preventDefault(); zoom = Math.max(0.72, Math.min(1.5, zoom * (event.deltaY > 0 ? 0.94 : 1.06))); draw(performance.now()); };
+    canvas.addEventListener("pointerdown", pointerDown); canvas.addEventListener("pointermove", pointerMove); canvas.addEventListener("pointerup", pointerUp);
+    canvas.addEventListener("pointercancel", pointerUp); canvas.addEventListener("wheel", wheel, { passive: false });
+    const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
+    if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
+    return () => { observer.disconnect(); if (raf) window.cancelAnimationFrame(raf); canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove); canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp); canvas.removeEventListener("wheel", wheel); };
+  }, [scene, mode, resolving]);
+  return <canvas ref={canvasRef} className="qoin-vector-field-canvas" aria-label={mode === "main" ? "Seven mainstream vectors in a fully interconnected three-dimensional field. Select a node to inspect its feeders." : "Selected mainstream vector and six all-to-all connected feeder variables in three dimensions."} />;
 }
-export default function MechanicsScreen({decision,marketState,streamStatus,symbol,instrumentId,market,name,onBack}:Props){
-  const canvas=useRef<HTMLCanvasElement>(null),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
-  const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[reducedMotion,setReducedMotion]=useState(false),[marketOpen,setMarketOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
-  const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
-  const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
-  const redraw=()=>{const el=canvas.current;if(el)paint(el,getMechanicsMotionFrame(motion.current,performance.now()),selection.selectedId,stale);};
-  useEffect(()=>{const el=canvas.current;if(!el)return;if(raf.current!=null)cancelAnimationFrame(raf.current);
-    const now=performance.now();
-    if(stale){const seeded=motion.current.to?motion.current:updateMechanicsMotion(motion.current,frame,now,0);motion.current=markMechanicsStale(seeded,now);paint(el,getMechanicsMotionFrame(motion.current,now),selection.selectedId,true);return;}
-    motion.current=resumeMechanicsMotion(motion.current);motion.current=updateMechanicsMotion(motion.current,frame,now,reducedMotion?0:undefined);
-    const draw=()=>{const t=performance.now();paint(el,getMechanicsMotionFrame(motion.current,t),selection.selectedId,false);if(mechanicsMotionIsActive(motion.current,t))raf.current=requestAnimationFrame(draw);else raf.current=null;};
-    draw();return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
-  },[frame,stale,selection.selectedId,reducedMotion]);
-  useEffect(()=>{const query=window.matchMedia("(prefers-reduced-motion: reduce)");const change=()=>setReducedMotion(query.matches);change();query.addEventListener("change",change);return()=>query.removeEventListener("change",change);},[]);
-  useEffect(()=>{const el=canvas.current;if(!el)return;
-    const resize=()=>{const dpr=Math.min(2,window.devicePixelRatio||1),w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;el.width=Math.round(w*dpr);el.height=Math.round(h*dpr);redraw();};
-    resize();const observer=new ResizeObserver(resize);observer.observe(el);return()=>observer.disconnect();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[selection.selectedId,stale]);
-  const selectAt=(event:MouseEvent<HTMLCanvasElement>)=>{const r=event.currentTarget.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,y=(event.clientY-r.top)/r.height;
-    const hit=findMechanicsVectorAtPoint(frame,{x,y});
-    if(hit)setSelection(s=>selectMechanicsVector(s,hit));
+
+function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
+  if (!decision) return null;
+  const action = String(decision.decision ?? decision.action ?? "").toUpperCase();
+  if (action === "BUY" || action === "SELL") return action;
+  if (typeof decision.score === "number" && Number.isFinite(decision.score)) return decision.score >= 0 ? "BUY" : "SELL";
+  return null;
+}
+
+export default function MechanicsScreen({ decision, marketState: _marketState, streamStatus, symbol, instrumentId, market, name, onBack }: Props) {
+  const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
+  const [marketOpen, setMarketOpen] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [resolved, setResolved] = useState(false);
+  const result = terminalOutcome(decision);
+  const resolveTimer = useRef<number | null>(null);
+  const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
+
+  useEffect(() => () => { if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current); }, []);
+  useEffect(() => {
+    if (selectedDomain == null) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDomain(null); };
+    window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close);
+  }, [selectedDomain]);
+  const runResolve = () => {
+    if (!result || resolving) return;
+    setResolved(false); setResolving(true);
+    if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
+    resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
   };
-  const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
-  const distance=score==null||threshold==null?null:threshold-Math.abs(score);
-  const state=String(decision?.decision??decision?.action?.toUpperCase()??"—");
-  return <main className="qm-screen" aria-label="Instrument mechanics">
-    <canvas ref={canvas} className="qm-canvas" role="img" tabIndex={0} aria-label="Engine variable vector space. Select a vector to inspect its values and interactions." onClick={selectAt} onKeyDown={e=>{if(e.key==="Enter"&&frame.vectors.length)setSelection(s=>selectMechanicsVector(s,frame.vectors[0].name));}}/>
-    <header className="qm-bar">
-      <button type="button" className="qm-round" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qm-title"><strong>{name}</strong><span>{symbol}</span></div>
-      <div className="qm-bar-actions">
-        <button type="button" className="qm-pill" onClick={()=>setMarketOpen(true)}>Market</button>
-        <button type="button" className="qm-round" onClick={()=>setSettingsOpen(true)} aria-label="Settings">⋯</button>
+  const streamLabel = streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
+
+  return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
+    <header className="qoin-vector-field-header">
+      <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}</span></div>
+      <div className="qoin-vector-header-actions">
+        <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
+        <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 4D</button>
       </div>
     </header>
-    <button type="button" className="qm-decision" data-state={state} onClick={()=>setSelection(selectMechanicsDecision())}>
-      <span className="qm-decision-state">{state}</span>
-      <span className="qm-metrics"><span>Score <b>{fmt(score,3)}</b></span><span>To threshold <b>{fmt(distance,3)}</b></span><span>Alignment <b>{fmt(decision?.alignment,3)}</b></span><span>Angle <b>{fmt(decision?.angle_radians,3)}</b></span><span>Magnitude <b>{fmt(decision?.magnitude,3)}</b></span></span>
-      {stale?<small className="qm-stale">Reconnecting</small>:null}
-    </button>
-    {selection.modalOpen?<Details decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
-    {marketOpen?<div className="qm-backdrop" onClick={()=>setMarketOpen(false)} role="presentation"><section className="qm-sheet qm-market-sheet" role="dialog" aria-modal="true" aria-label="Market" onClick={e=>e.stopPropagation()}>
-      <div className="qm-handle"/><div className="qm-sheet-head"><h2>Market</h2><button type="button" className="qm-round" onClick={()=>setMarketOpen(false)} aria-label="Close market">×</button></div>
-      <div className="qm-chart"><TradingChart symbol={symbol} market={market} name={name} /></div>
-      <h3>Live market inputs</h3>
-      <div className="qm-live-grid">
-        <span>Last price <b>{fmt(marketState?.last_price,2)}</b></span>
-        <span>Best bid <b>{fmt(marketState?.best_bid,2)}</b></span>
-        <span>Best ask <b>{fmt(marketState?.best_ask,2)}</b></span>
-        <span>Spread (bps) <b>{fmt(marketState?.spread_bps,3)}</b></span>
-        <span>Bid depth <b>{fmt(marketState?.bid_depth_size,4)}</b></span>
-        <span>Ask depth <b>{fmt(marketState?.ask_depth_size,4)}</b></span>
-        <span>Depth imbalance <b>{fmt(marketState?.liquidity_imbalance,4)}</b></span>
-        <span>Base volume <b>{fmt(marketState?.total_trade_size,4)}</b></span>
-        <span>Quote volume <b>{fmt(marketState?.total_trade_quote_volume,2)}</b></span>
-        <span>Signed quote flow <b>{fmt(marketState?.signed_quote_flow,2)}</b></span>
-        <span>Trade count <b>{marketState?.trade_count?.toLocaleString() ?? "—"}</b></span>
-        <span>Funding <b>{fmt(marketState?.funding_rate,6)}</b></span>
-        <span>Open interest <b>{fmt(marketState?.open_interest,4)}</b></span>
-        <span>Liquidation pressure <b>{fmt(marketState?.liquidation_pressure,4)}</b></span>
+
+    <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
+      <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D SPACE · TIME EVOLUTION</small></div>
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} />
+      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>21 pairwise links · 42 directed influences</span><span>Neutral nodes · no local outcomes</span></div>
+    </section>
+
+    <section className="qoin-vector-terminal" aria-live="polite">
+      <div className="qoin-vector-terminal-copy"><span>4D FUNCTION · SPACE × TIME</span><strong>{resolved && result ? "Field resolved" : resolving ? "Evolving through time…" : "Terminal resolution"}</strong><small>{resolved ? "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
+      <div className="qoin-vector-terminal-action">
+        {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 4D resolve"}</button>}
       </div>
-      <LiveTradingPanel symbol={instrumentId || symbol} name={name} />
-    </section></div>:null}
-    {settingsOpen?<div className="qm-backdrop" onClick={()=>setSettingsOpen(false)} role="presentation"><section className="qm-sheet" role="dialog" aria-modal="true" aria-label="Mechanics settings" onClick={e=>e.stopPropagation()}>
-      <div className="qm-handle"/><div className="qm-sheet-head"><h2>Settings</h2><button type="button" className="qm-round" onClick={()=>setSettingsOpen(false)} aria-label="Close settings">×</button></div>
-      <label className="qm-setting"><strong>Reduce motion</strong><input type="checkbox" checked={reducedMotion} onChange={e=>setReducedMotion(e.target.checked)}/></label>
-    </section></div>:null}
+      {resolving ? <div className="qoin-vector-time-track"><i /></div> : null}
+      {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
+      {resolved ? <small className="qoin-vector-research-note">Engine-derived research display only · no order submitted · score {decision?.score?.toFixed(5) ?? "—"}</small> : null}
+    </section>
+
+    {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
+      <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
+        <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain} resolving={false} />
+        <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
+      </section>
+    </div> : null}
+
+    {marketOpen ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setMarketOpen(false); }}>
+      <section className="qoin-vector-market-modal" role="dialog" aria-modal="true" aria-label="Market data">
+        <header className="qoin-vector-modal-header"><div><span>MARKET CONTEXT</span><h2>{name} · {symbol}</h2><p>Existing market chart and broker controls.</p></div><button type="button" onClick={() => setMarketOpen(false)} aria-label="Close market data">×</button></header>
+        <TradingChart symbol={symbol} market={market} name={name} />
+        <LiveTradingPanel symbol={instrumentId || symbol} name={name} />
+      </section>
+    </div> : null}
   </main>;
 }
