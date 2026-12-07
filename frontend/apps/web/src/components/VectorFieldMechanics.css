@@ -1,5 +1,5 @@
 /* Three-dimensional mainstream vector field and feeder modal. */
-.qoin-vector-field-screen{position:fixed!important;z-index:70;inset:0;display:flex;flex-direction:column;gap:14px;padding:clamp(12px,2.4vw,28px) clamp(12px,2.8vw,36px) 88px!important;overflow:auto;background:#070b16!important;color:#eaf2ff!important}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{position:fixed!important;z-index:70;inset:0;display:flex;flex-direction:column;gap:14px;padding:clamp(12px,2.4vw,28px) clamp(12px,2.8vw,36px) 88px!important;overflow:auto;background:#070b16!important;color:#eaf2ff!important}
 .qoin-vector-field-header{display:flex;align-items:center;gap:13px;min-height:48px;flex:0 0 auto}
 .qoin-vector-back,.qoin-vector-quiet{border:1px solid rgba(104,169,255,.22);border-radius:999px;background:rgba(14,29,52,.78);color:#c9ddf7;padding:9px 13px;font-size:11px;font-weight:700}
 .qoin-vector-back{width:38px;height:38px;padding:0;font-size:20px}
