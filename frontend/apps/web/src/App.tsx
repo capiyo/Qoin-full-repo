@@ -23,6 +23,7 @@ type Instrument = {
   quoteCurrency?: string;
   archived: boolean;
   color: string;
+  demo?: boolean;
 };
 
 type Tab = "Archive" | "Explore";
@@ -56,6 +57,7 @@ function buildExploreStockItems(registry: Instrument[]): Instrument[] {
     quoteCurrency: stock.quote,
     archived: false,
     color: EXPLORE_STOCK_COLORS[index % EXPLORE_STOCK_COLORS.length],
+    demo: true,
   }));
   const included = new Set(curated.map(item => item.symbol.toUpperCase()));
   const additionalListed = registry.filter(item => item.market === "Equities" && !included.has(item.symbol.toUpperCase()));
@@ -1434,7 +1436,7 @@ export default function App() {
         symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
         market: item.asset_class, description: item.description, venue: item.venue, engineVenue: item.venue_id,
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
-        archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length],
+        archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length], demo: false,
       })));
     }).catch(() => { /* Keep the existing collection intact when the registry is unavailable. */ });
     return () => { active = false; };
@@ -1833,6 +1835,7 @@ export default function App() {
               instrumentId={selected.engineSymbol}
               market={selected.market}
               name={selected.name}
+              demo={selected.demo}
               onBack={() => { if (archived[0]) setSelected(archived[0]); }}
             />
           ) : selected ? (
@@ -1859,7 +1862,7 @@ export default function App() {
 
 
 
-      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} onBack={closeInstrument} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
+      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} onBack={closeInstrument} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
         <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
         <div className="instrument-page-body">
           <TradingChart symbol={selected.engineSymbol} venue={selected.engineVenue} market={selected.market} name={selected.name} mode="backtest" />
