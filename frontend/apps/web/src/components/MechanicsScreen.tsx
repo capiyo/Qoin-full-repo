@@ -240,8 +240,8 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
   const demoSnapshot = demo ? demoMarketValue(symbol) : null;
-  const result = terminalOutcome(decision) ?? demoSnapshot?.outcome ?? null;
-  const lastPrice = marketState?.last_price ?? demoSnapshot?.price;
+  const result = demo ? demoSnapshot?.outcome ?? null : terminalOutcome(decision);
+  const lastPrice = demoSnapshot?.price ?? marketState?.last_price;
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
