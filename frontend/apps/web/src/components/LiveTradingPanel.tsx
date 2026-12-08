@@ -22,7 +22,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<QoinBrokerAccount[]>([]);
   const [accountKey, setAccountKey] = useState("");
-  const [readiness, setReadiness] = useState<QoinBrokerReadiness | null>(null);\n  const [quoteReady, setQuoteReady] = useState(false);\n  const [quoteStatus, setQuoteStatus] = useState("");
+  const [readiness, setReadiness] = useState<QoinBrokerReadiness | null>(null);
+  const [quoteReady, setQuoteReady] = useState(false);
+  const [quoteStatus, setQuoteStatus] = useState("");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [quantity, setQuantity] = useState("0.01");
   const [protectiveStop, setProtectiveStop] = useState("");
@@ -186,8 +188,10 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         </div>
         {readiness ? <div className={readiness.can_submit ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
           <strong>{readiness.can_submit ? "Live account ready" : "Live execution blocked"}</strong>
-          {readiness.blockers.map((item) => <small key={item}>{item}</small>)}\n          <small>{quoteStatus}</small>
-        </div> : <p>Checking Exness account and operator release gates…</p>}\n        {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for fresh Exness quote…"}</p> : null}
+          {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
+          <small>{quoteStatus}</small>
+        </div> : <p>Checking Exness account and operator release gates…</p>}
+        {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for fresh Exness quote…"}</p> : null}
         {review ? <div className="qoin-live-order-review">
           <strong>Review before sending</strong>
           <span>{side.toUpperCase()} {quantity} {symbol}</span>
