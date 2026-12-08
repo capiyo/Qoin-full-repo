@@ -675,6 +675,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   return <section className="backtest-panel">
     <div className="attention-heading"><strong>Market event replay</strong><span>{algorithmName} · paper simulation</span></div>
     <p className="disclaimer">Replay uses immutable MongoDB market events. Captured live events are available as a separate source; missing observations are never fabricated.</p>
+    <p className="disclaimer">Replay lifecycle is currently request-based: Start submits one replay request and Stop request cancels the browser request only. Pause/resume requires durable backend replay jobs and checkpoints, so no misleading Pause control is shown.</p>
     <div className="backtest-data-coverage" role="status">
       <strong>Stored market data coverage</strong>
       {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · historical {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "—"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "—"} · live {coverage.live_first_event_ts_ms ? new Date(coverage.live_first_event_ts_ms).toLocaleString() : "—"} → {coverage.live_last_event_ts_ms ? new Date(coverage.live_last_event_ts_ms).toLocaleString() : "—"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
