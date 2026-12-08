@@ -468,8 +468,8 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       </div>
       <small style={{ color: "#91a2b9", fontSize: 8 }}>Schema {ledger.schema_version} · {ledger.persistence}</small>
     </>}
-    {mechanicsOpen && result?.last_decision ? <div className="backtest-mechanics-overlay" role="dialog" aria-modal="true" aria-label="Historical replay mechanics">
-      <div className="backtest-mechanics-dialog">
+    {mechanicsOpen && result?.last_decision ? <div className="backtest-mechanics-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setMechanicsOpen(false)}}>
+      <div className="backtest-mechanics-dialog" role="dialog" aria-modal="true" aria-label="Historical replay mechanics" onMouseDown={event=>event.stopPropagation()}>
         <MechanicsScreen
           decision={{
             symbol,
