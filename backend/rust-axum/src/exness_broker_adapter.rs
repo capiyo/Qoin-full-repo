@@ -136,7 +136,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
         let settings = details.get("settings").unwrap_or(&details);
         let snapshot_payload = snapshot.get("payload").unwrap_or(&snapshot);
-        let state = snapshot_payload.get("account_state").unwrap_or(&Value::Null);
+        let null_value = Value::Null;
+        let state = snapshot_payload.get("account_state").unwrap_or(&null_value);
         let currency = settings.get("currency").or_else(||details.get("currency"))
             .and_then(Value::as_str).unwrap_or_default();
         if currency.is_empty() {
@@ -300,7 +301,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let client = self.client(owner_uid, &order.account_id)?;
         let (_, conditions) = Self::conditions(&client, &order.instrument_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
-        let settings = details.get("settings").unwrap_or(&Value::Null);
+        let null_value = Value::Null;
+        let settings = details.get("settings").unwrap_or(&null_value);
         let account_currency = settings.get("currency").and_then(Value::as_str).unwrap_or_default();
         let margin_currency = conditions.get("margin_currency").and_then(Value::as_str).unwrap_or_default();
         let conversion = Self::currency_rate(&client, margin_currency, account_currency)?;
