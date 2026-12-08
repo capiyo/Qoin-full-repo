@@ -350,7 +350,20 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             ));
         }
         let client = self.client(owner_uid, &order.account_id)?;
-        let symbol = Self::symbol(&order.instrument_id)?;
+        let (symbol, conditions) = Self::conditions(&client, &order.instrument_id).await?;
+        let volume_min = Self::decimal(conditions.get("volume_min"), "instrument minimum volume")?;
+        let volume_max = Self::decimal(conditions.get("volume_max"), "instrument maximum volume")?;
+        let volume_step = Self::decimal(conditions.get("volume_step"), "instrument volume step")?;
+        let trade_mode = conditions.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
+        let execution_mode = conditions.get("exec_mode").and_then(Value::as_str).unwrap_or_default();
+        let market_order_supported = conditions.get("order_types").and_then(Value::as_array)
+            .is_some_and(|types|types.iter().any(|value|value.as_str()==Some("market")));
+        if trade_mode != "enabled" || execution_mode != "market" || !market_order_supported {
+            return Err(ContractError::Unsupported("Exness instrument is no longer eligible for market execution".into()));
+        }
+        if order.quantity < volume_min || order.quantity > volume_max || volume_step <= Decimal::ZERO {
+            return Err(ContractError::InvalidOrder("Exness order volume is outside current instrument limits".into()));
+        }
         let mut body = serde_json::json!({
             "instrument": symbol,
             "side": match order.side { crate::broker_contract::OrderSide::Buy => "buy", crate::broker_contract::OrderSide::Sell => "sell" },
