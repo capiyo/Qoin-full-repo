@@ -1008,7 +1008,10 @@ pub(crate) async fn reconcile_live_order(
         if let Ok(receipt_bson) = record.get_document("broker_receipt") {
             if let Ok(receipt) = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_bson.clone()) {
                 match adapter.order_status(&owner_uid, &submission.order.account_id, &receipt.broker_order_id).await {
-                    Ok(updated) => {
+                    Ok(mut updated) => {
+                        // The Exness operation-status endpoint is keyed by operation_id;
+                        // preserve Qoin's original client ID from the durable order ledger.
+                        updated.client_order_id = receipt.client_order_id.clone();
                         let status = if matches!(updated.status.as_str(), "confirmed" | "rejected" | "failed") {
                             "reconciled"
                         } else { "accepted" };
