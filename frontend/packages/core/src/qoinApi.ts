@@ -822,7 +822,7 @@ export function runQoinBacktest(input: QoinBacktestRequest, signal?: AbortSignal
   const query = new URLSearchParams();
   const payload = { ...input, historical_only: input.historical_only ?? true };
   for (const [key, value] of Object.entries(payload)) if (value !== undefined) query.set(key, String(value));
-  return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString(), signal ? { signal } : undefined);
+  return authenticatedQoinRequest<QoinBacktestResult>("/api/v1/backtest?" + query.toString(), signal ? { signal } : undefined);
 }
 
 export type QoinDatasetManifest = {
@@ -950,7 +950,7 @@ export type QoinWalkForwardRequest = {
 export function runQoinWalkForwardBacktest(input: QoinWalkForwardRequest): Promise<QoinWalkForwardResult> {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) if (value !== undefined) query.set(key, String(value));
-  return request<QoinWalkForwardResult>("/api/v1/backtest/walk-forward?" + query.toString());
+  return authenticatedQoinRequest<QoinWalkForwardResult>("/api/v1/backtest/walk-forward?" + query.toString());
 }
 
 /** Read-only algorithm catalogue. */
