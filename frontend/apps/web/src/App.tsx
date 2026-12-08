@@ -473,6 +473,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
         <MechanicsScreen
           decision={{
             symbol,
+            ...(result.last_decision.engine_mechanics ?? {}),
             action: result.last_decision.action,
             decision: result.last_decision.action as QoinVectorDecision["decision"],
             score: result.last_decision.score ?? undefined,
