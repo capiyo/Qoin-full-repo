@@ -24,12 +24,13 @@ An Exness REST acknowledgement is an asynchronous operation acknowledgement, not
 Live dispatch remains independently gated by:
 
 1. Qoin owner authentication and server-side account mapping
-2. Fresh account, instrument, conversion and quote data
-3. Portfolio risk and margin checks, including current daily realized loss
-4. `QOIN_LIVE_EXECUTION_APPROVED`
-5. The operator execution kill switch and gateway `QOIN_EXECUTION_TOKEN`
+2. Cleared Qoin wallet funds above the operator-configured `QOIN_LIVE_MIN_WALLET_KES` threshold. The balance is the cleared KES wallet balance after completed payment credits and withdrawal reservations; no default or hard-coded minimum is assumed.
+3. Fresh account, instrument, conversion and quote data
+4. Portfolio risk and margin checks, including current daily realized loss
+5. `QOIN_LIVE_EXECUTION_APPROVED`
+6. The operator execution kill switch and gateway `QOIN_EXECUTION_TOKEN`
 
-Do not enable the release approval or kill switch until the Exness account, source-IP permissions, order scope, quote stream and rejection/reconciliation paths have been tested against an Exness demo account.
+Do not enable the release approval or kill switch until the Exness account, source-IP permissions, order scope, quote stream and rejection/reconciliation paths have been tested against an Exness demo account. Configure a positive `QOIN_LIVE_MIN_WALLET_KES` only after the product owner has approved the funding threshold; if it is absent or invalid, live readiness remains locked.
 
 ## Exness backtesting
 
