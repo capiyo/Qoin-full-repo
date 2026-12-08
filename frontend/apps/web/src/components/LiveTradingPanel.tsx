@@ -183,7 +183,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
             <button type="button" aria-pressed={side === "buy"} className={side === "buy" ? "active" : ""} onClick={() => { setSide("buy"); setReview(false); }}>BUY</button>
             <button type="button" aria-pressed={side === "sell"} className={side === "sell" ? "active" : ""} onClick={() => { setSide("sell"); setReview(false); }}>SELL</button>
           </div>
-          <label>Quantity<input inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setReview(false); }} /></label>
+          <label>Volume (lots)<input inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setReview(false); }} /></label>
           <label>Protective stop price<input inputMode="decimal" value={protectiveStop} onChange={(event) => { setProtectiveStop(event.target.value); setReview(false); }} placeholder="Required for a new position" /></label>
         </div>
         {readiness ? <div className={readiness.can_submit && quoteReady ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
