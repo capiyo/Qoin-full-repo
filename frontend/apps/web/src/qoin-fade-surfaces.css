@@ -2010,3 +2010,63 @@ html, body, #root,
     max-height: 540px !important;
   }
 }
+
+
+/* Archive chart face: make the chart plot itself consume the entire space
+   beneath the small page heading, not merely stretch the outer card. */
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage > .qoin-trading-chart-panel,
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage > .qoin-historical-chart {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-heading {
+  flex: 0 0 auto !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame iframe,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame svg {
+  display: block !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-meta,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-note {
+  flex: 0 0 auto !important;
+}
