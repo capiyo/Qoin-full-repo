@@ -2544,11 +2544,23 @@ pub(crate) async fn get_market_data_coverage(
     if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
         live_filter.insert("venue",venue);
     }
-    let live_event_count=match s.events.count_documents(live_filter,None).await {
+    let live_event_count=match s.events.count_documents(live_filter.clone(),None).await {
         Ok(value)=>value,
         Err(error)=>{
             tracing::error!(error=%error,symbol=%symbol,"captured live market data coverage count failed");
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live market data coverage unavailable"})));
+        }
+    };
+    let live_first=match s.events.find_one(live_filter.clone(),Some(FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1}).build())).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live coverage first event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live coverage range unavailable"})));
+        }
+    };
+    let live_last=match s.events.find_one(live_filter.clone(),Some(FindOneOptions::builder().sort(doc!{"ts_ms":-1}).projection(doc!{"ts_ms":1}).build())).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live coverage last event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live coverage range unavailable"})));
         }
     };
     let first_options=FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1,"venue":1}).build();
@@ -2600,6 +2612,8 @@ pub(crate) async fn get_market_data_coverage(
     (StatusCode::OK,Json(serde_json::json!({
         "symbol":symbol,"venue":q.venue,"historical_only":true,"historical_event_count":count,
         "live_event_count":live_event_count,
+        "live_first_event_ts_ms":live_first.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
+        "live_last_event_ts_ms":live_last.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
         "first_event_ts_ms":first_ts,"last_event_ts_ms":last_ts,
         "event_type_counts":event_type_counts,"boundary_venues":venues,
         "status":if count>0{"available"}else{"empty"}
