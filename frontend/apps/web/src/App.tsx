@@ -795,7 +795,22 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     { name: "FXTM", short: "FXTM", status: "MT5 bridge · setup required" },
   ];
 
-  return <article className="instrument-card qoin-instrument-card archive-swipe-card">
+  return <article
+    className="instrument-card qoin-instrument-card archive-swipe-card"
+    tabIndex={0}
+    aria-label={`Open ${item.name} 3D vector mechanics`}
+    onClick={(event) => {
+      if ((event.target as HTMLElement).closest("button, input, textarea, select, a, [contenteditable='true']")) return;
+      onOpen();
+    }}
+    onKeyDown={(event) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen();
+      }
+    }}
+  >
     <div ref={archiveViewportRef} className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { const viewport = event.currentTarget; const page = Math.round(viewport.scrollLeft / Math.max(1, viewport.clientWidth)); setActiveArchiveFace(Math.min(2, Math.max(0, page))); if (page >= 1) setShowArchiveChart(true); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
@@ -808,7 +823,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
               <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
               <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}</small></div>
             </div>
-            <button className="archive-open-link" type="button" onClick={onOpen}>Mechanics <span aria-hidden="true">↗</span></button>
           </div>
           <section className="archive-market-summary" aria-label="Market snapshot">
             <div><span className="archive-data-label">LAST PRICE</span><strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong></div>
