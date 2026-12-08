@@ -428,6 +428,10 @@ impl ExnessApiClient {
             }
             cursor = payload.get("next_cursor").and_then(Value::as_str)
                 .filter(|value| !value.is_empty()).map(str::to_owned);
+            let has_more = payload.get("has_more").and_then(Value::as_bool).unwrap_or(false);
+            if has_more && cursor.is_none() {
+                return Err("Exness deal history indicated more pages without a continuation cursor".into());
+            }
             if cursor.is_none() { return Ok(deals); }
         }
         Err("Exness daily deal history exceeded the 20,000-record safety limit".into())
