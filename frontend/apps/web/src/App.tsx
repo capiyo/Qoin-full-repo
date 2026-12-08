@@ -482,6 +482,7 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
           } as QoinVectorDecision}
           marketState={null}
           streamStatus="Historical replay · persisted events"
+          historicalReplay
           symbol={symbol}
           instrumentId={symbol}
           market={assetClass}
