@@ -2620,7 +2620,14 @@ pub(crate) async fn get_market_data_coverage(
     })))
 }
 
-pub(crate) async fn run_backtest(State(s): State<AppState>, Query(q): Query<BacktestQuery>) -> impl IntoResponse {
+pub(crate) async fn run_backtest(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<BacktestQuery>,
+) -> impl IntoResponse {
+    if let Err(status) = authenticated_owner_uid(&s, &headers).await {
+        return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"})));
+    }
     let symbol = q.symbol.unwrap_or_else(|| "BTCUSDT".to_string());
     if symbol.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol is required"})));
@@ -3098,8 +3105,12 @@ pub(crate) async fn list_research_experiments(
 
 pub(crate) async fn run_walk_forward_backtest(
     State(s): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<WalkForwardBacktestQuery>,
 ) -> impl IntoResponse {
+    if let Err(status) = authenticated_owner_uid(&s, &headers).await {
+        return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"})));
+    }
     let symbol = q.symbol.unwrap_or_default();
     let venue = q.venue.unwrap_or_default();
     let from_ts_ms = q.from_ts_ms.unwrap_or(0);
