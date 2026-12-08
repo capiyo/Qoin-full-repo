@@ -31,7 +31,6 @@ const DOMAINS: Domain[] = [
   { name: "External Conditions", short: "External", feeders: ["Macroeconomic conditions", "Economic-event pressure", "Related-market movement", "Cross-asset correlation", "External volatility", "News impact"] },
 ];
 
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (v: Vec3): Vec3 => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -106,7 +105,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, frame = 0, raf = 0;
+    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, raf = 0;
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
     const project = (point: Vec3) => {
       const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch);
@@ -310,7 +309,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain} resolving={false} decision={decision} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={decision} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
