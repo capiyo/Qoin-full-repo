@@ -488,6 +488,47 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/binance-usdm");
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/jobs", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/pause", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto jobId = req->getParameter("1");
+        if (jobId.empty() || jobId.size() > 64) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
+            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
+        }
+        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/pause");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/resume", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto jobId = req->getParameter("1");
+        if (jobId.empty() || jobId.size() > 64) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
+            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
+        }
+        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/resume");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/stop", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto jobId = req->getParameter("1");
+        if (jobId.empty() || jobId.size() > 64) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
+            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
+        }
+        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/stop");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto jobId = req->getParameter("1");
+        if (jobId.empty() || jobId.size() > 64) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
+            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
+        }
+        proxyGet(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId));
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/backtest", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version", "historical_only"};
