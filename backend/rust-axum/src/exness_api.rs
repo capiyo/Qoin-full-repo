@@ -744,17 +744,17 @@ pub(crate) async fn get_connection(
             Value::Null
         }
     };
-    let settings = account.get("settings").cloned().unwrap_or(Value::Null);
+    let settings = account.get("settings").cloned().unwrap_or_else(||account.clone());
     (StatusCode::OK, Json(serde_json::json!({
         "broker_id":"exness",
         "connected":true,
         "account_id":query.account_id,
         "account_name":account.get("account_name").cloned().unwrap_or(Value::Null),
-        "account_currency":settings.get("currency").cloned().unwrap_or(Value::Null),
-        "trade_mode":settings.get("trade_mode").cloned().unwrap_or(Value::Null),
-        "account_status":settings.get("account_status").cloned().unwrap_or(Value::Null),
+        "account_currency":settings.get("currency").or_else(||account.get("currency")).cloned().unwrap_or(Value::Null),
+        "trade_mode":settings.get("trade_mode").or_else(||account.get("trade_mode")).cloned().unwrap_or(Value::Null),
+        "account_status":settings.get("account_status").or_else(||account.get("account_status")).cloned().unwrap_or(Value::Null),
         "account_details":account,
-        "open_positions":snapshot.get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0),
+        "open_positions":snapshot.get("payload").unwrap_or(&snapshot).get("positions").and_then(Value::as_array).map(Vec::len).unwrap_or(0),
         "snapshot":snapshot,
         "api_limits":limits,
         "instrument_count":instruments.len(),
