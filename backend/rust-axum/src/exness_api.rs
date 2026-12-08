@@ -382,6 +382,15 @@ impl ExnessApiClient {
         }).ok_or_else(||"Exness API limits omitted getDealsHistory constraints".to_string())?;
         let method_limits = method.get("limits")
             .ok_or_else(||"Exness did not publish safe deal-history age/range limits".to_string())?;
+        let rate_limit = method.get("rate_limit")
+            .ok_or_else(||"Exness did not publish getDealsHistory rate limits".to_string())?;
+        let request_limit = rate_limit.get("limit").and_then(Value::as_u64)
+            .filter(|value|*value>0).ok_or_else(||"Exness getDealsHistory request limit is invalid".to_string())?;
+        let window_seconds = rate_limit.get("window_seconds").and_then(Value::as_u64)
+            .filter(|value|*value>0).ok_or_else(||"Exness getDealsHistory rate window is invalid".to_string())?;
+        let max_pages = usize::try_from(request_limit.min(100))
+            .map_err(|_|"Exness getDealsHistory page limit overflow".to_string())?;
+        let _rate_window_seconds = window_seconds;
         let read_days = |field: &str| -> Result<f64, String> {
             let value = method_limits.get(field)
                 .and_then(Value::as_f64)
@@ -409,7 +418,7 @@ impl ExnessApiClient {
         let origin = self.resolve_access_point().await?;
         let mut cursor: Option<String> = None;
         let mut deals = Vec::new();
-        for _ in 0..100 {
+        for _ in 0..max_pages {
             let path = if let Some(cursor_value) = cursor.as_deref() {
                 let mut query = url::form_urlencoded::Serializer::new(String::new());
                 query.append_pair("cursor", cursor_value);
