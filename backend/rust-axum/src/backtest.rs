@@ -313,7 +313,7 @@ pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, 
                 state.last_liquidation_side.as_deref())?;
             Ok(ReplayDecision { action: decision.action.to_owned(), reason: decision.reason,
                 score: None, alignment: None, angle_radians: None, feature_trace: None, measure_trace: None, engine_mechanics: None })
-        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
+        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, checkpoint)
 }
 
 /// Run the identical execution simulator with the authoritative seven-force
@@ -322,6 +322,14 @@ pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, 
 pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig, strategy_version: &str,
               initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String> {
+    replay_vector_engine_controlled(events, config, strategy_version, initial_capital, fee_bps, slippage_bps,
+        latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
+}
+
+fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConfig, strategy_version: &str,
+              initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
+              max_participation_rate: f64, market_impact_bps: f64,
+              checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>) -> Result<ReplayResult, String> {
     replay_with_decider(events, "qoin-vector-baseline".to_owned(), strategy_version.to_owned(),
         |_symbol, state, event| {
             let observation = ForceObservation::from_rolling_market_state(
@@ -365,7 +373,7 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
                 score: Some(signal.score), alignment: Some(signal.alignment),
                 angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace),
                 measure_trace: None, engine_mechanics: Some(engine_mechanics) })
-        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
+        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 
@@ -411,7 +419,7 @@ pub fn replay_baseline(
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )
+    , &mut |_, _| Ok(()))
 }
 
 /// Construct the same qualified adaptive coordinates from replay-visible state.
@@ -625,7 +633,7 @@ pub fn replay_with_adaptive_v2_from_state(
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )?;
+    , &mut |_, _| Ok(()))?;
     result.adaptive_v2_state = state_holder.borrow_mut().take();
     Ok(result)
 }
@@ -657,7 +665,7 @@ pub fn replay_with_order_flow_baseline(
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )
+    , &mut |_, _| Ok(()))
 }
 
 /// Missing-aware two-feature linear baseline: equal signed contributions
@@ -709,7 +717,7 @@ pub fn replay_with_linear_baseline(
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )
+    , &mut |_, _| Ok(()))
 }
 
 /// No-trade baseline for the experiment-log control comparison.
@@ -731,7 +739,7 @@ pub fn replay_no_trade(
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )
+    , &mut |_, _| Ok(()))
 }
 
 /// Buy-and-hold baseline: submit one long entry at the first eligible signal.
@@ -753,7 +761,7 @@ pub fn replay_buy_and_hold(
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
-    )
+    , &mut |_, _| Ok(()))
 }
 
 fn measure_ledger_v2_decision(state:&ReplayState,event:&ReplayEvent)->Result<ReplayDecision,String>{
@@ -820,13 +828,23 @@ pub fn replay_with_algorithm(
     initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
     max_participation_rate: f64, market_impact_bps: f64,
 ) -> Result<ReplayResult, String> {
+    replay_with_algorithm_controlled(events, algorithm_id, config, strategy_version, initial_capital,
+        fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
+}
+
+pub fn replay_with_algorithm_controlled(
+    events: Vec<ReplayEvent>, algorithm_id: &str, config: &EngineConfig, strategy_version: &str,
+    initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
+    max_participation_rate: f64, market_impact_bps: f64,
+    checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>,
+) -> Result<ReplayResult, String> {
     match algorithm_id {
-        "qoin-vector-baseline" => replay_with_vector_engine(events, config, strategy_version,
-            initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
+        "qoin-vector-baseline" => replay_vector_engine_controlled(events, config, strategy_version,
+            initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, checkpoint)
             .map(|mut result| { result.algorithm_version="edge-map-v1".into(); result }),
         "qoin-measure-ledger-v2" => replay_with_decider(events, "qoin-measure-ledger-v2".into(), "measure-ledger-v2".into(),
             |_symbol,state,event|measure_ledger_v2_decision(state,event),
-            initial_capital,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps)
+            initial_capital,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps, checkpoint)
             .map(|mut result|{result.algorithm_version="measure-ledger-v2".into();result}),
         _ => Err("algorithm ID is not registered for backtesting".into()),
     }
@@ -834,7 +852,8 @@ pub fn replay_with_algorithm(
 
 fn replay_with_decider<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
               mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
-              max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String>
+              max_participation_rate: f64, market_impact_bps: f64,
+              checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>) -> Result<ReplayResult, String>
 where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, String> {
     if !initial_capital.is_finite() || initial_capital <= 0.0 || !fee_bps.is_finite()
         || fee_bps < 0.0 || !slippage_bps.is_finite() || !(0.0..10_000.0).contains(&slippage_bps)
@@ -869,7 +888,9 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
     let mut equity_curve=Vec::<ReplayEquityPoint>::new();
     let mut pending_order: Option<ReplayPendingOrder> = None;
-    for event in &events {
+    let total_events = events.len();
+    for (event_index, event) in events.iter().enumerate() {
+        checkpoint(event_index + 1, total_events)?;
         if let Some(previous_ts) = state.last_event_ts_ms {
             let elapsed_ms = event.ts_ms.saturating_sub(previous_ts) as f64;
             let decay = (-std::f64::consts::LN_2 * elapsed_ms / 60_000.0).exp();
