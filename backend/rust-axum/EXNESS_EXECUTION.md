@@ -1,0 +1,47 @@
+# Exness execution and replay integration
+
+Qoin keeps the broker-neutral order, instrument, quote, risk and execution contracts. Exness is the first live provider adapter; provider-specific request signing and payload mapping stay inside `exness_api.rs` and `exness_broker_adapter.rs`.
+
+## Server configuration
+
+Configure these deployment secrets on the Axum service:
+
+- `QOIN_BROKER_EXNESS_API_KEY`
+- `QOIN_BROKER_EXNESS_API_SECRET`
+- `QOIN_BROKER_EXNESS_ACCOUNT_IDS` — comma-separated allowlist of Exness account IDs
+- `QOIN_BROKER_EXNESS_BASE_URL` — the assigned HTTPS Exness API access-point/discovery URL
+
+The corresponding Exness accounts must also be mapped to Qoin owners in the broker-account collection. Credentials remain server-side; the client cannot submit broker credentials.
+
+Set `QOIN_EXNESS_STREAM_ENABLED=true` to start account-scoped Exness tick subscriptions. The live order preflight requires a fresh cached quote; missing or stale quotes fail closed. The stream subscribes to the account's available instruments and writes quote-only market events to the historical/live event store.
+
+## Live order scope
+
+The current adapter supports **opening market positions with an attached native stop-loss**. It uses Exness's signed Trader API and the provider's idempotency key. It does not currently expose pending orders, order cancellation, partial closes or position-close controls.
+
+An Exness REST acknowledgement is an asynchronous operation acknowledgement, not a fill. Qoin persists the operation ID and polls Exness operation status during reconciliation. Exness retains operation status for 24 hours. If the original acknowledgement was not durably stored, Qoin does not automatically resend the order; inspect the Exness account/provider transaction state before any further action.
+
+Live dispatch remains independently gated by:
+
+1. Qoin owner authentication and server-side account mapping
+2. Fresh account, instrument, conversion and quote data
+3. Portfolio risk and margin checks, including current daily realized loss
+4. `QOIN_LIVE_EXECUTION_APPROVED`
+5. The operator execution kill switch and gateway `QOIN_EXECUTION_TOKEN`
+
+Do not enable the release approval or kill switch until the Exness account, source-IP permissions, order scope, quote stream and rejection/reconciliation paths have been tested against an Exness demo account.
+
+## Exness backtesting
+
+The web app discovers the authenticated account's Exness instruments and registers them in the shared instrument list as:
+
+- Venue: `exness`
+- Engine symbol: `<EXNESS_SYMBOL>_EXNESS`
+
+The existing MongoDB-backed backtest jobs (start, pause, resume, stop, progress and persisted result) run unchanged against that venue and symbol. Historical replay requires persisted historical Exness tick/quote events for the selected range; live quotes are never substituted for missing historical data.
+
+The Exness live stream currently provides bid/ask quotes without executable bid/ask size. The replay engine therefore does not invent fill liquidity for quote-only records. Such data can replay decisions and market state, but it will not claim synthetic execution fills. Use a verified historical dataset containing usable liquidity sizes for execution-quality backtests.
+
+## Provider-neutral extension
+
+Other brokers implement the same `BrokerAdapter` contract. The signal engine, normalized order schema, risk gate, job system and frontend do not import Exness-specific types or API payloads.
