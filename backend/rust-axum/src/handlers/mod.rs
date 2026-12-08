@@ -3396,7 +3396,7 @@ pub(crate) async fn run_walk_forward_backtest(
         "evaluation_mode":"fixed_algorithm_walk_forward",
         "parameter_selection":"none; the registered algorithm version is held fixed across all folds",
         "research_only":true,
-        "historical_only":true,
+        "historical_only":historical_only,
         "symbol":symbol,"venue":venue,
         "dataset_range":{"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms},
         "dataset_event_count":events.len(),
@@ -3424,7 +3424,7 @@ pub(crate) async fn run_walk_forward_backtest(
             "This endpoint evaluates a fixed registered algorithm; it does not tune parameters or train adaptive weights.",
             "No-trade, buy-and-hold and one-feature linear momentum baselines use the same execution simulator and are not optimized.",
             "Each fold's test replay starts with a fresh simulator and no inherited position. Training replay is reported separately and is not used to select parameters.",
-            "Results are only as complete as the historical-only source events in the selected venue and time range."
+            "Results are only as complete as the captured source events in the selected venue and time range; live-stream capture is not a complete exchange history."
         ]
     })))
 }
