@@ -42,7 +42,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       .then((result) => {
         if (!active) return;
         setAccounts(result.items);
-        const firstLive = result.items.find((item) => item.account_type === "live");
+        const exnessAccounts = result.items.filter((item) => item.broker_id === "exness" && item.account_type === "live" && item.status === "active" && item.trading_enabled);\n        setAccounts(exnessAccounts);\n        const firstLive = exnessAccounts[0];
         if (firstLive) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
       })
       .catch((reason) => {
@@ -61,7 +61,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     if (!open || !selectedAccount) { setReadiness(null); return; }
     let active = true;
     setReadiness(null);
-    getQoinBrokerReadiness([selectedAccount.broker_id])
+    getQoinBrokerReadiness(["exness"])
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
@@ -93,7 +93,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     setLastClientOrderId(orderId);
     try {
       const result = await submitQoinOrder({
-        broker_id: selectedAccount.broker_id,
+        broker_id: "exness",
         order: {
           client_order_id: orderId,
           account_id: selectedAccount.account_id,
@@ -133,11 +133,11 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
 
   return <section className="qoin-live-trading" aria-label="Live broker trading">
     <div className="qoin-live-trading-heading">
-      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</p></div>
+      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Orders go to your mapped Exness trading account, not the Qoin M-Pesa wallet.</p></div>
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No broker accounts are mapped to this Qoin user yet. An operator must verify and map a live account before orders can be sent.</p> : <>
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active Exness live account is mapped to this Qoin user. An operator must verify and map an Exness account before orders can be sent.</p> : <>
         <label>Broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
@@ -157,19 +157,19 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         {readiness ? <div className={readiness.can_submit ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
           <strong>{readiness.can_submit ? "Live account ready" : "Live execution blocked"}</strong>
           {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
-        </div> : <p>Checking provider account, adapter and operator release gates…</p>}
+        </div> : <p>Checking Exness account, live quote stream and operator release gates…</p>}
         {review ? <div className="qoin-live-order-review">
           <strong>Review before sending</strong>
           <span>{side.toUpperCase()} {quantity} {symbol}</span>
           <span>{selectedAccount?.account_name} · Market order</span>
           <span>Attached protective stop: {protectiveStop}</span>
-          <p>This submits a real-money order to the selected broker. Qoin will run server-side quote, margin, instrument and risk checks first.</p>
+          <p>This submits a real-money market position to Exness. Qoin will run server-side Exness quote, margin, instrument and portfolio-risk checks first.</p>
           <button type="button" disabled={!canReview || busy} onClick={() => void commitOrder()}>{busy ? "Submitting…" : "Confirm & submit live order"}</button>
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
       </>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       {error.toLowerCase().includes("reconcil") && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile existing order"}</button> : null}
-      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker acknowledgement received</strong><span>{receipt.broker_receipt.status} · {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small></div> : null}
+      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker order reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
     </div> : null}
   </section>;
