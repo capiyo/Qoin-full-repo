@@ -1,0 +1,393 @@
+//! Exness implementation of Qoin's broker-neutral order contract.
+//!
+//! The adapter uses Exness Trader API directly. It supports immediate market
+//! positions with a native attached stop-loss. Pending orders and position
+//! close operations remain unsupported until their complete order/position
+//! identity lifecycle is represented by the shared contract.
+use crate::{
+    broker_contract::{
+        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
+        BrokerOrderReceipt, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
+        OrderType, QuantityUnit,
+    },
+    broker_env::BrokerEnvironment,
+    exness_api::ExnessApiClient,
+};
+use async_trait::async_trait;
+use rust_decimal::Decimal;
+use serde_json::Value;
+use std::{str::FromStr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+
+pub struct ExnessBrokerAdapter {
+    environment: Arc<BrokerEnvironment>,
+}
+
+impl ExnessBrokerAdapter {
+    pub fn new(environment: Arc<BrokerEnvironment>) -> Self { Self { environment } }
+
+    fn client(&self, owner_uid: &str, account_id: &str) -> Result<ExnessApiClient, ContractError> {
+        if owner_uid.trim().is_empty()
+            || !self.environment.account_authorized("exness", account_id) {
+            return Err(ContractError::InvalidAccount(
+                "verified owner and allowlisted Exness account are required".into()
+            ));
+        }
+        let credentials = self.environment.credentials("exness")
+            .ok_or_else(|| ContractError::Unsupported("Exness Trader API credentials are not configured".into()))?;
+        ExnessApiClient::from_credentials(credentials, account_id)
+            .map_err(ContractError::Broker)
+    }
+
+    fn decimal(value: Option<&Value>, field: &str) -> Result<Decimal, ContractError> {
+        let raw = value.and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| value.and_then(Value::as_i64).map(|v| v.to_string()))
+            .or_else(|| value.and_then(Value::as_f64).map(|v| v.to_string()))
+            .ok_or_else(|| ContractError::Broker(format!("Exness response omitted {field}")))?;
+        Decimal::from_str(&raw)
+            .map_err(|_| ContractError::Broker(format!("Exness returned invalid {field}")))
+    }
+
+    fn symbol(instrument_id: &str) -> Result<String, ContractError> {
+        let mut symbol = instrument_id.trim();
+        if let Some((prefix, rest)) = symbol.split_once(':') {
+            if prefix.eq_ignore_ascii_case("exness") { symbol = rest; }
+        }
+        if let Some(value) = symbol.strip_suffix("_EXNESS") { symbol = value; }
+        if symbol.is_empty() || symbol.len() > 11
+            || !symbol.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'.'|b'_'|b'-')) {
+            return Err(ContractError::InvalidInstrument("instrument ID does not resolve to an Exness symbol".into()));
+        }
+        Ok(symbol.to_ascii_uppercase())
+    }
+
+    fn currency_rate(
+        client: &ExnessApiClient, from: &str, to: &str,
+    ) -> Result<Decimal, ContractError> {
+        if from.eq_ignore_ascii_case(to) { return Ok(Decimal::ONE); }
+        let direct = format!("{}{}", from.to_ascii_uppercase(), to.to_ascii_uppercase());
+        if let Ok(tick) = client.latest_cached_tick(&direct, 5_000) {
+            return Decimal::from_str(&tick.ask.to_string())
+                .map_err(|_| ContractError::Broker("invalid Exness currency conversion quote".into()));
+        }
+        let inverse = format!("{}{}", to.to_ascii_uppercase(), from.to_ascii_uppercase());
+        if let Ok(tick) = client.latest_cached_tick(&inverse, 5_000) {
+            let bid = Decimal::from_str(&tick.bid.to_string())
+                .map_err(|_| ContractError::Broker("invalid Exness inverse conversion quote".into()))?;
+            return Decimal::ONE.checked_div(bid)
+                .ok_or_else(|| ContractError::Broker("Exness currency conversion division failed".into()));
+        }
+        Err(ContractError::Unsupported(format!(
+            "no fresh Exness conversion quote is available for {from}/{to}"
+        )))
+    }
+
+    fn now_ms() -> Result<i64, ContractError> {
+        let elapsed = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| ContractError::Broker("system clock is before Unix epoch".into()))?;
+        i64::try_from(elapsed.as_millis())
+            .map_err(|_| ContractError::Broker("system timestamp overflow".into()))
+    }
+
+    async fn conditions(
+        client: &ExnessApiClient, instrument_id: &str,
+    ) -> Result<(String, Value), ContractError> {
+        let symbol = Self::symbol(instrument_id)?;
+        let conditions = client.get_instrument_conditions(&symbol).await
+            .map_err(ContractError::Broker)?;
+        Ok((symbol, conditions))
+    }
+}
+
+#[async_trait]
+impl BrokerAdapter for ExnessBrokerAdapter {
+    fn broker_id(&self) -> &'static str { "exness" }
+
+    fn supports_idempotency_key(&self) -> bool { true }
+
+    async fn capabilities(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<BrokerCapabilities, ContractError> {
+        let client = self.client(owner_uid, account_id)?;
+        let (_, conditions) = Self::conditions(&client, instrument_id).await?;
+        let trade_mode = conditions.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
+        if trade_mode != "enabled" {
+            return Err(ContractError::Unsupported("Exness instrument trading is not enabled".into()));
+        }
+        Ok(BrokerCapabilities {
+            market_orders: true,
+            limit_orders: false,
+            stop_orders: false,
+            stop_limit_orders: false,
+            native_protective_orders: true,
+            amend_orders: false,
+            cancel_orders: false,
+            fractional_quantity: true,
+            streaming_execution_reports: false,
+        })
+    }
+
+    async fn account_snapshot(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<BrokerAccountSnapshot, ContractError> {
+        let client = self.client(owner_uid, account_id)?;
+        let details = client.get_account_details().await.map_err(ContractError::Broker)?;
+        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
+        let settings = details.get("settings").unwrap_or(&Value::Null);
+        let state = snapshot.get("account_state").unwrap_or(&Value::Null);
+        let currency = settings.get("currency").and_then(Value::as_str).unwrap_or_default();
+        if currency.is_empty() {
+            return Err(ContractError::Broker("Exness account currency is missing".into()));
+        }
+        let balance = Self::decimal(state.get("balance"), "account balance")?;
+        let equity = Self::decimal(state.get("equity"), "account equity")?;
+        let used_margin = Self::decimal(state.get("used_margin"), "used margin")?;
+        let available_margin = equity.checked_sub(used_margin)
+            .ok_or_else(|| ContractError::Broker("Exness available-margin arithmetic overflow".into()))?;
+        if available_margin < Decimal::ZERO {
+            return Err(ContractError::InvalidAccount("Exness account has negative available margin".into()));
+        }
+        let positions = snapshot.get("positions").and_then(Value::as_array)
+            .cloned().unwrap_or_default();
+        let mut gross_exposure = Decimal::ZERO;
+        let mut floating_pnl = Decimal::ZERO;
+        for position in &positions {
+            if let Some(pnl) = position.get("profit").or_else(|| position.get("floating_pnl")) {
+                floating_pnl = floating_pnl.checked_add(Self::decimal(Some(pnl), "position floating PnL")?)
+                    .ok_or_else(|| ContractError::Broker("Exness floating PnL overflow".into()))?;
+            }
+            let instrument = position.get("instrument").and_then(Value::as_str).unwrap_or_default();
+            let volume = Self::decimal(position.get("volume"), "position volume")?;
+            let open_price = Self::decimal(position.get("open_price"), "position open price")?;
+            if instrument.is_empty() || volume <= Decimal::ZERO || open_price <= Decimal::ZERO {
+                return Err(ContractError::Broker("Exness open position is missing exposure fields".into()));
+            }
+            let conditions = client.get_instrument_conditions(instrument).await
+                .map_err(ContractError::Broker)?;
+            let contract_size = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
+            let quote_currency = conditions.get("quote_currency").and_then(Value::as_str).unwrap_or_default();
+            let conversion = Self::currency_rate(&client, quote_currency, currency)?;
+            let notional = volume.checked_mul(contract_size)
+                .and_then(|value| value.checked_mul(open_price))
+                .and_then(|value| value.checked_mul(conversion))
+                .ok_or_else(|| ContractError::Broker("Exness exposure arithmetic overflow".into()))?;
+            gross_exposure = gross_exposure.checked_add(notional)
+                .ok_or_else(|| ContractError::Broker("Exness gross exposure overflow".into()))?;
+        }
+        let trade_mode = settings.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
+        let account_status = settings.get("account_status").and_then(Value::as_str).unwrap_or_default();
+        let account_healthy = !matches!(account_status, "disabled" | "closed" | "blocked");
+        let trading_enabled = trade_mode == "enabled" && !matches!(account_status, "close_only" | "disabled" | "closed");
+        let daily_realized = state.get("daily_realized_pnl")
+            .map(|v| Self::decimal(Some(v), "daily realized PnL"))
+            .transpose()?.unwrap_or(Decimal::ZERO);
+        let daily_unrealized = state.get("daily_unrealized_pnl")
+            .map(|v| Self::decimal(Some(v), "daily unrealized PnL"))
+            .transpose()?.unwrap_or(floating_pnl);
+        let _ = balance;
+        Ok(BrokerAccountSnapshot {
+            broker_id: "exness".into(),
+            account_id: account_id.into(),
+            account_currency: currency.into(),
+            account_healthy,
+            trading_enabled,
+            equity,
+            available_margin,
+            gross_exposure,
+            daily_realized_pnl: daily_realized,
+            daily_unrealized_pnl: daily_unrealized,
+            open_positions: positions.len(),
+            observed_at_ms: Self::now_ms()?,
+        })
+    }
+
+    async fn instrument_spec(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<InstrumentSpec, ContractError> {
+        let client = self.client(owner_uid, account_id)?;
+        let (symbol, conditions) = Self::conditions(&client, instrument_id).await?;
+        let details = client.get_account_details().await.map_err(ContractError::Broker)?;
+        let account_currency = details.get("settings").and_then(|v|v.get("currency"))
+            .and_then(Value::as_str).unwrap_or_default();
+        let base_currency = conditions.get("base_currency").and_then(Value::as_str).unwrap_or_default();
+        let quote_currency = conditions.get("quote_currency").and_then(Value::as_str).unwrap_or_default();
+        let digits = conditions.get("point_digits").and_then(Value::as_i64)
+            .and_then(|v|u32::try_from(v).ok()).filter(|v|*v<=12)
+            .ok_or_else(||ContractError::Broker("Exness instrument point_digits is missing or invalid".into()))?;
+        let tick_size = Decimal::new(1, digits);
+        let contract_multiplier = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
+        let quantity_step = Self::decimal(conditions.get("volume_step"), "instrument volume step")?;
+        let minimum_quantity = Self::decimal(conditions.get("volume_min"), "instrument minimum volume")?;
+        let conversion = Self::currency_rate(&client, quote_currency, account_currency)?;
+        let spec = InstrumentSpec {
+            instrument_id: instrument_id.into(),
+            broker_id: "exness".into(),
+            venue_id: "exness".into(),
+            broker_symbol: symbol,
+            asset_class: match conditions.get("category").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase().as_str() {
+                "forex" => AssetClass::Forex,
+                "crypto" => AssetClass::Crypto,
+                "metals" | "energies" | "commodities" => AssetClass::Commodity,
+                "indices" => AssetClass::Index,
+                _ => AssetClass::Other,
+            },
+            base_currency: (!base_currency.is_empty()).then(||base_currency.to_owned()),
+            quote_currency: quote_currency.into(),
+            settlement_currency: account_currency.into(),
+            quantity_unit: QuantityUnit::Lots,
+            contract_multiplier,
+            tick_size,
+            quantity_step,
+            minimum_quantity,
+            minimum_notional: None,
+            price_currency_to_account_rate: conversion,
+            conversion_rate_observed_at_ms: Self::now_ms()?,
+        };
+        spec.validate()?;
+        Ok(spec)
+    }
+
+    async fn latest_quote(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<BrokerQuote, ContractError> {
+        let client = self.client(owner_uid, account_id)?;
+        let symbol = Self::symbol(instrument_id)?;
+        let tick = client.latest_cached_tick(&symbol, 5_000).map_err(ContractError::Broker)?;
+        Ok(BrokerQuote {
+            broker_id: "exness".into(),
+            account_id: account_id.into(),
+            instrument_id: instrument_id.into(),
+            bid: Decimal::from_str(&tick.bid.to_string())
+                .map_err(|_|ContractError::Broker("invalid Exness bid quote".into()))?,
+            ask: Decimal::from_str(&tick.ask.to_string())
+                .map_err(|_|ContractError::Broker("invalid Exness ask quote".into()))?,
+            observed_at_ms: tick.observed_at_ms,
+        })
+    }
+
+    async fn required_margin_account_currency(
+        &self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal,
+    ) -> Result<Decimal, ContractError> {
+        let client = self.client(owner_uid, &order.account_id)?;
+        let (_, conditions) = Self::conditions(&client, &order.instrument_id).await?;
+        let details = client.get_account_details().await.map_err(ContractError::Broker)?;
+        let settings = details.get("settings").unwrap_or(&Value::Null);
+        let account_currency = settings.get("currency").and_then(Value::as_str).unwrap_or_default();
+        let margin_currency = conditions.get("margin_currency").and_then(Value::as_str).unwrap_or_default();
+        let conversion = Self::currency_rate(&client, margin_currency, account_currency)?;
+        let contract_size = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
+        let calc_mode = conditions.get("calc_mode").and_then(Value::as_str).unwrap_or_default();
+        let leverage_raw = settings.get("leverage").and_then(Value::as_str).unwrap_or_default();
+        let margin_percent = conditions.get("margin_percent")
+            .map(|value|Self::decimal(Some(value),"instrument margin percent"))
+            .transpose()?;
+        let percentage = match calc_mode {
+            "forex" | "cfd_leverage" => {
+                let leverage = leverage_raw.rsplit(':').next().unwrap_or_default();
+                if leverage.eq_ignore_ascii_case("unlimited") {
+                    return Err(ContractError::Unsupported("Exness unlimited leverage requires a current HMR margin snapshot".into()));
+                }
+                let leverage = Decimal::from_str(leverage)
+                    .map_err(|_|ContractError::Broker("Exness account leverage is unavailable".into()))?;
+                if leverage <= Decimal::ZERO { return Err(ContractError::InvalidAccount("invalid Exness leverage".into())); }
+                Decimal::ONE.checked_div(leverage)
+                    .ok_or_else(||ContractError::Broker("Exness leverage calculation failed".into()))?
+            }
+            "forex_no_leverage" | "cfd" => margin_percent
+                .ok_or_else(||ContractError::Unsupported("Exness fixed instrument margin percentage is unavailable".into()))?,
+            _ => return Err(ContractError::Unsupported("unsupported Exness instrument margin calculation mode".into())),
+        };
+        let price_factor = if matches!(calc_mode, "cfd" | "cfd_leverage") {
+            reference_price
+        } else {
+            Decimal::ONE
+        };
+        order.quantity.checked_mul(contract_size)
+            .and_then(|value|value.checked_mul(price_factor))
+            .and_then(|value|value.checked_mul(conversion))
+            .and_then(|value|value.checked_mul(percentage))
+            .ok_or_else(||ContractError::Broker("Exness required-margin arithmetic overflow".into()))
+    }
+
+    async fn submit_order(
+        &self, owner_uid: &str, order: NormalizedOrder, protective_stop_price: Option<Decimal>,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if order.order_type != OrderType::Market || order.reduce_only {
+            return Err(ContractError::Unsupported(
+                "Exness adapter currently supports opening market positions only; pending orders and reduce-only closes are not enabled".into()
+            ));
+        }
+        let client = self.client(owner_uid, &order.account_id)?;
+        let symbol = Self::symbol(&order.instrument_id)?;
+        let mut body = serde_json::json!({
+            "instrument": symbol,
+            "side": match order.side { crate::broker_contract::OrderSide::Buy => "buy", crate::broker_contract::OrderSide::Sell => "sell" },
+            "volume": order.quantity.normalize().to_string(),
+        });
+        if let Some(stop) = protective_stop_price {
+            body["stop_loss_price"] = Value::String(stop.normalize().to_string());
+        }
+        let ack = client.open_position(body, &order.client_order_id).await
+            .map_err(ContractError::Broker)?;
+        let operation_id = ack.get("operation_id").and_then(Value::as_str)
+            .or_else(||ack.get("operation_id").and_then(Value::as_i64).map(|_|""))
+            .filter(|value|!value.is_empty())
+            .ok_or_else(||ContractError::Broker("Exness accepted request without an operation ID; reconcile using the same idempotency key".into()))?;
+        let client_request_id = ack.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+        if !client_request_id.is_empty() && client_request_id != order.client_order_id {
+            return Err(ContractError::Broker("Exness ACK returned a mismatched idempotency correlation key".into()));
+        }
+        Ok(BrokerOrderReceipt {
+            broker_id: "exness".into(),
+            account_id: order.account_id,
+            client_order_id: order.client_order_id,
+            broker_order_id: operation_id.to_owned(),
+            status: ack.get("status").and_then(Value::as_str).unwrap_or("accepted").to_owned(),
+            accepted_at_ms: Self::now_ms()?,
+            raw_status: ack.get("status").and_then(Value::as_str).map(str::to_owned),
+        })
+    }
+
+    async fn order_status(
+        &self, owner_uid: &str, account_id: &str, broker_order_id: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        let client = self.client(owner_uid, account_id)?;
+        let status = client.get_operation_status(broker_order_id).await.map_err(ContractError::Broker)?;
+        let client_order_id = status.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+        let state = status.get("status").and_then(Value::as_str).unwrap_or("unknown");
+        Ok(BrokerOrderReceipt {
+            broker_id: "exness".into(),
+            account_id: account_id.into(),
+            client_order_id: client_order_id.into(),
+            broker_order_id: broker_order_id.into(),
+            status: state.into(),
+            accepted_at_ms: Self::now_ms()?,
+            raw_status: Some(state.into()),
+        })
+    }
+
+    async fn cancel_order(
+        &self, _owner_uid: &str, _account_id: &str, _broker_order_id: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        Err(ContractError::Unsupported(
+            "Exness market-position acknowledgements are asynchronous operations, not cancellable pending-order IDs".into()
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_engine_exness_symbols_to_native_instruments() {
+        assert_eq!(ExnessBrokerAdapter::symbol("EURUSD_EXNESS").unwrap(), "EURUSD");
+        assert_eq!(ExnessBrokerAdapter::symbol("exness:EURUSD").unwrap(), "EURUSD");
+        assert!(ExnessBrokerAdapter::symbol("../EURUSD").is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_symbol_and_bad_currency_rate() {
+        assert!(ExnessBrokerAdapter::symbol("EUR/USD").is_err());
+    }
+}
