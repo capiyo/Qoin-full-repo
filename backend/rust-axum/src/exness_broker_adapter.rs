@@ -361,7 +361,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         if trade_mode != "enabled" || execution_mode != "market" || !market_order_supported {
             return Err(ContractError::Unsupported("Exness instrument is no longer eligible for market execution".into()));
         }
-        if order.quantity < volume_min || order.quantity > volume_max || volume_step <= Decimal::ZERO {
+        if order.quantity < volume_min || order.quantity > volume_max || volume_step <= Decimal::ZERO
+            || (order.quantity - volume_min) % volume_step != Decimal::ZERO {
             return Err(ContractError::InvalidOrder("Exness order volume is outside current instrument limits".into()));
         }
         let mut body = serde_json::json!({
