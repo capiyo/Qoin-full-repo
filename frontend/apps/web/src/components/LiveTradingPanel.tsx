@@ -170,7 +170,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     </div>
     {open ? <div className="qoin-live-trading-body">
       {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active Exness live account is mapped to this Qoin user. An operator must verify and map an Exness account before orders can be sent.</p> : <>
-        <label>Broker account
+        <label>Exness account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
               {account.account_name} · {account.base_currency} · {account.account_type.toUpperCase()}
@@ -186,8 +186,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
           <label>Quantity<input inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setReview(false); }} /></label>
           <label>Protective stop price<input inputMode="decimal" value={protectiveStop} onChange={(event) => { setProtectiveStop(event.target.value); setReview(false); }} placeholder="Required for a new position" /></label>
         </div>
-        {readiness ? <div className={readiness.can_submit ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
-          <strong>{readiness.can_submit ? "Live account ready" : "Live execution blocked"}</strong>
+        {readiness ? <div className={readiness.can_submit && quoteReady ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
+          <strong>{readiness.can_submit && quoteReady ? "Live account ready" : "Live execution blocked"}</strong>
           {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
           <small>{quoteStatus}</small>
         </div> : <p>Checking Exness account and operator release gates…</p>}
@@ -204,7 +204,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Reconcile original order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
-      {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker order reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
+      {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
+      <small>Only opening market positions with an attached stop-loss are supported. Pending orders, cancellation and position closing are not enabled yet.</small>
     </div> : null}
   </section>;
 }
