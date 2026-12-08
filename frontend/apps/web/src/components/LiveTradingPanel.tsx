@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getQoinBrokerAccounts,
   getQoinBrokerReadiness,
+  getQoinExnessQuote,
   submitQoinOrder,
   reconcileQoinOrder,
   type QoinBrokerAccount,
@@ -21,7 +22,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<QoinBrokerAccount[]>([]);
   const [accountKey, setAccountKey] = useState("");
-  const [readiness, setReadiness] = useState<QoinBrokerReadiness | null>(null);
+  const [readiness, setReadiness] = useState<QoinBrokerReadiness | null>(null);\n  const [quoteReady, setQuoteReady] = useState(false);\n  const [quoteStatus, setQuoteStatus] = useState("");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [quantity, setQuantity] = useState("0.01");
   const [protectiveStop, setProtectiveStop] = useState("");
@@ -62,16 +63,33 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   );
 
   useEffect(() => {
-    if (!open || !selectedAccount) { setReadiness(null); return; }
+    if (!open || !selectedAccount) {
+      setReadiness(null); setQuoteReady(false); setQuoteStatus("");
+      return;
+    }
     let active = true;
     setReadiness(null);
+    setQuoteReady(false);
+    setQuoteStatus("Checking fresh Exness quote…");
     getQoinBrokerReadiness(["exness"])
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
       });
+    const nativeSymbol = symbol.replace(/^exness:/i, "").replace(/_EXNESS$/i, "");
+    getQoinExnessQuote(selectedAccount.account_id, nativeSymbol)
+      .then((quote) => {
+        if (!active) return;
+        setQuoteReady(true);
+        setQuoteStatus("Fresh Exness quote · " + quote.bid + " / " + quote.ask);
+      })
+      .catch(() => {
+        if (!active) return;
+        setQuoteReady(false);
+        setQuoteStatus("Waiting for a fresh Exness quote. The account tick stream must be enabled.");
+      });
     return () => { active = false; };
-  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, symbol]);
 
   const quantityValue = Number(quantity);
   const stopValue = Number(protectiveStop);
@@ -83,6 +101,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && readiness?.can_submit
     && readiness.dispatch_enabled
     && readiness.items.some((item) => item.id === "exness" && item.execution_ready)
+    && quoteReady
     && (!lastClientOrderId || ["confirmed", "rejected", "failed"].includes(
       reconciledReceipt?.status ?? receipt?.broker_receipt.status ?? ""
     ))
@@ -167,8 +186,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         </div>
         {readiness ? <div className={readiness.can_submit ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
           <strong>{readiness.can_submit ? "Live account ready" : "Live execution blocked"}</strong>
-          {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
-        </div> : <p>Checking Exness account, live quote stream and operator release gates…</p>}
+          {readiness.blockers.map((item) => <small key={item}>{item}</small>)}\n          <small>{quoteStatus}</small>
+        </div> : <p>Checking Exness account and operator release gates…</p>}\n        {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for fresh Exness quote…"}</p> : null}
         {review ? <div className="qoin-live-order-review">
           <strong>Review before sending</strong>
           <span>{side.toUpperCase()} {quantity} {symbol}</span>
