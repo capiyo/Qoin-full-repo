@@ -501,7 +501,7 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
  return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
-function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, onPersistResearch }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
+function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, authenticated, onRequireAuth, onPersistResearch }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; authenticated: boolean; onRequireAuth: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
   const [slippage,setSlippage]=useState("5");
@@ -543,7 +543,15 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     return()=>{active=false;};
   },[symbol,venue]);
   const [busy,setBusy]=useState(false);
+  const replayAbortRef = useRef<AbortController | null>(null);
+  const stopReplayRequest = () => {
+    replayAbortRef.current?.abort();
+    replayAbortRef.current = null;
+  };
   const run=async()=>{
+    if (!authenticated) { onRequireAuth(); return; }
+    const controller = new AbortController();
+    replayAbortRef.current = controller;
     setBusy(true);setStatus("");setResult(null);
     try {
       const fromMs=from?Date.parse(from):undefined; const toMs=to?Date.parse(to):undefined;
@@ -558,7 +566,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if(!Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1) throw new Error("Maximum liquidity participation must be greater than 0 and no more than 1.");
       if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
       const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
-        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"});
+        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"}, controller.signal);
       setResult(output);
       setMechanicsOpen(Boolean(output.last_decision));
       if (onPersistResearch) {
@@ -575,10 +583,17 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       } else {
         setStatus("Replay completed from persisted events. Sign in to save it to Archive.");
       }
-    } catch(error) {setStatus(error instanceof Error?error.message:"Backtest failed");}
-    finally {setBusy(false);}
+    } catch(error) {
+      setStatus(error instanceof DOMException && error.name === "AbortError"
+        ? "Replay request cancelled in this browser. The server may finish its request-side computation."
+        : error instanceof Error ? error.message : "Backtest failed");
+    } finally {
+      if (replayAbortRef.current === controller) replayAbortRef.current = null;
+      setBusy(false);
+    }
   };
   const runWalkForward=async()=>{
+    if (!authenticated) { onRequireAuth(); return; }
     setWalkForwardBusy(true);setWalkForwardStatus("");setWalkForwardResult(null);
     try {
       const fromMs=from?Date.parse(from):(dataSource==="historical"?coverage?.first_event_ts_ms:coverage?.live_first_event_ts_ms)??undefined;
@@ -614,6 +629,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     } finally { setWalkForwardBusy(false); }
   };
   const runPortfolioResearch=async()=>{
+    if (!authenticated) { onRequireAuth(); return; }
     if(!result){setPortfolioStatus("Run a historical replay first.");return;}
     if(!result.equity_curve.length){setPortfolioStatus("This replay has no timestamped equity observations to value.");return;}
     setPortfolioBusy(true);setPortfolioStatus("");setPortfolioResult(null);
@@ -680,12 +696,15 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <label>Latency (ms) <input type="number" min="0" max="60000" step="1" value={latency} onChange={e=>setLatency(e.target.value)} /></label>
       <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
       <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
-      <button onClick={run} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{busy?"Replaying…":"Run replay"}</button>
+      {authenticated ? <div className="coverage-actions">
+        <button className="primary-button" onClick={()=>void run()} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{busy?"Replay running…":"Start replay"}</button>
+        {busy ? <button className="secondary-button" onClick={stopReplayRequest}>Stop request</button> : null}
+      </div> : <div className="empty-state"><p>Sign in before starting a backtest or walk-forward evaluation.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div>}
       <div className="backtest-walk-forward-controls">
         <label>Train window (days) <input type="number" min="1" max="3650" step="1" value={trainDays} onChange={e=>setTrainDays(e.target.value)} /></label>
         <label>Test window (days) <input type="number" min="1" max="365" step="1" value={testDays} onChange={e=>setTestDays(e.target.value)} /></label>
         <label>Step (days) <input type="number" min="1" max="365" step="1" value={stepDays} onChange={e=>setStepDays(e.target.value)} /></label>
-        <button onClick={runWalkForward} disabled={walkForwardBusy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
+        <button onClick={()=>authenticated ? void runWalkForward() : onRequireAuth()} disabled={!authenticated || walkForwardBusy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
       </div>
       {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
       {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
@@ -783,7 +802,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, onPersistResearch }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onPersistResearch }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
@@ -889,7 +908,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
           <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} onPersistResearch={onPersistResearch} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onPersistResearch={onPersistResearch} />
         </section>
       </div>
     </div>
@@ -979,6 +998,39 @@ export function BrokerCollectionPanel() {
       <div className="broker-allocation-controls"><label htmlFor="qoin-allocation-currency">Portfolio currency</label><select id="qoin-allocation-currency" value={currency} onChange={(event)=>setCurrency(event.target.value)}><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>USDT</option></select><label htmlFor="qoin-allocation-capital">Portfolio notional · {currency}</label><input id="qoin-allocation-capital" inputMode="decimal" value={capital} onChange={(event)=>setCapital(event.target.value)} aria-invalid={!valid}/><div className="broker-allocation-result"><span>Selected venue preferences</span><strong>{selected.length}</strong><span>Illustrative equal-split target per selected venue · {currency}</span><strong>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div></div>
       <p className="broker-allocation-footnote">{selected.length===0?"Select a provider to save a connection preference. No broker accounts are connected yet.":selected.length===1?"One venue preference selected. Account linking and backend eligibility checks are still required.":"Equal target is calculated before broker quantity-step rounding. The backend must reject the complete plan if any selected account fails minimums, margin, risk or readiness checks."} Every selected account must pass the same readiness, sizing, margin and aggregate-risk checks before a complete equal-share plan can proceed; a failed target blocks the whole plan and its share is never reassigned. Signed-in broker preferences are saved to the user profile; the selected provider IDs are also sent to the backend readiness API. This is not an order submission.</p>
     </div>
+  </section>;
+}
+
+function LiveFundingStatus({ authenticated, onRequireAuth }: { authenticated: boolean; onRequireAuth: () => void }) {
+  const [balanceKes, setBalanceKes] = useState<number | null>(null);
+  const [walletStatus, setWalletStatus] = useState("Checking Qoin wallet…");
+  useEffect(() => {
+    if (!authenticated) {
+      setBalanceKes(null);
+      setWalletStatus("Sign in to view your cleared Qoin wallet balance.");
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void getQoinWalletBalance().then((wallet) => {
+        if (!active) return;
+        setBalanceKes(wallet.balance_kes);
+        setWalletStatus("Balance reflects cleared wallet funds; pending M-Pesa deposits are not spendable.");
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setBalanceKes(null);
+        setWalletStatus(error instanceof Error ? error.message : "Qoin wallet balance unavailable.");
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [authenticated]);
+  return <section className="live-funding-status" aria-label="Live trading funding eligibility">
+    <div><strong>Live account · Qoin wallet</strong><span>{authenticated && balanceKes !== null ? "KES " + balanceKes.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : authenticated ? "Balance unavailable" : "Not authenticated"}</span></div>
+    <p>{walletStatus}</p>
+    {!authenticated ? <button className="secondary-button" onClick={onRequireAuth}>Sign in</button> : null}
+    <p className="disclaimer">Live trading is locked: the Qoin server currently reports real-money execution disabled. A funded wallet is necessary but does not enable broker orders; no Live Start/Pause/Stop controls are exposed until the backend execution adapter, risk checks and operational approvals are enabled.</p>
   </section>;
 }
 
@@ -1737,6 +1789,7 @@ export default function App() {
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
 
       </header>
+      {selected && selectedMode === "live" ? <LiveFundingStatus authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to view your Qoin wallet and live account eligibility.")} /> : null}
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
@@ -1797,7 +1850,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
@@ -1949,7 +2002,7 @@ export default function App() {
             </section>
             {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
             <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
