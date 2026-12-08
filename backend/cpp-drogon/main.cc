@@ -752,6 +752,20 @@ int main() {
             drogon::utils::urlEncode(accountId) + "&instrument=" + drogon::utils::urlEncode(instrument));
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/brokers/exness/quote", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto accountId = req->getParameter("account_id");
+        const auto instrument = req->getParameter("instrument");
+        if (accountId.empty() || accountId.size() > 20 || instrument.empty() || instrument.size() > 11) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid Exness account_id and instrument are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/brokers/exness/quote?account_id=" +
+            drogon::utils::urlEncode(accountId) + "&instrument=" + drogon::utils::urlEncode(instrument));
+    }, {drogon::Get});
+
     // Authenticated live order requests are proxied through the gateway. The
     // operator token is injected from the gateway environment and is never
     // accepted from or exposed to browser/mobile clients.
