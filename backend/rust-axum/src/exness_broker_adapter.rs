@@ -160,15 +160,6 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             let instrument = position.get("instrument").and_then(Value::as_str).unwrap_or_default();
             let volume = Self::decimal(position.get("volume"), "position volume")?;
             let open_price = Self::decimal(position.get("open_price"), "position open price")?;
-            let created_at = position.get("create_time").and_then(Value::as_str)
-                .and_then(|value|chrono::DateTime::parse_from_rfc3339(value).ok())
-                .map(|value|value.timestamp_millis())
-                .ok_or_else(||ContractError::Unsupported("Exness open position has no parseable creation time for daily risk accounting".into()))?;
-            if created_at < midnight_ms {
-                return Err(ContractError::Unsupported(
-                    "daily mark-to-market risk cannot be reconstructed for an Exness position opened before UTC midnight; close or separately reconcile that position before new entries".into()
-                ));
-            }
             if instrument.is_empty() || volume <= Decimal::ZERO || open_price <= Decimal::ZERO {
                 return Err(ContractError::Broker("Exness open position is missing exposure fields".into()));
             }
@@ -176,8 +167,13 @@ impl BrokerAdapter for ExnessBrokerAdapter {
                 .map(|value|Self::decimal(Some(value),"position floating PnL"))
                 .transpose()?
                 .unwrap_or(Decimal::ZERO);
-            floating_pnl = floating_pnl.checked_add(pnl)
-                .ok_or_else(||ContractError::Broker("Exness floating PnL overflow".into()))?;
+            // Do not let floating profits offset realized daily losses when
+            // the broker snapshot has no day-opening equity baseline. Counting
+            // every negative open-position PnL is deliberately conservative.
+            if pnl < Decimal::ZERO {
+                floating_pnl = floating_pnl.checked_add(pnl)
+                    .ok_or_else(||ContractError::Broker("Exness floating PnL overflow".into()))?;
+            }
             let conditions = client.get_instrument_conditions(instrument).await
                 .map_err(ContractError::Broker)?;
             let contract_size = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
