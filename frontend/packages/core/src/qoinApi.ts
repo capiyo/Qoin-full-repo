@@ -761,6 +761,7 @@ export type QoinReplayDecision = {
   angle_radians?: number | null; feature_trace?: QoinFeatureTrace[] | null;
   measure_trace?: Record<string, unknown> | null;
   engine_mechanics?: {
+    input_event?: QoinDecisionInputEvent | null;
     feature_names?: string[];
     raw_inputs?: Record<string, number>;
     features?: Record<string, number>;
