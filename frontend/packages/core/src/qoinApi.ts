@@ -199,6 +199,7 @@ export type QoinMarketDataCoverage = {
   venue?: string | null;
   historical_only: boolean;
   historical_event_count: number;
+  live_event_count: number;
   first_event_ts_ms?: number | null;
   last_event_ts_ms?: number | null;
   event_type_counts: Record<string, number>;
@@ -926,6 +927,7 @@ export type QoinWalkForwardRequest = {
   max_participation_rate?: number; market_impact_bps?: number;
   algorithm_id?: string; algorithm_version?: string;
   multiple_testing_trials?: number; purge_ms?: number; embargo_ms?: number;
+  historical_only?: boolean;
 };
 export function runQoinWalkForwardBacktest(input: QoinWalkForwardRequest): Promise<QoinWalkForwardResult> {
   const query = new URLSearchParams();
