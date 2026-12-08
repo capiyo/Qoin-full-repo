@@ -552,8 +552,8 @@ fn validate_capabilities(order: &NormalizedOrder, capabilities: &BrokerCapabilit
     if !order.reduce_only && !capabilities.native_protective_orders {
         return Err(ContractError::Unsupported("selected broker cannot guarantee native protective orders".into()));
     }
-    if !capabilities.cancel_orders {
-        return Err(ContractError::Unsupported("selected broker does not support order cancellation".into()));
+    if order.order_type != OrderType::Market && !capabilities.cancel_orders {
+        return Err(ContractError::Unsupported("selected broker does not support cancellation for pending orders".into()));
     }
     Ok(())
 }
@@ -668,12 +668,13 @@ pub async fn submit_risk_checked(
     // Before submitting, prove that this client order ID is absent from the
     // provider's authoritative order history. Unsupported or incomplete
     // lookups fail closed; an existing order must be reconciled, never resent.
-    if lookup_order_by_client_order_id(
-        adapter,
-        owner_uid,
-        &order.account_id,
-        &order.client_order_id,
-    ).await?.is_some() {
+    if !adapter.supports_idempotency_key()
+        && lookup_order_by_client_order_id(
+            adapter,
+            owner_uid,
+            &order.account_id,
+            &order.client_order_id,
+        ).await?.is_some() {
         return Err(ContractError::Broker(
             "client_order_id already exists at the broker; reconcile the existing order instead of submitting again".into()
         ));
@@ -760,6 +761,9 @@ impl BrokerRegistry {
 #[async_trait]
 pub trait BrokerAdapter: Send + Sync {
     fn broker_id(&self) -> &'static str;
+    /// True only when the provider guarantees deduplication for a repeated identical
+    /// request carrying the same idempotency key.
+    fn supports_idempotency_key(&self) -> bool { false }
     async fn capabilities(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerCapabilities, ContractError>;
     async fn account_snapshot(&self, owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError>;
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
