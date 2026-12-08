@@ -803,7 +803,7 @@ fn measure_ledger_v2_decision(state:&ReplayState,event:&ReplayEvent)->Result<Rep
         "observed_weight_total":total_weight,"normalized_score":score,"sample_ready":ready,
         "interpretation":"Finite empirical measures over replay observations; temporal precedence is not causal evidence."
     });
-    Ok(ReplayDecision{action:action.into(),reason:reason.into(),score:Some(score),alignment:Some(score.abs()),angle_radians:None,feature_trace:None,measure_trace:Some(measure_trace)})
+    Ok(ReplayDecision{action:action.into(),reason:reason.into(),score:Some(score),alignment:Some(score.abs()),angle_radians:None,feature_trace:None,measure_trace:Some(measure_trace),engine_mechanics:None})
 }
 
 /// Dispatch a versioned registered algorithm into the event-by-event execution simulator.
