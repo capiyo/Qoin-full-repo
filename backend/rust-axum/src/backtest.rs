@@ -216,6 +216,8 @@ pub struct ReplayDecision {
     pub angle_radians: Option<f64>,
     pub feature_trace: Option<Vec<qoin_vector_engine::FeatureTrace>>,
     pub measure_trace: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_mechanics: Option<serde_json::Value>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplayResult {
@@ -310,7 +312,7 @@ pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, 
                 state.ewma_abs_return, state.event_intensity, state.liquidation_events,
                 state.last_liquidation_side.as_deref())?;
             Ok(ReplayDecision { action: decision.action.to_owned(), reason: decision.reason,
-                score: None, alignment: None, angle_radians: None, feature_trace: None, measure_trace: None })
+                score: None, alignment: None, angle_radians: None, feature_trace: None, measure_trace: None, engine_mechanics: None })
         }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
 }
 
@@ -336,9 +338,25 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
             let mut signal = decide_vector(observation, config, false)
                 .map_err(|error| error.to_string())?;
             signal.strategy_version = strategy_version.to_owned();
+            let engine_mechanics = serde_json::json!({
+                "feature_names": signal.feature_names,
+                "raw_inputs": signal.raw_inputs,
+                "features": signal.features,
+                "attention": signal.attention,
+                "attend": signal.attend,
+                "attended_features": signal.attended_features,
+                "decision_vector": signal.decision_vector,
+                "magnitude": signal.magnitude,
+                "interaction_contribution": signal.interaction_contribution,
+                "active_force_count": signal.active_force_count,
+                "diagnostics": signal.diagnostics,
+                "strategy_version": signal.strategy_version,
+                "config_fingerprint": signal.config_fingerprint
+            });
             Ok(ReplayDecision { action: signal.action, reason: signal.rationale,
                 score: Some(signal.score), alignment: Some(signal.alignment),
-                angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace), measure_trace: None })
+                angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace),
+                measure_trace: None, engine_mechanics: Some(engine_mechanics) })
         }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps)
 }
 
@@ -380,7 +398,7 @@ pub fn replay_baseline(
                 action: action.into(),
                 reason: format!("non-optimized {baseline_name} research baseline"),
                 score: None, alignment: None, angle_radians: None,
-                feature_trace: None, measure_trace: None,
+                feature_trace: None, measure_trace: None, engine_mechanics: None,
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
@@ -583,7 +601,7 @@ pub fn replay_with_adaptive_v2_from_state(
                     alignment: Some(live.alignment),
                     angle_radians: Some(live.angle_radians),
                     feature_trace: Some(live.feature_trace),
-                    measure_trace: None,
+                    measure_trace: None, engine_mechanics: None,
                 })
             } else {
                 Ok(ReplayDecision {
@@ -593,7 +611,7 @@ pub fn replay_with_adaptive_v2_from_state(
                     alignment: Some(live.alignment),
                     angle_radians: Some(live.angle_radians),
                     feature_trace: Some(live.feature_trace),
-                    measure_trace: None,
+                    measure_trace: None, engine_mechanics: None,
                 })
             }
         },
@@ -626,7 +644,7 @@ pub fn replay_with_order_flow_baseline(
             Ok(ReplayDecision {
                 action: action.into(), reason: "single-variable order-flow threshold baseline".into(),
                 score: Some(state.ofi), alignment: None, angle_radians: None,
-                feature_trace: None, measure_trace: None,
+                feature_trace: None, measure_trace: None, engine_mechanics: None,
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
@@ -678,7 +696,7 @@ pub fn replay_with_linear_baseline(
                 alignment: None,
                 angle_radians: None,
                 feature_trace: None,
-                measure_trace: None,
+                measure_trace: None, engine_mechanics: None,
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
@@ -701,7 +719,7 @@ pub fn replay_no_trade(
         |_symbol, _state, _event| Ok(ReplayDecision {
             action: "wait".into(), reason: "no-trade baseline".into(),
             score: Some(0.0), alignment: None, angle_radians: None,
-            feature_trace: None, measure_trace: None,
+            feature_trace: None, measure_trace: None, engine_mechanics: None,
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
@@ -723,7 +741,7 @@ pub fn replay_buy_and_hold(
         |_symbol, _state, _event| Ok(ReplayDecision {
             action: "buy".into(), reason: "buy-and-hold baseline".into(),
             score: None, alignment: None, angle_radians: None,
-            feature_trace: None, measure_trace: None,
+            feature_trace: None, measure_trace: None, engine_mechanics: None,
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,
