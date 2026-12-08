@@ -133,9 +133,11 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let client = self.client(owner_uid, account_id)?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
-        let settings = details.get("settings").unwrap_or(&Value::Null);
-        let state = snapshot.get("account_state").unwrap_or(&Value::Null);
-        let currency = settings.get("currency").and_then(Value::as_str).unwrap_or_default();
+        let settings = details.get("settings").unwrap_or(&details);
+        let snapshot_payload = snapshot.get("payload").unwrap_or(&snapshot);
+        let state = snapshot_payload.get("account_state").unwrap_or(&Value::Null);
+        let currency = settings.get("currency").or_else(||details.get("currency"))
+            .and_then(Value::as_str).unwrap_or_default();
         if currency.is_empty() {
             return Err(ContractError::Broker("Exness account currency is missing".into()));
         }
@@ -152,27 +154,17 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .and_hms_opt(0, 0, 0)
             .ok_or_else(||ContractError::Broker("could not construct UTC day boundary".into()))?
             .and_utc().timestamp_millis();
-        let positions = snapshot.get("positions").and_then(Value::as_array)
+        let positions = snapshot_payload.get("positions").and_then(Value::as_array)
             .cloned().unwrap_or_default();
         let mut gross_exposure = Decimal::ZERO;
-        let mut floating_pnl = Decimal::ZERO;
+        let floating_pnl = equity.checked_sub(balance)
+            .ok_or_else(||ContractError::Broker("Exness floating PnL arithmetic overflow".into()))?;
         for position in &positions {
             let instrument = position.get("instrument").and_then(Value::as_str).unwrap_or_default();
             let volume = Self::decimal(position.get("volume"), "position volume")?;
             let open_price = Self::decimal(position.get("open_price"), "position open price")?;
             if instrument.is_empty() || volume <= Decimal::ZERO || open_price <= Decimal::ZERO {
                 return Err(ContractError::Broker("Exness open position is missing exposure fields".into()));
-            }
-            let pnl = position.get("profit").or_else(|| position.get("floating_pnl"))
-                .map(|value|Self::decimal(Some(value),"position floating PnL"))
-                .transpose()?
-                .unwrap_or(Decimal::ZERO);
-            // Do not let floating profits offset realized daily losses when
-            // the broker snapshot has no day-opening equity baseline. Counting
-            // every negative open-position PnL is deliberately conservative.
-            if pnl < Decimal::ZERO {
-                floating_pnl = floating_pnl.checked_add(pnl)
-                    .ok_or_else(||ContractError::Broker("Exness floating PnL overflow".into()))?;
             }
             let conditions = client.get_instrument_conditions(instrument).await
                 .map_err(ContractError::Broker)?;
@@ -200,14 +192,17 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             if deal.get("type").and_then(Value::as_str) == Some("balance") { continue; }
             for field in ["profit", "commission", "swap", "fee", "admin_fee"] {
                 if let Some(value) = deal.get(field) {
-                    let amount = Self::decimal(Some(value), field)?;
+                    let amount_value = if field == "profit" { value.get("amount").unwrap_or(value) } else { value };
+                    let amount = Self::decimal(Some(amount_value), field)?;
                     realized_from_deals = realized_from_deals.checked_add(amount)
                         .ok_or_else(||ContractError::Broker("Exness daily realized PnL overflow".into()))?;
                 }
             }
         }
-        let trade_mode = settings.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
-        let account_status = settings.get("account_status").and_then(Value::as_str).unwrap_or_default();
+        let trade_mode = settings.get("trade_mode").or_else(||details.get("trade_mode"))
+            .and_then(Value::as_str).unwrap_or_default();
+        let account_status = settings.get("account_status").or_else(||details.get("account_status"))
+            .and_then(Value::as_str).unwrap_or_default();
         let account_healthy = !matches!(account_status, "disabled" | "closed" | "blocked");
         let trading_enabled = trade_mode == "enabled" && !matches!(account_status, "close_only" | "disabled" | "closed");
         let daily_realized = state.get("daily_realized_pnl")
@@ -215,7 +210,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .transpose()?.unwrap_or(realized_from_deals);
         let daily_unrealized = state.get("daily_unrealized_pnl")
             .map(|v| Self::decimal(Some(v), "daily unrealized PnL"))
-            .transpose()?.unwrap_or(floating_pnl);
+            .transpose()?.unwrap_or(if floating_pnl < Decimal::ZERO { floating_pnl } else { Decimal::ZERO });
         let _ = balance;
         Ok(BrokerAccountSnapshot {
             broker_id: "exness".into(),
@@ -309,7 +304,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let conversion = Self::currency_rate(&client, margin_currency, account_currency)?;
         let contract_size = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
         let calc_mode = conditions.get("calc_mode").and_then(Value::as_str).unwrap_or_default();
-        let leverage_raw = settings.get("leverage").or_else(||details.get("leverage")).and_then(Value::as_str).unwrap_or_default();
+        let leverage_raw = settings.get("leverage").or_else(||details.get("leverage")).or_else(||details.get("account_state").and_then(|v|v.get("leverage"))).and_then(Value::as_str).unwrap_or_default();
         let margin_percent = conditions.get("margin_percent")
             .map(|value|Self::decimal(Some(value),"instrument margin percent"))
             .transpose()?;
