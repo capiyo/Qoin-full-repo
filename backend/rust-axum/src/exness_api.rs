@@ -446,7 +446,7 @@ impl ExnessApiClient {
             }
             if cursor.is_none() { return Ok(deals); }
         }
-        Err("Exness daily deal history exceeded the 20,000-record safety limit".into())
+        Err("Exness deal history exceeded the account-specific request budget or the 20,000-record safety limit".into())
     }
 
     pub async fn get_instruments(&self) -> Result<Vec<String>, String> {
