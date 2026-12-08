@@ -468,30 +468,6 @@ function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; stat
       </div>
       <small style={{ color: "#91a2b9", fontSize: 8 }}>Schema {ledger.schema_version} · {ledger.persistence}</small>
     </>}
-    {mechanicsOpen && result?.last_decision ? <div className="backtest-mechanics-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setMechanicsOpen(false)}}>
-      <div className="backtest-mechanics-dialog" role="dialog" aria-modal="true" aria-label="Historical replay mechanics" onMouseDown={event=>event.stopPropagation()}>
-        <MechanicsScreen
-          decision={{
-            symbol,
-            ...(result.last_decision.engine_mechanics ?? {}),
-            action: result.last_decision.action,
-            decision: result.last_decision.action as QoinVectorDecision["decision"],
-            score: result.last_decision.score ?? undefined,
-            alignment: result.last_decision.alignment ?? undefined,
-            angle_radians: result.last_decision.angle_radians ?? undefined,
-            feature_trace: result.last_decision.feature_trace ?? [],
-          } as QoinVectorDecision}
-          marketState={null}
-          streamStatus="Historical replay · persisted events"
-          historicalReplay
-          symbol={symbol}
-          instrumentId={symbol}
-          market={assetClass}
-          name={symbol}
-          onBack={()=>setMechanicsOpen(false)}
-        />
-      </div>
-    </div> : null}
   </section>;
 }
 
@@ -800,6 +776,30 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {result.unfilled_pending_order && <p className="disclaimer">Unfilled {result.unfilled_pending_order.status} {result.unfilled_pending_order.action.toUpperCase()} order {result.unfilled_pending_order.order_id} · filled {result.unfilled_pending_order.filled_quantity.toPrecision(6)} / {result.unfilled_pending_order.target_quantity?.toPrecision(6) ?? "not sized"} · remaining {result.unfilled_pending_order.remaining_quantity?.toPrecision(6) ?? "not sized"} · submitted {new Date(result.unfilled_pending_order.submitted_ts_ms).toLocaleString()}.</p>}
       <details className="trace-details"><summary>Replay assumptions and full result</summary><ul>{result.assumptions.map((item,index)=><li key={index}>{item}</li>)}</ul><pre>{JSON.stringify(result,null,2)}</pre></details>
     </>}
+    {mechanicsOpen && result?.last_decision ? <div className="backtest-mechanics-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setMechanicsOpen(false)}}>
+      <div className="backtest-mechanics-dialog" role="dialog" aria-modal="true" aria-label="Historical replay mechanics" onMouseDown={event=>event.stopPropagation()}>
+        <MechanicsScreen
+          decision={{
+            symbol,
+            ...(result.last_decision.engine_mechanics ?? {}),
+            action: result.last_decision.action,
+            decision: result.last_decision.action as QoinVectorDecision["decision"],
+            score: result.last_decision.score ?? undefined,
+            alignment: result.last_decision.alignment ?? undefined,
+            angle_radians: result.last_decision.angle_radians ?? undefined,
+            feature_trace: result.last_decision.feature_trace ?? [],
+          } as QoinVectorDecision}
+          marketState={null}
+          streamStatus="Historical replay · persisted events"
+          historicalReplay
+          symbol={symbol}
+          instrumentId={symbol}
+          market={assetClass}
+          name={symbol}
+          onBack={()=>setMechanicsOpen(false)}
+        />
+      </div>
+    </div> : null}
   </section>;
 }
 
