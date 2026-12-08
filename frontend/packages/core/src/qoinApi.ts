@@ -818,11 +818,11 @@ export type QoinBacktestRequest = {
   market_impact_bps?: number; historical_only?: boolean;
 };
 /** Replays only persisted, time-ordered raw observations. No orders are submitted. */
-export function runQoinBacktest(input: QoinBacktestRequest): Promise<QoinBacktestResult> {
+export function runQoinBacktest(input: QoinBacktestRequest, signal?: AbortSignal): Promise<QoinBacktestResult> {
   const query = new URLSearchParams();
   const payload = { ...input, historical_only: input.historical_only ?? true };
   for (const [key, value] of Object.entries(payload)) if (value !== undefined) query.set(key, String(value));
-  return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString());
+  return request<QoinBacktestResult>("/api/v1/backtest?" + query.toString(), signal ? { signal } : undefined);
 }
 
 export type QoinDatasetManifest = {
