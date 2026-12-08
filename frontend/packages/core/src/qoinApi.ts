@@ -406,6 +406,21 @@ export function getQoinExnessConnection(accountId: string): Promise<QoinExnessCo
   );
 }
 
+export type QoinExnessQuote = {
+  broker_id: "exness";
+  account_id: string;
+  instrument: string;
+  bid: number;
+  ask: number;
+  observed_at_ms: number;
+};
+export function getQoinExnessQuote(accountId: string, instrument: string): Promise<QoinExnessQuote> {
+  return authenticatedQoinRequest(
+    "/api/v1/brokers/exness/quote?account_id=" + encodeURIComponent(accountId) +
+    "&instrument=" + encodeURIComponent(instrument)
+  );
+}
+
 export type QoinStoredNotification = {
   id: string;
   symbol: string;
