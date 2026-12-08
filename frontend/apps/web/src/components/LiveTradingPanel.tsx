@@ -41,8 +41,12 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     getQoinBrokerAccounts()
       .then((result) => {
         if (!active) return;
-        setAccounts(result.items);
-        const exnessAccounts = result.items.filter((item) => item.broker_id === "exness" && item.account_type === "live" && item.status === "active" && item.trading_enabled);\n        setAccounts(exnessAccounts);\n        const firstLive = exnessAccounts[0];
+        const exnessAccounts = result.items.filter((item) =>
+          item.broker_id === "exness" && item.account_type === "live" &&
+          item.status === "active" && item.trading_enabled
+        );
+        setAccounts(exnessAccounts);
+        const firstLive = exnessAccounts[0];
         if (firstLive) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
       })
       .catch((reason) => {
@@ -78,6 +82,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && selectedAccount.trading_enabled
     && readiness?.can_submit
     && readiness.dispatch_enabled
+    && readiness.items.some((item) => item.id === "exness" && item.execution_ready)
     && Number.isFinite(quantityValue) && quantityValue > 0
     && Number.isFinite(stopValue) && stopValue > 0
     && !busy,
