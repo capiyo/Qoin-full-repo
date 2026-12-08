@@ -18,7 +18,7 @@ type Props = {
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
-type SceneEdge = { from: number; to: number };
+type SceneEdge = { from: number; to: number; strength?: number };
 
 const DOMAINS: Domain[] = [
   { name: "Directional Pressure", short: "Direction", feeders: ["Buy pressure", "Sell pressure", "Order-flow imbalance", "Cumulative volume delta", "Momentum", "Directional acceleration"] },
@@ -46,35 +46,59 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
     return [Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius];
   });
 }
-function makeScene(mode: "main" | "feeder", domainIndex: number): { nodes: SceneNode[]; edges: SceneEdge[] } {
+function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null): { nodes: SceneNode[]; edges: SceneEdge[] } {
+  const attended = decision?.attended_features ?? [];
+  const influence = (index: number) => {
+    const value = attended[index];
+    return typeof value === "number" && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  };
+  const attention = (from: number, to: number) => {
+    const value = decision?.attention?.[from]?.[to];
+    return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+  };
   if (mode === "main") {
-    const positions = fibonacciSphere(7, 2.45, 0.42);\n    const nodes = DOMAINS.map((domain, i): SceneNode => ({ id: domain.name, label: domain.name, point: positions[i], kind: "main", radius: 16 }));
+    const positions = fibonacciSphere(7, 2.45, 0.42);
+    const nodes = DOMAINS.map((domain, i): SceneNode => {
+      const value = influence(i);
+      const base = positions[i];
+      return {
+        id: domain.name, label: domain.name,
+        point: [base[0] * (1 + Math.abs(value) * 0.16), base[1] + value * 0.48, base[2] + value * 0.34],
+        kind: "main", radius: 14 + Math.abs(value) * 5,
+      };
+    });
     const edges: SceneEdge[] = [];
-    for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
+    for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to, strength: attention(from, to) });
     return { nodes, edges };
   }
   const domain = DOMAINS[domainIndex];
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
-    ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((point, i): SceneNode => ({
-      id: domain.feeders[i], label: domain.feeders[i], point, kind: "feeder", radius: 11,
-    })),
+    ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((base, i): SceneNode => {
+      const value = influence((domainIndex + i) % 7);
+      return {
+        id: domain.feeders[i], label: domain.feeders[i],
+        point: [base[0] * (1 + Math.abs(value) * 0.12), base[1] + value * 0.38, base[2] + value * 0.28],
+        kind: "feeder", radius: 9 + Math.abs(value) * 4,
+      };
+    }),
   ];
   const edges: SceneEdge[] = [];
   for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to });
   return { nodes, edges };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
+function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
   mode: "main" | "feeder";
   domainIndex: number;
   resolving: boolean;
   onSelect?: (index: number) => void;
+  decision: QoinVectorDecision | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
-  const scene = useMemo(() => makeScene(mode, domainIndex), [mode, domainIndex]);
+  const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -133,7 +157,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
         const a = scene.nodes[edge.from].point, b = scene.nodes[edge.to].point, control = curveControl(a, b, index);
         const p = project(a), q = project(b), c = project(control);
         const depth = (p.z + q.z + c.z) / 3;
-        const alpha = Math.max(0.075, Math.min(0.34, 0.24 - depth * 0.035));
+        const alpha = Math.max(0.035, Math.min(0.42, (0.24 - depth * 0.035) * (edge.strength == null ? 0.72 : 0.35 + edge.strength * 1.25)));
         ctx!.beginPath();
         for (let step = 0; step <= 24; step++) {
           const pt = project(bezier(a, control, b, step / 24));
@@ -223,15 +247,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect }: {
 function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
   if (!decision) return null;
   const action = String(decision.decision ?? decision.action ?? "").toUpperCase();
-  if (action === "BUY" || action === "SELL") return action;
-  if (typeof decision.score === "number" && Number.isFinite(decision.score)) return decision.score >= 0 ? "BUY" : "SELL";
-  return null;
-}
-
-function demoMarketValue(symbol: string): { outcome: "BUY" | "SELL"; price: number; score: number } {
-  const seed = Array.from(symbol.toUpperCase()).reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
-  const score = ((seed % 2001) - 1000) / 1000;
-  return { outcome: score >= 0 ? "BUY" : "SELL", score, price: 20 + (seed % 48000) / 100 };
+  return action === "BUY" || action === "SELL" ? action : null;
 }
 
 export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, onBack }: Props) {
@@ -239,9 +255,8 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
-  const demoSnapshot = demo ? demoMarketValue(symbol) : null;
-  const result = demo ? demoSnapshot?.outcome ?? null : terminalOutcome(decision);
-  const lastPrice = demoSnapshot?.price ?? marketState?.last_price;
+  const result = terminalOutcome(decision);
+  const lastPrice = marketState?.last_price;
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
@@ -257,7 +272,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
     resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
   };
-  const streamLabel = demo ? "MOCK MARKET · DEMO SIMULATION" : streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
+  const streamLabel = streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
 
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
@@ -271,24 +286,24 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={decision} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Neutral nodes · no local outcomes</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
-      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? demo ? "Demo field resolved" : "Field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? demo ? "Illustrative mock-market output. It is not a live engine decision." : "The full mainstream field has reached its terminal output." : "The entire field and its feeder mechanics resolve together. BUY / SELL appears only here."}</small></div>
+      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Engine field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? "Terminal outcome returned by the Qoin engine decision. The 3D geometry is shaped by engine attended features and attention weights." : "The live engine decision drives the spatial field. BUY / SELL appears only at the terminal output."}</small></div>
       <div className="qoin-vector-terminal-action">
         {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 3D resolve"}</button>}
       </div>
       {resolving ? <div className="qoin-vector-progress-track"><i /></div> : null}
       {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
-      {resolved ? <small className="qoin-vector-research-note">{demo ? "DEMO SIMULATION · deterministic sample · not a signal · no order submitted · score " + demoSnapshot?.score.toFixed(3) : "Engine-derived research display only · no order submitted · score " + (decision?.score?.toFixed(5) ?? "—")}</small> : null}
+      {resolved ? <small className="qoin-vector-research-note">{"Qoin engine decision · no order submitted · score " + (decision?.score?.toFixed(5) ?? "—")}</small> : null}
     </section>
 
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain} resolving={false} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain} resolving={false} decision={decision} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
