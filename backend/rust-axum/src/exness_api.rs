@@ -263,7 +263,8 @@ impl ExnessApiClient {
             method.as_str(), path, idempotency_key, &body_bytes,
         )?;
         let url = format!("{}{}", origin.trim_end_matches('/'), path);
-        let mut request = self.http.request(method, &url).headers(headers);
+        let mut request = self.http.request(method, &url).headers(headers)
+            .header(reqwest::header::ACCEPT, "application/json");
         if body.is_some() {
             request = request.header(reqwest::header::CONTENT_TYPE, "application/json").body(body_bytes);
         }
