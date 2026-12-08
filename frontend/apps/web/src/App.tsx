@@ -560,6 +560,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
         initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"});
       setResult(output);
+      setMechanicsOpen(Boolean(output.last_decision));
       if (onPersistResearch) {
         const manifest = {
           dataset:{symbol,venue,from_ts_ms:output.from_ts_ms,to_ts_ms:output.to_ts_ms},
@@ -708,7 +709,6 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     {result && <>
       {result.last_decision ? <div className="backtest-last-decision">
         <div><span>LAST REPLAYED ENGINE DECISION</span><strong>{result.last_decision.action.toUpperCase()} · {result.last_decision.score == null ? "score unavailable" : result.last_decision.score.toFixed(4)}</strong></div>
-        <button type="button" onClick={()=>setMechanicsOpen(true)}>Open 3D mechanics</button>
       </div> : null}
       <div className="backtest-metrics">
         <div><span>Net P/L</span><strong>{result.net_pnl.toFixed(2)}</strong></div>
@@ -1357,7 +1357,8 @@ export default function App() {
 
   function openInstrument(item: Instrument) {
     setMechanicsTab("vector");
-    navigateToInstrument(item, cardModeBySymbol[item.symbol] || "live");
+    // Clicking an Archive/Explore card opens the standard full-page live mechanics view.
+    navigateToInstrument(item, "live");
   }
 
   function switchInstrumentMode(item: Instrument, mode: InstrumentMode) {
