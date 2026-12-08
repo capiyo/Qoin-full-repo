@@ -216,7 +216,6 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let daily_unrealized = state.get("daily_unrealized_pnl")
             .map(|v| Self::decimal(Some(v), "daily unrealized PnL"))
             .transpose()?.unwrap_or(if floating_pnl < Decimal::ZERO { floating_pnl } else { Decimal::ZERO });
-        let _ = balance;
         Ok(BrokerAccountSnapshot {
             broker_id: "exness".into(),
             account_id: account_id.into(),
@@ -239,7 +238,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let client = self.client(owner_uid, account_id)?;
         let (symbol, conditions) = Self::conditions(&client, instrument_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
-        let account_currency = details.get("settings").and_then(|v|v.get("currency"))
+        let account_settings = details.get("settings").unwrap_or(&details);
+        let account_currency = account_settings.get("currency").or_else(||details.get("currency"))
             .and_then(Value::as_str).unwrap_or_default();
         let base_currency = conditions.get("base_currency").and_then(Value::as_str).unwrap_or_default();
         let quote_currency = conditions.get("quote_currency").and_then(Value::as_str).unwrap_or_default();
@@ -303,8 +303,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let client = self.client(owner_uid, &order.account_id)?;
         let (_, conditions) = Self::conditions(&client, &order.instrument_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
-        let null_value = Value::Null;
-        let settings = details.get("settings").unwrap_or(&null_value);
+        let settings = details.get("settings").unwrap_or(&details);
         let account_currency = settings.get("currency").and_then(Value::as_str).unwrap_or_default();
         let margin_currency = conditions.get("margin_currency").and_then(Value::as_str).unwrap_or_default();
         let conversion = Self::currency_rate(&client, margin_currency, account_currency)?;
