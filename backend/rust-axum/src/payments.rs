@@ -239,6 +239,24 @@ pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error
     Ok(())
 }
 
+/// Live trading eligibility is gated by cleared Qoin wallet funds. The
+/// operator must configure the threshold; an absent/invalid threshold never
+/// silently becomes zero or a guessed minimum.
+pub(crate) async fn live_wallet_eligibility(
+    s: &AppState, uid: &str,
+) -> Result<(bool, i64, Option<i64>), StatusCode> {
+    ensure_wallet(s, uid).await?;
+    let wallet = wallet_collection(s).find_one(doc!{"_id":uid},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let balance_kes = wallet.get_i64("balance_kes").unwrap_or(0);
+    let minimum_kes = env::var("QOIN_LIVE_MIN_WALLET_KES").ok()
+        .and_then(|value|value.trim().parse::<i64>().ok())
+        .filter(|value|*value > 0);
+    let eligible = minimum_kes.is_some_and(|minimum|balance_kes >= minimum);
+    Ok((eligible, balance_kes, minimum_kes))
+}
+
 pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     let uid = authenticated_user(&headers, &s).await?;
     ensure_wallet(&s, &uid).await?;
