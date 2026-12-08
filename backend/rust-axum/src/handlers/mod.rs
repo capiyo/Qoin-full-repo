@@ -1040,8 +1040,12 @@ pub(crate) async fn reconcile_live_order(
                 "client_order_id":client_order_id,"reconciliation_required":true
             })));
         }
-        match adapter.submit_order(&owner_uid,submission.order.clone(),submission.preflight.protective_stop_price).await {
-            Ok(receipt) => {
+        match broker_contract::submit_risk_checked(
+            adapter.as_ref(), &owner_uid, &broker_contract::PortfolioRiskPolicy::default(),
+            submission.order.clone(), submission.preflight.clone(),
+        ).await {
+            Ok(checked) => {
+                let receipt = checked.broker_receipt;
                 if let Err(error) = s.orders.update_one(
                     doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
                     doc!{"$set":{"status":"accepted","broker_receipt":mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null),
