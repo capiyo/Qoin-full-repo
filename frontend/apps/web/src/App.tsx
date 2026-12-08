@@ -8,7 +8,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinBacktest, startQoinBacktestJob, getQoinBacktestJob, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -519,16 +519,28 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     return()=>{active=false;};
   },[symbol,venue]);
   const [busy,setBusy]=useState(false);
-  const replayAbortRef = useRef<AbortController | null>(null);
-  const stopReplayRequest = () => {
-    replayAbortRef.current?.abort();
-    replayAbortRef.current = null;
+  const [jobId,setJobId]=useState<string|null>(null);
+  const [jobState,setJobState]=useState("");
+  const [jobProgress,setJobProgress]=useState(0);
+  const [jobTotal,setJobTotal]=useState(0);
+  const pauseReplay = async () => {
+    if (!jobId) return;
+    try { const response=await pauseQoinBacktestJob(jobId); setJobState(response.status); }
+    catch(error) { setStatus(error instanceof Error?error.message:"Could not pause replay."); }
+  };
+  const resumeReplay = async () => {
+    if (!jobId) return;
+    try { const response=await resumeQoinBacktestJob(jobId); setJobState(response.status); }
+    catch(error) { setStatus(error instanceof Error?error.message:"Could not resume replay."); }
+  };
+  const stopReplay = async () => {
+    if (!jobId) return;
+    try { const response=await stopQoinBacktestJob(jobId); setJobState(response.status); }
+    catch(error) { setStatus(error instanceof Error?error.message:"Could not stop replay."); }
   };
   const run=async()=>{
     if (!authenticated) { onRequireAuth(); return; }
-    const controller = new AbortController();
-    replayAbortRef.current = controller;
-    setBusy(true);setStatus("");setResult(null);
+    setBusy(true);setStatus("");setResult(null);setJobId(null);setJobState("queued");setJobProgress(0);setJobTotal(0);
     try {
       const fromMs=from?Date.parse(from):undefined; const toMs=to?Date.parse(to):undefined;
       const initialCapital=Number(capital); const feeBps=Number(fee); const slippageBps=Number(slippage); const latencyMs=Number(latency); const participationRate=Number(participation); const impactBps=Number(impact);
@@ -541,8 +553,20 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if(!Number.isInteger(latencyMs) || latencyMs < 0 || latencyMs > 60000) throw new Error("Latency must be a whole number between 0 and 60000 milliseconds.");
       if(!Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1) throw new Error("Maximum liquidity participation must be greater than 0 and no more than 1.");
       if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
-      const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
-        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"}, controller.signal);
+      const started=await startQoinBacktestJob({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
+        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"});
+      setJobId(started.job_id);setJobState(started.status);
+      let output: QoinBacktestResult | null = null;
+      while (true) {
+        await new Promise(resolve=>window.setTimeout(resolve,750));
+        const current=await getQoinBacktestJob(started.job_id);
+        setJobState(current.status);setJobProgress(current.progress);setJobTotal(current.total);
+        if (current.status==="completed" && current.result) { output=current.result; break; }
+        if (["stopped","failed","interrupted"].includes(current.status)) {
+          throw new Error(current.error || (current.status==="stopped"?"Replay stopped.":current.status==="interrupted"?"Replay was interrupted by a server restart.":"Replay failed."));
+        }
+      }
+      if (!output) throw new Error("Replay completed without a result payload.");
       setResult(output);
       setMechanicsOpen(Boolean(output.last_decision));
       if (onPersistResearch) {
@@ -560,11 +584,8 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         setStatus("Replay completed from persisted events. Sign in to save it to Archive.");
       }
     } catch(error) {
-      setStatus(error instanceof DOMException && error.name === "AbortError"
-        ? "Replay request cancelled in this browser. The server may finish its request-side computation."
-        : error instanceof Error ? error.message : "Backtest failed");
+      setStatus(error instanceof Error ? error.message : "Backtest failed");
     } finally {
-      if (replayAbortRef.current === controller) replayAbortRef.current = null;
       setBusy(false);
     }
   };
@@ -651,7 +672,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   return <section className="backtest-panel">
     <div className="attention-heading"><strong>Market event replay</strong><span>{algorithmName} · paper simulation</span></div>
     <p className="disclaimer">Replay uses immutable MongoDB market events. Captured live events are available as a separate source; missing observations are never fabricated.</p>
-    <p className="disclaimer">Replay lifecycle is currently request-based: Start submits one replay request and Stop request cancels the browser request only. Pause/resume requires durable backend replay jobs and checkpoints, so no misleading Pause control is shown.</p>
+    <p className="disclaimer">Replay runs as an authenticated MongoDB-backed job. Pause and Stop are checked between market events; completed results and progress are persisted with the job record. A server restart marks an unfinished job interrupted rather than presenting it as completed.</p>
     <div className="backtest-data-coverage" role="status">
       <strong>Stored market data coverage</strong>
       {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · historical {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "—"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "—"} · live {coverage.live_first_event_ts_ms ? new Date(coverage.live_first_event_ts_ms).toLocaleString() : "—"} → {coverage.live_last_event_ts_ms ? new Date(coverage.live_last_event_ts_ms).toLocaleString() : "—"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
@@ -674,8 +695,11 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
       <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
       {authenticated ? <div className="coverage-actions">
-        <button className="primary-button" onClick={()=>void run()} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{busy?"Replay running…":"Start replay"}</button>
-        {busy ? <button className="secondary-button" onClick={stopReplayRequest}>Stop request</button> : null}
+        <button className="primary-button" onClick={()=>void run()} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>Start replay</button>
+        {busy && jobState==="running" ? <button className="secondary-button" onClick={()=>void pauseReplay()}>Pause</button> : null}
+        {busy && jobState==="paused" ? <button className="secondary-button" onClick={()=>void resumeReplay()}>Resume</button> : null}
+        {busy ? <button className="secondary-button" onClick={()=>void stopReplay()}>Stop</button> : null}
+        {busy ? <span className="disclaimer">{jobState} · {jobProgress.toLocaleString()} / {jobTotal.toLocaleString()} events</span> : null}
       </div> : <div className="empty-state"><p>Sign in before starting a backtest or walk-forward evaluation.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div>}
       <div className="backtest-walk-forward-controls">
         <label>Train window (days) <input type="number" min="1" max="3650" step="1" value={trainDays} onChange={e=>setTrainDays(e.target.value)} /></label>
