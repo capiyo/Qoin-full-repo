@@ -3420,3 +3420,11 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
  .backtest-mechanics-overlay{padding:0}
  .backtest-mechanics-dialog{border-radius:0;width:100%}
 }
+
+.qoin-replay-feature-trace{margin:14px 18px 22px;padding:12px;border-radius:12px;background:rgba(73,132,201,.08);min-width:0}
+.qoin-replay-feature-trace>header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:9px}
+.qoin-replay-feature-trace>header strong{font-size:13px}
+.qoin-replay-feature-trace>header span{font-size:10px;opacity:.7;overflow-wrap:anywhere}
+.qoin-replay-feature-trace .trace-table-wrap{max-width:100%;overflow:auto}
+.qoin-replay-feature-trace .trace-table{font-size:11px}
+@media(max-width:700px){.qoin-replay-feature-trace{margin:10px 8px;padding:8px}.qoin-replay-feature-trace>header{align-items:flex-start;flex-direction:column;gap:4px}}
