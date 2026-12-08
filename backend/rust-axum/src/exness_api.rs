@@ -12,7 +12,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use sha2::{Digest, Sha256};
+use std::{collections::HashMap, sync::{Arc, OnceLock, RwLock}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::connect_async;
@@ -21,6 +22,7 @@ use crate::broker_env::BrokerCredentials;
 
 const EMPTY_BODY_HASH: &str = "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU";
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String), ExnessTick>>> = OnceLock::new();
 
 #[derive(Serialize)]
 struct SignedPayload<'a> {
@@ -176,18 +178,30 @@ impl ExnessApiClient {
         })
     }
 
-    fn signed_get_headers(&self, path: &str) -> Result<reqwest::header::HeaderMap, String> {
+    fn signed_request_headers(
+        &self, method: &str, path: &str, idempotency_key: &str, body: &[u8],
+    ) -> Result<reqwest::header::HeaderMap, String> {
+        if !matches!(method, "GET" | "POST" | "PATCH" | "DELETE")
+            || !path.starts_with('/') || path.starts_with("//")
+            || idempotency_key.len() > 128
+            || (!idempotency_key.is_empty() && (idempotency_key.len() < 5
+                || !idempotency_key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'.'|b'_'|b'-'|b'~'))))
+            || (method == "GET" && !idempotency_key.is_empty())
+            || (method != "GET" && idempotency_key.is_empty())
+        {
+            return Err("invalid Exness signed request method, path or idempotency key".into());
+        }
         let timestamp = timestamp_ms()?;
+        let body_hash = b64url(&Sha256::digest(body));
         let payload = SignedPayload {
             api_key: &self.api_key,
-            idempotency_key: "",
+            idempotency_key,
             timestamp,
             sign_version: 1,
-            method: "GET",
+            method,
             path,
-            body_hash: EMPTY_BODY_HASH,
+            body_hash: &body_hash,
         };
-        // Serialize once; EXN-SIGN covers these exact UTF-8 bytes.
         let payload_bytes = serde_json::to_vec(&payload)
             .map_err(|_| "could not serialize Exness signed request".to_string())?;
         let data = b64url(&payload_bytes);
@@ -195,7 +209,7 @@ impl ExnessApiClient {
         let mut headers = reqwest::header::HeaderMap::new();
         for (name, value) in [
             ("EXN-API-KEY", self.api_key.clone()),
-            ("EXN-IDEMPOTENCY-KEY", String::new()),
+            ("EXN-IDEMPOTENCY-KEY", idempotency_key.to_owned()),
             ("EXN-TIMESTAMP", timestamp.to_string()),
             ("EXN-SIGN-VERSION", "1".into()),
             ("EXN-DATA", data),
@@ -207,6 +221,10 @@ impl ExnessApiClient {
             );
         }
         Ok(headers)
+    }
+
+    fn signed_get_headers(&self, path: &str) -> Result<reqwest::header::HeaderMap, String> {
+        self.signed_request_headers("GET", path, "", &[])
     }
 
     async fn get_json_at(&self, origin: &str, path: &str) -> Result<Value, String> {
@@ -230,6 +248,92 @@ impl ExnessApiClient {
             return Err(format!("Exness API returned HTTP {} ({})", status.as_u16(), code.unwrap_or("unknown_error")));
         }
         serde_json::from_slice(&bytes).map_err(|_| "Exness API returned invalid JSON".into())
+    }
+
+    async fn request_json_at(
+        &self, origin: &str, method: reqwest::Method, path: &str,
+        body: Option<Value>, idempotency_key: &str,
+    ) -> Result<Value, String> {
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Err("Exness request path must be an absolute API path".into());
+        }
+        let body_bytes = body.as_ref().map(serde_json::to_vec).transpose()
+            .map_err(|_| "could not serialize Exness request body".to_string())?
+            .unwrap_or_default();
+        let headers = self.signed_request_headers(
+            method.as_str(), path, idempotency_key, &body_bytes,
+        )?;
+        let url = format!("{}{}", origin.trim_end_matches('/'), path);
+        let mut request = self.http.request(method, &url).headers(headers);
+        if body.is_some() {
+            request = request.header(reqwest::header::CONTENT_TYPE, "application/json").body(body_bytes);
+        }
+        let response = request.send().await
+            .map_err(|error| format!("Exness request transport failed: {error}"))?;
+        let status = response.status();
+        let bytes = response.bytes().await
+            .map_err(|error| format!("Exness response read failed: {error}"))?;
+        if bytes.len() > MAX_RESPONSE_BYTES {
+            return Err("Exness response exceeded the 8 MiB safety limit".into());
+        }
+        let payload: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| "Exness API returned invalid JSON".to_string())?;
+        if !status.is_success() {
+            let code = payload.get("error_message").and_then(Value::as_str)
+                .unwrap_or("unknown_error");
+            return Err(format!("Exness API returned HTTP {} ({code})", status.as_u16()));
+        }
+        Ok(payload)
+    }
+
+    pub async fn open_position(
+        &self, body: Value, idempotency_key: &str,
+    ) -> Result<Value, String> {
+        let origin = self.resolve_access_point().await?;
+        self.request_json_at(
+            &origin, reqwest::Method::POST,
+            &format!("/v1/trading/accounts/{}/positions", self.account_id),
+            Some(body), idempotency_key,
+        ).await
+    }
+
+    pub async fn get_operation_status(&self, operation_id: &str) -> Result<Value, String> {
+        if operation_id.is_empty() || operation_id.len() > 20
+            || !operation_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid Exness operation ID".into());
+        }
+        let origin = self.resolve_access_point().await?;
+        self.get_json_at(&origin, &format!(
+            "/v1/trading/accounts/{}/operations/{operation_id}", self.account_id
+        )).await
+    }
+
+    pub async fn cancel_pending_order(
+        &self, order_id: &str, idempotency_key: &str,
+    ) -> Result<Value, String> {
+        if order_id.is_empty() || order_id.len() > 20
+            || !order_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid Exness order ID".into());
+        }
+        let origin = self.resolve_access_point().await?;
+        self.request_json_at(
+            &origin, reqwest::Method::DELETE,
+            &format!("/v1/trading/accounts/{}/orders/{order_id}", self.account_id),
+            None, idempotency_key,
+        ).await
+    }
+
+    pub fn latest_cached_tick(&self, instrument: &str, max_age_ms: i64) -> Result<ExnessTick, String> {
+        validate_instrument(instrument)?;
+        let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let tick = cache.read().map_err(|_| "Exness tick cache lock is poisoned")?
+            .get(&(self.account_id.clone(), instrument.to_owned())).cloned()
+            .ok_or_else(|| "no streamed Exness quote is available for this instrument".to_string())?;
+        let age = timestamp_ms()?.saturating_sub(tick.observed_at_ms);
+        if age < 0 || age > max_age_ms {
+            return Err("latest Exness quote is stale".into());
+        }
+        Ok(tick)
     }
 
     pub async fn invalidate_access_point(&self) {
@@ -435,6 +539,9 @@ impl ExnessApiClient {
                         return Err("Exness tick stream returned a subscription error".into());
                     }
                     if let Some(tick) = parse_exness_tick(&value) {
+                        let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+                        cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
+                            .insert((self.account_id.clone(), tick.instrument.clone()), tick.clone());
                         sender.send(tick).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
                     }
                 }
