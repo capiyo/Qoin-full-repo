@@ -110,9 +110,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     ) -> Result<BrokerCapabilities, ContractError> {
         let client = self.client(owner_uid, account_id)?;
         let (_, conditions) = Self::conditions(&client, instrument_id).await?;
-        let trade_mode = conditions.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
-        if trade_mode != "enabled" {
-            return Err(ContractError::Unsupported("Exness instrument trading is not enabled".into()));
+        let execution_mode = conditions.get("exec_mode").and_then(Value::as_str).unwrap_or_default();
+        if !matches!(execution_mode, "market" | "instant") {
+            return Err(ContractError::Unsupported("Exness instrument does not advertise immediate market execution".into()));
         }
         Ok(BrokerCapabilities {
             market_orders: true,
