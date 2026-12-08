@@ -36,6 +36,7 @@ mod qoin_auth;
 mod broker_env;
 mod broker_env_api;
 mod exness_api;
+mod exness_broker_adapter;
 mod broker_mt5_bridge;
 mod broker_allocation;
 mod broker_allocation_policy;
