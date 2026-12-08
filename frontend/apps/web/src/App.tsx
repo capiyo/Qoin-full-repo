@@ -1594,7 +1594,7 @@ export default function App() {
             engineVenue: "exness",
             provider: "Exness",
             providerStatus: "Connected account instrument",
-            quoteCurrency: normalized.length >= 6 ? normalized.slice(-3) : undefined,
+            quoteCurrency: market === "FX" || market === "Crypto" ? normalized.slice(-3) : undefined,
             archived: archivedSymbolsRef.current?.includes(engineSymbol) ?? false,
             color: colors[index % colors.length],
             demo: false,
