@@ -2540,6 +2540,17 @@ pub(crate) async fn get_market_data_coverage(
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical market data coverage unavailable"})));
         }
     };
+    let mut live_filter=doc!{"symbol":symbol,"historical_only":{"$ne":true}};
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        live_filter.insert("venue",venue);
+    }
+    let live_event_count=match s.events.count_documents(live_filter,None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live market data coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live market data coverage unavailable"})));
+        }
+    };
     let first_options=FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1,"venue":1}).build();
     let last_options=FindOneOptions::builder().sort(doc!{"ts_ms":-1}).projection(doc!{"ts_ms":1,"venue":1}).build();
     let first=match s.events.find_one(filter.clone(),Some(first_options)).await {
@@ -2588,6 +2599,7 @@ pub(crate) async fn get_market_data_coverage(
         .collect::<std::collections::BTreeSet<_>>();
     (StatusCode::OK,Json(serde_json::json!({
         "symbol":symbol,"venue":q.venue,"historical_only":true,"historical_event_count":count,
+        "live_event_count":live_event_count,
         "first_event_ts_ms":first_ts,"last_event_ts_ms":last_ts,
         "event_type_counts":event_type_counts,"boundary_venues":venues,
         "status":if count>0{"available"}else{"empty"}
@@ -3082,6 +3094,7 @@ pub(crate) async fn run_walk_forward_backtest(
     let test_days = q.test_days.unwrap_or(14);
     let step_days = q.step_days.unwrap_or(test_days);
     let limit = q.limit.unwrap_or(250_000);
+    let historical_only = q.historical_only.unwrap_or(true);
     if symbol.trim().is_empty() || symbol.len() > 96 || venue.trim().is_empty() || venue.len() > 64
         || from_ts_ms <= 0 || to_ts_ms <= from_ts_ms || !(1..=250_000).contains(&limit)
         || train_days == 0 || train_days > 3650 || test_days == 0 || test_days > 365
@@ -3104,10 +3117,12 @@ pub(crate) async fn run_walk_forward_backtest(
             "error":"walk-forward windows could not be generated", "detail":error.to_string()
         }))),
     };
-    let filter = doc! {
-        "symbol": &symbol, "venue": &venue, "historical_only": true,
+    let mut filter = doc! {
+        "symbol": &symbol, "venue": &venue,
         "ts_ms": {"$gte": from_ts_ms, "$lte": to_ts_ms}
     };
+    if historical_only { filter.insert("historical_only", true); }
+    else { filter.insert("historical_only", doc!{"$ne":true}); }
     let options = FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(limit+1).build();
     let mut cursor = match s.events.find(filter, Some(options)).await {
         Ok(value) => value,
@@ -3148,7 +3163,7 @@ pub(crate) async fn run_walk_forward_backtest(
         "venue": venue,
         "from_ts_ms": from_ts_ms,
         "to_ts_ms": to_ts_ms,
-        "historical_only": true,
+        "historical_only": historical_only,
         "event_count": events.len()
     });
     let mut replay_digest = market_data_quality::DatasetDigest::new(&replay_scope);
