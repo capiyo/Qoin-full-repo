@@ -361,10 +361,12 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         }
         let ack = client.open_position(body, &order.client_order_id).await
             .map_err(ContractError::Broker)?;
-        let operation_id = ack.get("operation_id").and_then(Value::as_str)
-            .or_else(||ack.get("operation_id").and_then(Value::as_i64).map(|_|""))
-            .filter(|value|!value.is_empty())
-            .ok_or_else(||ContractError::Broker("Exness accepted request without an operation ID; reconcile using the same idempotency key".into()))?;
+        let operation_id = ack.get("operation_id")
+            .and_then(|value|value.as_str().map(str::to_owned)
+                .or_else(||value.as_u64().map(|id|id.to_string())))
+            .filter(|value|!value.is_empty() && value.len()<=20
+                && value.bytes().all(|byte|byte.is_ascii_digit()))
+            .ok_or_else(||ContractError::Broker("Exness accepted request without a valid operation ID; do not resubmit automatically".into()))?;
         let client_request_id = ack.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
         if !client_request_id.is_empty() && client_request_id != order.client_order_id {
             return Err(ContractError::Broker("Exness ACK returned a mismatched idempotency correlation key".into()));
@@ -373,7 +375,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             broker_id: "exness".into(),
             account_id: order.account_id,
             client_order_id: order.client_order_id,
-            broker_order_id: operation_id.to_owned(),
+            broker_order_id: operation_id,
             status: ack.get("status").and_then(Value::as_str).unwrap_or("accepted").to_owned(),
             accepted_at_ms: Self::now_ms()?,
             raw_status: ack.get("status").and_then(Value::as_str).map(str::to_owned),
