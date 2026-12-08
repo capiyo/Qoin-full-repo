@@ -760,6 +760,21 @@ export type QoinReplayDecision = {
   action: string; reason: string; score?: number | null; alignment?: number | null;
   angle_radians?: number | null; feature_trace?: QoinFeatureTrace[] | null;
   measure_trace?: Record<string, unknown> | null;
+  engine_mechanics?: {
+    feature_names?: string[];
+    raw_inputs?: Record<string, number>;
+    features?: Record<string, number>;
+    attention?: number[][];
+    attend?: number[][];
+    attended_features?: number[];
+    decision_vector?: [number, number];
+    magnitude?: number;
+    interaction_contribution?: number;
+    active_force_count?: number;
+    diagnostics?: QoinDecisionDiagnostics;
+    strategy_version?: string;
+    config_fingerprint?: string;
+  } | null;
 };
 export type QoinExecutionStressScenario = {
   name: string; cost_multiplier: number; fees_paid: number; slippage_paid: number;
