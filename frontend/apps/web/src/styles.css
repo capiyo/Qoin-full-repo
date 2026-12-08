@@ -3428,3 +3428,40 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
 .qoin-replay-feature-trace .trace-table-wrap{max-width:100%;overflow:auto}
 .qoin-replay-feature-trace .trace-table{font-size:11px}
 @media(max-width:700px){.qoin-replay-feature-trace{margin:10px 8px;padding:8px}.qoin-replay-feature-trace>header{align-items:flex-start;flex-direction:column;gap:4px}}
+
+/* Historical replay mechanics opens as a 75vh bottom sheet; the instrument card itself still opens full-page mechanics. */
+.backtest-mechanics-overlay{
+  position:fixed!important;
+  inset:0!important;
+  z-index:1200!important;
+  display:flex!important;
+  align-items:flex-end!important;
+  justify-content:center!important;
+  padding:0!important;
+  overflow:hidden!important;
+  background:rgba(2,7,16,.56)!important;
+  backdrop-filter:blur(3px);
+  animation:qoin-replay-backdrop-in .18s ease-out both;
+}
+.backtest-mechanics-dialog{
+  width:100%!important;
+  max-width:1200px!important;
+  height:75vh!important;
+  min-height:75vh!important;
+  max-height:75vh!important;
+  margin:0 auto!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain;
+  border-radius:20px 20px 0 0!important;
+  background:#050b16!important;
+  box-shadow:0 -18px 60px rgba(0,0,0,.34)!important;
+  animation:qoin-replay-sheet-in .26s cubic-bezier(.2,.75,.25,1) both;
+}
+.backtest-mechanics-dialog .instrument-page,
+.backtest-mechanics-dialog .vector-modal{min-height:100%!important;height:auto!important}
+@keyframes qoin-replay-backdrop-in{from{opacity:0}to{opacity:1}}
+@keyframes qoin-replay-sheet-in{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media(max-width:700px){
+ .backtest-mechanics-dialog{height:75dvh!important;min-height:75dvh!important;max-height:75dvh!important;border-radius:18px 18px 0 0!important}
+}
+@media(prefers-reduced-motion:reduce){.backtest-mechanics-overlay,.backtest-mechanics-dialog{animation:none!important}}
