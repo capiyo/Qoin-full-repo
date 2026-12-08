@@ -354,6 +354,9 @@ pub(crate) async fn run(){
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
     let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
+    let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
+    backtest_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("backtest job owner index");
+    backtest_jobs.update_many(doc!{"status":{"$in":["queued","running","paused","stop_requested"]}},doc!{"$set":{"status":"interrupted","error":"server restarted before this replay completed","updated_at":mongodb::bson::DateTime::now()}},None).await.expect("recover interrupted backtest jobs");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
@@ -521,7 +524,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
@@ -595,6 +598,11 @@ pub(crate) async fn run(){
         .route("/internal/market-data/coverage",get(get_market_data_coverage))
         .route("/internal/market-data/candles",get(get_market_data_candles))
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
+        .route("/internal/backtest/jobs",post(backtest_jobs::start))
+        .route("/internal/backtest/jobs/:job_id",get(backtest_jobs::get))
+        .route("/internal/backtest/jobs/:job_id/pause",post(backtest_jobs::pause))
+        .route("/internal/backtest/jobs/:job_id/resume",post(backtest_jobs::resume))
+        .route("/internal/backtest/jobs/:job_id/stop",post(backtest_jobs::stop))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
         .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment)
