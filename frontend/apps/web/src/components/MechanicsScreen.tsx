@@ -288,7 +288,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={decision} />
-      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Engine-weighted geometry · no local outcomes</span></div>
+      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? "Replay geometry inputs unavailable · no synthetic weights" : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
@@ -300,6 +300,12 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
       {resolved ? <small className="qoin-vector-research-note">{"Qoin engine decision · no order submitted · score " + (decision?.score?.toFixed(5) ?? "—")}</small> : null}
     </section>
+
+    {historicalReplay && decision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
+      <header><strong>Historical engine trace</strong><span>{decision.input_event?.event_type ?? "Replay decision"} · {decision.input_event?.event_id ?? "source event not returned"}</span></header>
+      <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Feature</th><th>Raw input</th><th>Normalized</th><th>Directional contribution</th></tr></thead>
+        <tbody>{decision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
+    </section> : null}
 
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
