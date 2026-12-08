@@ -20,7 +20,6 @@ use tokio_tungstenite::connect_async;
 
 use crate::broker_env::BrokerCredentials;
 
-const EMPTY_BODY_HASH: &str = "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU";
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String), ExnessTick>>> = OnceLock::new();
 
