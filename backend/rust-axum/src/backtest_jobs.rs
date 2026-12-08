@@ -33,9 +33,25 @@ pub(crate) async fn start(
     if symbol.is_empty() || symbol.len() > 64 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol must contain 1 to 64 characters"})));
     }
+    let from_ts_ms = query.from_ts_ms.unwrap_or(0);
+    let to_ts_ms = query.to_ts_ms.unwrap_or_else(||chrono::Utc::now().timestamp_millis());
+    if from_ts_ms < 0 || to_ts_ms <= 0 || from_ts_ms > to_ts_ms {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid replay time range"})));
+    }
     let limit = query.limit.unwrap_or(50_000);
     if !(1..=50_000).contains(&limit) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"limit must be between 1 and 50000"})));
+    }
+    match s.backtest_jobs.find_one(doc!{
+        "owner_uid":&owner_uid,
+        "status":{"$in":["queued","running","paused","stop_requested"]}
+    },None).await {
+        Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"you already have an active backtest job; resume or stop it before starting another"}))),
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"active backtest job lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest job storage unavailable"})));
+        }
+        Ok(None) => {}
     }
     let job_id = mongodb::bson::oid::ObjectId::new().to_hex();
     let request = match mongodb::bson::to_document(&query) {
@@ -236,7 +252,7 @@ async fn execute_job(s: AppState, owner_uid: String, job_id: String, query: Back
     let replay=tokio::task::spawn_blocking(move || {
         backtest::replay_with_algorithm_controlled(events,&worker_algorithm_id,&config,&worker_strategy_version,
             initial_capital,fee_bps,slippage_bps,latency_ms,participation,impact,
-            &mut |progress,total| {
+            &mut |progress,_total| {
                 worker_control.progress.store(progress,Ordering::SeqCst);
                 loop {
                     match worker_control.state.load(Ordering::SeqCst) {
