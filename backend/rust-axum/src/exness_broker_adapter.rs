@@ -196,7 +196,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             if deal.get("type").and_then(Value::as_str) == Some("balance") { continue; }
             for field in ["profit", "commission", "swap", "fee", "admin_fee"] {
                 if let Some(value) = deal.get(field).filter(|value| !value.is_null()) {
-                    let amount_value = if field == "profit" { value.get("amount").unwrap_or(value) } else { value };
+                    let amount_value = value.get("amount").unwrap_or(value);
                     if amount_value.is_null() { continue; }
                     let amount = Self::decimal(Some(amount_value), field)?;
                     realized_from_deals = realized_from_deals.checked_add(amount)
