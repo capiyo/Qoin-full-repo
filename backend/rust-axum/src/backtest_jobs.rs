@@ -142,6 +142,11 @@ pub(crate) async fn stop(State(s): State<AppState>, headers: HeaderMap, Path(job
 
 async fn execute_job(s: AppState, owner_uid: String, job_id: String, query: BacktestQuery, control: Arc<BacktestJobControl>) {
     let filter = job_doc(&job_id, &owner_uid);
+    if control.state.load(Ordering::SeqCst) == STOPPED {
+        finish_job(&s,&filter,"stopped",None,Some("replay stopped before execution")).await;
+        s.backtest_job_controls.lock().await.remove(&job_id);
+        return;
+    }
     let set_status = |status: &str| doc! {"$set":{"status":status,"updated_at":mongodb::bson::DateTime::now()}};
     let _ = s.backtest_jobs.update_one(filter.clone(),set_status("running"),None).await;
     let symbol = query.symbol.clone().unwrap_or_else(||"BTCUSDT".into());
@@ -178,6 +183,11 @@ async fn execute_job(s: AppState, owner_uid: String, job_id: String, query: Back
     let total=events.len();
     control.total.store(total,Ordering::SeqCst);
     let _ = s.backtest_jobs.update_one(filter.clone(),doc!{"$set":{"total":total as i64,"updated_at":mongodb::bson::DateTime::now()}},None).await;
+    if control.state.load(Ordering::SeqCst) == STOPPED {
+        finish_job(&s,&filter,"stopped",None,Some("replay stopped before simulation")).await;
+        s.backtest_job_controls.lock().await.remove(&job_id);
+        return;
+    }
     let algorithm_id=query.algorithm_id.clone().unwrap_or_else(||"qoin-vector-baseline".into());
     let manifest=algorithm_catalogue::registered_algorithms().into_iter()
         .find(|item|item.algorithm_id==algorithm_id&&item.status==algorithm_catalogue::AlgorithmStatus::Active);
@@ -209,8 +219,22 @@ async fn execute_job(s: AppState, owner_uid: String, job_id: String, query: Back
     let participation=query.max_participation_rate.unwrap_or(0.10);
     let impact=query.market_impact_bps.unwrap_or(5.0);
     let worker_control=control.clone();
+    let worker_algorithm_id=algorithm_id.clone();
+    let worker_strategy_version=strategy_version.clone();
+    let progress_control=control.clone();
+    let progress_collection=s.backtest_jobs.clone();
+    let progress_filter=filter.clone();
+    let progress_task=tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let progress=progress_control.progress.load(Ordering::SeqCst) as i64;
+            let total=progress_control.total.load(Ordering::SeqCst) as i64;
+            let _=progress_collection.update_one(progress_filter.clone(),doc!{"$set":{"progress":progress,"total":total,"updated_at":mongodb::bson::DateTime::now()}},None).await;
+            if total > 0 && progress >= total { break; }
+        }
+    });
     let replay=tokio::task::spawn_blocking(move || {
-        backtest::replay_with_algorithm_controlled(events,&algorithm_id,&config,&strategy_version,
+        backtest::replay_with_algorithm_controlled(events,&worker_algorithm_id,&config,&worker_strategy_version,
             initial_capital,fee_bps,slippage_bps,latency_ms,participation,impact,
             &mut |progress,total| {
                 worker_control.progress.store(progress,Ordering::SeqCst);
@@ -224,6 +248,10 @@ async fn execute_job(s: AppState, owner_uid: String, job_id: String, query: Back
                 Ok(())
             })
     }).await;
+    progress_task.abort();
+    let progress=control.progress.load(Ordering::SeqCst) as i64;
+    let total=control.total.load(Ordering::SeqCst) as i64;
+    let _=s.backtest_jobs.update_one(filter.clone(),doc!{"$set":{"progress":progress,"total":total}},None).await;
     let result = match replay {
         Ok(Ok(result)) => {
             let mut payload=serde_json::to_value(result).unwrap_or_default();
