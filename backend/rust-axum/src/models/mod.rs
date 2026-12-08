@@ -235,6 +235,8 @@ pub(crate) struct WalkForwardBacktestQuery {
     pub(crate) multiple_testing_trials: Option<usize>,
     pub(crate) purge_ms: Option<i64>,
     pub(crate) embargo_ms: Option<i64>,
+    /// Include captured live-stream events (historical_only != true) when false.
+    pub(crate) historical_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
