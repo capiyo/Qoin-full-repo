@@ -387,6 +387,25 @@ export function getQoinBrokerConfiguration(): Promise<QoinBrokerEnvironment> {
   return authenticatedQoinRequest("/api/v1/brokers/configuration");
 }
 
+export type QoinExnessConnection = {
+  broker_id: "exness";
+  connected: boolean;
+  account_id: string;
+  account_name?: string | null;
+  account_currency?: string | null;
+  trade_mode?: string | null;
+  account_status?: string | null;
+  instruments: string[];
+  instrument_count: number;
+  execution_adapter_available?: boolean;
+  live_dispatch_enabled?: boolean;
+};
+export function getQoinExnessConnection(accountId: string): Promise<QoinExnessConnection> {
+  return authenticatedQoinRequest(
+    "/api/v1/brokers/exness/connection?account_id=" + encodeURIComponent(accountId)
+  );
+}
+
 export type QoinStoredNotification = {
   id: string;
   symbol: string;
