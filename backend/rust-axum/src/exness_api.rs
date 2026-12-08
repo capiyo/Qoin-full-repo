@@ -371,8 +371,10 @@ impl ExnessApiClient {
             return Err("invalid Exness deal-history interval".into());
         }
         let limits = self.get_limits().await?;
-        let methods = limits.get("limits").and_then(|value|value.get("rest"))
-            .and_then(|value|value.get("methods")).and_then(Value::as_array)
+        let limits_payload = limits.get("data").unwrap_or(&limits);
+        let limits_object = limits_payload.get("limits").unwrap_or(limits_payload);
+        let rest_limits = limits_object.get("rest").unwrap_or(limits_object);
+        let methods = rest_limits.get("methods").and_then(Value::as_array)
             .ok_or_else(||"Exness API limits omitted REST method constraints".to_string())?;
         let method = methods.iter().find(|item| {
             item.get("api_operation_id").and_then(Value::as_str) == Some("getDealsHistory")
