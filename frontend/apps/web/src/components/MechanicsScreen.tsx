@@ -13,6 +13,7 @@ type Props = {
   market: string;
   name: string;
   demo?: boolean;
+  historicalReplay?: boolean;
   onBack: () => void;
 };
 type Vec3 = [number, number, number];
@@ -250,7 +251,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, onBack }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -272,7 +273,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
     resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
   };
-  const streamLabel = streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
+  const streamLabel = historicalReplay ? "HISTORICAL REPLAY" : streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
 
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
@@ -291,7 +292,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
-      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Engine field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{resolved ? "Terminal outcome returned by the Qoin engine decision. The 3D geometry is shaped by engine attended features and attention weights." : "The live engine decision drives the spatial field. BUY / SELL appears only at the terminal output."}</small></div>
+      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Engine field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{historicalReplay ? "Historical engine output from the selected replay. Only values returned by the replay are shown; unavailable geometry inputs are not reconstructed." : resolved ? "Terminal outcome returned by the Qoin engine decision. The 3D geometry is shaped by engine attended features and attention weights." : "The live engine decision drives the spatial field. BUY / SELL appears only at the terminal output."}</small></div>
       <div className="qoin-vector-terminal-action">
         {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 3D resolve"}</button>}
       </div>
@@ -312,7 +313,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       <section className="qoin-vector-market-modal" role="dialog" aria-modal="true" aria-label="Market data">
         <header className="qoin-vector-modal-header"><div><span>MARKET CONTEXT</span><h2>{name} · {symbol}</h2><p>Existing market chart and broker controls.</p></div><button type="button" onClick={() => setMarketOpen(false)} aria-label="Close market data">×</button></header>
         <TradingChart symbol={symbol} market={market} name={name} />
-        {demo ? <small className="qoin-vector-research-note">Demo instrument · broker execution controls are disabled for mock data.</small> : <LiveTradingPanel symbol={instrumentId || symbol} name={name} />}
+        {historicalReplay ? <small className="qoin-vector-research-note">Historical replay · broker execution is disabled. This view is read-only.</small> : demo ? <small className="qoin-vector-research-note">Demo instrument · broker execution controls are disabled for mock data.</small> : <LiveTradingPanel symbol={instrumentId || symbol} name={name} />}
       </section>
     </div> : null}
   </main>;
