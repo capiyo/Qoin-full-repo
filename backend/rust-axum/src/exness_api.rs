@@ -1,9 +1,9 @@
 //! Native Exness Trader API client.
 //!
 //! Implements the documented Ed25519 request-signing protocol, account access-point
-//! discovery, account/configuration reads, candle history and the dedicated ticks
-//! WebSocket. It deliberately does not submit or modify orders: execution remains
-//! disabled until the async transaction-event lifecycle is implemented and audited.
+//! discovery, account/configuration/history reads, market-position submission and
+//! the dedicated ticks WebSocket. Trading acknowledgements are asynchronous and are
+//! reconciled through Exness operation status; global live dispatch remains gated.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use axum::http::{HeaderName, HeaderValue};
