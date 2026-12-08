@@ -590,6 +590,27 @@ fn validate_instrument(instrument: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) async fn get_latest_quote(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<ExnessInstrumentQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let client = match authorized_client(&state, &headers, &query.account_id).await {
+        Ok(client) => client,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    match client.latest_cached_tick(&query.instrument, 5_000) {
+        Ok(tick) => (StatusCode::OK, Json(serde_json::json!({
+            "broker_id":"exness","account_id":query.account_id,
+            "instrument":tick.instrument,"bid":tick.bid,"ask":tick.ask,
+            "observed_at_ms":tick.observed_at_ms
+        }))),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"no fresh Exness quote is cached; enable the account-scoped Exness tick stream"
+        }))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
