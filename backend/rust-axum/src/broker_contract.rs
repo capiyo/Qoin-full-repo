@@ -666,8 +666,9 @@ pub async fn submit_risk_checked(
         return Err(ContractError::Broker("adapter has no broker identity".into()));
     }
     // Before submitting, prove that this client order ID is absent from the
-    // provider's authoritative order history. Unsupported or incomplete
-    // lookups fail closed; an existing order must be reconciled, never resent.
+    // provider's authoritative order history unless the provider itself
+    // guarantees idempotency for repeated requests with this exact key.
+    // Unsupported or incomplete lookups fail closed; existing orders are never resent.
     if !adapter.supports_idempotency_key()
         && lookup_order_by_client_order_id(
             adapter,
