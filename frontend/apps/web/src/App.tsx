@@ -494,6 +494,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [testDays,setTestDays]=useState("14");
   const [stepDays,setStepDays]=useState("14");
   const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
+  const [dataSource,setDataSource]=useState<"historical"|"live">("historical");
   const [coverageError,setCoverageError]=useState("");
   const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
   const [manifestError,setManifestError]=useState("");
@@ -532,7 +533,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if(!Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1) throw new Error("Maximum liquidity participation must be greater than 0 and no more than 1.");
       if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
       const output=await runQoinBacktest({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
-        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:true});
+        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"});
       setResult(output);
       if (onPersistResearch) {
         const manifest = {
@@ -540,7 +541,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
           algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
           execution:{initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,
             latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps},
-          evaluation_mode:"single_historical_replay",engine:"qoin-rust-axum-authoritative",
+          evaluation_mode:dataSource==="historical"?"single_historical_replay":"single_captured_live_replay",engine:"qoin-rust-axum-authoritative",
           source:"qoin-web-backtest-panel"
         };
         await onPersistResearch(manifest,{status:"completed",backtest:output});
@@ -564,7 +565,8 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
         initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),latency_ms:Number(latency),
         max_participation_rate:Number(participation),market_impact_bps:Number(impact),
         algorithm_id:algorithmId,algorithm_version:algorithmVersion,limit:250000,
-        multiple_testing_trials:1,purge_ms:86400000,embargo_ms:86400000
+        multiple_testing_trials:1,purge_ms:86400000,embargo_ms:86400000,
+        historical_only:dataSource==="historical"
       });
       setWalkForwardResult(output);
       if (onPersistResearch) {
@@ -629,11 +631,11 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     return x.toFixed(2)+","+y.toFixed(2);
   }).join(" ");
   return <section className="backtest-panel">
-    <div className="attention-heading"><strong>Historical event replay</strong><span>{algorithmName} · paper simulation</span></div>
-    <p className="disclaimer">Replays imported historical-only provider observations. Live streaming observations are excluded, and missing history is not fabricated.</p>
+    <div className="attention-heading"><strong>Market event replay</strong><span>{algorithmName} · paper simulation</span></div>
+    <p className="disclaimer">Replay uses immutable MongoDB market events. Captured live events are available as a separate source; missing observations are never fabricated.</p>
     <div className="backtest-data-coverage" role="status">
-      <strong>Historical data coverage</strong>
-      {coverage ? coverage.historical_event_count > 0 ? <span>{coverage.historical_event_count.toLocaleString()} events · {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "Start unknown"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "End unknown"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>No historical events imported for this instrument and venue yet. Import Binance history, MT5 bridge ticks, or Exness public bid/ask tick archives using the documented research importers.</span> : <span>{coverageError || "Checking stored historical data…"}</span>}
+      <strong>Stored market data coverage</strong>
+      {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "Historical start unknown"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "Historical end unknown"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
     </div>
     <div className="backtest-data-coverage" role="status">
       <strong>Dataset integrity</strong>
@@ -643,6 +645,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <span>Coverage describes observed source events only; it does not certify that a provider supplied every market event.</span>
     </div>
     <div className="backtest-controls">
+      <label>Data source <select value={dataSource} onChange={event=>setDataSource(event.target.value as "historical"|"live")}><option value="historical">Imported historical data</option><option value="live">Captured live stream</option></select></label>
       <label>From <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} /></label>
       <label>To <input type="datetime-local" value={to} onChange={e=>setTo(e.target.value)} /></label>
       <label>Starting capital <input type="number" min="0.01" step="any" value={capital} onChange={e=>setCapital(e.target.value)} /></label>
@@ -651,12 +654,12 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       <label>Latency (ms) <input type="number" min="0" max="60000" step="1" value={latency} onChange={e=>setLatency(e.target.value)} /></label>
       <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
       <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
-      <button onClick={run} disabled={busy || coverage?.historical_event_count === 0}>{busy?"Replaying…":"Run replay"}</button>
+      <button onClick={run} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{busy?"Replaying…":"Run replay"}</button>
       <div className="backtest-walk-forward-controls">
         <label>Train window (days) <input type="number" min="1" max="3650" step="1" value={trainDays} onChange={e=>setTrainDays(e.target.value)} /></label>
         <label>Test window (days) <input type="number" min="1" max="365" step="1" value={testDays} onChange={e=>setTestDays(e.target.value)} /></label>
         <label>Step (days) <input type="number" min="1" max="365" step="1" value={stepDays} onChange={e=>setStepDays(e.target.value)} /></label>
-        <button onClick={runWalkForward} disabled={walkForwardBusy || coverage?.historical_event_count === 0}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
+        <button onClick={runWalkForward} disabled={walkForwardBusy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
       </div>
       {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
       {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
