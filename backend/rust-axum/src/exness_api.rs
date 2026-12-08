@@ -307,21 +307,6 @@ impl ExnessApiClient {
         )).await
     }
 
-    pub async fn cancel_pending_order(
-        &self, order_id: &str, idempotency_key: &str,
-    ) -> Result<Value, String> {
-        if order_id.is_empty() || order_id.len() > 20
-            || !order_id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err("invalid Exness order ID".into());
-        }
-        let origin = self.resolve_access_point().await?;
-        self.request_json_at(
-            &origin, reqwest::Method::DELETE,
-            &format!("/v1/trading/accounts/{}/orders/{order_id}", self.account_id),
-            None, idempotency_key,
-        ).await
-    }
-
     pub fn latest_cached_tick(&self, instrument: &str, max_age_ms: i64) -> Result<ExnessTick, String> {
         validate_instrument(instrument)?;
         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
