@@ -313,7 +313,7 @@ pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, 
                 state.last_liquidation_side.as_deref())?;
             Ok(ReplayDecision { action: decision.action.to_owned(), reason: decision.reason,
                 score: None, alignment: None, angle_radians: None, feature_trace: None, measure_trace: None, engine_mechanics: None })
-        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, checkpoint)
+        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 /// Run the identical execution simulator with the authoritative seven-force
@@ -341,7 +341,7 @@ fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConf
                 state.liquidation_pressure,
                 state.basis_bps,
                 state.spread_bps,
-                state.last_book_ts_ms.map(|book_ts| _event.ts_ms.saturating_sub(book_ts)),
+                state.last_book_ts_ms.map(|book_ts| event.ts_ms.saturating_sub(book_ts)),
             );
             let mut signal = decide_vector(observation, config, false)
                 .map_err(|error| error.to_string())?;
@@ -373,7 +373,7 @@ fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConf
                 score: Some(signal.score), alignment: Some(signal.alignment),
                 angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace),
                 measure_trace: None, engine_mechanics: Some(engine_mechanics) })
-        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
+        }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, checkpoint)
 }
 
 
@@ -418,8 +418,7 @@ pub fn replay_baseline(
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 /// Construct the same qualified adaptive coordinates from replay-visible state.
@@ -632,8 +631,7 @@ pub fn replay_with_adaptive_v2_from_state(
             }
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))?;
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))?;
     result.adaptive_v2_state = state_holder.borrow_mut().take();
     Ok(result)
 }
@@ -664,8 +662,7 @@ pub fn replay_with_order_flow_baseline(
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 /// Missing-aware two-feature linear baseline: equal signed contributions
@@ -716,8 +713,7 @@ pub fn replay_with_linear_baseline(
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 /// No-trade baseline for the experiment-log control comparison.
@@ -738,8 +734,7 @@ pub fn replay_no_trade(
             feature_trace: None, measure_trace: None, engine_mechanics: None,
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 /// Buy-and-hold baseline: submit one long entry at the first eligible signal.
@@ -760,8 +755,7 @@ pub fn replay_buy_and_hold(
             feature_trace: None, measure_trace: None, engine_mechanics: None,
         }),
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
-    , &mut |_, _| Ok(()))
+        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
 fn measure_ledger_v2_decision(state:&ReplayState,event:&ReplayEvent)->Result<ReplayDecision,String>{
