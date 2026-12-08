@@ -83,6 +83,10 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && readiness?.can_submit
     && readiness.dispatch_enabled
     && readiness.items.some((item) => item.id === "exness" && item.execution_ready)
+    && (!lastClientOrderId || ["confirmed", "rejected", "failed"].includes(
+      reconciledReceipt?.status ?? receipt?.broker_receipt.status ?? ""
+    ))
+    && !error.toLowerCase().includes("reconcil")
     && Number.isFinite(quantityValue) && quantityValue > 0
     && Number.isFinite(stopValue) && stopValue > 0
     && !busy,
@@ -116,7 +120,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       setReceipt(result);
       setReview(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The broker did not accept the order.");
+      setError((reason instanceof Error ? reason.message : "The Exness request did not return a confirmed acknowledgement.") + " Reconcile this original client order ID before attempting another trade.");
     } finally {
       setBusy(false);
     }
@@ -129,6 +133,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     try {
       const result = await reconcileQoinOrder(lastClientOrderId);
       setReconciledReceipt(result);
+      if (["confirmed", "rejected", "failed"].includes(result.status)) setError("");
+      else setError("The Exness operation is still pending. Reconcile again before submitting another order.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The broker order could not be reconciled.");
     } finally {
@@ -146,7 +152,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         <label>Broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
-              {account.account_name} · {account.broker_id.toUpperCase()} · {account.account_type.toUpperCase()}
+              {account.account_name} · {account.base_currency} · {account.account_type.toUpperCase()}
             </option>)}
           </select>
         </label>
@@ -173,7 +179,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
       </>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
-      {error.toLowerCase().includes("reconcil") && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile existing order"}</button> : null}
+      {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Reconcile original order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker order reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
     </div> : null}
