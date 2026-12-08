@@ -760,8 +760,9 @@ pub(crate) async fn get_connection(
         "api_limits":limits,
         "instrument_count":instruments.len(),
         "instruments":instruments,
-        "execution_enabled":false,
-        "note":"Native signed Exness account and instrument reads are active. Order execution remains disabled."
+        "execution_adapter_available":true,
+        "live_dispatch_enabled":false,
+        "note":"Native signed Exness market-position adapter is registered when credentials are configured. Live dispatch remains blocked by the independent release approval, account readiness and operator kill-switch gates."
     })))
 }
 
