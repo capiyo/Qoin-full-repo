@@ -1501,7 +1501,7 @@ export default function App() {
   }, [selected?.engineSymbol, selectedAlgorithmId]);
 
   useEffect(() => {
-    const symbols = instruments.map((item) => item.engineSymbol);
+    const symbols = Array.from(new Set([...instruments.map((item) => item.engineSymbol), ...(selected?.engineSymbol ? [selected.engineSymbol] : [])]));
     if (!symbols.length) return;
     let active = true;
     let ledgerRefreshTimer: ReturnType<typeof setTimeout> | null = null;
