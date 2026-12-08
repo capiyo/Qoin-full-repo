@@ -555,8 +555,8 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const runWalkForward=async()=>{
     setWalkForwardBusy(true);setWalkForwardStatus("");setWalkForwardResult(null);
     try {
-      const fromMs=from?Date.parse(from):coverage?.first_event_ts_ms??undefined;
-      const toMs=to?Date.parse(to):coverage?.last_event_ts_ms??undefined;
+      const fromMs=from?Date.parse(from):(dataSource==="historical"?coverage?.first_event_ts_ms:coverage?.live_first_event_ts_ms)??undefined;
+      const toMs=to?Date.parse(to):(dataSource==="historical"?coverage?.last_event_ts_ms:coverage?.live_last_event_ts_ms)??undefined;
       const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
       if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
       if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<test) throw new Error("Train/test windows must be positive whole days and step must be at least the test window to avoid overlapping OOS folds.");
@@ -635,7 +635,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
     <p className="disclaimer">Replay uses immutable MongoDB market events. Captured live events are available as a separate source; missing observations are never fabricated.</p>
     <div className="backtest-data-coverage" role="status">
       <strong>Stored market data coverage</strong>
-      {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "Historical start unknown"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "Historical end unknown"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
+      {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · historical {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "—"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "—"} · live {coverage.live_first_event_ts_ms ? new Date(coverage.live_first_event_ts_ms).toLocaleString() : "—"} → {coverage.live_last_event_ts_ms ? new Date(coverage.live_last_event_ts_ms).toLocaleString() : "—"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
     </div>
     <div className="backtest-data-coverage" role="status">
       <strong>Dataset integrity</strong>
