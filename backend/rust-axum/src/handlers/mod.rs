@@ -1001,9 +1001,9 @@ pub(crate) async fn reconcile_live_order(
             "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
         }))),
     };
-    // Exness returns an asynchronous operation ID and guarantees request
-    // deduplication for the same Idempotency-Key. Prefer polling a stored ACK;
-    // if the ACK was lost, repeat the exact persisted request with the same key.
+    // Exness operation status is queried by operation_id. If the original ACK
+    // was not durably recorded, there is no safe lookup by client_request_id;
+    // never resend a real-money request from reconciliation.
     if adapter.supports_idempotency_key() {
         if let Ok(receipt_bson) = record.get_document("broker_receipt") {
             if let Ok(receipt) = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_bson.clone()) {
@@ -1029,38 +1029,11 @@ pub(crate) async fn reconcile_live_order(
                 }
             }
         }
-        let release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
-            .map(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
-            .unwrap_or(false);
-        let kill_switch = s.trading_controls.find_one(doc!{"_id":"execution"},None).await
-            .ok().flatten().and_then(|value|value.get_bool("enabled").ok()).unwrap_or(false);
-        if !release_approved || !kill_switch {
-            return (StatusCode::LOCKED,Json(serde_json::json!({
-                "error":"idempotent Exness retry is blocked by the live release gate or operator kill switch",
-                "client_order_id":client_order_id,"reconciliation_required":true
-            })));
-        }
-        match broker_contract::submit_risk_checked(
-            adapter.as_ref(), &owner_uid, &broker_contract::PortfolioRiskPolicy::default(),
-            submission.order.clone(), submission.preflight.clone(),
-        ).await {
-            Ok(checked) => {
-                let receipt = checked.broker_receipt;
-                if let Err(error) = s.orders.update_one(
-                    doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                    doc!{"$set":{"status":"accepted","broker_receipt":mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null),
-                        "reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
-                    None
-                ).await {
-                    tracing::error!(error=%error,client_order_id=%client_order_id,"idempotent Exness ACK persistence failed");
-                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness acknowledged the idempotent request but ledger update failed","client_order_id":client_order_id})));
-                }
-                return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or_default()));
-            }
-            Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
-                "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
-            }))),
-        }
+        return (StatusCode::CONFLICT,Json(serde_json::json!({
+            "status":"manual_reconciliation_required",
+            "client_order_id":client_order_id,
+            "message":"No Exness operation ID was durably recorded. Qoin will not resend a real-money order. Inspect the Exness account snapshot and provider transaction history before taking any further action."
+        })));
     }
     match broker_contract::lookup_order_by_client_order_id(
         adapter.as_ref(), &owner_uid, &submission.order.account_id, &client_order_id
