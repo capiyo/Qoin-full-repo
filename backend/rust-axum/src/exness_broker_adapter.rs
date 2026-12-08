@@ -191,8 +191,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         for deal in &deals {
             if deal.get("type").and_then(Value::as_str) == Some("balance") { continue; }
             for field in ["profit", "commission", "swap", "fee", "admin_fee"] {
-                if let Some(value) = deal.get(field) {
+                if let Some(value) = deal.get(field).filter(|value| !value.is_null()) {
                     let amount_value = if field == "profit" { value.get("amount").unwrap_or(value) } else { value };
+                    if amount_value.is_null() { continue; }
                     let amount = Self::decimal(Some(amount_value), field)?;
                     realized_from_deals = realized_from_deals.checked_add(amount)
                         .ok_or_else(||ContractError::Broker("Exness daily realized PnL overflow".into()))?;
