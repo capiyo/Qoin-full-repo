@@ -370,6 +370,34 @@ impl ExnessApiClient {
         if from_ms <= 0 || to_ms <= from_ms || to_ms > timestamp_ms()? {
             return Err("invalid Exness deal-history interval".into());
         }
+        let limits = self.get_limits().await?;
+        let methods = limits.get("limits").and_then(|value|value.get("rest"))
+            .and_then(|value|value.get("methods")).and_then(Value::as_array)
+            .ok_or_else(||"Exness API limits omitted REST method constraints".to_string())?;
+        let method = methods.iter().find(|item| {
+            item.get("api_operation_id").and_then(Value::as_str) == Some("getDealsHistory")
+                || item.get("path").and_then(Value::as_str).is_some_and(|path|path.ends_with("/deals"))
+        }).ok_or_else(||"Exness API limits omitted getDealsHistory constraints".to_string())?;
+        let method_limits = method.get("limits")
+            .ok_or_else(||"Exness did not publish safe deal-history age/range limits".to_string())?;
+        let read_days = |field: &str| -> Result<f64, String> {
+            let value = method_limits.get(field)
+                .and_then(Value::as_f64)
+                .or_else(||method_limits.get(field).and_then(Value::as_str).and_then(|raw|raw.parse::<f64>().ok()))
+                .ok_or_else(||format!("Exness deal-history limit {field} is unavailable"))?;
+            if !value.is_finite() || value <= 0.0 {
+                return Err(format!("Exness deal-history limit {field} is invalid"));
+            }
+            Ok(value)
+        };
+        let history_age_days = read_days("history_age_days")?;
+        let history_range_days = read_days("history_range_days")?;
+        let now = timestamp_ms()?;
+        let requested_age_days = (now.saturating_sub(from_ms)) as f64 / 86_400_000.0;
+        let requested_range_days = (to_ms.saturating_sub(from_ms)) as f64 / 86_400_000.0;
+        if requested_age_days > history_age_days || requested_range_days > history_range_days {
+            return Err("Exness account history limits do not cover the complete UTC-day risk window".into());
+        }
         let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(from_ms)
             .ok_or_else(|| "invalid Exness deal-history start time".to_string())?
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
