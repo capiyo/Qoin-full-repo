@@ -379,6 +379,48 @@ impl ExnessApiClient {
         )).await
     }
 
+    /// Returns every account deal in a bounded UTC interval. The API's opaque
+    /// cursor is followed without altering it; exceeding the hard page cap fails
+    /// closed so callers never mistake a partial daily-loss ledger for a full one.
+    pub async fn get_deals_since(&self, from_ms: i64, to_ms: i64) -> Result<Vec<Value>, String> {
+        if from_ms <= 0 || to_ms <= from_ms || to_ms > timestamp_ms()? {
+            return Err("invalid Exness deal-history interval".into());
+        }
+        let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(from_ms)
+            .ok_or_else(|| "invalid Exness deal-history start time".to_string())?
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let to = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(to_ms)
+            .ok_or_else(|| "invalid Exness deal-history end time".to_string())?
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let origin = self.resolve_access_point().await?;
+        let mut cursor: Option<String> = None;
+        let mut deals = Vec::new();
+        for _ in 0..100 {
+            let path = if let Some(cursor_value) = cursor.as_deref() {
+                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                query.append_pair("cursor", cursor_value);
+                query.append_pair("limit", "200");
+                format!("/v1/history/accounts/{}/deals?{}", self.account_id, query.finish())
+            } else {
+                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                query.append_pair("from", &from);
+                query.append_pair("to", &to);
+                query.append_pair("limit", "200");
+                format!("/v1/history/accounts/{}/deals?{}", self.account_id, query.finish())
+            };
+            let payload = self.get_json_at(&origin, &path).await?;
+            let items = payload.get("items").and_then(Value::as_array)
+                .ok_or_else(|| "Exness deal-history response omitted items".to_string())?;
+            for item in items {
+                deals.push(item.get("deal").cloned().unwrap_or_else(|| item.clone()));
+            }
+            cursor = payload.get("next_cursor").and_then(Value::as_str)
+                .filter(|value| !value.is_empty()).map(str::to_owned);
+            if cursor.is_none() { return Ok(deals); }
+        }
+        Err("Exness daily deal history exceeded the 20,000-record safety limit".into())
+    }
+
     pub async fn get_instruments(&self) -> Result<Vec<String>, String> {
         let origin = self.resolve_access_point().await?;
         let response = self.get_json_at(&origin, &format!("/v1/configuration/accounts/{}/instruments", self.account_id)).await?;
