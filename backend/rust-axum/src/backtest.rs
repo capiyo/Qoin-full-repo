@@ -323,7 +323,7 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
               initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String> {
     replay_with_decider(events, "qoin-vector-baseline".to_owned(), strategy_version.to_owned(),
-        |_symbol, state, _event| {
+        |_symbol, state, event| {
             let observation = ForceObservation::from_rolling_market_state(
                 state.ofi,
                 state.liquidity_imbalance,
@@ -351,7 +351,15 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
                 "active_force_count": signal.active_force_count,
                 "diagnostics": signal.diagnostics,
                 "strategy_version": signal.strategy_version,
-                "config_fingerprint": signal.config_fingerprint
+                "config_fingerprint": signal.config_fingerprint,
+                "input_event": {
+                    "event_id": event.event_id,
+                    "venue": event.venue,
+                    "event_type": event.event_type,
+                    "event_ts_ms": event.ts_ms,
+                    "state_event_count": state.history.len(),
+                    "state_last_event_ts_ms": state.last_event_ts_ms
+                }
             });
             Ok(ReplayDecision { action: signal.action, reason: signal.rationale,
                 score: Some(signal.score), alignment: Some(signal.alignment),
