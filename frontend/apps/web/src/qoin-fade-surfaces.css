@@ -1981,3 +1981,32 @@ html, body, #root,
   border-block: 0 !important;
   outline: 0 !important;
 }
+
+
+/* Give Archive swipe page 02 (the full market chart) a taller viewing area. */
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+  min-height: 600px !important;
+  height: 600px !important;
+  max-height: 600px !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-stage {
+  min-height: 0 !important;
+  flex: 1 1 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-panel,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart {
+  min-height: 0 !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+  min-height: 0 !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+    min-height: 540px !important;
+    height: 540px !important;
+    max-height: 540px !important;
+  }
+}
