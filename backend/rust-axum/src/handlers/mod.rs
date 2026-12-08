@@ -846,6 +846,24 @@ pub(crate) async fn submit_live_order(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
     }
+    match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
+        Ok((true, _, _)) => {}
+        Ok((false, balance_kes, Some(minimum_kes))) => {
+            return (StatusCode::PAYMENT_REQUIRED, Json(serde_json::json!({
+                "error":"cleared Qoin wallet funds are below the configured live-trading threshold",
+                "wallet_balance_kes":balance_kes,"wallet_minimum_kes":minimum_kes,"dispatch_started":false
+            })));
+        }
+        Ok((false, balance_kes, None)) => {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"QOIN_LIVE_MIN_WALLET_KES is not configured; live trading remains locked",
+                "wallet_balance_kes":balance_kes,"dispatch_started":false
+            })));
+        }
+        Err(status) => return (status, Json(serde_json::json!({
+            "error":"Qoin wallet eligibility could not be verified; order rejected","dispatch_started":false
+        }))),
+    }
     let enabled = match s.trading_controls.find_one(doc!{"_id":"execution"}, None).await {
         Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
         Ok(None) => false,
