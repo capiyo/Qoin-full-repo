@@ -725,6 +725,33 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
     }, {drogon::Get});
 
+    // Exness account-specific native API reads power the connected-instrument
+    // catalogue used by the shared backtest and live-order screens.
+    drogon::app().registerHandler("/api/v1/brokers/exness/connection", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto accountId = req->getParameter("account_id");
+        if (accountId.empty() || accountId.size() > 20) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid Exness account_id is required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/brokers/exness/connection?account_id=" + drogon::utils::urlEncode(accountId));
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/brokers/exness/instrument", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto accountId = req->getParameter("account_id");
+        const auto instrument = req->getParameter("instrument");
+        if (accountId.empty() || accountId.size() > 20 || instrument.empty() || instrument.size() > 11) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid Exness account_id and instrument are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/brokers/exness/instrument?account_id=" +
+            drogon::utils::urlEncode(accountId) + "&instrument=" + drogon::utils::urlEncode(instrument));
+    }, {drogon::Get});
+
     // Authenticated live order requests are proxied through the gateway. The
     // operator token is injected from the gateway environment and is never
     // accepted from or exposed to browser/mobile clients.
