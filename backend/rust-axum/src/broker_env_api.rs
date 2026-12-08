@@ -16,6 +16,11 @@ pub(super) async fn get_broker_readiness(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
+    let (wallet_eligible, wallet_balance_kes, wallet_minimum_kes) =
+        match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
+            Ok(result) => result,
+            Err(status) => return (status, Json(serde_json::json!({"error":"Qoin wallet eligibility is unavailable"}))),
+        };
 
     let catalogue = broker_catalogue::catalogue();
     let catalogue_items = catalogue["items"].as_array().cloned().unwrap_or_default();
@@ -131,7 +136,7 @@ pub(super) async fn get_broker_readiness(
     };
     let dispatch_enabled = release_approved && kill_switch_enabled;
     let all_selected_ready = !selected.is_empty() && execution_ready_count == selected.len();
-    let can_submit = all_selected_ready && dispatch_enabled;
+    let can_submit = all_selected_ready && dispatch_enabled && wallet_eligible;
     let mut blockers = Vec::new();
     if selected.is_empty() {
         blockers.push("Select at least one broker before requesting live execution readiness.".to_string());
@@ -148,6 +153,13 @@ pub(super) async fn get_broker_readiness(
     }
     if !kill_switch_enabled {
         blockers.push("The operator trading kill switch is engaged; no live orders can be submitted.".to_string());
+    }
+    if !wallet_eligible {
+        if let Some(minimum) = wallet_minimum_kes {
+            blockers.push(format!("Cleared Qoin wallet balance is {wallet_balance_kes} KES; the configured live-trading threshold is {minimum} KES."));
+        } else {
+            blockers.push("QOIN_LIVE_MIN_WALLET_KES is not configured with a positive threshold; live trading remains locked.".to_string());
+        }
     }
     (StatusCode::OK, Json(serde_json::json!({
         "selected_count": selected.len(),
