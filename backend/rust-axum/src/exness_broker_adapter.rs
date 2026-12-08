@@ -114,8 +114,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let execution_mode = conditions.get("exec_mode").and_then(Value::as_str).unwrap_or_default();
         let market_order_supported = conditions.get("order_types").and_then(Value::as_array)
             .is_some_and(|types|types.iter().any(|value|value.as_str()==Some("market")));
-        if trade_mode != "enabled" || !matches!(execution_mode, "market" | "instant") || !market_order_supported {
-            return Err(ContractError::Unsupported("Exness instrument is disabled or does not advertise market order execution".into()));
+        if trade_mode != "enabled" || execution_mode != "market" || !market_order_supported {
+            return Err(ContractError::Unsupported("Exness instrument is disabled or does not advertise market execution".into()));
         }
         Ok(BrokerCapabilities {
             market_orders: true,
