@@ -287,7 +287,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={decision} />
-      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Neutral nodes · no local outcomes</span></div>
+      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>Engine-weighted geometry · no local outcomes</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
