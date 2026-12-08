@@ -541,7 +541,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
           algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
           execution:{initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,
             latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps},
-          evaluation_mode:dataSource==="historical"?"single_historical_replay":"single_captured_live_replay",engine:"qoin-rust-axum-authoritative",
+          evaluation_mode:dataSource==="historical"?"single_historical_replay":"single_captured_live_replay",data_source:dataSource,engine:"qoin-rust-axum-authoritative",
           source:"qoin-web-backtest-panel"
         };
         await onPersistResearch(manifest,{status:"completed",backtest:output});
@@ -558,7 +558,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       const fromMs=from?Date.parse(from):(dataSource==="historical"?coverage?.first_event_ts_ms:coverage?.live_first_event_ts_ms)??undefined;
       const toMs=to?Date.parse(to):(dataSource==="historical"?coverage?.last_event_ts_ms:coverage?.live_last_event_ts_ms)??undefined;
       const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
-      if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid historical range or wait for coverage dates.");
+      if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid market-data range or wait for source coverage dates.");
       if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<test) throw new Error("Train/test windows must be positive whole days and step must be at least the test window to avoid overlapping OOS folds.");
       const output=await runQoinWalkForwardBacktest({
         symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs,train_days:train,test_days:test,step_days:step,
@@ -572,7 +572,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       if (onPersistResearch) {
         const manifest = {
           dataset:{symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs},
-          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
+          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},data_source:dataSource,
           execution:{initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),
             latency_ms:Number(latency),max_participation_rate:Number(participation),market_impact_bps:Number(impact)},
           walk_forward:{train_days:train,test_days:test,step_days:step,purge_ms:86400000,embargo_ms:86400000},
@@ -638,7 +638,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · historical {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "—"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "—"} · live {coverage.live_first_event_ts_ms ? new Date(coverage.live_first_event_ts_ms).toLocaleString() : "—"} → {coverage.live_last_event_ts_ms ? new Date(coverage.live_last_event_ts_ms).toLocaleString() : "—"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
     </div>
     <div className="backtest-data-coverage" role="status">
-      <strong>Dataset integrity</strong>
+      <strong>Imported historical dataset integrity</strong>
       {datasetManifests.length>0 ? datasetManifests.map(manifest=><span key={manifest.dataset_version}>
         {manifest.quality_status} · {manifest.event_count.toLocaleString()} observed events · {manifest.invalid_event_count.toLocaleString()} invalid · max gap {manifest.max_observed_gap_ms == null ? "unknown" : (manifest.max_observed_gap_ms/1000).toFixed(1)+"s"} · {manifest.gap_count.toLocaleString()} gaps · {manifest.dataset_version}
       </span>) : <span>{manifestError || "No immutable dataset manifest exists for this symbol and venue yet."}</span>}
@@ -664,7 +664,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
       {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
         <div className="attention-heading"><strong>Out-of-sample results</strong><span>{walkForwardResult.out_of_sample_summary.completed_test_folds} completed folds</span></div>
-        <p className="disclaimer">Replay input {walkForwardResult.replay_dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} historical events</p>
+        <p className="disclaimer">Replay input {walkForwardResult.replay_dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} market events</p>
         <div className="backtest-metrics">
           <div><span>Mean test return</span><strong>{walkForwardResult.out_of_sample_summary.mean_net_return_pct == null ? "—" : walkForwardResult.out_of_sample_summary.mean_net_return_pct.toFixed(3)+"%"}</strong></div>
           <div><span>Mean Sharpe</span><strong>{walkForwardResult.out_of_sample_summary.mean_sharpe_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sharpe_ratio.toFixed(3)}</strong></div>
