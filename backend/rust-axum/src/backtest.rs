@@ -1652,6 +1652,11 @@ mod vector_engine_replay_tests {
         let last = result.last_decision.unwrap();
         assert_eq!(last.action, "wait");
         assert!(last.reason.contains("stale"));
+        let mechanics = last.engine_mechanics.expect("vector replay must retain its exact mechanics");
+        assert_eq!(mechanics["attention"].as_array().unwrap().len(), 7);
+        assert_eq!(mechanics["attended_features"].as_array().unwrap().len(), 7);
+        assert_eq!(mechanics["decision_vector"].as_array().unwrap().len(), 2);
+        assert_eq!(mechanics["input_event"]["event_id"], "trade-stale");
     }
 }
 
