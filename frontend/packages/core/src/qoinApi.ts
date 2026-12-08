@@ -817,6 +817,32 @@ export type QoinBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number; latency_ms?: number; max_participation_rate?: number;
   market_impact_bps?: number; historical_only?: boolean;
 };
+export type QoinBacktestJob = {
+  job_id: string;
+  status: "queued" | "running" | "paused" | "stop_requested" | "stopped" | "completed" | "failed" | "interrupted";
+  progress: number;
+  total: number;
+  result?: QoinBacktestResult | null;
+  error?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+export function startQoinBacktestJob(input: QoinBacktestRequest): Promise<Pick<QoinBacktestJob, "job_id" | "status" | "progress" | "total">> {
+  return authenticatedQoinRequest("/api/v1/backtest/jobs", { method: "POST", body: JSON.stringify(input) });
+}
+export function getQoinBacktestJob(jobId: string): Promise<QoinBacktestJob> {
+  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId));
+}
+export function pauseQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
+  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/pause", { method: "POST" });
+}
+export function resumeQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
+  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/resume", { method: "POST" });
+}
+export function stopQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
+  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/stop", { method: "POST" });
+}
+
 /** Replays only persisted, time-ordered raw observations. No orders are submitted. */
 export function runQoinBacktest(input: QoinBacktestRequest, signal?: AbortSignal): Promise<QoinBacktestResult> {
   const query = new URLSearchParams();
