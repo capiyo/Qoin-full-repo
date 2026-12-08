@@ -1569,8 +1569,7 @@ export default function App() {
     void (async () => {
       try {
         const { items } = await getQoinBrokerAccounts();
-        const account = items.find((item) => item.broker_id === "exness" &&
-          item.account_type === "live" && item.status === "active" && item.trading_enabled);
+        const account = items.find((item) => item.broker_id === "exness" && item.status === "active");
         if (!account) {
           if (active) setInstruments((current) => current.filter((item) => item.engineVenue !== "exness"));
           return;
