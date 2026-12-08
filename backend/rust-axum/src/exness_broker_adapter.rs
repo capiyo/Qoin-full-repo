@@ -382,8 +382,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     ) -> Result<BrokerOrderReceipt, ContractError> {
         let client = self.client(owner_uid, account_id)?;
         let status = client.get_operation_status(broker_order_id).await.map_err(ContractError::Broker)?;
-        let client_order_id = status.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
-        let state = status.get("status").and_then(Value::as_str).unwrap_or("unknown");
+        let operation = status.get("operation").unwrap_or(&status);
+        let client_order_id = operation.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+        let state = operation.get("status").and_then(Value::as_str).unwrap_or("unknown");
         Ok(BrokerOrderReceipt {
             broker_id: "exness".into(),
             account_id: account_id.into(),
