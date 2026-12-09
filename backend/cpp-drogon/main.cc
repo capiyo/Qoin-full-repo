@@ -493,8 +493,7 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/jobs");
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/pause", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto jobId = req->getParameter("1");
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
         if (jobId.empty() || jobId.size() > 64) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
             error->setStatusCode(drogon::k400BadRequest); cb(error); return;
@@ -502,8 +501,7 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/pause");
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/resume", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto jobId = req->getParameter("1");
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
         if (jobId.empty() || jobId.size() > 64) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
             error->setStatusCode(drogon::k400BadRequest); cb(error); return;
@@ -511,8 +509,7 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/resume");
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/stop", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto jobId = req->getParameter("1");
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
         if (jobId.empty() || jobId.size() > 64) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
             error->setStatusCode(drogon::k400BadRequest); cb(error); return;
@@ -520,8 +517,7 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/stop");
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/backtest/jobs/{1}", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto jobId = req->getParameter("1");
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
         if (jobId.empty() || jobId.size() > 64) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
             error->setStatusCode(drogon::k400BadRequest); cb(error); return;
@@ -774,8 +770,7 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/orders", true);
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/orders/{1}/reconcile", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto clientOrderId = req->getParameter("1");
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& clientOrderId) {
         if (clientOrderId.empty() || clientOrderId.size() > 128) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid client order ID"}});
             error->setStatusCode(drogon::k400BadRequest);
