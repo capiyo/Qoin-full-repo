@@ -803,7 +803,15 @@ mod deterministic_audit_tests {
     #[test]
     fn non_finite_rolling_state_is_rejected_by_the_authoritative_decision_path() {
         let observation = ForceObservation::from_rolling_market_state(
-            f64::NAN, 0.0, 0.0, None, 0.0, 0.0, None, Some(1.0), Some(10),
+            f64::NAN,
+            0.0,
+            0.0,
+            None,
+            0.0,
+            0.0,
+            None,
+            Some(1.0),
+            Some(10),
         );
         assert_eq!(
             decide(observation, &EngineConfig::default(), false).unwrap_err(),
