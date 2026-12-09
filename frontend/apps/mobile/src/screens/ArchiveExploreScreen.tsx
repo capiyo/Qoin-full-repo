@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -24,7 +24,7 @@ type Instrument = {
   tint: string;
 };
 
-type Props = { mode: "Archive" | "Forex" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Derivatives") => void };
+type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -567,6 +567,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
+  const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets">("vector");
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -771,6 +772,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const instruments = items;
   const decisionStrategy = strategy;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
+  const stockInstruments = useMemo(() => items.filter((item) => !item.archived && stockRegistrySymbols.has(item.engineSymbol.toUpperCase())), [items, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => items.filter((item) => !item.archived && /forex|foreign.?exchange|currency|\bfx\b/i.test(item.market + " " + item.symbol)), [items]);
   const derivativeInstruments = useMemo(() => items.filter((item) => !item.archived && /derivative|future|option|perpetual|swap/i.test(item.market + " " + item.symbol)), [items]);
   const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
@@ -829,6 +831,17 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   }, []);
   useEffect(() => {
     let active = true;
+    getQoinStocksInstruments()
+      .then(({ items }) => {
+        if (active) setStockRegistrySymbols(new Set(items.map((item) => item.engine_symbol.toUpperCase())));
+      })
+      .catch(() => {
+        if (active) setStockRegistrySymbols(new Set());
+      });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
     const load = () => {
       setNewsStatus("loading");
       getQoinNews(newsCategory).then((result) => {
@@ -855,7 +868,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { active = false; clearInterval(timer); };
   }, []);
   useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
-  const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : derivativeInstruments;
+  const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
   void news;
   void newsStatus;
   void newsCategory;
