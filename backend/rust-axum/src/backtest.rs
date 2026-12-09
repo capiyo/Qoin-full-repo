@@ -6,6 +6,7 @@ use crate::edge_strategy::EdgeStrategy;
 use qoin_vector_engine::{decide as decide_vector, EngineConfig, ForceObservation};
 use qoin_market_space::{MarketFeature, MarketVector};
 use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
+use qoin_vector_motion::{simulate_3d, Motion3DConfig, Particle3DInput, Particle3DOutput};
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -220,6 +221,63 @@ pub struct ReplayDecision {
     pub engine_mechanics: Option<serde_json::Value>,
 }
 #[derive(Debug, Clone, Serialize)]
+pub struct ReplayFrameState {
+    pub last_price: Option<f64>,
+    pub last_mark_price: Option<f64>,
+    pub spread_bps: Option<f64>,
+    pub ofi: f64,
+    pub liquidity_imbalance: f64,
+    pub ewma_abs_return: f64,
+    pub funding_rate: Option<f64>,
+    pub open_interest_change: f64,
+    pub liquidation_pressure: f64,
+    pub basis_bps: Option<f64>,
+    pub event_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReplayFrame {
+    pub event_ts_ms: i64,
+    pub event_id: String,
+    pub event_type: String,
+    pub price: Option<f64>,
+    pub equity: f64,
+    pub state: ReplayFrameState,
+    pub decision: ReplayDecision,
+    pub mechanics_3d: Vec<Particle3DOutput>,
+}
+
+fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
+    let Some(mechanics) = decision.engine_mechanics.as_ref() else { return Vec::new(); };
+    let Some(attended) = mechanics.get("attended_features").and_then(serde_json::Value::as_array) else { return Vec::new(); };
+    let Some(vector) = mechanics.get("decision_vector").and_then(serde_json::Value::as_array) else { return Vec::new(); };
+    if attended.len() < 7 || vector.len() < 2 { return Vec::new(); }
+    let number = |value: &serde_json::Value| value.as_f64().filter(|n| n.is_finite()).unwrap_or(0.0) as f32;
+    let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
+    let mut particles = Vec::with_capacity(7);
+    for index in 0..7 {
+        let y = 1.0 - (index as f32 / 6.0) * 2.0;
+        let ring = (1.0 - y * y).max(0.0).sqrt();
+        let angle = golden * index as f32 + 0.42;
+        let base = [angle.cos() * ring * 2.45, y * 2.45, angle.sin() * ring * 2.45];
+        let influence = number(&attended[index]).clamp(-1.0, 1.0);
+        particles.push(Particle3DInput {
+            id: index as u32 + 1,
+            x: base[0] * (1.0 + influence.abs() * 0.16),
+            y: base[1] + influence * 0.48,
+            z: base[2] + influence * 0.34,
+            weight: 1.2,
+            ..Particle3DInput { id: 0, x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, weight: 1.0 }
+        });
+    }
+    simulate_3d(&particles, Motion3DConfig {
+        bullish: number(&vector[0]), bearish: number(&vector[1]),
+        structural: mechanics.get("interaction_contribution").map(number).unwrap_or(0.0),
+        iterations: 24, repulsion: 0.012, damping: 0.88,
+    }).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ReplayResult {
     pub symbol: String, pub venue: String, pub strategy_key: String, pub strategy_version: String,
     pub algorithm_version: String,
@@ -234,6 +292,7 @@ pub struct ReplayResult {
     pub trade_count: usize, pub win_rate_pct: Option<f64>, pub profit_factor: Option<f64>,
     pub expectancy_per_exit_order: Option<f64>, pub turnover_quote: f64,
     pub average_exposure_pct: Option<f64>, pub equity_curve: Vec<ReplayEquityPoint>,
+    pub frames: Vec<ReplayFrame>,
     pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize,
     pub fee_bps: f64, pub slippage_bps: f64, pub latency_ms: i64,
     pub max_participation_rate: f64, pub market_impact_bps: f64, pub market_impact_paid: f64,
@@ -881,8 +940,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut market_impact_paid=0.0;
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
     let mut equity_curve=Vec::<ReplayEquityPoint>::new();
+    let mut replay_frames=Vec::<ReplayFrame>::new();
     let mut pending_order: Option<ReplayPendingOrder> = None;
     let total_events = events.len();
+    let frame_stride = total_events.div_ceil(1200).max(1);
     for (event_index, event) in events.iter().enumerate() {
         checkpoint(event_index + 1, total_events)?;
         if let Some(previous_ts) = state.last_event_ts_ms {
@@ -1112,6 +1173,32 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 });
             }
         }
+        if event_index % frame_stride == 0 || event_index + 1 == total_events {
+            let frame_mark = state.last_mark_price.or(state.last_price);
+            let frame_equity = cash + position * frame_mark.unwrap_or(0.0);
+            replay_frames.push(ReplayFrame {
+                event_ts_ms: event.ts_ms,
+                event_id: event.event_id.clone(),
+                event_type: event.event_type.clone(),
+                price: event.price.or(frame_mark),
+                equity: frame_equity,
+                state: ReplayFrameState {
+                    last_price: state.last_price,
+                    last_mark_price: state.last_mark_price,
+                    spread_bps: state.spread_bps,
+                    ofi: state.ofi,
+                    liquidity_imbalance: state.liquidity_imbalance,
+                    ewma_abs_return: state.ewma_abs_return,
+                    funding_rate: state.funding_rate,
+                    open_interest_change: state.open_interest_change,
+                    liquidation_pressure: state.liquidation_pressure,
+                    basis_bps: state.basis_bps,
+                    event_count: event_index + 1,
+                },
+                mechanics_3d: replay_mechanics_3d(&decision),
+                decision: decision.clone(),
+            });
+        }
         last_decision=Some(decision);
     }
     let final_mark=state.last_mark_price.or(state.last_price).unwrap_or(0.0); let final_equity=cash+position*final_mark;
@@ -1164,7 +1251,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         max_drawdown_recovery_hours:replay_stats.max_drawdown_recovery_hours,
         trade_count:replay_stats.trade_count,win_rate_pct:replay_stats.win_rate_pct,profit_factor:replay_stats.profit_factor,
         expectancy_per_exit_order:replay_stats.expectancy_per_exit_order,turnover_quote:replay_stats.turnover_quote,
-        average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,
+        average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,frames:replay_frames,
         fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
