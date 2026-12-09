@@ -94,7 +94,7 @@ mod tests {
         })).unwrap();
         let swap: DerivativesRequest = serde_json::from_value(json!({
             "instrument_type":"interest_rate_swap","notional":1000000.0,
-            "fixed_rate":0.04,"discount_factors":[0.96,0.92,0.88],
+            "fixed_rate":0.04,"discount_factors":[0.96,0.92,0.88,0.84,0.80,0.76,0.72,0.68,0.64,0.60,0.56,0.52,0.48,0.44,0.40,0.36],
             "accrual_fractions":[1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
             "periods":3
         })).unwrap();
