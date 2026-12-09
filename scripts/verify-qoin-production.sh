@@ -27,7 +27,7 @@ expect_status() {
 
 echo "==> Checking Qoin production web: $WEB_URL"
 expect_status "web application" "$WEB_URL/" GET "" 200
-if ! grep -Eqi '<div[^>]+id=["'"'"]root["'"'"]|Qoin' "$TMP_DIR/body"; then
+if ! grep -Eqi 'id="root"|Qoin' "$TMP_DIR/body"; then
   echo "FAIL web application: response did not look like the Qoin SPA entry point"
   exit 1
 fi
