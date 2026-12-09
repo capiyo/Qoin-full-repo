@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Production smoke checks only: never submit, cancel or reconcile a live order.
 set -Eeuo pipefail
 
 WEB_URL="${QOIN_WEB_URL:-https://funspot.co.ke}"
