@@ -198,8 +198,9 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     const host = hostRef.current;
     const canvas = canvasRef.current;
     if (!host || !canvas) return;
+    host.dataset.rendererStatus = "loading";
     const gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
-    if (!gl) return;
+    if (!gl) { host.dataset.rendererStatus = "unavailable"; return; }
 
     const sphereVertexSource = `
       attribute vec3 aPosition; attribute vec3 aNormal;
@@ -252,12 +253,14 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     };
     let sphereProgram: WebGLProgram, lineProgram: WebGLProgram;
     try { sphereProgram = link(sphereVertexSource, sphereFragmentSource); lineProgram = link(lineVertexSource, lineFragmentSource); }
-    catch { return; }
+    catch { host.dataset.rendererStatus = "unavailable"; return; }
 
     const sphereMesh = createSphereMesh(), sphereVertexBuffer = gl.createBuffer(), sphereIndexBuffer = gl.createBuffer(), lineBuffer = gl.createBuffer();
     if (!sphereVertexBuffer || !sphereIndexBuffer || !lineBuffer) {
+      host.dataset.rendererStatus = "unavailable";
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram); return;
     }
+    host.dataset.rendererStatus = "ready";
     gl.bindBuffer(gl.ARRAY_BUFFER, sphereVertexBuffer); gl.bufferData(gl.ARRAY_BUFFER, sphereMesh.vertices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sphereIndexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sphereMesh.indices, gl.STATIC_DRAW);
     const spherePosition = gl.getAttribLocation(sphereProgram, "aPosition"), sphereNormal = gl.getAttribLocation(sphereProgram, "aNormal");
