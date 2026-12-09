@@ -111,7 +111,7 @@ impl BrokerAdapter for MockProvider {
             daily_realized_pnl: Decimal::ZERO,
             daily_unrealized_pnl: Decimal::ZERO,
             open_positions: 0,
-            observed_at_ms: Self::timestamp_ms()?.saturating_sub(self.config.quote_age_ms),
+            observed_at_ms: Self::timestamp_ms()?,
         })
     }
 
