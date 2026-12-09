@@ -188,7 +188,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       const result = await reconcileQoinOrder(lastClientOrderId);
       setReconciledReceipt(result);
       if (["confirmed", "rejected", "failed"].includes(result.status)) setError("");
-      else setError("The Exness operation is still pending. Reconcile again before submitting another order.");
+      else setError("The broker operation is still pending. Reconcile again before submitting another order.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The broker order could not be reconciled.");
     } finally {
@@ -243,7 +243,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       </>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
-      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
+      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Check execution status"}</button></div> : null}
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
       <small>Only opening market positions with an attached stop-loss are supported. Pending orders, cancellation and position closing are not enabled yet.</small>
     </div> : null}
