@@ -108,7 +108,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
   useEffect(() => {
     let active = true;
     setSimulatedPoints(null);
-    if (replayPositions?.length || !decision || !scene.nodes.length) return () => { active = false; };
+    if (replayPositions !== undefined || !decision || !scene.nodes.length) return () => { active = false; };
     const particles = scene.nodes.map((node, index) => ({
       id: index + 1, x: node.point[0], y: node.point[1], z: node.point[2],
       weight: node.kind === "center" || node.kind === "main" ? 1.2 : 1,
@@ -486,7 +486,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={replayFrame?.mechanics_3d} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? "Replay geometry inputs unavailable · no synthetic weights" : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
@@ -509,7 +509,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
