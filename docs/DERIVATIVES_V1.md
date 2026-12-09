@@ -21,3 +21,7 @@ Before using outputs for decisions, add independent reference-price tests, marke
 - Missing, stale, non-finite or inconsistent market inputs must result in an error/abstention, never a fabricated price.
 - Options can have nonlinear/gap risk; short-option exposure can be theoretically unbounded. Report scenario loss and margin separately from Greeks.
 - A model price is not a quote, a fair-value opinion is not an executable price, and Greeks are local sensitivities rather than worst-case risk.
+
+## Authenticated API integration
+
+The Axum backend exposes `POST /internal/derivatives/price`. Requests are authenticated through the Qoin identity verifier and accept a tagged `instrument_type` of `option`, `forward`, `future` or `interest_rate_swap`. The endpoint returns the model version, instrument classification and calculated result. It is a research-pricing endpoint only: `execution_authorized` is always false. It does not persist valuations, fetch a live option surface or submit an order.
