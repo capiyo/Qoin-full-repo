@@ -22,13 +22,13 @@ type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "cente
 type SceneEdge = { from: number; to: number; strength?: number };
 
 const DOMAINS: Domain[] = [
-  { name: "Directional Pressure", short: "Direction", feeders: ["Buy pressure", "Sell pressure", "Order-flow imbalance", "Cumulative volume delta", "Momentum", "Directional acceleration"] },
-  { name: "Market Stability", short: "Stability", feeders: ["Volatility", "Volatility acceleration", "Volatility persistence", "Regime shiftingness", "Price-shock sensitivity", "Market resilience"] },
-  { name: "Market Participation", short: "Participation", feeders: ["Trading volume", "Trade frequency", "Buyer participation", "Seller participation", "Volume concentration", "Participation divergence"] },
-  { name: "Market Positioning", short: "Positioning", feeders: ["Open interest", "Open-interest change", "Funding pressure", "Long positioning", "Short positioning", "Leverage concentration"] },
-  { name: "Liquidity Conditions", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Bid-ask spread", "Order-book imbalance", "Liquidity replenishment", "Liquidity withdrawal"] },
-  { name: "Market Structure", short: "Structure", feeders: ["Trend structure", "Support / resistance", "Price displacement", "Breakout strength", "Structural exhaustion", "Structure persistence"] },
-  { name: "External Conditions", short: "External", feeders: ["Macroeconomic conditions", "Economic-event pressure", "Related-market movement", "Cross-asset correlation", "External volatility", "News impact"] },
+  { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed trade volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
+  { name: "Liquidity Imbalance", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Depth imbalance", "Bid-ask spread", "Liquidity replenishment", "Liquidity withdrawal"] },
+  { name: "Volatility", short: "Volatility", feeders: ["EWMA absolute return", "Realized range", "Return dispersion", "Volatility regime", "Volatility acceleration", "Shock sensitivity"] },
+  { name: "Funding Pressure", short: "Funding", feeders: ["Current funding rate", "Funding acceleration", "Funding persistence", "Long-side carry", "Short-side carry", "Funding divergence"] },
+  { name: "Open Interest Change", short: "Open interest", feeders: ["Current open interest", "Absolute OI change", "Relative OI change", "Price-OI divergence", "Position build-up", "Position reduction"] },
+  { name: "Liquidation Pressure", short: "Liquidations", feeders: ["Long liquidations", "Short liquidations", "Liquidation intensity", "Long-side cascade", "Short-side cascade", "Forced-flow imbalance"] },
+  { name: "Basis", short: "Basis", feeders: ["Spot-futures basis", "Annualized basis", "Basis change", "Basis dispersion", "Carry pressure", "Cross-venue basis"] },
 ];
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
