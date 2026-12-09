@@ -167,11 +167,15 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     const fragmentSource = \`
       precision mediump float;
       varying vec4 vColor;
+      uniform float uRoundPoints;
       void main() {
-        vec2 p = gl_PointCoord - vec2(0.5);
-        float r = length(p);
-        if (r > 0.5) discard;
-        float edge = 1.0 - smoothstep(0.39, 0.5, r);
+        float edge = 1.0;
+        if (uRoundPoints > 0.5) {
+          vec2 p = gl_PointCoord - vec2(0.5);
+          float r = length(p);
+          if (r > 0.5) discard;
+          edge = 1.0 - smoothstep(0.39, 0.5, r);
+        }
         gl_FragColor = vec4(vColor.rgb, vColor.a * edge);
       }
     \`;
@@ -207,6 +211,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     const pitchUniform = gl.getUniformLocation(program, "uPitch");
     const zoomUniform = gl.getUniformLocation(program, "uZoom");
     const viewportUniform = gl.getUniformLocation(program, "uViewport");
+    const roundPointsUniform = gl.getUniformLocation(program, "uRoundPoints");
     gl.useProgram(program);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
@@ -241,6 +246,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
       gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
       gl.enableVertexAttribArray(size); gl.vertexAttribPointer(size, 1, gl.FLOAT, false, stride, 7 * Float32Array.BYTES_PER_ELEMENT);
+      gl.uniform1f(roundPointsUniform, primitive === gl.POINTS ? 1 : 0);
       gl.drawArrays(primitive, 0, vertices.length / 8);
     };
     const append = (target: number[], point: Vec3, rgba: [number, number, number, number], pointSize: number) => {
