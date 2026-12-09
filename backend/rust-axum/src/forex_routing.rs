@@ -232,6 +232,33 @@ mod tests {
     }
 
     #[test]
+    fn unhealthy_or_mismatched_accounts_are_rejected() {
+        let account = crate::broker_contract::BrokerAccountSnapshot {
+            broker_id: "test-fx".into(),
+            account_id: "account-1".into(),
+            account_currency: "USD".into(),
+            account_healthy: true,
+            trading_enabled: true,
+            equity: Decimal::from(1000u32),
+            available_margin: Decimal::from(800u32),
+            gross_exposure: Decimal::ZERO,
+            daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0,
+            observed_at_ms: 1,
+        };
+        assert!(account_snapshot_eligible(&account, "test-fx", "account-1"));
+        let mut unhealthy = account.clone();
+        unhealthy.account_healthy = false;
+        assert!(!account_snapshot_eligible(&unhealthy, "test-fx", "account-1"));
+        let mut disabled = account.clone();
+        disabled.trading_enabled = false;
+        assert!(!account_snapshot_eligible(&disabled, "test-fx", "account-1"));
+        assert!(!account_snapshot_eligible(&account, "other-fx", "account-1"));
+        assert!(!account_snapshot_eligible(&account, "test-fx", "other-account"));
+    }
+
+    #[test]
     fn unknown_broker_is_not_treated_as_a_route_candidate() {
         let registry = crate::broker_contract::BrokerRegistry::default();
         assert!(registry.resolve("unregistered-fx-provider").is_err());
