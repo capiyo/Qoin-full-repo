@@ -38,7 +38,7 @@ export function OrderTicket({ symbol }: Props) {
   const orderInstrumentId=fxPair ? "FX:"+fxPair : symbol;
 
   useEffect(()=>{
-    if(!open||accounts.length)return;
+    if(!open)return;
     let active=true;setLoading(true);
     getQoinBrokerAccounts().then(result=>{
       if(!active)return;
@@ -48,7 +48,7 @@ export function OrderTicket({ symbol }: Props) {
     }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Broker accounts could not be loaded.");})
       .finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
-  },[open,accounts.length,fxPair]);
+  },[open,fxPair]);
 
   useEffect(()=>{
     if(!open||!fxPair){setRoutePreview(null);setRouteLoading(false);return;}
