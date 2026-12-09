@@ -246,7 +246,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
   </View>;
 }
 
-function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: Tab }) {
+function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
   const [capital, setCapital] = useState("10000");
   const [fee, setFee] = useState("10");
   const [slippage, setSlippage] = useState("5");
