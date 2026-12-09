@@ -22,7 +22,9 @@ pub(super) struct ForexRouteQuery {
 }
 
 fn normalize_pair(raw: &str) -> Result<(String, String, String), StatusCode> {
-    let compact = raw.trim().replace('/', "").replace('_', "").to_ascii_uppercase();
+    let normalized = raw.trim().to_ascii_uppercase();
+    let pair = normalized.strip_prefix("FX:").unwrap_or(&normalized);
+    let compact = pair.replace('/', "").replace('_', "");
     if compact.len() != 6 || !compact.bytes().all(|b| b.is_ascii_uppercase())
         || compact[0..3] == compact[3..6] {
         return Err(StatusCode::BAD_REQUEST);
@@ -429,6 +431,8 @@ mod tests {
         assert_eq!(normalize_pair("eur/usd").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
         assert_eq!(normalize_pair("GBPJPY").unwrap(), ("FX:GBPJPY".into(), "GBP".into(), "JPY".into()));
         assert_eq!(normalize_pair("aud_usd").unwrap(), ("FX:AUDUSD".into(), "AUD".into(), "USD".into()));
+        assert_eq!(normalize_pair("fx:EURUSD").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
+        assert_eq!(normalize_pair("FX:EUR/USD").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
     }
     #[test]
     fn rejects_invalid_or_identical_currency_pairs() {
