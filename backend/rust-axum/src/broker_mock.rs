@@ -226,7 +226,7 @@ impl BrokerAdapter for MockProvider {
     }
 }
 
-/// Four synthetic providers exercise different adapter conventions while
+/// Six synthetic providers exercise different adapter conventions while
 /// sharing exactly the same normalized Qoin contract. Never use for live orders.
 pub fn mock_registry() -> Result<BrokerRegistry, ContractError> {
     let registry = BrokerRegistry::default();
