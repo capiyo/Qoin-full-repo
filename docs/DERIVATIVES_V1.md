@@ -7,7 +7,7 @@ Status: deterministic V1 research primitives, not a dealer pricing system, valua
 - Listed and OTC product taxonomy: spot-underlying references, forwards, futures, vanilla European options, and fixed-for-floating interest-rate swaps.
 - Black–Scholes–Merton European call/put price and first-/second-order Greeks (delta, gamma, vega, theta, rho); carry-adjusted forward/futures fair value; fixed-leg vs par-reset floating-leg swap NPV.
 - Strict finite/range validation and explicit contract multiplier. Volatility and rates are decimals (0.20 = 20%; 0.05 = 5%); vega/rho are per one percentage point; theta is per calendar day.
-- Unit tests cover a textbook at-the-money option, put-call parity, Greeks, invalid inputs and forward carry.
+- Unit tests cover reference call/put prices, put-call parity, reference Greeks, contract-multiplier scaling, invalid/expired/non-finite options, forward/futures carry and storage cost, negative-rate swap valuation, par swap NPV, invalid curves and period bounds.
 
 ## V1 boundaries and required next stages
 
@@ -24,4 +24,4 @@ Before using outputs for decisions, add independent reference-price tests, marke
 
 ## Authenticated API integration
 
-The Axum backend exposes `POST /internal/derivatives/price`. Requests are authenticated through the Qoin identity verifier and accept a tagged `instrument_type` of `option`, `forward`, `future` or `interest_rate_swap`. The endpoint returns the model version, instrument classification and calculated result. It is a research-pricing endpoint only: `execution_authorized` is always false. It does not persist valuations, fetch a live option surface or submit an order.
+The Axum backend exposes `POST /internal/derivatives/price`; the Drogon gateway exposes `POST /api/v1/derivatives/price` and forwards only the caller's session. Requests are authenticated through the Qoin identity verifier and accept a tagged `instrument_type` of `option`, `forward`, `future` or `interest_rate_swap`. Unit tests exercise all four request types and validation failures. The Axum-Drogon integration smoke test verifies that the public route is reachable and fails closed without an identity. The endpoint returns the model version, instrument classification and calculated result. It is a research-pricing endpoint only: `execution_authorized` is always false. It does not persist valuations, fetch a live option surface or submit an order.
