@@ -618,6 +618,57 @@ export function getQoinNews(category = "general"): Promise<QoinNewsResponse> {
 export function getQoinInstruments(): Promise<{ items: QoinInstrument[]; source: string }> {
   return request<{ items: QoinInstrument[]; source: string }>("/api/v1/instruments");
 }
+
+export type QoinForexRouteCandidate = {
+  broker_id: string; account_id: string; instrument_id: string; broker_symbol: string;
+  asset_class: "forex"; base_currency: string; quote_currency: string;
+  bid: string; ask: string; spread_bps: string; quote_age_ms: number;
+  quote_observed_at_ms: number; quote_ready: boolean; execution_authorized: false;
+};
+export type QoinForexRoutePreview = {
+  instrument_id: string; symbol: string; routing_policy: string; quote_max_age_ms: number;
+  checked_accounts: number; unavailable_accounts: number; candidate_count: number;
+  best_route: QoinForexRouteCandidate | null; routes: QoinForexRouteCandidate[];
+  dispatch_started: false; execution_authorized: false; note: string;
+};
+/** Ranks fresh FX quotes from the signed-in user's connected broker accounts; never places an order. */
+export function getQoinForexRoutePreview(symbol: string): Promise<QoinForexRoutePreview> {
+  return authenticatedQoinRequest("/api/v1/forex/route-preview?symbol=" + encodeURIComponent(symbol));
+}
+
+export type QoinDerivativePricingRequest =
+  | { instrument_type: "option"; kind: "call" | "put"; spot: number; strike: number; time_years: number; risk_free_rate: number; dividend_yield: number; volatility: number; multiplier: number }
+  | { instrument_type: "forward"; spot: number; risk_free_rate: number; dividend_yield: number; time_years: number }
+  | { instrument_type: "future"; spot: number; risk_free_rate: number; dividend_yield: number; time_years: number; storage_cost_rate: number }
+  | { instrument_type: "interest_rate_swap"; notional: number; fixed_rate: number; discount_factors: number[]; accrual_fractions: number[]; periods: number };
+export type QoinDerivativePricingResult = {
+  asset_class: "derivative"; instrument_type: string; model: "qoin-derivatives-v1";
+  classification: "research_estimate"; execution_authorized: false; result: Record<string, number>;
+};
+/** Authenticated theoretical valuation only; never submits or authorizes a derivative order. */
+export function priceQoinDerivative(input: QoinDerivativePricingRequest): Promise<QoinDerivativePricingResult> {
+  return authenticatedQoinRequest("/api/v1/derivatives/price", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export type QoinParticle3D = { id: number; x: number; y: number; z: number; vx?: number; vy?: number; vz?: number; weight?: number };
+export type QoinMotion3DConfig = { bullish: number; bearish: number; structural: number; iterations: number; repulsion: number; damping: number };
+export type QoinParticle3DOutput = { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number };
+export type QoinMechanics3DResult = {
+  engine: "qoin-vector-motion-3d-v1"; schema_version: number; simulation_only: true;
+  execution_authorized: false; iterations: number; particle_count: number; particles: QoinParticle3DOutput[];
+};
+/** Runs deterministic 3D mechanics on the authenticated backend; output is visualization-only. */
+export function simulateQoinMechanics3D(
+  particles: QoinParticle3D[], config?: QoinMotion3DConfig,
+): Promise<QoinMechanics3DResult> {
+  return authenticatedQoinRequest("/api/v1/mechanics/3d/simulate", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ particles, ...(config ? { config } : {}) }),
+  });
+}
+
 export function getInstrumentVectorHistory(symbol: string, limit = 120, venue?: string): Promise<{ symbol: string; items: QoinVectorHistory[] }> {
   return request<{ symbol: string; items: QoinVectorHistory[] }>("/api/v1/vector/history?symbol=" + encodeURIComponent(symbol) + "&limit=" + limit + (venue ? "&venue=" + encodeURIComponent(venue) : ""));
 }
