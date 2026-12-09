@@ -229,10 +229,8 @@ mod tests {
     }
 }
 
-//! Deterministic bounded 3D force integration for Qoin's mechanics engine.
-//! This is a visualization/research projection only; it never creates trading signals.
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+/// Deterministic bounded 3D force integration for Qoin's mechanics engine.
+/// This is a visualization/research projection only; it never creates trading signals.
 
 const MAX_3D_PARTICLES: usize = 512;
 const CELL: f32 = 0.20;
