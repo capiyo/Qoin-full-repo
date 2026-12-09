@@ -23,8 +23,16 @@ expect_status() {
       echo "PASS $name (HTTP $actual)"
       return 0
     fi
+    # A 4xx is a deterministic routing/configuration failure, not a cold-start
+    # condition. Fail immediately so CI exposes the actual URL and response.
+    if [[ "$actual" =~ ^4[0-9]{2}$ && "$actual" != "429" ]]; then
+      echo "FAIL $name: gateway/web returned HTTP $actual from $url"
+      head -c 500 "$TMP_DIR/body" || true
+      echo
+      return 1
+    fi
     if [[ "$attempt" -lt 60 ]]; then
-      echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/18)"
+      echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/60)"
       sleep 10
     fi
   done
