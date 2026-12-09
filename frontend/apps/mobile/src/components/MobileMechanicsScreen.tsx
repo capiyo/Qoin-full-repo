@@ -93,11 +93,18 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
       {[
-        ["Source",marketState?.venue??"—"],["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],["Spread",fmt(marketState?.spread_bps,2)+" bps"],
-        ["Bid depth",fmt(marketState?.bid_depth_size,3)],["Ask depth",fmt(marketState?.ask_depth_size,3)],["Depth imbalance",fmt(marketState?.liquidity_imbalance,3)],
-        ["Base volume",fmt(marketState?.total_trade_size,3)],["Quote volume",fmt(marketState?.total_trade_quote_volume,2)],
-        ["Signed flow",fmt(marketState?.signed_quote_flow,2)],["Trades",marketState?.trade_count?.toLocaleString()??"—"],
-        ["Funding",fmt(marketState?.funding_rate,6)],["Open interest",fmt(marketState?.open_interest,2)],
+        ["Source",marketState?.venue??(historicalReplay?"Persisted replay":"—")],
+        ["Last price",fmt(replayFrame?.state.last_price??marketState?.last_price,6)],
+        ["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],
+        ["Spread",fmt(replayFrame?.state.spread_bps??marketState?.spread_bps,2)+" bps"],
+        ["Order flow",fmt(replayFrame?.state.ofi??marketState?.order_flow_imbalance,4)],
+        ["Liquidity",fmt(replayFrame?.state.liquidity_imbalance??marketState?.liquidity_imbalance,4)],
+        ["Volatility",fmt(replayFrame?.state.ewma_abs_return,6)],
+        ["Funding",fmt(replayFrame?.state.funding_rate??marketState?.funding_rate,6)],
+        ["Open interest Δ",fmt(replayFrame?.state.open_interest_change,4)],
+        ["Liquidations",fmt(replayFrame?.state.liquidation_pressure,4)],
+        ["Basis",fmt(replayFrame?.state.basis_bps,4)],
+        ["Events",String(replayFrame?.state.event_count??marketState?.trade_count??"—")],
       ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:9,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#FFFFFF"}}>
         <Text style={{color:"#7B8494",fontSize:8}}>{label}</Text><Text style={{color:"#1D4ED8",fontSize:9,fontWeight:"700"}}>{value}</Text>
       </View>)}
