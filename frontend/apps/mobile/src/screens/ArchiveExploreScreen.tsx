@@ -246,7 +246,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
   </View>;
 }
 
-function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string }) {
+function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: Tab }) {
   const [capital, setCapital] = useState("10000");
   const [fee, setFee] = useState("10");
   const [slippage, setSlippage] = useState("5");
@@ -258,6 +258,17 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
   const [result, setResult] = useState<QoinBacktestResult | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mechanicsOpen, setMechanicsOpen] = useState(false);
+  const replayDecision = result?.last_decision ? ({
+    symbol,
+    ...(result.last_decision.engine_mechanics ?? {}),
+    action: result.last_decision.action,
+    decision: result.last_decision.action as QoinVectorDecision["decision"],
+    score: result.last_decision.score ?? undefined,
+    alignment: result.last_decision.alignment ?? undefined,
+    angle_radians: result.last_decision.angle_radians ?? undefined,
+    feature_trace: result.last_decision.feature_trace ?? [],
+  } as QoinVectorDecision) : null;
   const run = async () => {
     const initialCapital = Number(capital), feeBps = Number(fee), slippageBps = Number(slippage);
     const latencyMs = Number(latency), participationRate = Number(participation), impactBps = Number(impact);
@@ -335,6 +346,12 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
         <Text style={styles.disclaimer}>Fee {fill.fee.toFixed(4)} · Slippage {fill.slippage_cost.toFixed(4)} · Impact {fill.market_impact_cost.toFixed(4)} · Realized {fill.realized_pnl.toFixed(4)}</Text>
       </View>)}
       <Text style={styles.traceJson}>{result.assumptions.join("\n")}</Text>
+      {result.last_decision ? <Pressable onPress={() => setMechanicsOpen(true)} style={styles.backtestRun}><Text style={styles.backtestRunText}>Inspect replay mechanics</Text></Pressable> : <Text style={styles.disclaimer}>No engine decision was emitted in this replay; mechanics are unavailable rather than inferred.</Text>}
+      <Modal visible={mechanicsOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setMechanicsOpen(false)}>
+        <SafeAreaView style={{flex:1,backgroundColor:"#FFFFFF"}}>
+          <MobileMechanicsScreen decision={replayDecision} marketState={null} streamStatus="historical replay" mode={mode} symbol={symbol} historicalReplay replayFrames={result.frames} onBack={() => setMechanicsOpen(false)} onNavigateTab={() => setMechanicsOpen(false)} />
+        </SafeAreaView>
+      </Modal>
     </> : null}
   </View>;
 }
@@ -1164,7 +1181,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
               </>}
               <MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} />
+              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} />
             </View> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
