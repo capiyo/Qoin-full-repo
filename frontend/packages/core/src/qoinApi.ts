@@ -871,6 +871,17 @@ export type QoinExecutionStressScenario = {
 export type QoinReplayEquityPoint = {
   ts_ms: number; equity: number; mark_price: number; exposure_pct: number;
 };
+export type QoinReplayFrameState = {
+  last_price: number | null; last_mark_price: number | null; spread_bps: number | null;
+  ofi: number; liquidity_imbalance: number; ewma_abs_return: number;
+  funding_rate: number | null; open_interest_change: number; liquidation_pressure: number;
+  basis_bps: number | null; event_count: number;
+};
+export type QoinReplayFrame = {
+  event_ts_ms: number; event_id: string; event_type: string; price: number | null;
+  equity: number; state: QoinReplayFrameState; decision: QoinReplayDecision;
+  mechanics_3d: Array<{ id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }>;
+};
 export type QoinBacktestReproducibility = {
   replay_dataset_version: string; algorithm_id: string; algorithm_version: string;
   signal_strategy_version: string; signal_config: Record<string, unknown>; historical_only: boolean; event_count: number;
@@ -890,7 +901,7 @@ export type QoinBacktestResult = {
   max_drawdown_recovery_hours: number | null;
   trade_count: number; win_rate_pct: number | null; profit_factor: number | null;
   expectancy_per_exit_order: number | null; turnover_quote: number; average_exposure_pct: number | null;
-  equity_curve: QoinReplayEquityPoint[]; reproducibility?: QoinBacktestReproducibility;
+  equity_curve: QoinReplayEquityPoint[]; frames: QoinReplayFrame[]; reproducibility?: QoinBacktestReproducibility;
   fees_paid: number; slippage_paid: number; net_funding_cashflow: number; funding_settlements: number;
   fee_bps: number; slippage_bps: number; latency_ms: number; max_participation_rate: number;
   market_impact_bps: number; market_impact_paid: number;
