@@ -51,7 +51,7 @@ impl ExnessBrokerAdapter {
     fn symbol(instrument_id: &str) -> Result<String, ContractError> {
         let mut symbol = instrument_id.trim();
         if let Some((prefix, rest)) = symbol.split_once(':') {
-            if prefix.eq_ignore_ascii_case("exness") { symbol = rest; }
+            if prefix.eq_ignore_ascii_case("exness") || prefix.eq_ignore_ascii_case("fx") { symbol = rest; }
         }
         if let Some(value) = symbol.strip_suffix("_EXNESS") { symbol = value; }
         if symbol.is_empty() || symbol.len() > 11
