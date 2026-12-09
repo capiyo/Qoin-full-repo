@@ -61,7 +61,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         );
         setAccounts(liveAccounts);
         const firstLive = liveAccounts[0];
-        if (firstLive) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
+        if (firstLive && !fxPair) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
       })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Broker accounts could not be loaded.");
