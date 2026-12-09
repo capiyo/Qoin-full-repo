@@ -462,6 +462,28 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       </div>
     </header>
 
+    {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
+      <div className="qoin-replay-timeline-meta">
+        <strong>EVENT-TIME REPLAY</strong>
+        <span>{replayIndex + 1} / {replayFrames.length} · {replayFrame ? new Date(replayFrame.event_ts_ms).toLocaleString() : "—"} · {replayFrame?.event_type ?? "—"} · {replayFrame?.event_id ?? "—"}</span>
+        <small>{replayFrame?.state.event_count ?? 0} source events · equity {replayFrame?.equity.toFixed(2) ?? "—"} · {replayFrame?.decision.action.toUpperCase() ?? "WAIT"}</small>
+      </div>
+      <div className="qoin-replay-timeline-actions">
+        <button type="button" onClick={() => { setReplayPlaying(false); setReplayIndex(0); }}>Reset</button>
+        <button type="button" onClick={() => setReplayIndex(index => Math.max(0, index - 1))} disabled={replayIndex === 0}>Previous</button>
+        <button type="button" className="primary" onClick={() => setReplayPlaying(value => !value)} disabled={replayFrames.length < 2}>{replayPlaying ? "Pause" : "Play"}</button>
+        <button type="button" onClick={() => setReplayIndex(index => Math.min(replayFrames.length - 1, index + 1))} disabled={replayIndex >= replayFrames.length - 1}>Next</button>
+        <label>Speed
+          <select value={replaySpeed} onChange={event => setReplaySpeed(Number(event.target.value))}>
+            <option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option>
+          </select>
+        </label>
+      </div>
+      <input className="qoin-replay-timeline-range" type="range" min={0} max={Math.max(0, replayFrames.length - 1)} value={replayIndex}
+        onPointerDown={() => setReplayPlaying(false)} onChange={event => setReplayIndex(Number(event.target.value))}
+        aria-label="Select historical replay event" />
+    </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
+
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={replayFrame?.mechanics_3d} />
