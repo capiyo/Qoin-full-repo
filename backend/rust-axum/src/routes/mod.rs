@@ -582,6 +582,8 @@ pub(crate) async fn run(){
         .route("/internal/brokers/mt5/candles",get(broker_mt5_bridge::get_mt5_candles))
         .route("/internal/notifications",get(notifications::list))
         .route("/internal/derivatives/price",post(derivatives_api::price))
+        .route("/internal/forex/route-preview",get(forex_routing::preview))
+        .route("/internal/mechanics/3d/simulate",post(mechanics_3d_api::simulate))
         .route("/internal/market-vector",get(market_vector_api::get_latest))
         .route("/internal/market-vector/history",get(market_vector_api::get_history))
         .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
