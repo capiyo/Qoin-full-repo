@@ -34,7 +34,7 @@ socket.addEventListener("open", async () => {
       headers: {
         "content-type": "application/json",
         // Match the disposable token configured by the Axum-Drogon integration fixture.
-        "x-qoin-ledger-maintenance-token": process.env.QOIN_LEDGER_MAINTENANCE_TOKEN || "ci-ledger-maintenance-token"
+        "x-qoin-ledger-maintenance-token": process.env.QOIN_LEDGER_MAINTENANCE_TOKEN || "ci-ledger-maintenance-token-for-tests"
       },
       body: JSON.stringify({
         event_id: eventId,
