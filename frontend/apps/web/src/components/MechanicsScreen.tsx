@@ -89,6 +89,60 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   return { nodes, edges };
 }
 
+type Mat4 = Float32Array;
+function perspective4(fov: number, aspect: number, near: number, far: number): Mat4 {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far), out = new Float32Array(16);
+  out[0] = f / aspect; out[5] = f; out[10] = (far + near) * nf; out[11] = -1;
+  out[14] = 2 * far * near * nf;
+  return out;
+}
+function lookAt4(eye: Vec3, target: Vec3 = [0, 0, 0]): Mat4 {
+  const z = normalize([eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]]);
+  const x = normalize(cross([0, 1, 0], z)), y = cross(z, x), out = new Float32Array(16);
+  out[0] = x[0]; out[1] = y[0]; out[2] = z[0]; out[3] = 0;
+  out[4] = x[1]; out[5] = y[1]; out[6] = z[1]; out[7] = 0;
+  out[8] = x[2]; out[9] = y[2]; out[10] = z[2]; out[11] = 0;
+  out[12] = -(x[0] * eye[0] + x[1] * eye[1] + x[2] * eye[2]);
+  out[13] = -(y[0] * eye[0] + y[1] * eye[1] + y[2] * eye[2]);
+  out[14] = -(z[0] * eye[0] + z[1] * eye[1] + z[2] * eye[2]); out[15] = 1;
+  return out;
+}
+function multiply4(a: Mat4, b: Mat4): Mat4 {
+  const out = new Float32Array(16);
+  for (let column = 0; column < 4; column++) for (let row = 0; row < 4; row++) {
+    out[column * 4 + row] = a[row] * b[column * 4] + a[4 + row] * b[column * 4 + 1] +
+      a[8 + row] * b[column * 4 + 2] + a[12 + row] * b[column * 4 + 3];
+  }
+  return out;
+}
+function model4(point: Vec3, radius: number): Mat4 {
+  return new Float32Array([radius, 0, 0, 0, 0, radius, 0, 0, 0, 0, radius, 0, point[0], point[1], point[2], 1]);
+}
+function project3(point: Vec3, viewProjection: Mat4, width: number, height: number) {
+  const x = viewProjection[0] * point[0] + viewProjection[4] * point[1] + viewProjection[8] * point[2] + viewProjection[12];
+  const y = viewProjection[1] * point[0] + viewProjection[5] * point[1] + viewProjection[9] * point[2] + viewProjection[13];
+  const z = viewProjection[2] * point[0] + viewProjection[6] * point[1] + viewProjection[10] * point[2] + viewProjection[14];
+  const w = viewProjection[3] * point[0] + viewProjection[7] * point[1] + viewProjection[11] * point[2] + viewProjection[15];
+  if (w <= 0.0001) return { x: -10000, y: -10000, z: 1 };
+  return { x: (x / w * 0.5 + 0.5) * width, y: (0.5 - y / w * 0.5) * height, z: z / w };
+}
+function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
+  const vertices: number[] = [], indices: number[] = [];
+  for (let latitude = 0; latitude <= latitudeBands; latitude++) {
+    const theta = latitude * Math.PI / latitudeBands, sinTheta = Math.sin(theta), cosTheta = Math.cos(theta);
+    for (let longitude = 0; longitude <= longitudeBands; longitude++) {
+      const phi = longitude * 2 * Math.PI / longitudeBands;
+      const x = Math.cos(phi) * sinTheta, y = cosTheta, z = Math.sin(phi) * sinTheta;
+      vertices.push(x, y, z, x, y, z);
+    }
+  }
+  for (let latitude = 0; latitude < latitudeBands; latitude++) for (let longitude = 0; longitude < longitudeBands; longitude++) {
+    const first = latitude * (longitudeBands + 1) + longitude, second = first + longitudeBands + 1;
+    indices.push(first, second, first + 1, second, second + 1, first + 1);
+  }
+  return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
+}
+
 function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
@@ -147,43 +201,32 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     const gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
     if (!gl) return;
 
-    const vertexSource = `
-      attribute vec3 aPosition;
-      attribute vec4 aColor;
-      attribute float aSize;
-      uniform float uYaw;
-      uniform float uPitch;
-      uniform float uZoom;
-      uniform vec2 uViewport;
-      varying vec4 vColor;
+    const sphereVertexSource = `
+      attribute vec3 aPosition; attribute vec3 aNormal;
+      uniform mat4 uModel; uniform mat4 uViewProjection; varying vec3 vNormal;
       void main() {
-        float cy = cos(uYaw), sy = sin(uYaw);
-        float cx = cos(uPitch), sx = sin(uPitch);
-        float x = aPosition.x * cy - aPosition.z * sy;
-        float z1 = aPosition.x * sy + aPosition.z * cy;
-        float y = aPosition.y * cx - z1 * sx;
-        float z = aPosition.y * sx + z1 * cx;
-        float depth = max(1.0, 5.9 + z);
-        float aspect = max(0.25, uViewport.x / max(1.0, uViewport.y));
-        gl_Position = vec4((x * 1.85 * uZoom) / (depth * aspect), (y * 1.85 * uZoom) / depth, z / 14.0, 1.0);
-        gl_PointSize = max(2.0, aSize * min(uViewport.x, uViewport.y) * 0.015 * uZoom / depth);
-        vColor = aColor;
+        vec4 world = uModel * vec4(aPosition, 1.0);
+        gl_Position = uViewProjection * world;
+        vNormal = normalize((uModel * vec4(aNormal, 0.0)).xyz);
       }
     `;
-    const fragmentSource = `
-      precision mediump float;
-      varying vec4 vColor;
-      uniform float uRoundPoints;
+    const sphereFragmentSource = `
+      precision mediump float; uniform vec4 uColor; uniform vec3 uLightDirection; varying vec3 vNormal;
       void main() {
-        float edge = 1.0;
-        if (uRoundPoints > 0.5) {
-          vec2 p = gl_PointCoord - vec2(0.5);
-          float r = length(p);
-          if (r > 0.5) discard;
-          edge = 1.0 - smoothstep(0.39, 0.5, r);
-        }
-        gl_FragColor = vec4(vColor.rgb, vColor.a * edge);
+        vec3 normal = normalize(vNormal);
+        float diffuse = max(dot(normal, normalize(-uLightDirection)), 0.0);
+        float rim = pow(1.0 - max(dot(normal, vec3(0.0, 0.0, 1.0)), 0.0), 2.0);
+        vec3 lit = uColor.rgb * (0.40 + 0.60 * diffuse) + vec3(0.18, 0.38, 0.62) * rim * 0.24;
+        gl_FragColor = vec4(lit, uColor.a);
       }
+    `;
+    const lineVertexSource = `
+      attribute vec3 aPosition; attribute vec4 aColor; uniform mat4 uViewProjection; varying vec4 vColor;
+      void main() { gl_Position = uViewProjection * vec4(aPosition, 1.0); vColor = aColor; }
+    `;
+    const lineFragmentSource = `
+      precision mediump float; varying vec4 vColor;
+      void main() { gl_FragColor = vColor; }
     `;
     const compile = (kind: number, source: string) => {
       const shader = gl.createShader(kind);
@@ -195,43 +238,43 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       }
       return shader;
     };
-    let program: WebGLProgram;
-    try {
-      const vertex = compile(gl.VERTEX_SHADER, vertexSource);
-      const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
-      const linked = gl.createProgram();
-      if (!linked) throw new Error("WebGL program allocation failed");
-      gl.attachShader(linked, vertex); gl.attachShader(linked, fragment); gl.linkProgram(linked);
+    const link = (vertexSource: string, fragmentSource: string) => {
+      const vertex = compile(gl.VERTEX_SHADER, vertexSource), fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
+      const program = gl.createProgram();
+      if (!program) throw new Error("WebGL program allocation failed");
+      gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
       gl.deleteShader(vertex); gl.deleteShader(fragment);
-      if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(linked) || "WebGL program link failed");
-      program = linked;
-    } catch {
-      return;
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const message = gl.getProgramInfoLog(program) || "WebGL program link failed";
+        gl.deleteProgram(program); throw new Error(message);
+      }
+      return program;
+    };
+    let sphereProgram: WebGLProgram, lineProgram: WebGLProgram;
+    try { sphereProgram = link(sphereVertexSource, sphereFragmentSource); lineProgram = link(lineVertexSource, lineFragmentSource); }
+    catch { return; }
+
+    const sphereMesh = createSphereMesh(), sphereVertexBuffer = gl.createBuffer(), sphereIndexBuffer = gl.createBuffer(), lineBuffer = gl.createBuffer();
+    if (!sphereVertexBuffer || !sphereIndexBuffer || !lineBuffer) {
+      gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram); return;
     }
-    const buffer = gl.createBuffer();
-    if (!buffer) { gl.deleteProgram(program); return; }
-    const position = gl.getAttribLocation(program, "aPosition");
-    const color = gl.getAttribLocation(program, "aColor");
-    const size = gl.getAttribLocation(program, "aSize");
-    const yawUniform = gl.getUniformLocation(program, "uYaw");
-    const pitchUniform = gl.getUniformLocation(program, "uPitch");
-    const zoomUniform = gl.getUniformLocation(program, "uZoom");
-    const viewportUniform = gl.getUniformLocation(program, "uViewport");
-    const roundPointsUniform = gl.getUniformLocation(program, "uRoundPoints");
-    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, sphereVertexBuffer); gl.bufferData(gl.ARRAY_BUFFER, sphereMesh.vertices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sphereIndexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sphereMesh.indices, gl.STATIC_DRAW);
+    const spherePosition = gl.getAttribLocation(sphereProgram, "aPosition"), sphereNormal = gl.getAttribLocation(sphereProgram, "aNormal");
+    const sphereModel = gl.getUniformLocation(sphereProgram, "uModel"), sphereViewProjection = gl.getUniformLocation(sphereProgram, "uViewProjection");
+    const sphereColor = gl.getUniformLocation(sphereProgram, "uColor"), sphereLight = gl.getUniformLocation(sphereProgram, "uLightDirection");
+    const linePosition = gl.getAttribLocation(lineProgram, "aPosition"), lineColor = gl.getAttribLocation(lineProgram, "aColor");
+    const lineViewProjection = gl.getUniformLocation(lineProgram, "uViewProjection");
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.clearDepth(1);
     let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, raf = 0;
+    let viewProjection = perspective4(Math.PI / 4.1, 1, 0.08, 60);
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
-    const project = (point: Vec3) => {
-      const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch);
-      const x = point[0] * cy - point[2] * sy;
-      const z1 = point[0] * sy + point[2] * cy;
-      const y = point[1] * cx - z1 * sx;
-      const z = point[1] * sx + z1 * cx;
-      const depth = Math.max(1, 5.9 + z);
-      const unit = height * 0.925 * zoom / depth;
-      return { x: width / 2 + x * unit, y: height / 2 - y * unit, z };
+
+    const updateCamera = () => {
+      const distance = 7.2 / zoom;
+      const eye: Vec3 = [Math.sin(yaw) * Math.cos(pitch) * distance, Math.sin(pitch) * distance, Math.cos(yaw) * Math.cos(pitch) * distance];
+      viewProjection = multiply4(perspective4(Math.PI / 4.1, Math.max(0.25, width / Math.max(1, height)), 0.08, 60), lookAt4(eye));
     };
     const controlPoint = (a: Vec3, b: Vec3, index: number): Vec3 => {
       const direction = normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
@@ -240,97 +283,85 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       const outward = normalize(midpoint(a, b));
       return add(midpoint(a, b), add(scale3(normal, (mode === "main" ? 0.42 : 0.52) * (index % 2 ? -1 : 1)), scale3(outward, 0.12)));
     };
-    const bezier = (a: Vec3, c: Vec3, b: Vec3, t: number): Vec3 => {
-      const u = 1 - t;
-      return add(add(scale3(a, u * u), scale3(c, 2 * u * t)), scale3(b, t * t));
+    const bezier = (a: Vec3, control: Vec3, b: Vec3, t: number): Vec3 => {
+      const u = 1 - t; return add(add(scale3(a, u * u), scale3(control, 2 * u * t)), scale3(b, t * t));
     };
-    const drawBatch = (vertices: number[], primitive: number) => {
+    const appendLine = (target: number[], point: Vec3, rgba: [number, number, number, number]) => {
+      target.push(point[0], point[1], point[2], rgba[0], rgba[1], rgba[2], rgba[3]);
+    };
+    const drawLines = (vertices: number[]) => {
       if (!vertices.length) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.useProgram(lineProgram); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
-      const stride = 8 * Float32Array.BYTES_PER_ELEMENT;
-      gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
-      gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
-      gl.enableVertexAttribArray(size); gl.vertexAttribPointer(size, 1, gl.FLOAT, false, stride, 7 * Float32Array.BYTES_PER_ELEMENT);
-      gl.uniform1f(roundPointsUniform, primitive === gl.POINTS ? 1 : 0);
-      gl.drawArrays(primitive, 0, vertices.length / 8);
+      const stride = 7 * Float32Array.BYTES_PER_ELEMENT;
+      gl.enableVertexAttribArray(linePosition); gl.vertexAttribPointer(linePosition, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(lineColor); gl.vertexAttribPointer(lineColor, 4, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
+      gl.uniformMatrix4fv(lineViewProjection, false, viewProjection); gl.drawArrays(gl.LINES, 0, vertices.length / 7);
     };
-    const append = (target: number[], point: Vec3, rgba: [number, number, number, number], pointSize: number) => {
-      target.push(point[0], point[1], point[2], rgba[0], rgba[1], rgba[2], rgba[3], pointSize);
+    const drawSphere = (point: Vec3, radius: number, rgba: [number, number, number, number]) => {
+      gl.useProgram(sphereProgram); gl.bindBuffer(gl.ARRAY_BUFFER, sphereVertexBuffer); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sphereIndexBuffer);
+      const stride = 6 * Float32Array.BYTES_PER_ELEMENT;
+      gl.enableVertexAttribArray(spherePosition); gl.vertexAttribPointer(spherePosition, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(sphereNormal); gl.vertexAttribPointer(sphereNormal, 3, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
+      gl.uniformMatrix4fv(sphereModel, false, model4(point, radius)); gl.uniformMatrix4fv(sphereViewProjection, false, viewProjection);
+      gl.uniform4fv(sphereColor, rgba); gl.uniform3f(sphereLight, -0.42, 0.72, 0.56);
+      gl.drawElements(gl.TRIANGLES, sphereMesh.indices.length, gl.UNSIGNED_SHORT, 0);
     };
+    const nodeRadius = (node: SceneNode) => node.kind === "feeder"
+      ? 0.105 + Math.max(0, node.radius - 9) * 0.004 : 0.15 + Math.max(0, node.radius - 14) * 0.007;
     const draw = (time: number) => {
       if (!width || !height) return;
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0.018, 0.035, 0.068, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(program);
-      gl.uniform1f(yawUniform, yaw); gl.uniform1f(pitchUniform, pitch); gl.uniform1f(zoomUniform, zoom);
-      gl.uniform2f(viewportUniform, width * dpr, height * dpr);
-
+      updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const lines: number[] = [];
       for (let plane = 0; plane < 3; plane++) {
         const guide: Vec3[] = [];
         for (let step = 0; step <= 96; step++) {
-          const angle = step / 96 * Math.PI * 2, r = 2.85;
-          guide.push(plane === 0 ? [Math.cos(angle) * r, Math.sin(angle) * r * 0.55, 0]
-            : plane === 1 ? [Math.cos(angle) * r * 0.55, 0, Math.sin(angle) * r]
-            : [0, Math.cos(angle) * r, Math.sin(angle) * r * 0.55]);
+          const angle = step / 96 * Math.PI * 2, radius = 2.85;
+          guide.push(plane === 0 ? [Math.cos(angle) * radius, Math.sin(angle) * radius * 0.55, 0]
+            : plane === 1 ? [Math.cos(angle) * radius * 0.55, 0, Math.sin(angle) * radius]
+            : [0, Math.cos(angle) * radius, Math.sin(angle) * radius * 0.55]);
         }
-        for (let i = 0; i < guide.length - 1; i++) {
-          append(lines, guide[i], [0.22, 0.43, 0.66, 0.17], 1);
-          append(lines, guide[i + 1], [0.22, 0.43, 0.66, 0.17], 1);
+        for (let index = 0; index < guide.length - 1; index++) {
+          appendLine(lines, guide[index], [0.22, 0.43, 0.66, 0.12]); appendLine(lines, guide[index + 1], [0.22, 0.43, 0.66, 0.12]);
         }
       }
-
-      const pulses: number[] = [];
+      const pulses: Vec3[] = [];
       renderScene.edges.forEach((edge, index) => {
-        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point;
-        const control = controlPoint(a, b, index);
+        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
         const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
+        const tint: [number, number, number, number] = mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha];
         for (let step = 0; step < 24; step++) {
-          append(lines, bezier(a, control, b, step / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha], 1);
-          append(lines, bezier(a, control, b, (step + 1) / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha], 1);
+          appendLine(lines, bezier(a, control, b, step / 24), tint); appendLine(lines, bezier(a, control, b, (step + 1) / 24), tint);
         }
-        if (resolving && mode === "main") {
-          const t = (time * 0.00034 + index * 0.071) % 1;
-          append(pulses, bezier(a, control, b, t), [0.68, 0.86, 1, 0.95], 4.2);
-        }
+        if (resolving && mode === "main") pulses.push(bezier(a, control, b, (time * 0.00034 + index * 0.071) % 1));
       });
-      drawBatch(lines, gl.LINES);
-
-      const points: number[] = [];
-      renderScene.nodes.forEach((node) => {
-        const main = node.kind !== "feeder";
-        const rgba: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.96] : [0.96, 0.72, 0.29, 0.96];
-        append(points, node.point, [rgba[0], rgba[1], rgba[2], 0.18], node.radius * 3.3);
-        append(points, node.point, rgba, node.radius * 1.25);
+      drawLines(lines);
+      renderScene.nodes.forEach(node => {
+        const main = node.kind !== "feeder", color: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.98] : [0.96, 0.72, 0.29, 0.98];
+        const radius = nodeRadius(node); drawSphere(node.point, radius, color);
+        gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
-      drawBatch(points, gl.POINTS);
-      drawBatch(pulses, gl.POINTS);
-
+      pulses.forEach(point => drawSphere(point, 0.055, [0.68, 0.86, 1, 0.98]));
       renderScene.nodes.forEach((node, index) => {
-        const label = labelRefs.current[index];
-        if (!label) return;
-        const p = project(node.point);
-        label.style.transform = `translate3d(${p.x}px,${p.y + node.radius + 8}px,0) translate(-50%,-50%)`;
-        label.style.opacity = String(Math.max(0.48, Math.min(1, 1.1 - Math.max(0, p.z) * 0.045)));
+        const label = labelRefs.current[index]; if (!label) return;
+        const point = project3(node.point, viewProjection, width, height);
+        label.style.transform = `translate3d(${point.x}px,${point.y + node.radius + 8}px,0) translate(-50%,-50%)`;
+        label.style.opacity = String(Math.max(0.35, Math.min(1, 1.05 - Math.max(0, point.z) * 0.35)));
       });
     };
     const resize = () => {
-      const rect = host.getBoundingClientRect();
-      width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rect = host.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
       canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
-      draw(performance.now());
+      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; draw(performance.now());
     };
     const hitTest = (x: number, y: number) => {
-      let best = -1, distance = 34;
+      let best = -1, distance = 38;
       renderScene.nodes.forEach((node, index) => {
-        const p = project(node.point);
-        const d = Math.hypot(p.x - x, p.y - y);
-        if (d < distance) { distance = d; best = index; }
+        const point = project3(node.point, viewProjection, width, height), candidate = Math.hypot(point.x - x, point.y - y);
+        if (candidate < distance) { distance = candidate; best = index; }
       });
       return best;
     };
@@ -347,37 +378,27 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     };
     const pointerUp = (event: PointerEvent) => {
       if (drag && !drag.moved && mode === "main") {
-        const rect = host.getBoundingClientRect();
-        const index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
+        const rect = host.getBoundingClientRect(), index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
         if (index >= 0) selectRef.current?.(index);
       }
       drag = null;
     };
     const wheel = (event: WheelEvent) => {
-      event.preventDefault();
-      zoom = Math.max(0.72, Math.min(1.5, zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
+      event.preventDefault(); zoom = Math.max(0.68, Math.min(1.55, zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
       draw(performance.now());
     };
-    canvas.addEventListener("pointerdown", pointerDown);
-    canvas.addEventListener("pointermove", pointerMove);
-    canvas.addEventListener("pointerup", pointerUp);
-    canvas.addEventListener("pointercancel", pointerUp);
+    canvas.addEventListener("pointerdown", pointerDown); canvas.addEventListener("pointermove", pointerMove);
+    canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
     canvas.addEventListener("wheel", wheel, { passive: false });
-    const observer = new ResizeObserver(resize);
-    observer.observe(host); resize();
-    if (resolving) {
-      const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); };
-      raf = window.requestAnimationFrame(tick);
-    }
+    const observer = new ResizeObserver(resize); observer.observe(host); resize();
+    if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
     return () => {
-      observer.disconnect();
-      if (raf) window.cancelAnimationFrame(raf);
-      canvas.removeEventListener("pointerdown", pointerDown);
-      canvas.removeEventListener("pointermove", pointerMove);
-      canvas.removeEventListener("pointerup", pointerUp);
-      canvas.removeEventListener("pointercancel", pointerUp);
+      observer.disconnect(); if (raf) window.cancelAnimationFrame(raf);
+      canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove);
+      canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp);
       canvas.removeEventListener("wheel", wheel);
-      gl.deleteBuffer(buffer); gl.deleteProgram(program);
+      gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
+      gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
   }, [renderScene, mode, resolving]);
 
