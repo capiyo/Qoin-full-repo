@@ -347,6 +347,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn provider_instrument_identity_and_currency_must_match_request() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let adapter = registry.resolve("pepperstone_mock").expect("FX adapter");
+        let spec = adapter.instrument_spec("owner", "account-1", "FX:EURUSD").await.expect("FX spec");
+        assert!(fx_spec_eligible(&spec, "pepperstone_mock", "FX:EURUSD", "EUR", "USD"));
+        assert!(!fx_spec_eligible(&spec, "other-broker", "FX:EURUSD", "EUR", "USD"));
+        assert!(!fx_spec_eligible(&spec, "pepperstone_mock", "FX:GBPUSD", "EUR", "USD"));
+        assert!(!fx_spec_eligible(&spec, "pepperstone_mock", "FX:EURUSD", "GBP", "USD"));
+    }
+
+    #[test]
+    fn native_protective_order_support_is_required_for_candidate_eligibility() {
+        let capabilities = crate::broker_contract::BrokerCapabilities {
+            market_orders: true, limit_orders: true, stop_orders: true,
+            stop_limit_orders: true, native_protective_orders: true,
+            amend_orders: false, cancel_orders: true, fractional_quantity: true,
+            streaming_execution_reports: false,
+        };
+        assert!(fx_capabilities_eligible(&capabilities));
+        let mut unsupported = capabilities;
+        unsupported.native_protective_orders = false;
+        assert!(!fx_capabilities_eligible(&unsupported));
+        unsupported.native_protective_orders = true;
+        unsupported.market_orders = false;
+        assert!(!fx_capabilities_eligible(&unsupported));
+    }
+
+    #[tokio::test]
     async fn equity_adapter_is_not_accepted_as_a_forex_route() {
         let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
         let adapter = registry.resolve("interactive_brokers_mock").expect("equity adapter");
