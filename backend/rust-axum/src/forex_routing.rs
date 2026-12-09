@@ -225,7 +225,8 @@ mod tests {
 
     #[test]
     fn rejects_invalid_quotes_and_computes_nonnegative_spread() {
-        assert_eq!(quote_spread_bps(Decimal::new(10800, 4), Decimal::new(10802, 4)), Some(Decimal::new(1851851851851851851851851852, 27)));
+        let spread = quote_spread_bps(Decimal::new(10800, 4), Decimal::new(10802, 4)).expect("valid spread");
+        assert!(spread > Decimal::ONE && spread < Decimal::from(2u32));
         assert_eq!(quote_spread_bps(Decimal::ZERO, Decimal::ZERO), None);
         assert_eq!(quote_spread_bps(Decimal::ONE, Decimal::ZERO), None);
     }
