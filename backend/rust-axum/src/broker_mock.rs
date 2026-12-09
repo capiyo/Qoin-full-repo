@@ -281,7 +281,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mock_registry_exposes_four_distinct_providers_and_never_changes_live_registry() {
+    fn mock_registry_exposes_six_distinct_providers_and_never_changes_live_registry() {
         let registry = mock_registry().expect("mock registry");
         assert_eq!(registry.configured_brokers().expect("mock provider IDs"), vec![
             "account_failure_mock", "alpaca_mock", "interactive_brokers_mock",
