@@ -24,7 +24,7 @@ type Instrument = {
   tint: string;
 };
 
-type Props = { mode: "Archive" | "Explore"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Explore") => void };
+type Props = { mode: "Archive" | "Forex" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Derivatives") => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -771,6 +771,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const instruments = items;
   const decisionStrategy = strategy;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
+  const forexInstruments = useMemo(() => items.filter((item) => !item.archived && /forex|foreign.?exchange|currency|\bfx\b/i.test(item.market + " " + item.symbol)), [items]);
+  const derivativeInstruments = useMemo(() => items.filter((item) => !item.archived && /derivative|future|option|perpetual|swap/i.test(item.market + " " + item.symbol)), [items]);
   const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
     onAuthRequested();
@@ -853,7 +855,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { active = false; clearInterval(timer); };
   }, []);
   useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
-  const data = mode === "Archive" ? archived : discovered;
+  const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : derivativeInstruments;
   void news;
   void newsStatus;
   void newsCategory;
@@ -1021,7 +1023,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         <View style={styles.topline}><Text style={styles.brand}>qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
                 
-        {mode === "Explore" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
+        {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {data.length ? <View style={styles.instrumentList}>
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
@@ -1035,7 +1037,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                     <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
                   </View>
                 </View>
-                {mode === "Explore" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#F4F6FA" }]}><Text style={[styles.addText, { color: "#2563EB" }]}>＋</Text></Pressable> : null}
+                {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#F4F6FA" }]}><Text style={[styles.addText, { color: "#2563EB" }]}>＋</Text></Pressable> : null}
               </View>
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
                 <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
@@ -1052,7 +1054,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               </Pressable>
             </View>;
           })}
-        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "Your Archive is empty." : "No listed equities are available."}</Text></View>}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "Your Archive is empty." : mode === "Forex" ? "No forex instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
 
 
       </ScrollView>
