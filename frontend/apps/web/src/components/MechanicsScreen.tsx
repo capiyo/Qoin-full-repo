@@ -289,8 +289,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
         const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
         for (let step = 0; step < 24; step++) {
-          append(lines, bezier(a, control, b, step / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha]);
-          append(lines, bezier(a, control, b, (step + 1) / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha]);
+          append(lines, bezier(a, control, b, step / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha], 1);
+          append(lines, bezier(a, control, b, (step + 1) / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha], 1);
         }
         if (resolving && mode === "main") {
           const t = (time * 0.00034 + index * 0.071) % 1;
