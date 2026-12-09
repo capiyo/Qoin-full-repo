@@ -27,7 +27,7 @@ pub fn catalogue() -> Value {
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
         ("hfm","HFM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct public retail REST API not verified","mt5_bridge_available",true),
         ("xm","XM","forex_broker","forex_cfds","MT5 terminal Python bridge; partner API is not trading API","mt5_bridge_available",true),
-        ("exness","Exness","forex_broker","forex_cfds","Native signed Trader API; market-position submission with asynchronous operation reconciliation and attached stop-loss","native_order_adapter_available",true),
+        ("exness","Exness","forex_broker","forex_cfds","Native signed Trader API; authenticated account, instrument and market-data reads","native_market_data_available",true),
         ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT5 terminal Python bridge; public trading API unverified","mt5_bridge_available",true),
         ("fxtm","FXTM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct API access to confirm","mt5_bridge_available",true),
     ];
