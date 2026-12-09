@@ -21,7 +21,7 @@ function clientOrderId(): string {
 }
 function forexPairFor(symbol: string): string | null {
   const leaf = symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
-  const pair = leaf.replace(/[\\/_]/g, "");
+  const pair = leaf.replace(/[\/_]/g, "");
   return /^[A-Z]{6}$/.test(pair) && pair.slice(0, 3) !== pair.slice(3) ? pair : null;
 }
 
