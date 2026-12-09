@@ -51,6 +51,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setAccounts([]); setAccountKey("");
     setLoadingAccounts(true);
     getQoinBrokerAccounts()
       .then((result) => {
