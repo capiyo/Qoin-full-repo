@@ -623,7 +623,8 @@ export type QoinForexRouteCandidate = {
   broker_id: string; account_id: string; instrument_id: string; broker_symbol: string;
   asset_class: "forex"; base_currency: string; quote_currency: string;
   bid: string; ask: string; spread_bps: string; quote_age_ms: number;
-  quote_observed_at_ms: number; quote_ready: boolean; execution_authorized: false;
+  quote_observed_at_ms: number; quote_ready: boolean; account_healthy: boolean;
+  market_order_supported: boolean; native_protective_orders: boolean; execution_authorized: false;
 };
 export type QoinForexRoutePreview = {
   instrument_id: string; symbol: string; routing_policy: string; quote_max_age_ms: number;
