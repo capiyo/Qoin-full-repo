@@ -55,7 +55,7 @@ jobs:
           export QOIN_AXUM_URL=http://127.0.0.1:8081
           export QOIN_DROGON_PORT=8080
           export QOIN_EXECUTION_TOKEN=ci-backfill-token
-          export QOIN_LEDGER_MAINTENANCE_TOKEN=ci-ledger-maintenance-token
+          export QOIN_LEDGER_MAINTENANCE_TOKEN=ci-ledger-maintenance-token-for-tests
           # Keep integration fixtures isolated from live public-market ingestion.
           # Production defaults remain unchanged; this CI database must contain
           # only events explicitly inserted by this deterministic test.
@@ -103,14 +103,14 @@ jobs:
             exit 1
           fi
           jq -e '.status == "ok" and .mongodb == true' /tmp/health.json
-          curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
+          curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
           jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true' /tmp/signal.json
           curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy.json
           jq -e '.strategy_key == "active" and .version != ""' /tmp/strategy.json
           jq '.version = "edge-map-ci-smoke-v2"' /tmp/strategy.json >/tmp/strategy-updated.json
-          public_strategy_write_status=$(curl -sS -o /tmp/public-strategy-write.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/strategy -H 'content-type: application/json' --data-binary @/tmp/strategy-updated.json)
+          public_strategy_write_status=$(curl -sS -o /tmp/public-strategy-write.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/strategy -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/strategy-updated.json)
           test "$public_strategy_write_status" = "405"
-          curl -fsS -X PUT http://127.0.0.1:8081/internal/strategy -H 'content-type: application/json' --data-binary @/tmp/strategy-updated.json >/tmp/strategy-put.json
+          curl -fsS -X PUT http://127.0.0.1:8081/internal/strategy -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/strategy-updated.json >/tmp/strategy-put.json
           jq -e '.status == "legacy_strategy_updated" and .legacy_only == true and .applies_to_active_vector_engine == false and .strategy.version == "edge-map-ci-smoke-v2" and .live_trading == false' /tmp/strategy-put.json
           kill "$AXUM_PID"
           wait "$AXUM_PID" 2>/dev/null || true
@@ -151,11 +151,11 @@ jobs:
             exit 1
           fi
           jq -e '.version == "edge-map-ci-smoke-v2"' /tmp/strategy-reloaded.json
-          public_event_write_status=$(curl -sS -o /tmp/public-event-write.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/events -H 'content-type: application/json' --data '{"event_id":"public-forbidden","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000200,"price":100.03,"size":1,"side":"buy"}')
+          public_event_write_status=$(curl -sS -o /tmp/public-event-write.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"public-forbidden","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000200,"price":100.03,"size":1,"side":"buy"}')
           test "$public_event_write_status" = "405"
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
           jq -e '.status == "accepted" and .decision.strategy_version == "baseline-v2"' /tmp/trade.json
           # Point-in-time vector lookup must use the source event timestamp and
           # must not fall back to a newer/current decision when no history exists.
@@ -170,24 +170,24 @@ jobs:
           jq -e '.error | contains("exactly one")' /tmp/mixed-venue-backtest.json
           curl -fsS http://127.0.0.1:8080/api/v1/instruments >/tmp/instruments.json
           jq -e '[.items[] | select(.symbol == "BTC/USD")][0].venue_id == "binance_usdm" and [.items[] | select(.symbol == "NVDA")][0].venue_id == "finnhub"' /tmp/instruments.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-liquidation-1","venue":"ci","symbol":"BTCUSDT","event_type":"liquidation","ts_ms":1792860000200,"price":100.02,"size":1,"liquidation_side":"long"}' >/tmp/liquidation.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":999.99,"size":1,"side":"buy"}' >/tmp/duplicate-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-liquidation-1","venue":"ci","symbol":"BTCUSDT","event_type":"liquidation","ts_ms":1792860000200,"price":100.02,"size":1,"liquidation_side":"long"}' >/tmp/liquidation.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":999.99,"size":1,"side":"buy"}' >/tmp/duplicate-event.json
           jq -e '.status == "duplicate_ignored" and .ledger_repair_attempted == true' /tmp/duplicate-event.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger?symbol=BTCUSDT&limit=100' >/tmp/set-ledger.json
           jq '{schema_version, status, universe_count, requested_limit, universe_truncated, sets: [.sets[] | {set_id, counting_measure: .measure.counting_measure}], relations: [.relations[] | {relation_id, edge_count}], durable_record_count, durable_relation_count, durable_records_returned: (.durable_records | length), durable_records: [.durable_records[] | {record_type, source_event_id, venue, source_event_price: .source_event.price, relation_id, source_event_key, target_event_key}], persistence}' /tmp/set-ledger.json
           jq -e '.schema_version == "qoin-set-ledger-v2-alpha1" and .status == "derived_projection_with_append_only_records" and .universe_count == 4 and .requested_limit == 100 and .universe_truncated == false and (.sets | length == 12) and (.relations | length == 3) and ([.sets[] | select(.set_id == "trades")][0].measure.counting_measure == 2) and ([.sets[] | select(.set_id == "buy_trades")][0].measure.counting_measure == 2) and .durable_record_count == 6 and .durable_relation_count == 2 and (.durable_records | length == 6) and (.durable_records | map(select(.record_type == "observation" and .source_event_id == "ci-trade-1" and .venue == "ci"))[0].source_event.price == 100.01) and (.persistence | contains("append_only"))' /tmp/set-ledger.json
-          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=2' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/set-ledger-backfill-page1.json
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=2' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-backfill-page1.json
           jq -e '.symbol == "BTCUSDT" and .processed_valid_events == 2 and .has_more == true' /tmp/set-ledger-backfill-page1.json
           cursor_ts=$(jq -r '.next_cursor.after_ts_ms' /tmp/set-ledger-backfill-page1.json)
           cursor_id=$(jq -r '.next_cursor.after_event_id' /tmp/set-ledger-backfill-page1.json)
           cursor_venue=$(jq -r '.next_cursor.after_venue' /tmp/set-ledger-backfill-page1.json)
-          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=2&after_ts_ms=$cursor_ts&after_event_id=$cursor_id&after_venue=$cursor_venue" -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/set-ledger-backfill-page2.json
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=2&after_ts_ms=$cursor_ts&after_event_id=$cursor_id&after_venue=$cursor_venue" -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-backfill-page2.json
           jq -e '.symbol == "BTCUSDT" and .processed_valid_events == 2 and .has_more == false and .source_event_count == 4 and .durable_observation_count == 4 and .remaining_observation_count_lower_bound == 0' /tmp/set-ledger-backfill-page2.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger?symbol=BTCUSDT&limit=100' >/tmp/set-ledger-after-backfill.json
           jq -e '.durable_history_complete == true and .relation_coverage_complete == true and .durable_observation_count == 4 and .truncated_relation_scans == 0' /tmp/set-ledger-after-backfill.json
           unauthenticated_backfill_status=$(curl -sS -X POST -o /tmp/unauthenticated-backfill.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=10')
           test "$unauthenticated_backfill_status" = "401"
-          unauthenticated_correction_status=$(curl -sS -X POST -o /tmp/unauthenticated-correction.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' --data '{"symbol":"BTCUSDT","venue":"ci","event_id":"unauthenticated-correction","expected_source_hash":"0000000000000000000000000000000000000000000000000000000000000000","reason":"unauthenticated request must be rejected before source lookup","corrected_event":{"event_id":"unauthenticated-correction","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}}')
+          unauthenticated_correction_status=$(curl -sS -X POST -o /tmp/unauthenticated-correction.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"symbol":"BTCUSDT","venue":"ci","event_id":"unauthenticated-correction","expected_source_hash":"0000000000000000000000000000000000000000000000000000000000000000","reason":"unauthenticated request must be rejected before source lookup","corrected_event":{"event_id":"unauthenticated-correction","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}}')
           test "$unauthenticated_correction_status" = "401"
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger?symbol=BTCUSDT&limit=100' >/tmp/set-ledger-before-correction.json
           source_hash=$(jq -r '.durable_records[] | select(.record_type == "observation" and .source_event_id == "ci-trade-1" and .venue == "ci") | .source_event_hash_sha256' /tmp/set-ledger-before-correction.json)
@@ -199,37 +199,37 @@ jobs:
               ts_ms:1792860000100,price:100.015,size:1,side:"buy"
             }
           }' >/tmp/correction-request.json
-          correction_status=$(curl -sS -X POST -o /tmp/correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/correction-request.json)
+          correction_status=$(curl -sS -X POST -o /tmp/correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/correction-request.json)
           test "$correction_status" = "201"
           jq -e '.status == "correction_proposed" and .active_projection_changed == false and .review_required == true' /tmp/correction-response.json
-          duplicate_correction_status=$(curl -sS -X POST -o /tmp/duplicate-correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/correction-request.json)
+          duplicate_correction_status=$(curl -sS -X POST -o /tmp/duplicate-correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/correction-request.json)
           test "$duplicate_correction_status" = "200"
           jq -e '.status == "correction_already_proposed" and .active_projection_changed == false' /tmp/duplicate-correction-response.json
-          stale_correction_status=$(jq '.expected_source_hash = ("0" * 64)' /tmp/correction-request.json | curl -sS -X POST -o /tmp/stale-correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @-)
+          stale_correction_status=$(jq '.expected_source_hash = ("0" * 64)' /tmp/correction-request.json | curl -sS -X POST -o /tmp/stale-correction-response.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections' -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @-)
           test "$stale_correction_status" = "409"
           unauthenticated_correction_queue_status=$(curl -sS -o /tmp/unauthenticated-correction-queue.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/corrections?symbol=BTCUSDT')
           test "$unauthenticated_correction_queue_status" = "401"
-          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/corrections?symbol=BTCUSDT&status=pending_review&limit=10' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/correction-queue.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/corrections?symbol=BTCUSDT&status=pending_review&limit=10' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/correction-queue.json
           jq -e '.count == 1 and .truncated == false and .items[0].record_type == "source_correction" and .items[0].status == "pending_review" and .items[0].applies_to_active_projection == false' /tmp/correction-queue.json
           unauthenticated_integrity_status=$(curl -sS -o /tmp/unauthenticated-integrity.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/set-ledger/integrity?symbol=BTCUSDT&limit=100')
           test "$unauthenticated_integrity_status" = "401"
-          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/integrity?symbol=BTCUSDT&limit=100' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/set-ledger-integrity.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/integrity?symbol=BTCUSDT&limit=100' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-integrity.json
           jq -e '.source_event_count == 4 and .observation_record_count == 4 and .source_events_scanned == 4 and .missing_observations == 0 and .source_hash_mismatches == 0 and .relation_record_count == 2 and .relation_records_scanned == 2 and .orphan_relations == 0 and .malformed_relations == 0 and .source_scan_complete == true and .relation_scan_complete == true and .integrity_passed == true' /tmp/set-ledger-integrity.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/reconstruct?symbol=BTCUSDT&limit=100' >/tmp/set-ledger-reconstructed.json
           jq -e '.symbol == "BTCUSDT" and .universe_count == 4 and (.sets | length == 12) and (.relations | length == 3) and .durable_observation_count == 4 and .durable_relation_record_count == 2 and .raw_source_event_count == 4 and .source_hash_mismatches == 0 and .invalid_observations == 0 and .observation_scan_complete == true and .relation_coverage_complete == true and .truncated_relation_observations == 0 and .coverage_complete == true and (.reconstruction_source | contains("set_relation_ledger"))' /tmp/set-ledger-reconstructed.json
           source_hash=$(jq -r '.durable_records[] | select(.record_type == "observation" and .source_event_id == "ci-trade-1" and .venue == "ci") | .source_event_hash_sha256' /tmp/set-ledger.json)
           jq -n --arg hash "$source_hash" '{symbol:"BTCUSDT",venue:"ci",event_id:"ci-trade-1",expected_source_hash:$hash,reason:"CI verifies append-only correction proposal",corrected_event:{event_id:"ci-trade-1",venue:"ci",symbol:"BTCUSDT",event_type:"trade",ts_ms:1792860000100,price:100.05,size:1,side:"buy"}}' >/tmp/set-ledger-correction.json
-          curl -fsS -X POST http://127.0.0.1:8080/api/v1/set-ledger/corrections -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/set-ledger-correction.json >/tmp/set-ledger-correction-response.json
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/set-ledger/corrections -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/set-ledger-correction.json >/tmp/set-ledger-correction-response.json
           jq -e '.status == "correction_proposed" and .active_projection_changed == false and .review_required == true' /tmp/set-ledger-correction-response.json
-          curl -fsS -X POST http://127.0.0.1:8080/api/v1/set-ledger/corrections -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/set-ledger-correction.json >/tmp/set-ledger-correction-duplicate.json
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/set-ledger/corrections -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/set-ledger-correction.json >/tmp/set-ledger-correction-duplicate.json
           jq -e '.status == "correction_already_proposed" and .active_projection_changed == false' /tmp/set-ledger-correction-duplicate.json
-          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/corrections?symbol=BTCUSDT&status=pending_review&limit=10' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/set-ledger-correction-queue.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/corrections?symbol=BTCUSDT&status=pending_review&limit=10' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-correction-queue.json
           # Two distinct correction candidates were proposed; both must remain pending and review-only.
           jq -e '.count == 2 and .truncated == false and (.items | length == 2) and all(.items[]; .record_type == "source_correction" and .status == "pending_review" and .applies_to_active_projection == false)' /tmp/set-ledger-correction-queue.json
           MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
           test -n "$MONGO_CONTAINER"
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.set_relation_ledger.updateOne({record_type:"relation_edge",symbol:"BTCUSDT"},{$set:{lag_ms:123456}})'
-          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/integrity?symbol=BTCUSDT&limit=100' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' >/tmp/set-ledger-malformed-relation.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger/integrity?symbol=BTCUSDT&limit=100' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-malformed-relation.json
           jq -e '.malformed_relations == 1 and .integrity_passed == false' /tmp/set-ledger-malformed-relation.json
           tamper_result=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'const result=db.set_relation_ledger.updateOne({_id:"observation|ci:BTCUSDT:ci-trade-1"},{$set:{"source_event.price":999.99}}); print(EJSON.stringify({matchedCount:result.matchedCount,modifiedCount:result.modifiedCount,acknowledged:result.acknowledged}))')
           echo "Tamper fixture update: $tamper_result"
@@ -245,9 +245,9 @@ jobs:
             exit 1
           fi
           # Late source events remain auditable but must not rewind the live V1 state.
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event.json
           jq -e '.status == "late_event_stored_not_applied" and .event_ts_ms == 1792860000150 and .event_persisted == true and .decision_generated == false' /tmp/late-event.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event-duplicate.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event-duplicate.json
           jq -e '.status == "duplicate_ignored" and .event_id == "ci-late-1"' /tmp/late-event-duplicate.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000150' >/tmp/vector-after-late-event.json
           jq -e '.event_ts_ms == 1792860000100 and .input_event.event_ts_ms == 1792860000100' /tmp/vector-after-late-event.json
@@ -258,13 +258,13 @@ jobs:
             manifest:{dataset:{symbol:"BTCUSDT",venue:"ci",from_ts_ms:1792860000000,to_ts_ms:1792860000300},algorithm:{id:"qoin-vector-baseline"}},
             result:{status:"completed",walk_forward:{research_only:true}}
           }' >/tmp/research-experiment.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-created.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-created.json
           jq -e '.persisted == true and .idempotent == false and .experiment_id == "ci-research-experiment-1"' /tmp/research-experiment-created.json
-          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-duplicate.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/research-experiment.json >/tmp/research-experiment-duplicate.json
           jq -e '.persisted == true and .idempotent == true' /tmp/research-experiment-duplicate.json
-          conflict_status=$(jq '.experiment_fingerprint = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' /tmp/research-experiment.json | curl -sS -X POST -o /tmp/research-experiment-conflict.json -w '%{http_code}' http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token' --data-binary @-)
+          conflict_status=$(jq '.experiment_fingerprint = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' /tmp/research-experiment.json | curl -sS -X POST -o /tmp/research-experiment-conflict.json -w '%{http_code}' http://127.0.0.1:8081/internal/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @-)
           test "$conflict_status" = "409"
-          unauthenticated_research_status=$(curl -sS -o /tmp/research-experiment-unauthorized.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' --data-binary @/tmp/research-experiment.json)
+          unauthenticated_research_status=$(curl -sS -o /tmp/research-experiment-unauthorized.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/research/experiments -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/research-experiment.json)
           test "$unauthenticated_research_status" = "401"
           unauthenticated_archive_read_status=$(curl -sS -o /tmp/research-archive-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/research/experiments?limit=10')
           test "$unauthenticated_archive_read_status" = "401"
