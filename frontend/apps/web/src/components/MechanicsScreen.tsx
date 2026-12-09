@@ -396,17 +396,49 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, onBack }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
-  const result = terminalOutcome(decision);
-  const lastPrice = marketState?.last_price;
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const replayFrame = historicalReplay && replayFrames.length ? replayFrames[Math.min(replayIndex, replayFrames.length - 1)] : null;
+  const visibleDecision = useMemo(() => {
+    if (!replayFrame) return decision;
+    const source = replayFrame.decision;
+    return {
+      symbol,
+      ...(source.engine_mechanics ?? {}),
+      action: source.action,
+      decision: source.action as QoinVectorDecision["decision"],
+      score: source.score ?? undefined,
+      alignment: source.alignment ?? undefined,
+      angle_radians: source.angle_radians ?? undefined,
+      feature_trace: source.feature_trace ?? [],
+    } as QoinVectorDecision;
+  }, [decision, replayFrame, symbol]);
+  const result = terminalOutcome(visibleDecision);
+  const lastPrice = replayFrame?.state.last_price ?? marketState?.last_price;
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
   useEffect(() => () => { if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current); }, []);
+  useEffect(() => {
+    if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
+    const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
+    const next = replayFrames[replayIndex + 1];
+    if (!next) { setReplayPlaying(false); return; }
+    const sourceDelta = Math.max(0, next.event_ts_ms - current.event_ts_ms);
+    const delay = Math.max(35, Math.min(1200, sourceDelta / replaySpeed));
+    const timer = window.setTimeout(() => setReplayIndex(index => Math.min(index + 1, replayFrames.length - 1)), delay);
+    return () => window.clearTimeout(timer);
+  }, [historicalReplay, replayPlaying, replayFrames, replayIndex, replaySpeed]);
+  useEffect(() => {
+    setReplayIndex(0);
+    setReplayPlaying(false);
+  }, [replayFrames]);
   useEffect(() => {
     if (selectedDomain == null) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDomain(null); };
@@ -432,7 +464,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={decision} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={replayFrame?.mechanics_3d} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? "Replay geometry inputs unavailable · no synthetic weights" : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
@@ -443,19 +475,19 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       </div>
       {resolving ? <div className="qoin-vector-progress-track"><i /></div> : null}
       {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
-      {resolved ? <small className="qoin-vector-research-note">{"Qoin engine decision · no order submitted · score " + (decision?.score?.toFixed(5) ?? "—")}</small> : null}
+      {resolved ? <small className="qoin-vector-research-note">{"Qoin engine decision · no order submitted · score " + (visibleDecision?.score?.toFixed(5) ?? "—")}</small> : null}
     </section>
 
-    {historicalReplay && decision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
-      <header><strong>Historical engine trace</strong><span>{decision.input_event?.event_type ?? "Replay decision"} · {decision.input_event?.event_id ?? "source event not returned"}</span></header>
+    {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
+      <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
       <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Feature</th><th>Raw input</th><th>Normalized</th><th>Directional contribution</th></tr></thead>
-        <tbody>{decision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
+        <tbody>{visibleDecision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
     </section> : null}
 
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={decision} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
