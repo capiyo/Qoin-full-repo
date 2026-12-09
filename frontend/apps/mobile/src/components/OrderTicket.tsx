@@ -39,7 +39,7 @@ export function OrderTicket({ symbol }: Props) {
 
   useEffect(()=>{
     if(!open)return;
-    let active=true;setLoading(true);
+    let active=true;setAccounts([]);setAccountKey("");setLoading(true);
     getQoinBrokerAccounts().then(result=>{
       if(!active)return;
       setAccounts(result.items);
