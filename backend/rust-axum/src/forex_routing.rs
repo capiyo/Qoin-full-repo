@@ -353,6 +353,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn healthy_fresh_fx_provider_returns_a_preview_only_candidate() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let adapter = registry.resolve("pepperstone_mock").expect("fresh FX adapter");
+        let candidate = inspect_candidate(
+            adapter, "owner".into(), "pepperstone_mock".into(), "account-1".into(),
+            "FX:EURUSD".into(), "EUR".into(), "USD".into(),
+        ).await.expect("eligible quote candidate");
+        assert_eq!(candidate.2["broker_id"], "pepperstone_mock");
+        assert_eq!(candidate.2["instrument_id"], "FX:EURUSD");
+        assert_eq!(candidate.2["quote_ready"], true);
+        assert_eq!(candidate.2["execution_authorized"], false);
+        assert!(candidate.1 <= MAX_QUOTE_AGE_MS);
+        assert!(candidate.0 > Decimal::ZERO);
+    }
+
+    #[tokio::test]
     async fn provider_instrument_identity_and_currency_must_match_request() {
         let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
         let adapter = registry.resolve("pepperstone_mock").expect("FX adapter");
