@@ -119,7 +119,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     getQoinForexRoutePreview(fxPair).then((result) => {
       if (!active) return;
       setRoutePreview(result);
-      if (result.best_route) setAccountKey(result.best_route.broker_id + ":" + result.best_route.account_id);
+      if (result.best_route) setAccountKey(current => current || (result.best_route!.broker_id + ":" + result.best_route!.account_id));
     }).catch((reason) => {
       if (active) setError(reason instanceof Error ? reason.message : "FX route discovery failed.");
     }).finally(() => { if (active) setRouteLoading(false); });
