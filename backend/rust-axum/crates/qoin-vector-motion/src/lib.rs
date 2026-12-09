@@ -341,7 +341,7 @@ pub fn simulate_3d(
 }
 
 #[cfg(test)]
-mod tests {
+mod tests_3d {
     use super::*;
     #[test] fn integrates_all_three_axes_deterministically(){
         let p=[Particle3DInput{id:1,x:0.0,y:0.0,z:0.0,vx:0.0,vy:0.0,vz:0.0,weight:1.0}];
