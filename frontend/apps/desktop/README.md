@@ -13,7 +13,7 @@ pnpm install
 pnpm dev:desktop
 ```
 
-The desktop shell starts the shared web app on Vite and opens it in a native window. On desktop, the Force map calls the native Rust spatial-force solver through Tauri IPC; browser builds retain the SVG fallback. The local Drogon gateway remains at `http://127.0.0.1:8080` by default; start the Rust engine and gateway separately using the root scripts.
+The desktop shell starts the shared web app on Vite and opens it in a native window. The seven-domain Mechanics screen uses a perspective WebGL renderer with lit triangle-mesh nodes, depth-tested 3D connections, orbit/zoom controls and DOM labels. Live node positions come from the authenticated Axum 3D simulation API; historical replay uses the positions recorded with each replay frame. The renderer is read-only and does not submit orders. The native Rust vector-motion command remains available to desktop-native workflows, while the shared Mechanics screen uses the same WebGL implementation in browser and Tauri. The local Drogon gateway remains at `http://127.0.0.1:8080` by default; start the Rust engine and gateway separately using the root scripts.
 
 ## Build installers
 
