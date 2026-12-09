@@ -2316,6 +2316,45 @@ mod replay_metrics_tests {
     }
 
     #[test]
+    fn replay_frames_keep_event_time_and_server_computed_mechanics_in_lockstep() {
+        let events = vec![
+            ReplayEvent { event_id:"frame-1".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:Some(10.0),
+                side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"frame-2".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:2_500, price:Some(101.0), size:Some(12.0),
+                side:Some("sell".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"frame-3".into(), venue:"test".into(), symbol:"TEST".into(),
+                event_type:"trade".into(), ts_ms:5_000, price:Some(102.0), size:Some(14.0),
+                side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
+                funding_rate:None, open_interest:None, liquidation_side:None },
+        ];
+        let result = replay_with_algorithm(
+            events, "qoin-vector-baseline", &EngineConfig::default(), "test-v1",
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).unwrap();
+
+        assert_eq!(result.frames.len(), 3);
+        for (frame, (ts_ms, event_id)) in result.frames.iter().zip([
+            (1_000, "frame-1"), (2_500, "frame-2"), (5_000, "frame-3"),
+        ]) {
+            assert_eq!(frame.event_ts_ms, ts_ms);
+            assert_eq!(frame.event_id, event_id);
+            assert_eq!(frame.decision.engine_mechanics.as_ref().and_then(|value| value.get("input_event"))
+                .and_then(|value| value.get("event_ts_ms")).and_then(serde_json::Value::as_i64), Some(ts_ms));
+            assert_eq!(frame.mechanics_3d.len(), 7);
+            assert!(frame.mechanics_3d.iter().all(|point| {
+                [point.x, point.y, point.z, point.vx, point.vy, point.vz].iter().all(|value| value.is_finite())
+                    && (-2.0..=2.0).contains(&point.x)
+                    && (-2.0..=2.0).contains(&point.y)
+                    && (-2.0..=2.0).contains(&point.z)
+            }));
+        }
+    }
+
+    #[test]
     fn equity_curve_downsampling_preserves_endpoints() {
         let curve = (0..100).map(|index| ReplayEquityPoint {
             ts_ms: index, equity: 100.0 + index as f64, mark_price: 1.0, exposure_pct: 0.0,
