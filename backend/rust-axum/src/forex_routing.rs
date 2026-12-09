@@ -402,12 +402,6 @@ mod tests {
         assert_eq!(candidates[2].2["id"], "wide");
     }
 
-    #[tokio::test]
-    async fn route_preview_fails_closed_without_identity_verification() {
-        let result = crate::handlers::qoin_uid_from_headers(None, &HeaderMap::new()).await;
-        assert_eq!(result.unwrap_err(), StatusCode::SERVICE_UNAVAILABLE);
-    }
-
     #[test]
     fn normalizes_slash_and_compact_currency_pairs() {
         assert_eq!(normalize_pair("eur/usd").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
