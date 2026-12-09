@@ -230,7 +230,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       const y = point[1] * cx - z1 * sx;
       const z = point[1] * sx + z1 * cx;
       const depth = Math.max(1, 5.9 + z);
-      const unit = Math.min(width, height) * 0.925 * zoom / depth;
+      const unit = height * 0.925 * zoom / depth;
       return { x: width / 2 + x * unit, y: height / 2 - y * unit, z };
     };
     const controlPoint = (a: Vec3, b: Vec3, index: number): Vec3 => {
