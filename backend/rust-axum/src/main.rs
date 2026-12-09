@@ -55,6 +55,8 @@ use paper_session::PaperSession;
 mod market_vector;
 mod market_vector_api;
 mod derivatives_api;
+mod mechanics_3d_api;
+mod forex_routing;
 use edge_strategy::{EdgeStrategy, STRATEGY_KEY};
 use qoin_vector_engine::{aggregate_horizon, decide as decide_signal, evaluate_multi_horizon, EngineConfig, ForceObservation, Horizon, HorizonInput, MarketEvent as HorizonMarketEvent, Signal};
 
