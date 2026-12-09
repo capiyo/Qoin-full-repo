@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from "react-native";
-import Svg, { Circle, G, Line, Polygon, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
@@ -115,7 +115,11 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     {historicalReplay?null:<OrderTicket symbol={symbol} />}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <View style={styles.nav}>
-      {(["Archive","Explore"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}><Text style={[styles.navText,mode===tab&&styles.navTextActive]}>{tab==="Archive"?"◈":"⌕"}</Text></Pressable>)}
+      {(["Archive","Forex","Stocks","Derivatives"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}>
+        <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke={mode===tab?"#2563EB":"#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          {tab==="Archive"?<><Rect x={3.5} y={4} width={17} height={4} rx={1.3}/><Path d="M5 8.5v10.2A1.8 1.8 0 0 0 6.8 20.5h10.4A1.8 1.8 0 0 0 19 18.7V8.5M9 12h6"/></>:tab==="Forex"?<><Circle cx={12} cy={12} r={8.5}/><Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z"/></>:tab==="Stocks"?<Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2"/>:<Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5M4 21h16"/>}
+        </Svg>
+      </Pressable>)}
     </View>
   </View>;
 }
