@@ -1,18 +1,20 @@
 //! Quote-ranked, authenticated FX route discovery. This endpoint never submits orders.
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, Json};
-use futures_util::TryStreamExt;
+use futures_util::{future::join_all, TryStreamExt};
 use mongodb::{bson::doc, options::FindOptions};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::{sync::Arc, time::Duration};
 use crate::{
-    broker_contract::{AssetClass, OrderSide},
+    broker_contract::{AssetClass, BrokerAdapter, OrderSide},
     handlers::authenticated_owner_uid,
     models::AppState,
 };
 
-const MAX_ACCOUNTS: i64 = 30;
+const MAX_ACCOUNTS: i64 = 16;
 const MAX_QUOTE_AGE_MS: i64 = 5_000;
+const PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ForexRouteQuery {
@@ -22,12 +24,70 @@ pub(super) struct ForexRouteQuery {
 fn normalize_pair(raw: &str) -> Result<(String, String, String), StatusCode> {
     let compact = raw.trim().replace('/', "").replace('_', "").to_ascii_uppercase();
     if compact.len() != 6 || !compact.bytes().all(|b| b.is_ascii_uppercase())
-        || &compact[0..3] == &compact[3..6] {
+        || compact[0..3] == compact[3..6] {
         return Err(StatusCode::BAD_REQUEST);
     }
     let base = compact[0..3].to_owned();
     let quote = compact[3..6].to_owned();
     Ok((format!("FX:{compact}"), base, quote))
+}
+
+async fn inspect_candidate(
+    adapter: Arc<dyn BrokerAdapter>,
+    owner_uid: String,
+    broker_id: String,
+    account_id: String,
+    instrument_id: String,
+    base: String,
+    quote_currency: String,
+    now_ms: i64,
+) -> Option<(Decimal, i64, Value)> {
+    let spec = tokio::time::timeout(
+        PROVIDER_TIMEOUT,
+        adapter.instrument_spec(&owner_uid, &account_id, &instrument_id),
+    ).await.ok()?.ok()?;
+    if spec.asset_class != AssetClass::Forex
+        || !spec.base_currency.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(&base))
+        || !spec.quote_currency.eq_ignore_ascii_case(&quote_currency)
+        || spec.validate().is_err() {
+        return None;
+    }
+    let quote = tokio::time::timeout(
+        PROVIDER_TIMEOUT,
+        adapter.latest_quote(&owner_uid, &account_id, &instrument_id),
+    ).await.ok()?.ok()?;
+    if quote.execution_price(OrderSide::Buy).is_err()
+        || quote.execution_price(OrderSide::Sell).is_err()
+        || quote.broker_id != broker_id
+        || quote.account_id != account_id
+        || quote.instrument_id != instrument_id {
+        return None;
+    }
+    let age_ms = now_ms.saturating_sub(quote.observed_at_ms);
+    if !(0..=MAX_QUOTE_AGE_MS).contains(&age_ms) { return None; }
+    let midpoint = (quote.bid + quote.ask) / Decimal::from(2u32);
+    if midpoint <= Decimal::ZERO { return None; }
+    let spread_bps = (quote.ask - quote.bid)
+        .checked_mul(Decimal::from(10_000u32))
+        .and_then(|value| value.checked_div(midpoint))?;
+    if spread_bps < Decimal::ZERO { return None; }
+    let item = json!({
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "broker_symbol": spec.broker_symbol,
+        "asset_class": "forex",
+        "base_currency": base,
+        "quote_currency": quote_currency,
+        "bid": quote.bid.to_string(),
+        "ask": quote.ask.to_string(),
+        "spread_bps": spread_bps.to_string(),
+        "quote_age_ms": age_ms,
+        "quote_observed_at_ms": quote.observed_at_ms,
+        "quote_ready": true,
+        "execution_authorized": false
+    });
+    Some((spread_bps, age_ms, item))
 }
 
 pub(super) async fn preview(
@@ -50,10 +110,9 @@ pub(super) async fn preview(
     }, options).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut candidates: Vec<(Decimal, i64, Value)> = Vec::new();
+    let mut tasks = Vec::new();
     let mut checked_accounts = 0usize;
     let mut unavailable_accounts = 0usize;
-
     while let Some(account) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
         let broker_id = match account.get_str("broker_id") {
             Ok(value) if !value.trim().is_empty() => value.to_ascii_lowercase(),
@@ -68,57 +127,18 @@ pub(super) async fn preview(
             Ok(adapter) => adapter,
             Err(_) => { unavailable_accounts += 1; continue; }
         };
-        let spec = match adapter.instrument_spec(&owner_uid, &account_id, &instrument_id).await {
-            Ok(spec) if spec.asset_class == AssetClass::Forex
-                && spec.base_currency.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(&base))
-                && spec.quote_currency.eq_ignore_ascii_case(&quote_currency)
-                && spec.validate().is_ok() => spec,
-            _ => { unavailable_accounts += 1; continue; }
-        };
-        let quote = match adapter.latest_quote(&owner_uid, &account_id, &instrument_id).await {
-            Ok(quote) => quote,
-            Err(_) => { unavailable_accounts += 1; continue; }
-        };
-        if quote.execution_price(OrderSide::Buy).is_err()
-            || quote.execution_price(OrderSide::Sell).is_err()
-            || quote.broker_id != broker_id
-            || quote.account_id != account_id
-            || quote.instrument_id != instrument_id {
-            unavailable_accounts += 1;
-            continue;
-        }
-        let age_ms = now_ms.saturating_sub(quote.observed_at_ms);
-        if !(0..=MAX_QUOTE_AGE_MS).contains(&age_ms) {
-            unavailable_accounts += 1;
-            continue;
-        }
-        let midpoint = (quote.bid + quote.ask) / Decimal::from(2u32);
-        if midpoint <= Decimal::ZERO { unavailable_accounts += 1; continue; }
-        let spread_bps = match (quote.ask - quote.bid)
-            .checked_mul(Decimal::from(10_000u32))
-            .and_then(|value| value.checked_div(midpoint)) {
-            Some(value) if value >= Decimal::ZERO => value,
-            _ => { unavailable_accounts += 1; continue; }
-        };
-        let item = json!({
-            "broker_id": broker_id,
-            "account_id": account_id,
-            "instrument_id": instrument_id,
-            "broker_symbol": spec.broker_symbol,
-            "asset_class": "forex",
-            "base_currency": base,
-            "quote_currency": quote_currency,
-            "bid": quote.bid.to_string(),
-            "ask": quote.ask.to_string(),
-            "spread_bps": spread_bps.to_string(),
-            "quote_age_ms": age_ms,
-            "quote_observed_at_ms": quote.observed_at_ms,
-            "quote_ready": true,
-            "execution_authorized": false
-        });
-        candidates.push((spread_bps, age_ms, item));
+        tasks.push(inspect_candidate(
+            adapter, owner_uid.clone(), broker_id, account_id, instrument_id.clone(),
+            base.clone(), quote_currency.clone(), now_ms,
+        ));
     }
 
+    let results = join_all(tasks).await;
+    let mut candidates: Vec<(Decimal, i64, Value)> = Vec::new();
+    for result in results {
+        if let Some(candidate) = result { candidates.push(candidate); }
+        else { unavailable_accounts += 1; }
+    }
     candidates.sort_by(|a,b| a.0.cmp(&b.0).then_with(||a.1.cmp(&b.1)));
     let routes: Vec<Value> = candidates.iter().map(|(_,_,item)| item.clone()).collect();
     let best_route = routes.first().cloned();
