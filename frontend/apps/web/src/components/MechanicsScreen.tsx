@@ -95,13 +95,14 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
 }) {
+  const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
   const [simulatedPoints, setSimulatedPoints] = useState<Record<number, Vec3> | null>(null);
 
-  // Rust owns motion integration; this component only renders its returned positions.
   useEffect(() => {
     let active = true;
     setSimulatedPoints(null);
@@ -123,7 +124,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       setSimulatedPoints(next);
     }).catch(() => {
       // Preserve the engine-derived static layout when the authenticated
-      // simulation endpoint is unavailable; do not fabricate a result.
+      // simulation endpoint is unavailable; never fabricate a result.
     });
     return () => { active = false; };
   }, [decision, scene]);
@@ -134,10 +135,81 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
   }) : scene, [scene, simulatedPoints]);
 
   useEffect(() => {
+    const host = hostRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!host || !canvas) return;
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
+    if (!gl) return;
+
+    const vertexSource = \`
+      attribute vec3 aPosition;
+      attribute vec4 aColor;
+      attribute float aSize;
+      uniform float uYaw;
+      uniform float uPitch;
+      uniform float uZoom;
+      uniform vec2 uViewport;
+      varying vec4 vColor;
+      void main() {
+        float cy = cos(uYaw), sy = sin(uYaw);
+        float cx = cos(uPitch), sx = sin(uPitch);
+        float x = aPosition.x * cy - aPosition.z * sy;
+        float z1 = aPosition.x * sy + aPosition.z * cy;
+        float y = aPosition.y * cx - z1 * sx;
+        float z = aPosition.y * sx + z1 * cx;
+        float depth = max(1.0, 5.9 + z);
+        float aspect = max(0.25, uViewport.x / max(1.0, uViewport.y));
+        gl_Position = vec4((x * 1.85 * uZoom) / (depth * aspect), (y * 1.85 * uZoom) / depth, z / 14.0, 1.0);
+        gl_PointSize = max(2.0, aSize * min(uViewport.x, uViewport.y) * 0.015 * uZoom / depth);
+        vColor = aColor;
+      }
+    \`;
+    const fragmentSource = \`
+      precision mediump float;
+      varying vec4 vColor;
+      void main() {
+        vec2 p = gl_PointCoord - vec2(0.5);
+        float r = length(p);
+        if (r > 0.5) discard;
+        float edge = 1.0 - smoothstep(0.39, 0.5, r);
+        gl_FragColor = vec4(vColor.rgb, vColor.a * edge);
+      }
+    \`;
+    const compile = (kind: number, source: string) => {
+      const shader = gl.createShader(kind);
+      if (!shader) throw new Error("WebGL shader allocation failed");
+      gl.shaderSource(shader, source); gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader) || "WebGL shader compilation failed";
+        gl.deleteShader(shader); throw new Error(message);
+      }
+      return shader;
+    };
+    let program: WebGLProgram;
+    try {
+      const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+      const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
+      const linked = gl.createProgram();
+      if (!linked) throw new Error("WebGL program allocation failed");
+      gl.attachShader(linked, vertex); gl.attachShader(linked, fragment); gl.linkProgram(linked);
+      gl.deleteShader(vertex); gl.deleteShader(fragment);
+      if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(linked) || "WebGL program link failed");
+      program = linked;
+    } catch {
+      return;
+    }
+    const buffer = gl.createBuffer();
+    if (!buffer) { gl.deleteProgram(program); return; }
+    const position = gl.getAttribLocation(program, "aPosition");
+    const color = gl.getAttribLocation(program, "aColor");
+    const size = gl.getAttribLocation(program, "aSize");
+    const yawUniform = gl.getUniformLocation(program, "uYaw");
+    const pitchUniform = gl.getUniformLocation(program, "uPitch");
+    const zoomUniform = gl.getUniformLocation(program, "uZoom");
+    const viewportUniform = gl.getUniformLocation(program, "uViewport");
+    gl.useProgram(program);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, raf = 0;
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
     const project = (point: Vec3) => {
@@ -146,107 +218,108 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       const z1 = point[0] * sy + point[2] * cy;
       const y = point[1] * cx - z1 * sx;
       const z = point[1] * sx + z1 * cx;
-      const perspective = 5.9 / (5.9 + z);
-      const unit = Math.min(width, height) * 0.205 * zoom;
-      return { x: width / 2 + x * unit * perspective, y: height / 2 - y * unit * perspective, z, perspective };
+      const depth = Math.max(1, 5.9 + z);
+      const unit = Math.min(width, height) * 0.925 * zoom / depth;
+      return { x: width / 2 + x * unit, y: height / 2 - y * unit, z };
     };
-    const curveControl = (a: Vec3, b: Vec3, index: number): Vec3 => {
+    const controlPoint = (a: Vec3, b: Vec3, index: number): Vec3 => {
       const direction = normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
       let normal = normalize(cross(direction, [0.23, 1, 0.31]));
       if (!Number.isFinite(normal[0]) || Math.hypot(...normal) < 0.1) normal = normalize(cross(direction, [1, 0, 0]));
       const outward = normalize(midpoint(a, b));
-      const bend = mode === "main" ? 0.42 : 0.52;
-      const sign = index % 2 ? -1 : 1;
-      return add(midpoint(a, b), add(scale3(normal, bend * sign), scale3(outward, 0.12)));
+      return add(midpoint(a, b), add(scale3(normal, (mode === "main" ? 0.42 : 0.52) * (index % 2 ? -1 : 1)), scale3(outward, 0.12)));
     };
     const bezier = (a: Vec3, c: Vec3, b: Vec3, t: number): Vec3 => {
       const u = 1 - t;
       return add(add(scale3(a, u * u), scale3(c, 2 * u * t)), scale3(b, t * t));
     };
-    const arrowHead = (from: Vec3, control: Vec3, to: Vec3, t: number, direction: 1 | -1, alpha: number) => {
-      const at = project(bezier(from, control, to, t));
-      const before = project(bezier(from, control, to, Math.max(0, Math.min(1, t - direction * 0.018))));
-      const angle = Math.atan2(at.y - before.y, at.x - before.x);
-      const size = 5.5;
-      ctx!.save(); ctx!.globalAlpha = alpha; ctx!.fillStyle = "rgba(113,181,255,.8)";
-      ctx!.beginPath(); ctx!.moveTo(at.x, at.y);
-      ctx!.lineTo(at.x - Math.cos(angle - 0.48) * size, at.y - Math.sin(angle - 0.48) * size);
-      ctx!.lineTo(at.x - Math.cos(angle + 0.48) * size, at.y - Math.sin(angle + 0.48) * size);
-      ctx!.closePath(); ctx!.fill(); ctx!.restore();
+    const drawBatch = (vertices: number[], primitive: number) => {
+      if (!vertices.length) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+      const stride = 8 * Float32Array.BYTES_PER_ELEMENT;
+      gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(color); gl.vertexAttribPointer(color, 4, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
+      gl.enableVertexAttribArray(size); gl.vertexAttribPointer(size, 1, gl.FLOAT, false, stride, 7 * Float32Array.BYTES_PER_ELEMENT);
+      gl.drawArrays(primitive, 0, vertices.length / 8);
+    };
+    const append = (target: number[], point: Vec3, rgba: [number, number, number, number], pointSize: number) => {
+      target.push(point[0], point[1], point[2], rgba[0], rgba[1], rgba[2], rgba[3], pointSize);
     };
     const draw = (time: number) => {
       if (!width || !height) return;
-      ctx!.clearRect(0, 0, width, height);
-      const background = ctx!.createRadialGradient(width * 0.5, height * 0.46, 8, width * 0.5, height * 0.46, Math.max(width, height) * 0.68);
-      background.addColorStop(0, "rgba(34,91,160,.19)"); background.addColorStop(1, "rgba(4,9,20,0)");
-      ctx!.fillStyle = background; ctx!.fillRect(0, 0, width, height);
-      // Reference shell: three orthogonal projected great-circle guides.
-      ctx!.save(); ctx!.strokeStyle = "rgba(91,157,226,.11)"; ctx!.lineWidth = 1;
-      ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.35, Math.min(width, height) * 0.19, -0.24, 0, Math.PI * 2); ctx!.stroke();
-      ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.23, Math.min(width, height) * 0.35, 0.36, 0, Math.PI * 2); ctx!.stroke();
-      ctx!.restore();
-      const projected = renderScene.nodes.map((node) => project(node.point));
-      renderScene.edges.forEach((edge, index) => {
-        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point, control = curveControl(a, b, index);
-        const p = project(a), q = project(b), c = project(control);
-        const depth = (p.z + q.z + c.z) / 3;
-        const alpha = Math.max(0.035, Math.min(0.42, (0.24 - depth * 0.035) * (edge.strength == null ? 0.72 : 0.35 + edge.strength * 1.25)));
-        ctx!.beginPath();
-        for (let step = 0; step <= 24; step++) {
-          const pt = project(bezier(a, control, b, step / 24));
-          if (step === 0) ctx!.moveTo(pt.x, pt.y); else ctx!.lineTo(pt.x, pt.y);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0.018, 0.035, 0.068, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program);
+      gl.uniform1f(yawUniform, yaw); gl.uniform1f(pitchUniform, pitch); gl.uniform1f(zoomUniform, zoom);
+      gl.uniform2f(viewportUniform, width, height);
+
+      const lines: number[] = [];
+      for (let plane = 0; plane < 3; plane++) {
+        const guide: Vec3[] = [];
+        for (let step = 0; step <= 96; step++) {
+          const angle = step / 96 * Math.PI * 2, r = 2.85;
+          guide.push(plane === 0 ? [Math.cos(angle) * r, Math.sin(angle) * r * 0.55, 0]
+            : plane === 1 ? [Math.cos(angle) * r * 0.55, 0, Math.sin(angle) * r]
+            : [0, Math.cos(angle) * r, Math.sin(angle) * r * 0.55]);
         }
-        ctx!.strokeStyle = mode === "main" ? `rgba(81,157,237,${alpha})` : `rgba(232,173,80,${alpha + 0.08})`;
-        ctx!.lineWidth = mode === "main" ? 1.15 : 1.0; ctx!.lineCap = "round"; ctx!.stroke();
-        if (mode === "main") {
-          arrowHead(a, control, b, 0.84, 1, alpha + 0.1);
-          arrowHead(a, control, b, 0.16, -1, alpha + 0.1);
+        for (let i = 0; i < guide.length - 1; i++) {
+          append(lines, guide[i], [0.22, 0.43, 0.66, 0.17], 1);
+          append(lines, guide[i + 1], [0.22, 0.43, 0.66, 0.17], 1);
         }
-        if (resolving) {
-          const t = (time * 0.00034 + index * 0.071) % 1;
-          const pulse = project(bezier(a, control, b, t));
-          ctx!.beginPath(); ctx!.arc(pulse.x, pulse.y, 2.1, 0, Math.PI * 2);
-          ctx!.fillStyle = mode === "main" ? "rgba(163,214,255,.95)" : "rgba(255,208,122,.9)"; ctx!.fill();
-        }
-      });
-      if (mode === "main") {
-        // The seventh pointer for each mainstream vector is its self-interaction loop.
-        renderScene.nodes.forEach((node, index) => {
-          const p = projected[index], radius = node.radius * Math.max(0.68, p.perspective) * 1.72;
-          ctx!.save(); ctx!.strokeStyle = "rgba(89,171,246,.42)"; ctx!.lineWidth = 1.05;
-          ctx!.beginPath(); ctx!.ellipse(p.x, p.y, radius, radius * 0.72, -0.48, 0.22, Math.PI * 1.82); ctx!.stroke();
-          const angle = -0.48 + Math.PI * 1.82;
-          const ax = p.x + Math.cos(angle) * radius, ay = p.y + Math.sin(angle) * radius * 0.72;
-          ctx!.fillStyle = "rgba(145,204,255,.82)"; ctx!.beginPath(); ctx!.moveTo(ax, ay);
-          ctx!.lineTo(ax - 5, ay - 2.5); ctx!.lineTo(ax - 1.5, ay + 4.5); ctx!.closePath(); ctx!.fill(); ctx!.restore();
-        });
       }
-      renderScene.nodes.map((node, index) => ({ node, p: projected[index] })).sort((a, b) => a.p.z - b.p.z).forEach(({ node, p }) => {
-        const depthScale = Math.max(0.62, Math.min(1.12, p.perspective));
-        const radius = node.radius * depthScale;
-        const rgb = node.kind === "feeder" ? "245,184,75" : "56,168,248";
-        const halo = ctx!.createRadialGradient(p.x, p.y, 1, p.x, p.y, radius * 3.1);
-        halo.addColorStop(0, `rgba(${rgb},.32)`); halo.addColorStop(1, `rgba(${rgb},0)`);
-        ctx!.fillStyle = halo; ctx!.beginPath(); ctx!.arc(p.x, p.y, radius * 3.1, 0, Math.PI * 2); ctx!.fill();
-        ctx!.beginPath(); ctx!.arc(p.x, p.y, radius, 0, Math.PI * 2);
-        ctx!.fillStyle = `rgba(${rgb},${0.9 * depthScale})`; ctx!.fill();
-        ctx!.strokeStyle = `rgba(219,239,255,${0.72 * depthScale})`; ctx!.lineWidth = 1.1; ctx!.stroke();
-        const label = node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label;
-        ctx!.font = `${node.kind === "main" || node.kind === "center" ? "700 12px" : "600 10px"} Inter, "DM Sans", system-ui, sans-serif`;
-        ctx!.textAlign = "center"; ctx!.textBaseline = "middle"; ctx!.fillStyle = `rgba(234,243,255,${Math.max(0.58, depthScale)})`;
-        ctx!.fillText(label, p.x, p.y + radius + (node.kind === "main" ? 15 : 13), 178);
+
+      const pulses: number[] = [];
+      renderScene.edges.forEach((edge, index) => {
+        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point;
+        const control = controlPoint(a, b, index);
+        const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
+        const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
+        for (let step = 0; step < 24; step++) {
+          append(lines, bezier(a, control, b, step / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha]);
+          append(lines, bezier(a, control, b, (step + 1) / 24), mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha]);
+        }
+        if (resolving && mode === "main") {
+          const t = (time * 0.00034 + index * 0.071) % 1;
+          append(pulses, bezier(a, control, b, t), [0.68, 0.86, 1, 0.95], 4.2);
+        }
       });
-      ctx!.font = "700 9px Inter, system-ui"; ctx!.textAlign = "left"; ctx!.fillStyle = "rgba(130,165,207,.62)";
-      ctx!.fillText(mode === "main" ? "SHARED 3D VECTOR FIELD · 7 DOMAINS" : "3D FEEDER FIELD · COMPLETE K7", 14, 19);
+      drawBatch(lines, gl.LINES);
+
+      const points: number[] = [];
+      renderScene.nodes.forEach((node) => {
+        const main = node.kind !== "feeder";
+        const rgba: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.96] : [0.96, 0.72, 0.29, 0.96];
+        append(points, node.point, [rgba[0], rgba[1], rgba[2], 0.18], node.radius * 3.3);
+        append(points, node.point, rgba, node.radius * 1.25);
+      });
+      drawBatch(points, gl.POINTS);
+      drawBatch(pulses, gl.POINTS);
+
+      renderScene.nodes.forEach((node, index) => {
+        const label = labelRefs.current[index];
+        if (!label) return;
+        const p = project(node.point);
+        label.style.transform = \`translate3d(\${p.x}px,\${p.y + node.radius + 8}px,0) translate(-50%,-50%)\`;
+        label.style.opacity = String(Math.max(0.48, Math.min(1, 1.1 - Math.max(0, p.z) * 0.045)));
+      });
     };
     const resize = () => {
-      const rect = canvas.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rect = host.getBoundingClientRect();
+      width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
-      canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); ctx!.setTransform(dpr, 0, 0, dpr, 0, 0); draw(performance.now());
+      canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+      canvas.style.width = \`\${width}px\`; canvas.style.height = \`\${height}px\`;
+      draw(performance.now());
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 34;
-      renderScene.nodes.forEach((node, index) => { const p = project(node.point); const d = Math.hypot(p.x - x, p.y - y); if (d < distance) { distance = d; best = index; } });
+      renderScene.nodes.forEach((node, index) => {
+        const p = project(node.point);
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < distance) { distance = d; best = index; }
+      });
       return best;
     };
     const pointerDown = (event: PointerEvent) => {
@@ -262,19 +335,47 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     };
     const pointerUp = (event: PointerEvent) => {
       if (drag && !drag.moved && mode === "main") {
-        const rect = canvas.getBoundingClientRect(); const index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
+        const rect = host.getBoundingClientRect();
+        const index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
         if (index >= 0) selectRef.current?.(index);
       }
       drag = null;
     };
-    const wheel = (event: WheelEvent) => { event.preventDefault(); zoom = Math.max(0.72, Math.min(1.5, zoom * (event.deltaY > 0 ? 0.94 : 1.06))); draw(performance.now()); };
-    canvas.addEventListener("pointerdown", pointerDown); canvas.addEventListener("pointermove", pointerMove); canvas.addEventListener("pointerup", pointerUp);
-    canvas.addEventListener("pointercancel", pointerUp); canvas.addEventListener("wheel", wheel, { passive: false });
-    const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
-    if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
-    return () => { observer.disconnect(); if (raf) window.cancelAnimationFrame(raf); canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove); canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp); canvas.removeEventListener("wheel", wheel); };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      zoom = Math.max(0.72, Math.min(1.5, zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
+      draw(performance.now());
+    };
+    canvas.addEventListener("pointerdown", pointerDown);
+    canvas.addEventListener("pointermove", pointerMove);
+    canvas.addEventListener("pointerup", pointerUp);
+    canvas.addEventListener("pointercancel", pointerUp);
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    const observer = new ResizeObserver(resize);
+    observer.observe(host); resize();
+    if (resolving) {
+      const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); };
+      raf = window.requestAnimationFrame(tick);
+    }
+    return () => {
+      observer.disconnect();
+      if (raf) window.cancelAnimationFrame(raf);
+      canvas.removeEventListener("pointerdown", pointerDown);
+      canvas.removeEventListener("pointermove", pointerMove);
+      canvas.removeEventListener("pointerup", pointerUp);
+      canvas.removeEventListener("pointercancel", pointerUp);
+      canvas.removeEventListener("wheel", wheel);
+      gl.deleteBuffer(buffer); gl.deleteProgram(program);
+    };
   }, [renderScene, mode, resolving]);
-  return <canvas ref={canvasRef} className="qoin-vector-field-canvas" aria-label={mode === "main" ? "Seven mainstream vectors in a fully interconnected three-dimensional field. Select a node to inspect its feeders." : "Selected mainstream vector and six all-to-all connected feeder variables in three dimensions."} />;
+
+  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "WebGL three-dimensional field of seven interconnected vectors. Select a node to inspect its feeders." : "WebGL three-dimensional feeder field."}>
+    <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
+    <div className="qoin-vector-webgl-labels" aria-hidden="true">
+      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
+    </div>
+    <span className="qoin-vector-webgl-mode">{mode === "main" ? "WEBGL 3D VECTOR FIELD · 7 DOMAINS" : "WEBGL 3D FEEDER FIELD · COMPLETE K7"}</span>
+  </div>;
 }
 
 function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
