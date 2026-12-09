@@ -40,7 +40,6 @@ async fn inspect_candidate(
     instrument_id: String,
     base: String,
     quote_currency: String,
-    now_ms: i64,
 ) -> Option<(Decimal, i64, Value)> {
     let (account_result, capability_result) = tokio::join!(
         tokio::time::timeout(PROVIDER_TIMEOUT, adapter.account_snapshot(&owner_uid, &account_id)),
@@ -73,6 +72,8 @@ async fn inspect_candidate(
         || quote.instrument_id != instrument_id {
         return None;
     }
+    // Measure freshness after the provider call completes, not before it starts.
+    let now_ms = chrono::Utc::now().timestamp_millis();
     let age_ms = now_ms.saturating_sub(quote.observed_at_ms);
     if !(0..=MAX_QUOTE_AGE_MS).contains(&age_ms) { return None; }
     let midpoint = (quote.bid + quote.ask) / Decimal::from(2u32);
@@ -122,7 +123,6 @@ pub(super) async fn preview(
         "trading_enabled": true
     }, options).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-    let now_ms = chrono::Utc::now().timestamp_millis();
     let mut tasks = Vec::new();
     let mut checked_accounts = 0usize;
     let mut unavailable_accounts = 0usize;
@@ -142,7 +142,7 @@ pub(super) async fn preview(
         };
         tasks.push(inspect_candidate(
             adapter, owner_uid.clone(), broker_id, account_id, instrument_id.clone(),
-            base.clone(), quote_currency.clone(), now_ms,
+            base.clone(), quote_currency.clone(),
         ));
     }
 
