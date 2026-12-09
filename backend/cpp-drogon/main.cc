@@ -424,22 +424,28 @@ int main() {
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/set-ledger/corrections", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "status", "limit"};
-        std::string path = "/internal/set-ledger/corrections";
-        bool first = true;
-        for (const auto* name : names) {
-            const auto value = req->getParameter(name);
-            if (value.empty()) continue;
-            path += first ? "?" : "&";
-            first = false;
-            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
+        if (req->method() == drogon::Get) {
+            const auto names = {"symbol", "status", "limit"};
+            std::string path = "/internal/set-ledger/corrections";
+            bool first = true;
+            for (const auto* name : names) {
+                const auto value = req->getParameter(name);
+                if (value.empty()) continue;
+                path += first ? "?" : "&";
+                first = false;
+                path += std::string(name) + "=" + drogon::utils::urlEncode(value);
+            }
+            proxyGet(req, std::move(cb), path);
+            return;
         }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/set-ledger/corrections", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/set-ledger/corrections");
-    }, {drogon::Post});
+        if (req->method() == drogon::Post) {
+            proxyPostJson(req, std::move(cb), "/internal/set-ledger/corrections");
+            return;
+        }
+        auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "method not allowed"}});
+        error->setStatusCode(drogon::k405MethodNotAllowed);
+        cb(error);
+    }, {drogon::Get, drogon::Post});
     drogon::app().registerHandler("/api/v1/set-ledger/integrity", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         const auto symbol = req->getParameter("symbol");
