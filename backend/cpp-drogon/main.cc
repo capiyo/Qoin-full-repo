@@ -806,6 +806,10 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/instruments");
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/stocks/instruments", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/stocks/instruments");
+    }, {drogon::Get});
     // Research pricing, authenticated FX quote routing and deterministic 3D mechanics.
     // These endpoints forward the user's session only; the gateway never injects the live execution token.
     drogon::app().registerHandler("/api/v1/derivatives/price", [](const drogon::HttpRequestPtr& req,
