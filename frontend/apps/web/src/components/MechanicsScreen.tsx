@@ -147,7 +147,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     const gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
     if (!gl) return;
 
-    const vertexSource = \`
+    const vertexSource = `
       attribute vec3 aPosition;
       attribute vec4 aColor;
       attribute float aSize;
@@ -169,8 +169,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         gl_PointSize = max(2.0, aSize * min(uViewport.x, uViewport.y) * 0.015 * uZoom / depth);
         vColor = aColor;
       }
-    \`;
-    const fragmentSource = \`
+    `;
+    const fragmentSource = `
       precision mediump float;
       varying vec4 vColor;
       uniform float uRoundPoints;
@@ -184,7 +184,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         }
         gl_FragColor = vec4(vColor.rgb, vColor.a * edge);
       }
-    \`;
+    `;
     const compile = (kind: number, source: string) => {
       const shader = gl.createShader(kind);
       if (!shader) throw new Error("WebGL shader allocation failed");
@@ -313,7 +313,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         const label = labelRefs.current[index];
         if (!label) return;
         const p = project(node.point);
-        label.style.transform = \`translate3d(\${p.x}px,\${p.y + node.radius + 8}px,0) translate(-50%,-50%)\`;
+        label.style.transform = `translate3d(${p.x}px,${p.y + node.radius + 8}px,0) translate(-50%,-50%)`;
         label.style.opacity = String(Math.max(0.48, Math.min(1, 1.1 - Math.max(0, p.z) * 0.045)));
       });
     };
@@ -322,7 +322,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
       canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-      canvas.style.width = \`\${width}px\`; canvas.style.height = \`\${height}px\`;
+      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
       draw(performance.now());
     };
     const hitTest = (x: number, y: number) => {
