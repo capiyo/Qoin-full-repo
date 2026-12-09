@@ -32,6 +32,46 @@ fn normalize_pair(raw: &str) -> Result<(String, String, String), StatusCode> {
     Ok((format!("FX:{compact}"), base, quote))
 }
 
+fn quote_age_ms(observed_at_ms: i64, now_ms: i64) -> Option<i64> {
+    let age_ms = now_ms.saturating_sub(observed_at_ms);
+    (0..=MAX_QUOTE_AGE_MS).contains(&age_ms).then_some(age_ms)
+}
+
+fn account_snapshot_eligible(
+    account: &crate::broker_contract::BrokerAccountSnapshot,
+    broker_id: &str,
+    account_id: &str,
+) -> bool {
+    account.broker_id.eq_ignore_ascii_case(broker_id)
+        && account.account_id == account_id
+        && account.validate().is_ok()
+}
+
+fn fx_capabilities_eligible(capabilities: &crate::broker_contract::BrokerCapabilities) -> bool {
+    capabilities.market_orders && capabilities.native_protective_orders
+}
+
+fn fx_instrument_matches(
+    asset_class: AssetClass,
+    spec_base: Option<&str>,
+    spec_quote: &str,
+    base: &str,
+    quote_currency: &str,
+) -> bool {
+    asset_class == AssetClass::Forex
+        && spec_base.is_some_and(|value| value.eq_ignore_ascii_case(base))
+        && spec_quote.eq_ignore_ascii_case(quote_currency)
+}
+
+fn quote_spread_bps(bid: Decimal, ask: Decimal) -> Option<Decimal> {
+    let midpoint = (bid + ask) / Decimal::from(2u32);
+    if midpoint <= Decimal::ZERO || ask < bid { return None; }
+    let spread = ask.checked_sub(bid)?
+        .checked_mul(Decimal::from(10_000u32))?
+        .checked_div(midpoint)?;
+    (spread >= Decimal::ZERO).then_some(spread)
+}
+
 async fn inspect_candidate(
     adapter: Arc<dyn BrokerAdapter>,
     owner_uid: String,
@@ -47,17 +87,15 @@ async fn inspect_candidate(
     );
     let account = account_result.ok()?.ok()?;
     let capabilities = capability_result.ok()?.ok()?;
-    if account.broker_id != broker_id || account.account_id != account_id || account.validate().is_err()
-        || !capabilities.market_orders || !capabilities.native_protective_orders {
+    if !account_snapshot_eligible(&account, &broker_id, &account_id)
+        || !fx_capabilities_eligible(&capabilities) {
         return None;
     }
     let spec = tokio::time::timeout(
         PROVIDER_TIMEOUT,
         adapter.instrument_spec(&owner_uid, &account_id, &instrument_id),
     ).await.ok()?.ok()?;
-    if spec.asset_class != AssetClass::Forex
-        || !spec.base_currency.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(&base))
-        || !spec.quote_currency.eq_ignore_ascii_case(&quote_currency)
+    if !fx_instrument_matches(spec.asset_class, spec.base_currency.as_deref(), &spec.quote_currency, &base, &quote_currency)
         || spec.validate().is_err() {
         return None;
     }
@@ -74,14 +112,8 @@ async fn inspect_candidate(
     }
     // Measure freshness after the provider call completes, not before it starts.
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let age_ms = now_ms.saturating_sub(quote.observed_at_ms);
-    if !(0..=MAX_QUOTE_AGE_MS).contains(&age_ms) { return None; }
-    let midpoint = (quote.bid + quote.ask) / Decimal::from(2u32);
-    if midpoint <= Decimal::ZERO { return None; }
-    let spread_bps = (quote.ask - quote.bid)
-        .checked_mul(Decimal::from(10_000u32))
-        .and_then(|value| value.checked_div(midpoint))?;
-    if spread_bps < Decimal::ZERO { return None; }
+    let age_ms = quote_age_ms(quote.observed_at_ms, now_ms)?;
+    let spread_bps = quote_spread_bps(quote.bid, quote.ask)?;
     let item = json!({
         "broker_id": broker_id,
         "account_id": account_id,
@@ -174,6 +206,36 @@ pub(super) async fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejects_stale_and_future_quotes() {
+        let now = 1_000_000;
+        assert_eq!(quote_age_ms(now - 5_000, now), Some(5_000));
+        assert_eq!(quote_age_ms(now - 5_001, now), None);
+        assert_eq!(quote_age_ms(now + 1, now), None);
+    }
+
+    #[test]
+    fn rejects_unsupported_instrument_classes_and_currency_mismatches() {
+        assert!(fx_instrument_matches(AssetClass::Forex, Some("EUR"), "USD", "EUR", "USD"));
+        assert!(!fx_instrument_matches(AssetClass::Equity, Some("EUR"), "USD", "EUR", "USD"));
+        assert!(!fx_instrument_matches(AssetClass::Forex, Some("GBP"), "USD", "EUR", "USD"));
+        assert!(!fx_instrument_matches(AssetClass::Forex, Some("EUR"), "GBP", "EUR", "USD"));
+        assert!(!fx_instrument_matches(AssetClass::Forex, None, "USD", "EUR", "USD"));
+    }
+
+    #[test]
+    fn rejects_invalid_quotes_and_computes_nonnegative_spread() {
+        assert_eq!(quote_spread_bps(Decimal::new(10800, 4), Decimal::new(10802, 4)), Some(Decimal::new(1851851851851851851851851852, 27)));
+        assert_eq!(quote_spread_bps(Decimal::ZERO, Decimal::ZERO), None);
+        assert_eq!(quote_spread_bps(Decimal::ONE, Decimal::ZERO), None);
+    }
+
+    #[test]
+    fn unknown_broker_is_not_treated_as_a_route_candidate() {
+        let registry = crate::broker_contract::BrokerRegistry::default();
+        assert!(registry.resolve("unregistered-fx-provider").is_err());
+    }
+
     #[test]
     fn normalizes_slash_and_compact_currency_pairs() {
         assert_eq!(normalize_pair("eur/usd").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
