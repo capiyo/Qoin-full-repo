@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { simulateQoinMechanics3D, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { simulateQoinMechanics3D, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import LiveTradingPanel from "./LiveTradingPanel";
 import "./VectorFieldMechanics.css";
@@ -14,6 +14,7 @@ type Props = {
   name: string;
   demo?: boolean;
   historicalReplay?: boolean;
+  replayFrames?: QoinReplayFrame[];
   onBack: () => void;
 };
 type Vec3 = [number, number, number];
@@ -88,12 +89,13 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   return { nodes, edges };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
+function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
   resolving: boolean;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
+  replayPositions?: QoinReplayFrame["mechanics_3d"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -106,7 +108,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
   useEffect(() => {
     let active = true;
     setSimulatedPoints(null);
-    if (!decision || !scene.nodes.length) return () => { active = false; };
+    if (replayPositions?.length || !decision || !scene.nodes.length) return () => { active = false; };
     const particles = scene.nodes.map((node, index) => ({
       id: index + 1, x: node.point[0], y: node.point[1], z: node.point[2],
       weight: node.kind === "center" || node.kind === "main" ? 1.2 : 1,
@@ -127,12 +129,16 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       // simulation endpoint is unavailable; never fabricate a result.
     });
     return () => { active = false; };
-  }, [decision, scene]);
+  }, [decision, scene, replayPositions]);
 
-  const renderScene = useMemo(() => simulatedPoints ? ({
-    nodes: scene.nodes.map((node, index) => ({ ...node, point: simulatedPoints[index + 1] ?? node.point })),
+  const replayPointMap = useMemo(() => replayPositions?.length
+    ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
+    : null, [replayPositions]);
+  const activePoints = replayPointMap ?? simulatedPoints;
+  const renderScene = useMemo(() => activePoints ? ({
+    nodes: scene.nodes.map((node, index) => ({ ...node, point: activePoints[index + 1] ?? node.point })),
     edges: scene.edges,
-  }) : scene, [scene, simulatedPoints]);
+  }) : scene, [scene, activePoints]);
 
   useEffect(() => {
     const host = hostRef.current;
