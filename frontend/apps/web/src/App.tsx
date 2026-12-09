@@ -7,9 +7,9 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
-import { DEMO_ARCHIVE, DEMO_EXPLORE } from "@qoin/core";
+import { DEMO_ARCHIVE } from "@qoin/core";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStocksInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 type Instrument = {
   symbol: string;
@@ -41,28 +41,8 @@ async function researchFingerprint(value: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const EXPLORE_STOCK_COLORS = ["#82b7ff", "#6da8f2", "#5d91d8", "#9bc6ff", "#739ed0", "#c0dcff"];
-const NYSE_EXPLORE_SYMBOLS = new Set(["BRK.B", "JPM", "V", "XOM", "WMT", "COST", "LLY", "ORCL", "TSM", "SAP"]);
 function buildExploreStockItems(registry: Instrument[]): Instrument[] {
-  const listed = new Map(registry.filter(item => item.market === "Equities").map(item => [item.symbol.toUpperCase(), item]));
-  const curated = DEMO_EXPLORE.map((stock, index) => listed.get(stock.symbol.toUpperCase()) ?? ({
-    symbol: stock.symbol,
-    name: stock.name,
-    market: "Equities" as Instrument["market"],
-    engineSymbol: stock.symbol.replace(/[^A-Z0-9]/gi, "-").toUpperCase(),
-    description: stock.thesis,
-    venue: NYSE_EXPLORE_SYMBOLS.has(stock.symbol) ? "NYSE" : "NASDAQ",
-    engineVenue: NYSE_EXPLORE_SYMBOLS.has(stock.symbol) ? "NYSE" : "NASDAQ",
-    provider: "TradingView",
-    providerStatus: "Chart available",
-    quoteCurrency: stock.quote,
-    archived: false,
-    color: EXPLORE_STOCK_COLORS[index % EXPLORE_STOCK_COLORS.length],
-    demo: true,
-  }));
-  const included = new Set(curated.map(item => item.symbol.toUpperCase()));
-  const additionalListed = registry.filter(item => item.market === "Equities" && !included.has(item.symbol.toUpperCase()));
-  return [...curated, ...additionalListed];
+  return registry.filter(item => item.market === "Equities");
 }
 
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
@@ -1186,7 +1166,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Archive");
-  const [mobileMarketTab, setMobileMarketTab] = useState<"Forex" | "Derivatives">("Forex");
+  const [mobileMarketTab, setMobileMarketTab] = useState<"Forex" | "Stocks" | "Derivatives">("Forex");
+  const [stockRegistrySymbols, setStockRegistrySymbols] = useState<string[]>([]);
   const [homeChromeVisible, setHomeChromeVisible] = useState(true);
   const homeScrollStateRef = useRef(new WeakMap<HTMLElement, { lastOffset: number; downDistance: number }>());
   const homeCarouselRef = useRef<HTMLDivElement>(null);
@@ -1258,10 +1239,10 @@ export default function App() {
   const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
-  const exploreStocks = useMemo(() => buildExploreStockItems(instruments), [instruments]);
+  const exploreStocks = useMemo(() => buildExploreStockItems(instruments.filter(item => stockRegistrySymbols.includes(item.engineSymbol.toUpperCase()))), [instruments, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap/i.test(String(item.market) + " " + item.symbol)), [instruments]);
-  const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : derivativeInstruments;
+  const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
   const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
@@ -1564,6 +1545,17 @@ export default function App() {
       }));
       setInstruments((current) => [...canonical, ...current.filter((item) => item.engineVenue === "exness")]);
     }).catch(() => { /* Keep the existing collection intact when the registry is unavailable. */ });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    getQoinStocksInstruments()
+      .then(({ items }) => {
+        if (active) setStockRegistrySymbols(items.map(item => item.engine_symbol.toUpperCase()));
+      })
+      .catch(() => {
+        if (active) setStockRegistrySymbols([]);
+      });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -1974,7 +1966,7 @@ export default function App() {
               <div className="instrument-list">
                 {mobileMarketInstruments.length ? mobileMarketInstruments.map((item) => {
                   const id = "market:" + item.symbol.toUpperCase();
-                  return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={mobileMarketTab === "Forex" ? "Foreign exchange" : "Derivatives"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
+                  return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={mobileMarketTab === "Forex" ? "Foreign exchange" : mobileMarketTab === "Stocks" ? "Equities" : "Derivatives"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
                 }) : <p className="qoin-list-empty">No {mobileMarketTab.toLowerCase()} instruments are currently listed in the market registry.</p>}
               </div>
             </section>
@@ -2033,6 +2025,7 @@ export default function App() {
       <nav className={"floating-navigation " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")} aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="4" rx="1.3"/><path d="M5 8.5v10.2A1.8 1.8 0 0 0 6.8 20.5h10.4A1.8 1.8 0 0 0 19 18.7V8.5M9 12h6"/></svg></button>
         <button type="button" className={tab === "Explore" && mobileMarketTab === "Forex" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Forex" aria-current={tab === "Explore" && mobileMarketTab === "Forex" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Forex"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z"/></svg></button>
+        <button type="button" className={tab === "Explore" && mobileMarketTab === "Stocks" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Stocks" aria-current={tab === "Explore" && mobileMarketTab === "Stocks" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Stocks"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2"/></svg></button>
         <button type="button" className={tab === "Explore" && mobileMarketTab === "Derivatives" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Derivatives" aria-current={tab === "Explore" && mobileMarketTab === "Derivatives" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Derivatives"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5M4 21h16"/></svg></button>
       </nav>
 
