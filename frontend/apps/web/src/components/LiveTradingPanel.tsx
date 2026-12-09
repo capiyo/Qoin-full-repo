@@ -3,11 +3,13 @@ import {
   getQoinBrokerAccounts,
   getQoinBrokerReadiness,
   getQoinExnessQuote,
+  getQoinForexRoutePreview,
   submitQoinOrder,
   reconcileQoinOrder,
   type QoinBrokerAccount,
   type QoinBrokerOrderReceipt,
   type QoinBrokerReadiness,
+  type QoinForexRoutePreview,
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
 
@@ -16,6 +18,11 @@ type Props = { symbol: string; name: string };
 function clientOrderId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+function forexPairFor(symbol: string): string | null {
+  const leaf = symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
+  const pair = leaf.replace(/[\\/_]/g, "");
+  return /^[A-Z]{6}$/.test(pair) && pair.slice(0, 3) !== pair.slice(3) ? pair : null;
 }
 
 export default function LiveTradingPanel({ symbol, name }: Props) {
@@ -36,6 +43,10 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [reconciledReceipt, setReconciledReceipt] = useState<QoinBrokerOrderReceipt["broker_receipt"] | null>(null);
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [routePreview, setRoutePreview] = useState<QoinForexRoutePreview | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const fxPair = forexPairFor(symbol);
+  const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
 
   useEffect(() => {
     if (!open || accounts.length) return;
@@ -44,12 +55,12 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     getQoinBrokerAccounts()
       .then((result) => {
         if (!active) return;
-        const exnessAccounts = result.items.filter((item) =>
-          item.broker_id === "exness" && item.account_type === "live" &&
-          item.status === "active" && item.trading_enabled
+        const liveAccounts = result.items.filter((item) =>
+          item.account_type === "live" && item.status === "active" && item.trading_enabled &&
+          (fxPair !== null || item.broker_id === "exness")
         );
-        setAccounts(exnessAccounts);
-        const firstLive = exnessAccounts[0];
+        setAccounts(liveAccounts);
+        const firstLive = liveAccounts[0];
         if (firstLive) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
       })
       .catch((reason) => {
@@ -57,7 +68,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       })
       .finally(() => { if (active) setLoadingAccounts(false); });
     return () => { active = false; };
-  }, [open, accounts.length]);
+  }, [open, accounts.length, fxPair]);
 
   const selectedAccount = useMemo(
     () => accounts.find((item) => item.broker_id + ":" + item.account_id === accountKey) ?? null,
@@ -70,28 +81,49 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       return;
     }
     let active = true;
-    setReadiness(null);
-    setQuoteReady(false);
-    setQuoteStatus("Checking fresh Exness quote…");
-    getQoinBrokerReadiness(["exness"])
+    setReadiness(null); setQuoteReady(false);
+    setQuoteStatus(fxPair ? "Checking selected broker against fresh FX routes…" : "Checking fresh Exness quote…");
+    getQoinBrokerReadiness([selectedAccount.broker_id])
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
       });
-    const nativeSymbol = symbol.replace(/^exness:/i, "").replace(/_EXNESS$/i, "");
-    getQoinExnessQuote(selectedAccount.account_id, nativeSymbol)
-      .then((quote) => {
-        if (!active) return;
-        setQuoteReady(true);
-        setQuoteStatus("Fresh Exness quote · " + quote.bid + " / " + quote.ask);
-      })
-      .catch(() => {
-        if (!active) return;
-        setQuoteReady(false);
-        setQuoteStatus("Waiting for a fresh Exness quote. The account tick stream must be enabled.");
-      });
+    if (fxPair) {
+      const match = routePreview?.routes.find(route =>
+        route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id
+      );
+      setQuoteReady(!!match);
+      setQuoteStatus(match
+        ? "Fresh FX quote · " + match.bid + " / " + match.ask + " · " + match.spread_bps + " bps"
+        : "Selected account has no fresh quote for " + fxPair + ".");
+    } else if (selectedAccount.broker_id === "exness") {
+      const nativeSymbol = symbol.replace(/^exness:/i, "").replace(/_EXNESS$/i, "");
+      getQoinExnessQuote(selectedAccount.account_id, nativeSymbol)
+        .then((quote) => {
+          if (!active) return;
+          setQuoteReady(true); setQuoteStatus("Fresh Exness quote · " + quote.bid + " / " + quote.ask);
+        })
+        .catch(() => {
+          if (!active) return;
+          setQuoteReady(false); setQuoteStatus("Waiting for a fresh Exness quote. The account tick stream must be enabled.");
+        });
+    }
     return () => { active = false; };
-  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, symbol]);
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, symbol, fxPair, routePreview]);
+
+  useEffect(() => {
+    if (!open || !fxPair) { setRoutePreview(null); setRouteLoading(false); return; }
+    let active = true;
+    setRoutePreview(null); setRouteLoading(true);
+    getQoinForexRoutePreview(fxPair).then((result) => {
+      if (!active) return;
+      setRoutePreview(result);
+      if (result.best_route) setAccountKey(result.best_route.broker_id + ":" + result.best_route.account_id);
+    }).catch((reason) => {
+      if (active) setError(reason instanceof Error ? reason.message : "FX route discovery failed.");
+    }).finally(() => { if (active) setRouteLoading(false); });
+    return () => { active = false; };
+  }, [open, fxPair]);
 
   const quantityValue = Number(quantity);
   const stopValue = Number(protectiveStop);
@@ -102,8 +134,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && selectedAccount.trading_enabled
     && readiness?.can_submit
     && readiness.dispatch_enabled
-    && readiness.items.some((item) => item.id === "exness" && item.execution_ready)
+    && readiness.items.some((item) => item.id === selectedAccount.broker_id && item.execution_ready)
     && quoteReady
+    && (!fxPair || (!routeLoading && !!routePreview?.routes.some(route => route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id)))
     && (!lastClientOrderId || ["confirmed", "rejected", "failed"].includes(
       reconciledReceipt?.status ?? receipt?.broker_receipt.status ?? ""
     ))
@@ -123,11 +156,11 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     setLastClientOrderId(orderId);
     try {
       const result = await submitQoinOrder({
-        broker_id: "exness",
+        broker_id: selectedAccount.broker_id,
         order: {
           client_order_id: orderId,
           account_id: selectedAccount.account_id,
-          instrument_id: symbol,
+          instrument_id: orderInstrumentId,
           side,
           order_type: "market",
           quantity: quantity.trim(),
@@ -141,7 +174,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       setReceipt(result);
       setReview(false);
     } catch (reason) {
-      setError((reason instanceof Error ? reason.message : "The Exness request did not return a confirmed acknowledgement.") + " Reconcile this original client order ID before attempting another trade.");
+      setError((reason instanceof Error ? reason.message : "The broker request did not return a confirmed acknowledgement.") + " Reconcile this original client order ID before attempting another trade.");
     } finally {
       setBusy(false);
     }
@@ -165,12 +198,12 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
 
   return <section className="qoin-live-trading" aria-label="Live broker trading">
     <div className="qoin-live-trading-heading">
-      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Orders go to your mapped Exness trading account, not the Qoin M-Pesa wallet.</p></div>
+      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</p></div>
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active Exness live account is mapped to this Qoin user. An operator must verify and map an Exness account before orders can be sent.</p> : <>
-        <label>Exness account
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active eligible live broker account is mapped to this Qoin user. An operator must verify and map an account before orders can be sent.</p> : <>
+        <label>{fxPair ? "Forex broker account" : "Exness account"}
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
               {account.account_name} · {account.base_currency} · {account.account_type.toUpperCase()}
@@ -186,25 +219,32 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
           <label>Volume (lots)<input inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setReview(false); }} /></label>
           <label>Protective stop price<input inputMode="decimal" value={protectiveStop} onChange={(event) => { setProtectiveStop(event.target.value); setReview(false); }} placeholder="Required for a new position" /></label>
         </div>
+        {fxPair ? <div className="qoin-live-account-state">
+          <strong>Forex quote routing · {fxPair}</strong>
+          {routeLoading ? <p>Comparing fresh quotes across your connected FX accounts…</p>
+            : routePreview?.best_route ? <p>Best quoted route: {routePreview.best_route.broker_id.toUpperCase()} · {routePreview.best_route.spread_bps} bps · {routePreview.best_route.quote_age_ms} ms old</p>
+            : <p>No connected account currently has a fresh quote. Live FX submission is disabled.</p>}
+          {routePreview?.routes.map(route => <p key={route.broker_id+":"+route.account_id}>{route.broker_id.toUpperCase()} · {route.bid}/{route.ask} · {route.spread_bps} bps</p>)}
+        </div> : null}
         {readiness ? <div className={readiness.can_submit && quoteReady ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
           <strong>{readiness.can_submit && quoteReady ? "Live account ready" : "Live execution blocked"}</strong>
           {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
           <small>{quoteStatus}</small>
-        </div> : <p>Checking Exness account and operator release gates…</p>}
-        {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for fresh Exness quote…"}</p> : null}
+        </div> : <p>Checking selected broker account and operator release gates…</p>}
+        {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for a fresh broker quote…"}</p> : null}
         {review ? <div className="qoin-live-order-review">
           <strong>Review before sending</strong>
           <span>{side.toUpperCase()} {quantity} {symbol}</span>
           <span>{selectedAccount?.account_name} · Market order</span>
           <span>Attached protective stop: {protectiveStop}</span>
-          <p>This submits a real-money market position to Exness. Qoin will run server-side Exness quote, margin, instrument and portfolio-risk checks first.</p>
+          <p>This submits a real-money market position to the selected broker. Qoin will run server-side quote, margin, instrument and portfolio-risk checks first.</p>
           <button type="button" disabled={!canReview || busy} onClick={() => void commitOrder()}>{busy ? "Submitting…" : "Confirm & submit live order"}</button>
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
       </>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
-      {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Reconcile original order"}</button> : null}
-      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
-      {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Exness operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
+      {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
+      {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking Exness…" : "Check execution status"}</button></div> : null}
+      {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
       <small>Only opening market positions with an attached stop-loss are supported. Pending orders, cancellation and position closing are not enabled yet.</small>
     </div> : null}
   </section>;
