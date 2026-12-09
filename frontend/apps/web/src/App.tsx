@@ -1259,7 +1259,7 @@ export default function App() {
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
   const exploreStocks = useMemo(() => buildExploreStockItems(instruments), [instruments]);
-  const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\\bfx\\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
+  const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : derivativeInstruments;
   const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
