@@ -56,6 +56,9 @@ jobs:
           export QOIN_DROGON_PORT=8080
           export QOIN_EXECUTION_TOKEN=ci-backfill-token
           export QOIN_LEDGER_MAINTENANCE_TOKEN=ci-ledger-maintenance-token-for-tests
+          echo "::add-mask::$QOIN_LEDGER_MAINTENANCE_TOKEN"
+          trap 'status=$?; echo "Integration failure diagnostics (exit $status)"; tail -n 120 /tmp/qoin-axum.log 2>/dev/null || true; tail -n 80 /tmp/qoin-drogon.log 2>/dev/null || true; exit "$status"' ERR
+          set -x
           # Keep integration fixtures isolated from live public-market ingestion.
           # Production defaults remain unchanged; this CI database must contain
           # only events explicitly inserted by this deterministic test.
