@@ -155,29 +155,17 @@ async fn inspect_candidate(
     Some((spread_bps, age_ms, item))
 }
 
-pub(super) async fn preview(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(query): Query<ForexRouteQuery>,
-) -> Result<Json<Value>, StatusCode> {
-    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
-    let raw_symbol = query.symbol.unwrap_or_default();
-    let (instrument_id, base, quote_currency) = normalize_pair(&raw_symbol)?;
-    let options = FindOptions::builder()
-        .limit(MAX_ACCOUNTS)
-        .sort(doc! {"broker_id": 1, "account_id": 1})
-        .build();
-    let mut cursor = state.broker_accounts.find(doc! {
-        "owner_uid": &owner_uid,
-        "account_type": "live",
-        "status": "active",
-        "trading_enabled": true
-    }, options).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-
+async fn build_preview(
+    owner_uid: &str,
+    raw_symbol: &str,
+    accounts: Vec<mongodb::bson::Document>,
+    registry: &crate::broker_contract::BrokerRegistry,
+) -> Result<Value, StatusCode> {
+    let (instrument_id, base, quote_currency) = normalize_pair(raw_symbol)?;
     let mut tasks = Vec::new();
     let mut checked_accounts = 0usize;
     let mut unavailable_accounts = 0usize;
-    while let Some(account) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+    for account in accounts {
         let broker_id = match account.get_str("broker_id") {
             Ok(value) if !value.trim().is_empty() => value.to_ascii_lowercase(),
             _ => { unavailable_accounts += 1; continue; }
@@ -187,12 +175,12 @@ pub(super) async fn preview(
             _ => { unavailable_accounts += 1; continue; }
         };
         checked_accounts += 1;
-        let adapter = match state.broker_registry.resolve(&broker_id) {
+        let adapter = match registry.resolve(&broker_id) {
             Ok(adapter) => adapter,
             Err(_) => { unavailable_accounts += 1; continue; }
         };
         tasks.push(inspect_candidate(
-            adapter, owner_uid.clone(), broker_id, account_id, instrument_id.clone(),
+            adapter, owner_uid.to_owned(), broker_id, account_id, instrument_id.clone(),
             base.clone(), quote_currency.clone(),
         ));
     }
@@ -204,9 +192,9 @@ pub(super) async fn preview(
         else { unavailable_accounts += 1; }
     }
     sort_candidates(&mut candidates);
-    let routes: Vec<Value> = candidates.iter().map(|(_,_,item)| item.clone()).collect();
+    let routes: Vec<Value> = candidates.iter().map(|(_, _, item)| item.clone()).collect();
     let best_route = routes.first().cloned();
-    Ok(Json(json!({
+    Ok(json!({
         "instrument_id": instrument_id,
         "symbol": format!("{base}/{quote_currency}"),
         "routing_policy": "lowest_spread_then_freshest_quote",
@@ -219,7 +207,32 @@ pub(super) async fn preview(
         "dispatch_started": false,
         "execution_authorized": false,
         "note": "Quote discovery only. Order submission still requires the separate authenticated order, wallet, risk, kill-switch and broker-adapter gates."
-    })))
+    }))
+}
+
+pub(super) async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ForexRouteQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    let raw_symbol = query.symbol.unwrap_or_default();
+    let options = FindOptions::builder()
+        .limit(MAX_ACCOUNTS)
+        .sort(doc! {"broker_id": 1, "account_id": 1})
+        .build();
+    let mut cursor = state.broker_accounts.find(doc! {
+        "owner_uid": &owner_uid,
+        "account_type": "live",
+        "status": "active",
+        "trading_enabled": true
+    }, options).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut accounts = Vec::new();
+    while let Some(account) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        accounts.push(account);
+    }
+    let result = build_preview(&owner_uid, &raw_symbol, accounts, &state.broker_registry).await?;
+    Ok(Json(result))
 }
 
 #[cfg(test)]
@@ -455,5 +468,42 @@ mod tests {
         assert_eq!(normalize_pair("EUR").unwrap_err(), StatusCode::BAD_REQUEST);
         assert_eq!(normalize_pair("EUR/EUR").unwrap_err(), StatusCode::BAD_REQUEST);
         assert_eq!(normalize_pair("EUR-USD").unwrap_err(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn preview_pipeline_keeps_only_fresh_supported_healthy_fx_accounts() {
+        use mongodb::bson::doc;
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let accounts = vec![
+            doc! {"broker_id":"pepperstone_mock", "account_id":"fresh-account"},
+            doc! {"broker_id":"oanda_mock", "account_id":"oanda-account"},
+            doc! {"broker_id":"pepperstone_stale_mock", "account_id":"stale-account"},
+            doc! {"broker_id":"account_failure_mock", "account_id":"failure-account"},
+            doc! {"broker_id":"interactive_brokers_mock", "account_id":"equity-account"},
+            doc! {"broker_id":"provider_not_configured", "account_id":"unknown-account"},
+        ];
+        let result = build_preview("test-owner", "EURUSD", accounts, &registry)
+            .await.expect("route preview");
+        assert_eq!(result["instrument_id"], "FX:EURUSD");
+        assert_eq!(result["checked_accounts"], 6);
+        assert_eq!(result["unavailable_accounts"], 4);
+        assert_eq!(result["candidate_count"], 2);
+        assert_eq!(result["routes"][0]["broker_id"], "pepperstone_mock");
+        assert_eq!(result["routes"][1]["broker_id"], "oanda_mock");
+        assert_eq!(result["dispatch_started"], false);
+        assert_eq!(result["execution_authorized"], false);
+        assert_eq!(result["routes"][0]["quote_ready"], true);
+    }
+
+    #[tokio::test]
+    async fn preview_pipeline_rejects_unsupported_pairs_before_provider_calls() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let accounts = vec![mongodb::bson::doc! {
+            "broker_id":"pepperstone_mock", "account_id":"fresh-account"
+        }];
+        assert_eq!(
+            build_preview("test-owner", "EUR", accounts, &registry).await.unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }
