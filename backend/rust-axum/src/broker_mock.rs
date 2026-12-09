@@ -27,6 +27,9 @@ struct MockProviderConfig {
     quantity_step: &'static str,
     minimum_quantity: &'static str,
     price: &'static str,
+    quote_age_ms: i64,
+    account_snapshot_fails: bool,
+    account_healthy: bool,
 }
 
 struct MockOrder {
@@ -93,11 +96,14 @@ impl BrokerAdapter for MockProvider {
 
     async fn account_snapshot(&self, owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError> {
         self.validate_identity(owner_uid, account_id)?;
+        if self.config.account_snapshot_fails {
+            return Err(ContractError::Broker("mock account API unavailable".into()));
+        }
         Ok(BrokerAccountSnapshot {
             broker_id: self.config.id.into(),
             account_id: account_id.into(),
             account_currency: self.config.quote_currency.into(),
-            account_healthy: true,
+            account_healthy: self.config.account_healthy,
             trading_enabled: true,
             equity: Self::decimal("100000")?,
             available_margin: Self::decimal("80000")?,
@@ -105,7 +111,7 @@ impl BrokerAdapter for MockProvider {
             daily_realized_pnl: Decimal::ZERO,
             daily_unrealized_pnl: Decimal::ZERO,
             open_positions: 0,
-            observed_at_ms: Self::timestamp_ms()?,
+            observed_at_ms: Self::timestamp_ms()?.saturating_sub(self.config.quote_age_ms),
         })
     }
 
@@ -147,7 +153,7 @@ impl BrokerAdapter for MockProvider {
             instrument_id: instrument_id.into(),
             bid: mid.checked_sub(spread).ok_or_else(|| ContractError::Broker("mock bid arithmetic failed".into()))?,
             ask: mid.checked_add(spread).ok_or_else(|| ContractError::Broker("mock ask arithmetic failed".into()))?,
-            observed_at_ms: Self::timestamp_ms()?,
+            observed_at_ms: Self::timestamp_ms()?.saturating_sub(self.config.quote_age_ms),
         })
     }
 
@@ -229,25 +235,39 @@ pub fn mock_registry() -> Result<BrokerRegistry, ContractError> {
             id: "interactive_brokers_mock", venue: "NASDAQ", symbol: "AAPL",
             asset_class: AssetClass::Equity, base_currency: Some("USD"), quote_currency: "USD",
             quantity_unit: QuantityUnit::Shares, contract_multiplier: "1",
-            tick_size: "0.01", quantity_step: "1", minimum_quantity: "1", price: "190",
+            tick_size: "0.01", quantity_step: "1", minimum_quantity: "1", price: "190", quote_age_ms: 0, account_snapshot_fails: false, account_healthy: true,
         },
         MockProviderConfig {
             id: "alpaca_mock", venue: "NASDAQ", symbol: "AAPL",
             asset_class: AssetClass::Equity, base_currency: Some("USD"), quote_currency: "USD",
             quantity_unit: QuantityUnit::Shares, contract_multiplier: "1",
-            tick_size: "0.01", quantity_step: "0.001", minimum_quantity: "0.001", price: "190",
+            tick_size: "0.01", quantity_step: "0.001", minimum_quantity: "0.001", price: "190", quote_age_ms: 0, account_snapshot_fails: false, account_healthy: true,
         },
         MockProviderConfig {
             id: "pepperstone_mock", venue: "OTC_FX", symbol: "EURUSD",
             asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
             quantity_unit: QuantityUnit::Lots, contract_multiplier: "100000",
+            tick_size: "0.00001", quantity_step: "0.01", minimum_quantity: "0.01", price: "1.08", quote_age_ms: 0, account_snapshot_fails: false, account_healthy: true,
+        },
+        MockProviderConfig {
+            id: "pepperstone_stale_mock", venue: "OTC_FX", symbol: "EURUSD",
+            asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::Lots, contract_multiplier: "100000",
             tick_size: "0.00001", quantity_step: "0.01", minimum_quantity: "0.01", price: "1.08",
+            quote_age_ms: 6_001, account_snapshot_fails: false, account_healthy: true,
+        },
+        MockProviderConfig {
+            id: "account_failure_mock", venue: "OTC_FX", symbol: "EURUSD",
+            asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
+            quantity_unit: QuantityUnit::Lots, contract_multiplier: "100000",
+            tick_size: "0.00001", quantity_step: "0.01", minimum_quantity: "0.01", price: "1.08",
+            quote_age_ms: 0, account_snapshot_fails: true, account_healthy: true,
         },
         MockProviderConfig {
             id: "oanda_mock", venue: "OANDA_FX", symbol: "EUR_USD",
             asset_class: AssetClass::Forex, base_currency: Some("EUR"), quote_currency: "USD",
             quantity_unit: QuantityUnit::BaseUnits, contract_multiplier: "1",
-            tick_size: "0.00001", quantity_step: "1", minimum_quantity: "1", price: "1.08",
+            tick_size: "0.00001", quantity_step: "1", minimum_quantity: "1", price: "1.08", quote_age_ms: 0, account_snapshot_fails: false, account_healthy: true,
         },
     ];
     for config in providers {
@@ -264,7 +284,8 @@ mod tests {
     fn mock_registry_exposes_four_distinct_providers_and_never_changes_live_registry() {
         let registry = mock_registry().expect("mock registry");
         assert_eq!(registry.configured_brokers().expect("mock provider IDs"), vec![
-            "alpaca_mock", "interactive_brokers_mock", "oanda_mock", "pepperstone_mock",
+            "account_failure_mock", "alpaca_mock", "interactive_brokers_mock",
+            "oanda_mock", "pepperstone_mock", "pepperstone_stale_mock",
         ]);
         assert!(BrokerRegistry::default().configured_brokers().expect("live registry").is_empty());
     }
@@ -281,6 +302,18 @@ mod tests {
             assert!(quote.ask >= quote.bid);
             spec.validate().expect("valid normalized spec");
         }
+    }
+
+    #[tokio::test]
+    async fn stale_fx_fixture_is_stale_and_account_failure_fixture_fails_closed() {
+        let registry = mock_registry().expect("mock registry");
+        let stale = registry.resolve("pepperstone_stale_mock").expect("stale FX fixture");
+        let quote = stale.latest_quote("test-owner", "demo-account", "FX:EURUSD").await.expect("stale quote fixture");
+        let age = chrono::Utc::now().timestamp_millis().saturating_sub(quote.observed_at_ms);
+        assert!(age > 5_000);
+
+        let failing = registry.resolve("account_failure_mock").expect("account failure fixture");
+        assert!(failing.account_snapshot("test-owner", "demo-account").await.is_err());
     }
 
     #[tokio::test]
