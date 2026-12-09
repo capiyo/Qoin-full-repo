@@ -1751,6 +1751,16 @@ mod vector_engine_replay_tests {
 
         assert_eq!(result.strategy_key, "qoin-vector-baseline");
         assert_eq!(result.strategy_version, "seven-force-test-v1");
+        assert_eq!(result.frames.len(), 3);
+        assert_eq!(result.frames[0].event_ts_ms, 1);
+        assert_eq!(result.frames[1].event_ts_ms, 2);
+        assert_eq!(result.frames[2].event_ts_ms, 30_002);
+        assert_eq!(result.frames[2].event_id, "trade-stale");
+        assert_eq!(result.frames[2].state.event_count, 3);
+        assert_eq!(result.frames[2].mechanics_3d.len(), 7);
+        assert!(result.frames[2].mechanics_3d.iter().all(|point|
+            [point.x, point.y, point.z, point.vx, point.vy, point.vz].iter().all(|value| value.is_finite())
+        ));
         let last = result.last_decision.unwrap();
         assert_eq!(last.action, "wait");
         assert!(last.reason.contains("stale"));
