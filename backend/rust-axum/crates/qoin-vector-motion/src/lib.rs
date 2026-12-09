@@ -228,3 +228,138 @@ mod tests {
         assert_eq!(simulate(&particles, MotionConfig::default()), Err(MotionError::TooManyParticles));
     }
 }
+
+//! Deterministic bounded 3D force integration for Qoin's mechanics engine.
+//! This is a visualization/research projection only; it never creates trading signals.
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+const MAX_3D_PARTICLES: usize = 512;
+const CELL: f32 = 0.20;
+const BOUNDS: f32 = 2.0;
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct Particle3DInput {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    #[serde(default)] pub vx: f32,
+    #[serde(default)] pub vy: f32,
+    #[serde(default)] pub vz: f32,
+    #[serde(default = "one")] pub weight: f32,
+}
+fn one() -> f32 { 1.0 }
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+pub struct Particle3DOutput {
+    pub id: u32,
+    pub x: f32, pub y: f32, pub z: f32,
+    pub vx: f32, pub vy: f32, pub vz: f32,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct Motion3DConfig {
+    pub bullish: f32,
+    pub bearish: f32,
+    pub structural: f32,
+    pub iterations: u16,
+    pub repulsion: f32,
+    pub damping: f32,
+}
+impl Default for Motion3DConfig {
+    fn default() -> Self {
+        Self { bullish: 0.0, bearish: 0.0, structural: 0.0, iterations: 48, repulsion: 0.012, damping: 0.88 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Motion3DError {
+    TooManyParticles,
+    NonFiniteInput,
+    InvalidConfig,
+    DuplicateParticleId,
+}
+fn cell3(v: f32) -> i32 { (v / CELL).floor() as i32 }
+
+/// Spatially hashed 3D force integration. Only particles in the 27 adjacent
+/// cells are tested for repulsion; the integration order is deterministic.
+pub fn simulate_3d(
+    particles: &[Particle3DInput],
+    config: Motion3DConfig,
+) -> Result<Vec<Particle3DOutput>, Motion3DError> {
+    if particles.len() > MAX_3D_PARTICLES { return Err(Motion3DError::TooManyParticles); }
+    let mut ids = HashSet::with_capacity(particles.len());
+    if particles.iter().any(|p| !ids.insert(p.id)) { return Err(Motion3DError::DuplicateParticleId); }
+    if particles.iter().any(|p| ![p.x,p.y,p.z,p.vx,p.vy,p.vz,p.weight].iter().all(|v|v.is_finite()) || p.weight <= 0.0) {
+        return Err(Motion3DError::NonFiniteInput);
+    }
+    if ![config.bullish,config.bearish,config.structural,config.repulsion,config.damping].iter().all(|v|v.is_finite())
+        || config.repulsion < 0.0 || !(0.0..=1.0).contains(&config.damping) {
+        return Err(Motion3DError::InvalidConfig);
+    }
+    let mut pos: Vec<[f32;3]> = particles.iter().map(|p|[p.x.clamp(-BOUNDS,BOUNDS),p.y.clamp(-BOUNDS,BOUNDS),p.z.clamp(-BOUNDS,BOUNDS)]).collect();
+    let mut vel: Vec<[f32;3]> = particles.iter().map(|p|[p.vx.clamp(-4.0,4.0),p.vy.clamp(-4.0,4.0),p.vz.clamp(-4.0,4.0)]).collect();
+    let iterations=config.iterations.clamp(1,120);
+    let drive=[config.bullish.clamp(-1.0,1.0),config.bearish.clamp(-1.0,1.0),config.structural.clamp(-1.0,1.0)];
+    let repulsion=config.repulsion.clamp(0.0,0.25);
+    for _ in 0..iterations {
+        let mut grid:HashMap<(i32,i32,i32),Vec<usize>>=HashMap::with_capacity(particles.len());
+        for (i,p) in pos.iter().enumerate(){grid.entry((cell3(p[0]),cell3(p[1]),cell3(p[2]))).or_default().push(i);}
+        let mut next_vel=vel.clone();
+        for i in 0..pos.len(){
+            let p=pos[i]; let gx=cell3(p[0]);let gy=cell3(p[1]);let gz=cell3(p[2]);
+            let mut force=[drive[0]*0.0015-p[0]*0.0008,drive[1]*0.0015-p[1]*0.0008,drive[2]*0.0015-p[2]*0.0008];
+            for dx in -1..=1 {for dy in -1..=1 {for dz in -1..=1 {
+                if let Some(neighbors)=grid.get(&(gx+dx,gy+dy,gz+dz)){for &j in neighbors {
+                    if i==j {continue;}
+                    let delta=[p[0]-pos[j][0],p[1]-pos[j][1],p[2]-pos[j][2]];
+                    let d2=delta[0]*delta[0]+delta[1]*delta[1]+delta[2]*delta[2];
+                    if d2 < CELL*CELL {
+                        let direction=if d2<=1.0e-7 {
+                            let low=particles[i].id.min(particles[j].id);let high=particles[i].id.max(particles[j].id);
+                            let hash=low.wrapping_mul(0x9E37_79B9)^high.wrapping_mul(0x85EB_CA6B);
+                            let axes=[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]];
+                            let axis=axes[(hash as usize)%3];let sign=if particles[i].id<particles[j].id{1.0}else{-1.0};
+                            [axis[0]*sign,axis[1]*sign,axis[2]*sign]
+                        } else {let d=d2.sqrt();[delta[0]/d,delta[1]/d,delta[2]/d]};
+                        let strength=repulsion*(1.0-(d2.sqrt()/CELL).min(1.0))*0.018/particles[i].weight.sqrt();
+                        for axis in 0..3 {force[axis]+=direction[axis]*strength;}
+                    }
+                }}
+            }}}
+            for axis in 0..3 {next_vel[i][axis]=((vel[i][axis]+force[axis])*config.damping).clamp(-0.08,0.08);}
+        }
+        let mut next_pos=pos.clone();
+        for i in 0..pos.len(){for axis in 0..3{
+            next_pos[i][axis]=(pos[i][axis]+next_vel[i][axis]).clamp(-BOUNDS,BOUNDS);
+            if next_pos[i][axis].abs()>=BOUNDS && next_pos[i][axis].signum()==next_vel[i][axis].signum(){next_vel[i][axis]*=-0.35;}
+        }}
+        pos=next_pos;vel=next_vel;
+    }
+    Ok(particles.iter().enumerate().map(|(i,p)|Particle3DOutput{
+        id:p.id,x:pos[i][0],y:pos[i][1],z:pos[i][2],vx:vel[i][0],vy:vel[i][1],vz:vel[i][2]
+    }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn integrates_all_three_axes_deterministically(){
+        let p=[Particle3DInput{id:1,x:0.0,y:0.0,z:0.0,vx:0.0,vy:0.0,vz:0.0,weight:1.0}];
+        let c=Motion3DConfig{bullish:1.0,bearish:-0.5,structural:0.75,iterations:20,..Default::default()};
+        let a=simulate_3d(&p,c).unwrap();let b=simulate_3d(&p,c).unwrap();
+        assert_eq!(a,b);assert!(a[0].x>0.0&&a[0].y<0.0&&a[0].z>0.0);
+    }
+    #[test] fn separates_coincident_particles_without_nan(){
+        let p=[Particle3DInput{id:1,x:0.0,y:0.0,z:0.0,weight:1.0,..zero()},Particle3DInput{id:2,x:0.0,y:0.0,z:0.0,weight:1.0,..zero()}];
+        let out=simulate_3d(&p,Motion3DConfig{repulsion:0.25,iterations:12,..Default::default()}).unwrap();
+        assert_ne!((out[0].x,out[0].y,out[0].z),(out[1].x,out[1].y,out[1].z));
+        assert!(out.iter().all(|v|[v.x,v.y,v.z,v.vx,v.vy,v.vz].iter().all(|x|x.is_finite())));
+    }
+    fn zero()->Particle3DInput{Particle3DInput{id:0,x:0.0,y:0.0,z:0.0,vx:0.0,vy:0.0,vz:0.0,weight:1.0}}
+    #[test] fn rejects_duplicate_ids_and_bad_config(){
+        let p=[zero(),zero()];assert_eq!(simulate_3d(&p,Motion3DConfig::default()).unwrap_err(),Motion3DError::DuplicateParticleId);
+        assert_eq!(simulate_3d(&[],Motion3DConfig{damping:2.0,..Default::default()}).unwrap_err(),Motion3DError::InvalidConfig);
+    }
+}
