@@ -1,5 +1,6 @@
 [package]
 name = "qoin-flow-engine"
+default-run = "qoin-flow-engine"
 version = "0.1.0"
 edition = "2021"
 
