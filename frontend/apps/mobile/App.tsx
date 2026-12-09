@@ -22,13 +22,13 @@ import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-type MainTab = "Archive" | "Forex" | "Derivatives";
+type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
 function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Forex", "Derivatives"] as MainTab[]).map((tab) => {
+      {(["Archive", "Forex", "Stocks", "Derivatives"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
@@ -40,6 +40,10 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
               <Svg width={19} height={19} viewBox="0 0 24 24">
                 <Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.7} />
                 <Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.5} />
+              </Svg>
+            ) : tab === "Stocks" ? (
+              <Svg width={19} height={19} viewBox="0 0 24 24">
+                <Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24">
