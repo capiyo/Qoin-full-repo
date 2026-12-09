@@ -137,3 +137,20 @@ pub(super) async fn preview(
         "note": "Quote discovery only. Order submission still requires the separate authenticated order, wallet, risk, kill-switch and broker-adapter gates."
     })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn normalizes_slash_and_compact_currency_pairs() {
+        assert_eq!(normalize_pair("eur/usd").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
+        assert_eq!(normalize_pair("GBPJPY").unwrap(), ("FX:GBPJPY".into(), "GBP".into(), "JPY".into()));
+        assert_eq!(normalize_pair("aud_usd").unwrap(), ("FX:AUDUSD".into(), "AUD".into(), "USD".into()));
+    }
+    #[test]
+    fn rejects_invalid_or_identical_currency_pairs() {
+        assert_eq!(normalize_pair("EUR").unwrap_err(), StatusCode::BAD_REQUEST);
+        assert_eq!(normalize_pair("EUR/EUR").unwrap_err(), StatusCode::BAD_REQUEST);
+        assert_eq!(normalize_pair("EUR-USD").unwrap_err(), StatusCode::BAD_REQUEST);
+    }
+}
