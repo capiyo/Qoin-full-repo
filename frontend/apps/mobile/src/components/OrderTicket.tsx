@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import {
-  getQoinBrokerAccounts, getQoinBrokerReadiness, submitQoinOrder, reconcileQoinOrder,
-  type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness,
+  getQoinBrokerAccounts, getQoinBrokerReadiness, getQoinForexRoutePreview, submitQoinOrder, reconcileQoinOrder,
+  type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness, type QoinForexRoutePreview,
 } from "@qoin/core";
 
 type Props = { symbol: string; quote?: unknown };
 
 function newClientOrderId() {
   return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+function forexPairFor(symbol: string): string | null {
+  const leaf = symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
+  const pair = leaf.replace(/[\\/_]/g, "");
+  return /^[A-Z]{6}$/.test(pair) && pair.slice(0, 3) !== pair.slice(3) ? pair : null;
 }
 
 export function OrderTicket({ symbol }: Props) {
@@ -27,6 +32,10 @@ export function OrderTicket({ symbol }: Props) {
   const [lastClientOrderId,setLastClientOrderId]=useState("");
   const [reconciledReceipt,setReconciledReceipt]=useState<QoinBrokerOrderReceipt["broker_receipt"]|null>(null);
   const [reconcileBusy,setReconcileBusy]=useState(false);
+  const [routePreview,setRoutePreview]=useState<QoinForexRoutePreview|null>(null);
+  const [routeLoading,setRouteLoading]=useState(false);
+  const fxPair=forexPairFor(symbol);
+  const orderInstrumentId=fxPair ? "FX:"+fxPair : symbol;
 
   useEffect(()=>{
     if(!open||accounts.length)return;
@@ -34,12 +43,25 @@ export function OrderTicket({ symbol }: Props) {
     getQoinBrokerAccounts().then(result=>{
       if(!active)return;
       setAccounts(result.items);
-      const live=result.items.find(item=>item.account_type==="live");
-      if(live)setAccountKey(live.broker_id+":"+live.account_id);
+      const live=result.items.find(item=>item.account_type==="live"&&item.status==="active"&&item.trading_enabled);
+      if(live&&!fxPair)setAccountKey(live.broker_id+":"+live.account_id);
     }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Broker accounts could not be loaded.");})
       .finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
-  },[open,accounts.length]);
+  },[open,accounts.length,fxPair]);
+
+  useEffect(()=>{
+    if(!open||!fxPair){setRoutePreview(null);setRouteLoading(false);return;}
+    let active=true;setRouteLoading(true);setRoutePreview(null);
+    getQoinForexRoutePreview(fxPair).then(result=>{
+      if(!active)return;
+      setRoutePreview(result);
+      if(result.best_route)setAccountKey(current=>current||result.best_route!.broker_id+":"+result.best_route!.account_id);
+    }).catch(reason=>{
+      if(active)setError(reason instanceof Error?reason.message:"Fresh FX broker quotes could not be loaded.");
+    }).finally(()=>{if(active)setRouteLoading(false);});
+    return()=>{active=false;};
+  },[open,fxPair]);
 
   const selected=useMemo(()=>accounts.find(item=>item.broker_id+":"+item.account_id===accountKey)??null,[accounts,accountKey]);
   useEffect(()=>{
@@ -53,6 +75,7 @@ export function OrderTicket({ symbol }: Props) {
   const qty=Number(quantity),protectiveStop=Number(stop);
   const canReview=!!selected&&selected.account_type==="live"&&selected.status==="active"
     &&selected.trading_enabled&&!!readiness?.can_submit&&readiness.dispatch_enabled
+    &&(!fxPair||(!routeLoading&&!!routePreview?.routes.some(route=>route.broker_id===selected.broker_id&&route.account_id===selected.account_id)))
     &&Number.isFinite(qty)&&qty>0&&Number.isFinite(protectiveStop)&&protectiveStop>0&&!busy;
 
   async function commit(){
@@ -62,7 +85,7 @@ export function OrderTicket({ symbol }: Props) {
     try{
       const result=await submitQoinOrder({
         broker_id:selected.broker_id,
-        order:{client_order_id:orderId,account_id:selected.account_id,instrument_id:symbol,
+        order:{client_order_id:orderId,account_id:selected.account_id,instrument_id:orderInstrumentId,
           side,order_type:"market",quantity:quantity.trim(),limit_price:null,stop_price:null,
           time_in_force:"GTC",reduce_only:false},
         preflight:{protective_stop_price:stop.trim()},
@@ -101,6 +124,13 @@ export function OrderTicket({ symbol }: Props) {
                 <Text style={styles.accountPermission}>{account.trading_enabled?"ENABLED":"LOCKED"}</Text>
               </Pressable>;
             })}
+            {fxPair?<View style={styles.readiness}>
+              <Text style={styles.readinessTitle}>Forex quote routing · {fxPair}</Text>
+              {routeLoading?<Text style={styles.note}>Comparing fresh quotes across your connected FX accounts…</Text>
+                :routePreview?.best_route?<><Text style={styles.note}>Best quoted route: {routePreview.best_route.broker_id.toUpperCase()} · spread {routePreview.best_route.spread_bps} bps · quote age {routePreview.best_route.quote_age_ms} ms</Text>
+                  {routePreview.routes.map(route=><Text key={route.broker_id+":"+route.account_id} style={styles.blocker}>{route.broker_id.toUpperCase()} · {route.bid}/{route.ask} · {route.spread_bps} bps</Text>)}</>
+                :<Text style={styles.note}>No connected broker currently has a valid fresh quote for this pair. Live FX submission is disabled until a route is available.</Text>}
+            </View>:null}
             <View style={styles.sideRow}>
               <Pressable style={[styles.side,side==="buy"&&styles.sideActive]} onPress={()=>{setSide("buy");setReview(false);}}><Text style={styles.sideText}>BUY</Text></Pressable>
               <Pressable style={[styles.side,side==="sell"&&styles.sideActive]} onPress={()=>{setSide("sell");setReview(false);}}><Text style={styles.sideText}>SELL</Text></Pressable>
