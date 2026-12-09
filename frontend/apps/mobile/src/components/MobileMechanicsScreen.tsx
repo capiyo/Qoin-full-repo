@@ -19,7 +19,7 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   const angle=Math.atan2(to.y-from.y,to.x-from.x),baseX=to.x-Math.cos(angle)*size,baseY=to.y-Math.sin(angle)*size;
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
-function VectorCanvas({frame,selectedId,onSelect,height}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number}){
+function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"]}){
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
