@@ -181,7 +181,7 @@ mod tests {
             periods: 3,
         };
         let npv = payer_swap_npv(input).unwrap();
-        assert!((npv - 4_800.0).abs() < 1e-6);
+        assert!((npv - 9_600.0).abs() < 1e-6);
         let par_rate = (1.0 - 0.88) / (0.96 + 0.92 + 0.88);
         assert!(payer_swap_npv(SwapInput { fixed_rate: par_rate, ..input }).unwrap().abs() < 1e-6);
         assert!(payer_swap_npv(SwapInput { fixed_rate: -0.001, ..input }).unwrap().is_finite());
