@@ -16,14 +16,22 @@ expect_status() {
   if [[ -n "$body" ]]; then
     args+=(--header "content-type: application/json" --data "$body")
   fi
-  actual="$(curl "${args[@]}" "$url")"
-  if [[ "$actual" != "$expected" ]]; then
-    echo "FAIL $name: expected HTTP $expected, got $actual"
-    head -c 500 "$TMP_DIR/body" || true
-    echo
-    return 1
-  fi
-  echo "PASS $name (HTTP $actual)"
+  actual=""
+  for attempt in $(seq 1 18); do
+    actual="$(curl "${args[@]}" "$url" || true)"
+    if [[ "$actual" == "$expected" ]]; then
+      echo "PASS $name (HTTP $actual)"
+      return 0
+    fi
+    if [[ "$attempt" -lt 18 ]]; then
+      echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/18)"
+      sleep 10
+    fi
+  done
+  echo "FAIL $name: expected HTTP $expected, got ${actual:-no response}"
+  head -c 500 "$TMP_DIR/body" || true
+  echo
+  return 1
 }
 
 echo "==> Checking Qoin production web: $WEB_URL"
