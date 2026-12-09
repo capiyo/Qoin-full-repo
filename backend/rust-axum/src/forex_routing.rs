@@ -42,6 +42,16 @@ async fn inspect_candidate(
     quote_currency: String,
     now_ms: i64,
 ) -> Option<(Decimal, i64, Value)> {
+    let (account_result, capability_result) = tokio::join!(
+        tokio::time::timeout(PROVIDER_TIMEOUT, adapter.account_snapshot(&owner_uid, &account_id)),
+        tokio::time::timeout(PROVIDER_TIMEOUT, adapter.capabilities(&owner_uid, &account_id, &instrument_id)),
+    );
+    let account = account_result.ok()?.ok()?;
+    let capabilities = capability_result.ok()?.ok()?;
+    if account.broker_id != broker_id || account.account_id != account_id || account.validate().is_err()
+        || !capabilities.market_orders || !capabilities.native_protective_orders {
+        return None;
+    }
     let spec = tokio::time::timeout(
         PROVIDER_TIMEOUT,
         adapter.instrument_spec(&owner_uid, &account_id, &instrument_id),
@@ -85,6 +95,9 @@ async fn inspect_candidate(
         "quote_age_ms": age_ms,
         "quote_observed_at_ms": quote.observed_at_ms,
         "quote_ready": true,
+        "account_healthy": true,
+        "market_order_supported": true,
+        "native_protective_orders": true,
         "execution_authorized": false
     });
     Some((spread_bps, age_ms, item))
