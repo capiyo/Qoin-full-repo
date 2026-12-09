@@ -86,6 +86,10 @@ fn quote_spread_bps(bid: Decimal, ask: Decimal) -> Option<Decimal> {
     (spread >= Decimal::ZERO).then_some(spread)
 }
 
+fn sort_candidates(candidates: &mut [(Decimal, i64, Value)]) {
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+}
+
 async fn inspect_candidate(
     adapter: Arc<dyn BrokerAdapter>,
     owner_uid: String,
@@ -197,7 +201,7 @@ pub(super) async fn preview(
         if let Some(candidate) = result { candidates.push(candidate); }
         else { unavailable_accounts += 1; }
     }
-    candidates.sort_by(|a,b| a.0.cmp(&b.0).then_with(||a.1.cmp(&b.1)));
+    sort_candidates(&mut candidates);
     let routes: Vec<Value> = candidates.iter().map(|(_,_,item)| item.clone()).collect();
     let best_route = routes.first().cloned();
     Ok(Json(json!({
@@ -383,6 +387,19 @@ mod tests {
             "FX:EURUSD".into(), "EUR".into(), "USD".into(),
         ).await;
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn routes_rank_by_lowest_spread_then_freshest_quote() {
+        let mut candidates = vec![
+            (Decimal::from(2u32), 10, json!({"id":"wide"})),
+            (Decimal::ONE, 20, json!({"id":"older"})),
+            (Decimal::ONE, 5, json!({"id":"fresher"})),
+        ];
+        sort_candidates(&mut candidates);
+        assert_eq!(candidates[0].2["id"], "fresher");
+        assert_eq!(candidates[1].2["id"], "older");
+        assert_eq!(candidates[2].2["id"], "wide");
     }
 
     #[test]
