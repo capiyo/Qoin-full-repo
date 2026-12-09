@@ -32,3 +32,4 @@ qoin-vector-engine = { path = "crates/qoin-vector-engine" }
 qoin-set-theoretic-attention = { path = "crates/qoin-set-theoretic-attention" }
 qoin-market-space = { path = "crates/qoin-market-space" }
 qoin-portfolio-research = { path = "crates/qoin-portfolio-research" }
+qoin-derivatives = { path = "crates/qoin-derivatives" }
