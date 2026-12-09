@@ -805,6 +805,28 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/instruments");
     }, {drogon::Get});
+    // Research pricing, authenticated FX quote routing and deterministic 3D mechanics.
+    // These endpoints forward the user's session only; the gateway never injects the live execution token.
+    drogon::app().registerHandler("/api/v1/derivatives/price", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/derivatives/price");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/forex/route-preview", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto symbol = req->getParameter("symbol");
+        if (symbol.empty() || symbol.size() > 16) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid forex symbol is required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/forex/route-preview?symbol=" + drogon::utils::urlEncode(symbol));
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/mechanics/3d/simulate", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/mechanics/3d/simulate");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
