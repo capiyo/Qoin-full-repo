@@ -265,7 +265,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(program);
       gl.uniform1f(yawUniform, yaw); gl.uniform1f(pitchUniform, pitch); gl.uniform1f(zoomUniform, zoom);
-      gl.uniform2f(viewportUniform, width, height);
+      gl.uniform2f(viewportUniform, width * dpr, height * dpr);
 
       const lines: number[] = [];
       for (let plane = 0; plane < 3; plane++) {
