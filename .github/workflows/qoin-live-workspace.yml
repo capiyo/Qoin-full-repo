@@ -56,3 +56,16 @@ jobs:
         run: cmake -S backend/cpp-drogon -B build/drogon
       - name: Build gateway
         run: cmake --build build/drogon --parallel 2
+
+  production-smoke:
+    name: Production web and gateway
+    needs: [rust-engine, react-web, react-native, drogon-gateway]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://funspot.co.ke' }}
+      QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-signal-api3.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production web, gateway, authentication and CORS
+        run: bash scripts/verify-qoin-production.sh
