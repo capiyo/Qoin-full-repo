@@ -117,6 +117,17 @@ mod tests {
             "volatility":0.2,"multiplier":1.0
         })).unwrap();
         assert_eq!(calculate(invalid).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(calculate(DerivativesRequest::Forward(ForwardInput {
+            spot: 100.0, risk_free_rate: 0.05, dividend_yield: 0.02, time_years: -1.0,
+        })).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(calculate(DerivativesRequest::Future(FuturesFairValueInput {
+            spot: 100.0, risk_free_rate: 0.05, dividend_yield: 0.02, time_years: 1.0,
+            storage_cost_rate: -0.01,
+        })).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(calculate(DerivativesRequest::InterestRateSwap(SwapInput {
+            notional: 1_000_000.0, fixed_rate: 0.04, discount_factors: [0.96; 16],
+            accrual_fractions: [1.0; 16], periods: 17,
+        })).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
         let result = response("owner-1", "forward", json!({"theoretical_value": 101.0}));
         assert_eq!(result["classification"], "research_estimate");
         assert_eq!(result["execution_authorized"], false);
