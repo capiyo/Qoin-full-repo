@@ -2,6 +2,20 @@ const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
 
+const derivativeGate = await fetch("http://127.0.0.1:8080/api/v1/derivatives/price", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    instrument_type: "option", kind: "call", spot: 100, strike: 100,
+    time_years: 1, risk_free_rate: 0.05, dividend_yield: 0,
+    volatility: 0.2, multiplier: 1
+  })
+});
+assert(
+  derivativeGate.status === 401 || derivativeGate.status === 503,
+  `Derivatives gateway route must be reachable and fail closed without identity: HTTP ${derivativeGate.status} ${await derivativeGate.text()}`
+);
+
 const eventId = `websocket-smoke-${Date.now()}`;
 const socket = new WebSocket("ws://127.0.0.1:8080/api/v1/stream?symbols=WS_SMOKE");
 const timeout = setTimeout(() => {
