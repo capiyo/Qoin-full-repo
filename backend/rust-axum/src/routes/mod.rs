@@ -513,7 +513,18 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
-    let broker_registry = broker_contract::BrokerRegistry::default();
+    let mock_brokers_requested = env::var("QOIN_ENABLE_MOCK_BROKERS")
+        .is_ok_and(|value| value.eq_ignore_ascii_case("true"));
+    let broker_registry = if mock_brokers_requested {
+        let runtime_environment = env::var("QOIN_ENV").unwrap_or_default();
+        if !matches!(runtime_environment.as_str(), "ci" | "test") {
+            panic!("QOIN_ENABLE_MOCK_BROKERS is restricted to QOIN_ENV=ci or QOIN_ENV=test");
+        }
+        tracing::warn!("Synthetic broker adapters enabled for an isolated CI/test environment");
+        crate::broker_mock::mock_registry().expect("isolated mock broker registry")
+    } else {
+        broker_contract::BrokerRegistry::default()
+    };
     for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
         if let Some(credentials) = broker_environment.credentials(broker_id) {
             if credentials.api_token().is_some() && credentials.base_url().is_some() {
