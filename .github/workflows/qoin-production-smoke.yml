@@ -1,0 +1,33 @@
+name: Qoin production smoke verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "backend/rust-axum/**"
+      - "backend/cpp-drogon/**"
+      - "frontend/apps/web/**"
+      - "render.yaml"
+      - "scripts/verify-qoin-production.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qoin-production-smoke
+  cancel-in-progress: false
+
+jobs:
+  production-smoke:
+    name: Production web and gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://funspot.co.ke' }}
+      QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-signal-api3.onrender.com' }}
+    steps:
+      - name: Check out master
+        uses: actions/checkout@v4
+      - name: Verify production web, API, auth gates and CORS
+        run: bash scripts/verify-qoin-production.sh
