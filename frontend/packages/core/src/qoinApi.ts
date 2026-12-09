@@ -618,6 +618,10 @@ export function getQoinNews(category = "general"): Promise<QoinNewsResponse> {
 export function getQoinInstruments(): Promise<{ items: QoinInstrument[]; source: string }> {
   return request<{ items: QoinInstrument[]; source: string }>("/api/v1/instruments");
 }
+/** Returns only canonical equity instruments from the Axum registry. */
+export function getQoinStocksInstruments(): Promise<{ items: QoinInstrument[]; source: string; count?: number }> {
+  return request<{ items: QoinInstrument[]; source: string; count?: number }>("/api/v1/stocks/instruments");
+}
 
 export type QoinForexRouteCandidate = {
   broker_id: string; account_id: string; instrument_id: string; broker_symbol: string;
