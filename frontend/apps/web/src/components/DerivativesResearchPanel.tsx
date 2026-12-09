@@ -37,6 +37,7 @@ export default function DerivativesResearchPanel({ initialSpot, authenticated, o
   const [instrumentType, setInstrumentType] = useState<"option" | "forward" | "future" | "interest_rate_swap">("option");
   const [optionKind, setOptionKind] = useState<"call" | "put">("call");
   const [spot, setSpot] = useState(String(initialSpot && initialSpot > 0 ? initialSpot : 100));
+  const [spotTouched, setSpotTouched] = useState(false);
   const [strike, setStrike] = useState("100");
   const [timeYears, setTimeYears] = useState("1");
   const [riskFreeRate, setRiskFreeRate] = useState("0.05");
@@ -54,8 +55,8 @@ export default function DerivativesResearchPanel({ initialSpot, authenticated, o
   const [result, setResult] = useState<QoinDerivativePricingResult | null>(null);
 
   useEffect(() => {
-    if (initialSpot != null && Number.isFinite(initialSpot) && initialSpot > 0) setSpot(String(initialSpot));
-  }, [initialSpot]);
+    if (!spotTouched && initialSpot != null && Number.isFinite(initialSpot) && initialSpot > 0) setSpot(String(initialSpot));
+  }, [initialSpot, spotTouched]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -92,8 +93,9 @@ export default function DerivativesResearchPanel({ initialSpot, authenticated, o
           storage_cost_rate: numeric(storageCostRate, "Storage cost rate", 0),
         };
       } else {
-        const count = Math.trunc(numeric(periods, "Periods", 1));
-        if (count > 16) throw new Error("Swap periods cannot exceed 16.");
+        const rawCount = numeric(periods, "Periods", 1);
+        if (!Number.isInteger(rawCount) || rawCount > 16) throw new Error("Swap periods must be a whole number from 1 to 16.");
+        const count = rawCount;
         request = {
           instrument_type: "interest_rate_swap",
           notional: numeric(notional, "Notional", Number.MIN_VALUE),
@@ -142,7 +144,7 @@ export default function DerivativesResearchPanel({ initialSpot, authenticated, o
         <label className="wide">Discount factors<input value={discountFactors} onChange={event => setDiscountFactors(event.target.value)} placeholder="0.96, 0.92, 0.88" /></label>
         <label className="wide">Accrual fractions<input value={accrualFractions} onChange={event => setAccrualFractions(event.target.value)} placeholder="1, 1, 1" /></label>
       </> : <>
-        <label>Spot<input type="number" min="0.00000001" step="any" value={spot} onChange={event => setSpot(event.target.value)} /></label>
+        <label>Spot<input type="number" min="0.00000001" step="any" value={spot} onChange={event => { setSpotTouched(true); setSpot(event.target.value); }} /></label>
         {instrumentType === "option" ? <label>Strike<input type="number" min="0.00000001" step="any" value={strike} onChange={event => setStrike(event.target.value)} /></label> : null}
         <label>{instrumentType === "option" ? "Time to expiry (years)" : "Time to maturity (years)"}<input type="number" min={instrumentType === "option" ? "0.00000001" : "0"} step="any" value={timeYears} onChange={event => setTimeYears(event.target.value)} /></label>
         <label>Risk-free rate (decimal)<input type="number" step="any" value={riskFreeRate} onChange={event => setRiskFreeRate(event.target.value)} /></label>
