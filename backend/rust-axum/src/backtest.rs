@@ -266,8 +266,7 @@ fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
             x: base[0] * (1.0 + influence.abs() * 0.16),
             y: base[1] + influence * 0.48,
             z: base[2] + influence * 0.34,
-            weight: 1.2,
-            ..Particle3DInput { id: 0, x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, weight: 1.0 }
+            vx: 0.0, vy: 0.0, vz: 0.0, weight: 1.2,
         });
     }
     simulate_3d(&particles, Motion3DConfig {
