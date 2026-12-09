@@ -17,19 +17,18 @@ setQoinAuthStorage(AsyncStorage);
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
-import { WalletScreen } from "./src/screens/WalletScreen";
 
 
 export type RootStackParamList = { Login: undefined; Dashboard: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-type MainTab = "Archive" | "Explore" | "Wallet";
+type MainTab = "Archive" | "Forex" | "Derivatives";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
 function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Explore", "Wallet"] as MainTab[]).map((tab) => {
+      {(["Archive", "Forex", "Derivatives"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
@@ -37,14 +36,15 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
               <Svg width={19} height={19} viewBox="0 0 24 24">
                 <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
-            ) : tab === "Explore" ? (
+            ) : tab === "Forex" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} />
-                <Path d="m15.5 15.5 4.2 4.2" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" />
+                <Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.7} />
+                <Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.5} />
               </Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM4 11h16M8 15h3" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 21h16" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.5} strokeLinecap="round" />
               </Svg>
             )}
           </Pressable>
@@ -55,12 +55,12 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
 }
 
 function MainTabs({ navigation }: MainTabsProps) {
-  const [tab, setTab] = useState<MainTab>("Explore");
+  const [tab, setTab] = useState<MainTab>("Archive");
   const [chromeVisible, setChromeVisible] = useState(true);
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        {tab === "Wallet" ? <WalletScreen onAuthRequested={() => navigation.navigate("Login")} /> : <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />}
+        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
       </View>
       <TabBar current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
