@@ -747,8 +747,8 @@ mod tests {
 #[cfg(test)]
 mod deterministic_audit_tests {
     use super::{
-        decide, Decision, EngineConfig, ForceObservation, RejectReason, DIRECTIONAL_WEIGHTS,
-        OFI_IDX,
+        decide, Decision, EngineConfig, EngineError, ForceObservation, RejectReason,
+        DIRECTIONAL_WEIGHTS, OFI_IDX,
     };
 
     fn valid_spread() -> (Option<f64>, Option<i64>) {
@@ -798,6 +798,17 @@ mod deterministic_audit_tests {
         assert_eq!(unavailable.basis, 0.0);
         assert_eq!(unavailable.spread_bps, None);
         assert_eq!(unavailable.spread_age_ms, None);
+    }
+
+    #[test]
+    fn non_finite_rolling_state_is_rejected_by_the_authoritative_decision_path() {
+        let observation = ForceObservation::from_rolling_market_state(
+            f64::NAN, 0.0, 0.0, None, 0.0, 0.0, None, Some(1.0), Some(10),
+        );
+        assert_eq!(
+            decide(observation, &EngineConfig::default(), false).unwrap_err(),
+            EngineError::NonFiniteInput
+        );
     }
 
     #[test]
