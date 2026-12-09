@@ -118,7 +118,7 @@ export default function DerivativesResearchPanel({ initialSpot, authenticated, o
   };
 
   const metrics = result?.result ?? {};
-  return <section className="qoin-derivatives-panel" aria-label="Derivatives research calculator">
+  return <section id="qoin-derivatives-research" className="qoin-derivatives-panel" aria-label="Derivatives research calculator">
     <header className="qoin-derivatives-heading">
       <div><span>DERIVATIVES RESEARCH</span><h2>Model valuation and sensitivities</h2><p>Options, forwards, futures and interest-rate swaps · Qoin derivatives V1.</p></div>
       <small>RESEARCH ONLY</small>
