@@ -379,6 +379,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_mock_quote_is_excluded_after_provider_response() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let adapter = registry.resolve("pepperstone_stale_mock").expect("stale FX adapter");
+        let result = inspect_candidate(
+            adapter, "owner".into(), "pepperstone_stale_mock".into(), "account-1".into(),
+            "FX:EURUSD".into(), "EUR".into(), "USD".into(),
+        ).await;
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn mock_account_api_failure_is_excluded_from_route_candidates() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let adapter = registry.resolve("account_failure_mock").expect("account failure adapter");
+        let result = inspect_candidate(
+            adapter, "owner".into(), "account_failure_mock".into(), "account-1".into(),
+            "FX:EURUSD".into(), "EUR".into(), "USD".into(),
+        ).await;
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
     async fn equity_adapter_is_not_accepted_as_a_forex_route() {
         let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
         let adapter = registry.resolve("interactive_brokers_mock").expect("equity adapter");
