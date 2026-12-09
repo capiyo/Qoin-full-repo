@@ -86,6 +86,9 @@ impl ForceObservation {
     /// Both live ingestion and historical replay must call this function so
     /// feature scaling and quote-freshness semantics cannot drift between
     /// research and forward execution.
+    // This constructor mirrors the complete canonical market-state schema; grouping
+    // these inputs would create a second transport shape for the same seven forces.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_rolling_market_state(
         ofi: f64,
         liquidity: f64,
