@@ -264,6 +264,86 @@ mod tests {
         assert!(registry.resolve("unregistered-fx-provider").is_err());
     }
 
+    struct AccountFailureAdapter;
+
+    #[async_trait::async_trait]
+    impl BrokerAdapter for AccountFailureAdapter {
+        fn broker_id(&self) -> &'static str { "account-failure" }
+
+        async fn capabilities(
+            &self, _owner_uid: &str, _account_id: &str, _instrument_id: &str,
+        ) -> Result<crate::broker_contract::BrokerCapabilities, crate::broker_contract::ContractError> {
+            Ok(crate::broker_contract::BrokerCapabilities {
+                market_orders: true, limit_orders: true, stop_orders: true,
+                stop_limit_orders: true, native_protective_orders: true,
+                amend_orders: false, cancel_orders: true, fractional_quantity: true,
+                streaming_execution_reports: false,
+            })
+        }
+
+        async fn account_snapshot(
+            &self, _owner_uid: &str, _account_id: &str,
+        ) -> Result<crate::broker_contract::BrokerAccountSnapshot, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Broker("account API unavailable".into()))
+        }
+
+        async fn instrument_spec(
+            &self, _owner_uid: &str, _account_id: &str, _instrument_id: &str,
+        ) -> Result<crate::broker_contract::InstrumentSpec, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not reached".into()))
+        }
+
+        async fn latest_quote(
+            &self, _owner_uid: &str, _account_id: &str, _instrument_id: &str,
+        ) -> Result<crate::broker_contract::BrokerQuote, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not reached".into()))
+        }
+
+        async fn required_margin_account_currency(
+            &self, _owner_uid: &str, _order: &crate::broker_contract::NormalizedOrder, _reference_price: Decimal,
+        ) -> Result<Decimal, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not supported".into()))
+        }
+
+        async fn submit_order(
+            &self, _owner_uid: &str, _order: crate::broker_contract::NormalizedOrder, _protective_stop_price: Option<Decimal>,
+        ) -> Result<crate::broker_contract::BrokerOrderReceipt, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not supported".into()))
+        }
+
+        async fn order_status(
+            &self, _owner_uid: &str, _account_id: &str, _broker_order_id: &str,
+        ) -> Result<crate::broker_contract::BrokerOrderReceipt, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not supported".into()))
+        }
+
+        async fn cancel_order(
+            &self, _owner_uid: &str, _account_id: &str, _broker_order_id: &str,
+        ) -> Result<crate::broker_contract::BrokerOrderReceipt, crate::broker_contract::ContractError> {
+            Err(crate::broker_contract::ContractError::Unsupported("not supported".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_account_api_failure_excludes_route_candidate() {
+        let result = inspect_candidate(
+            Arc::new(AccountFailureAdapter), "owner".into(), "account-failure".into(),
+            "account-1".into(), "FX:EURUSD".into(), "EUR".into(), "USD".into(),
+        ).await;
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn equity_adapter_is_not_accepted_as_a_forex_route() {
+        let registry = crate::broker_mock::mock_registry().expect("isolated mock registry");
+        let adapter = registry.resolve("interactive_brokers_mock").expect("equity adapter");
+        let result = inspect_candidate(
+            adapter, "owner".into(), "interactive_brokers_mock".into(), "account-1".into(),
+            "FX:EURUSD".into(), "EUR".into(), "USD".into(),
+        ).await;
+        assert!(result.is_none());
+    }
+
     #[test]
     fn normalizes_slash_and_compact_currency_pairs() {
         assert_eq!(normalize_pair("eur/usd").unwrap(), ("FX:EURUSD".into(), "EUR".into(), "USD".into()));
