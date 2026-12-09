@@ -2687,6 +2687,16 @@ pub(crate) async fn run_backtest(
     if symbol.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol is required"})));
     }
+    // A replay must never combine events from unrelated venues into one
+    // synthetic price path. Require one explicit canonical venue for every run.
+    let venue = match q.venue.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) if value.len() <= 64
+            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) =>
+            value.to_ascii_lowercase(),
+        _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"backtest must target exactly one venue; provide one valid venue"
+        }))),
+    };
     let from_ts_ms = q.from_ts_ms.unwrap_or(0);
     let to_ts_ms = q.to_ts_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
     if from_ts_ms < 0 || to_ts_ms <= 0 || from_ts_ms > to_ts_ms {
@@ -2703,9 +2713,7 @@ pub(crate) async fn run_backtest(
         // Live event documents omit historical_only; $ne:true includes those rows.
         filter.insert("historical_only",doc!{"$ne":true});
     }
-    if let Some(venue) = q.venue.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
-        filter.insert("venue", venue);
-    }
+    filter.insert("venue", &venue);
     let options = FindOptions::builder()
         .sort(doc! {"ts_ms": 1, "event_id": 1})
         .limit(limit + 1)
@@ -2750,7 +2758,7 @@ pub(crate) async fn run_backtest(
     let replay_scope = serde_json::json!({
         "schema_version": 1,
         "symbol": symbol,
-        "venue": q.venue,
+        "venue": venue,
         "from_ts_ms": from_ts_ms,
         "to_ts_ms": to_ts_ms,
         "historical_only": q.historical_only.unwrap_or(true),
