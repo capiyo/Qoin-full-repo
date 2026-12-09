@@ -7,11 +7,11 @@ import {
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
-import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
+import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -62,10 +62,17 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
+  const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
+  const visibleDecision=useMemo(()=>{
+    if(!replayFrame)return decision;
+    const source=replayFrame.decision;
+    return {symbol,...(source.engine_mechanics??{}),action:source.action,decision:source.action as QoinVectorDecision["decision"],score:source.score??undefined,alignment:source.alignment??undefined,angle_radians:source.angle_radians??undefined,feature_trace:source.feature_trace??[]} as QoinVectorDecision;
+  },[decision,replayFrame,symbol]);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
-  const frame=useMemo(()=>buildMechanicsFrame(decision),[decision]),stale=streamStatus!=="connected";
+  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]),stale=!historicalReplay&&streamStatus!=="connected";
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
@@ -76,11 +83,12 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
-  const score=decision?.score,threshold=decision?.diagnostics?.signal_threshold??decision?.diagnostics?.threshold;
+  const score=visibleDecision?.score,threshold=visibleDecision?.diagnostics?.signal_threshold??visibleDecision?.diagnostics?.threshold;
   const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
   const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
   return <View style={styles.screen}>
-    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:8,paddingBottom:76}}>
+    {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor:"#FFFFFF"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color:"#2563EB",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",gap:8}}><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#2563EB",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#2563EB",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
+    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:8,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)}/>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
@@ -96,16 +104,16 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </ScrollView>
     <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
       style={[styles.decisionStrip,{gap:Math.max(5,12-tight*6),padding:Math.max(8,12-tight*4)}]}>
-      <Text style={styles.decisionState}>{decision?.decision??decision?.action?.toUpperCase()??"—"}</Text>
+      <Text style={styles.decisionState}>{visibleDecision?.decision??visibleDecision?.action?.toUpperCase()??"—"}</Text>
       <Text style={styles.stripText}>Score <Text style={styles.stripValue}>{fmt(score)}</Text></Text>
       <Text style={styles.stripText}>Threshold <Text style={styles.stripValue}>{fmt(distance)}</Text></Text>
-      <Text style={styles.stripText}>Alignment <Text style={styles.stripValue}>{fmt(decision?.alignment)}</Text></Text>
-      <Text style={styles.stripText}>Angle <Text style={styles.stripValue}>{fmt(decision?.angle_radians)}</Text></Text>
-      <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(decision?.magnitude)}</Text></Text>
+      <Text style={styles.stripText}>Alignment <Text style={styles.stripValue}>{fmt(visibleDecision?.alignment)}</Text></Text>
+      <Text style={styles.stripText}>Angle <Text style={styles.stripValue}>{fmt(visibleDecision?.angle_radians)}</Text></Text>
+      <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(visibleDecision?.magnitude)}</Text></Text>
       {stale?<Text style={styles.stale}>STALE</Text>:null}
     </Pressable>
-    <OrderTicket symbol={symbol} />
-    {selection.modalOpen?<DetailSheet decision={decision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    {historicalReplay?null:<OrderTicket symbol={symbol} />}
+    {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <View style={styles.nav}>
       {(["Archive","Explore"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}><Text style={[styles.navText,mode===tab&&styles.navTextActive]}>{tab==="Archive"?"◈":"⌕"}</Text></Pressable>)}
     </View>
