@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
+import { simulateQoinMechanics3D, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import LiveTradingPanel from "./LiveTradingPanel";
 import "./VectorFieldMechanics.css";
@@ -99,6 +99,39 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
+  const [simulatedPoints, setSimulatedPoints] = useState<Record<number, Vec3> | null>(null);
+
+  // Rust owns motion integration; this component only renders its returned positions.
+  useEffect(() => {
+    let active = true;
+    setSimulatedPoints(null);
+    if (!decision || !scene.nodes.length) return () => { active = false; };
+    const particles = scene.nodes.map((node, index) => ({
+      id: index + 1, x: node.point[0], y: node.point[1], z: node.point[2],
+      weight: node.kind === "center" || node.kind === "main" ? 1.2 : 1,
+    }));
+    const vector = decision.decision_vector;
+    const finite = (value: number | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+    simulateQoinMechanics3D(particles, {
+      bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
+      structural: finite(decision.interaction_contribution),
+      iterations: 24, repulsion: 0.012, damping: 0.88,
+    }).then(result => {
+      if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
+      const next: Record<number, Vec3> = {};
+      for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
+      setSimulatedPoints(next);
+    }).catch(() => {
+      // Preserve the engine-derived static layout when the authenticated
+      // simulation endpoint is unavailable; do not fabricate a result.
+    });
+    return () => { active = false; };
+  }, [decision, scene]);
+
+  const renderScene = useMemo(() => simulatedPoints ? ({
+    nodes: scene.nodes.map((node, index) => ({ ...node, point: simulatedPoints[index + 1] ?? node.point })),
+    edges: scene.edges,
+  }) : scene, [scene, simulatedPoints]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -152,9 +185,9 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.35, Math.min(width, height) * 0.19, -0.24, 0, Math.PI * 2); ctx!.stroke();
       ctx!.beginPath(); ctx!.ellipse(width / 2, height / 2, Math.min(width, height) * 0.23, Math.min(width, height) * 0.35, 0.36, 0, Math.PI * 2); ctx!.stroke();
       ctx!.restore();
-      const projected = scene.nodes.map((node) => project(node.point));
-      scene.edges.forEach((edge, index) => {
-        const a = scene.nodes[edge.from].point, b = scene.nodes[edge.to].point, control = curveControl(a, b, index);
+      const projected = renderScene.nodes.map((node) => project(node.point));
+      renderScene.edges.forEach((edge, index) => {
+        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point, control = curveControl(a, b, index);
         const p = project(a), q = project(b), c = project(control);
         const depth = (p.z + q.z + c.z) / 3;
         const alpha = Math.max(0.035, Math.min(0.42, (0.24 - depth * 0.035) * (edge.strength == null ? 0.72 : 0.35 + edge.strength * 1.25)));
@@ -178,7 +211,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
       });
       if (mode === "main") {
         // The seventh pointer for each mainstream vector is its self-interaction loop.
-        scene.nodes.forEach((node, index) => {
+        renderScene.nodes.forEach((node, index) => {
           const p = projected[index], radius = node.radius * Math.max(0.68, p.perspective) * 1.72;
           ctx!.save(); ctx!.strokeStyle = "rgba(89,171,246,.42)"; ctx!.lineWidth = 1.05;
           ctx!.beginPath(); ctx!.ellipse(p.x, p.y, radius, radius * 0.72, -0.48, 0.22, Math.PI * 1.82); ctx!.stroke();
@@ -188,7 +221,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
           ctx!.lineTo(ax - 5, ay - 2.5); ctx!.lineTo(ax - 1.5, ay + 4.5); ctx!.closePath(); ctx!.fill(); ctx!.restore();
         });
       }
-      scene.nodes.map((node, index) => ({ node, p: projected[index] })).sort((a, b) => a.p.z - b.p.z).forEach(({ node, p }) => {
+      renderScene.nodes.map((node, index) => ({ node, p: projected[index] })).sort((a, b) => a.p.z - b.p.z).forEach(({ node, p }) => {
         const depthScale = Math.max(0.62, Math.min(1.12, p.perspective));
         const radius = node.radius * depthScale;
         const rgb = node.kind === "feeder" ? "245,184,75" : "56,168,248";
@@ -213,7 +246,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 34;
-      scene.nodes.forEach((node, index) => { const p = project(node.point); const d = Math.hypot(p.x - x, p.y - y); if (d < distance) { distance = d; best = index; } });
+      renderScene.nodes.forEach((node, index) => { const p = project(node.point); const d = Math.hypot(p.x - x, p.y - y); if (d < distance) { distance = d; best = index; } });
       return best;
     };
     const pointerDown = (event: PointerEvent) => {
@@ -240,7 +273,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision }: {
     const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
     if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
     return () => { observer.disconnect(); if (raf) window.cancelAnimationFrame(raf); canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove); canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp); canvas.removeEventListener("wheel", wheel); };
-  }, [scene, mode, resolving]);
+  }, [renderScene, mode, resolving]);
   return <canvas ref={canvasRef} className="qoin-vector-field-canvas" aria-label={mode === "main" ? "Seven mainstream vectors in a fully interconnected three-dimensional field. Select a node to inspect its feeders." : "Selected mainstream vector and six all-to-all connected feeder variables in three dimensions."} />;
 }
 
