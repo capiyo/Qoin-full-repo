@@ -49,7 +49,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
 
   useEffect(() => {
-    if (!open || accounts.length) return;
+    if (!open) return;
     let active = true;
     setLoadingAccounts(true);
     getQoinBrokerAccounts()
@@ -68,7 +68,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       })
       .finally(() => { if (active) setLoadingAccounts(false); });
     return () => { active = false; };
-  }, [open, accounts.length, fxPair]);
+  }, [open, fxPair]);
 
   const selectedAccount = useMemo(
     () => accounts.find((item) => item.broker_id + ":" + item.account_id === accountKey) ?? null,
