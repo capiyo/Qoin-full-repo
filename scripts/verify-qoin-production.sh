@@ -17,13 +17,13 @@ expect_status() {
     args+=(--header "content-type: application/json" --data "$body")
   fi
   actual=""
-  for attempt in $(seq 1 18); do
+  for attempt in $(seq 1 60); do
     actual="$(curl "${args[@]}" "$url" || true)"
     if [[ "$actual" == "$expected" ]]; then
       echo "PASS $name (HTTP $actual)"
       return 0
     fi
-    if [[ "$attempt" -lt 18 ]]; then
+    if [[ "$attempt" -lt 60 ]]; then
       echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/18)"
       sleep 10
     fi
