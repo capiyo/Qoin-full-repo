@@ -10,7 +10,7 @@ import {
 import type { QoinVectorDecision, QoinMarketState } from "@qoin/core";
 import { OrderTicket } from "./OrderTicket";
 
-type Tab = "Archive" | "Explore";
+type Tab = "Archive" | "Forex" | "Derivatives";
 type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
