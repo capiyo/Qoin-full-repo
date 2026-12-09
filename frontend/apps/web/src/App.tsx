@@ -7,7 +7,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
-import { DEMO_ARCHIVE } from "@qoin/core";
+
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStocksInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
@@ -1751,24 +1751,7 @@ export default function App() {
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const archived = useMemo(() => {
-    const saved = instruments.filter((item) => item.archived);
-    if (saved.length) return saved;
-    return DEMO_ARCHIVE.map((item, index): Instrument => ({
-      symbol: item.symbol,
-      name: item.name,
-      market: item.assetClass as Instrument["market"],
-      engineSymbol: item.symbol.replace(/[^A-Z0-9]/gi, "-").toUpperCase(),
-      description: item.thesis,
-      venue: item.venue,
-      engineVenue: item.venue,
-      provider: "Qoin demo data",
-      providerStatus: "Sample instrument",
-      quoteCurrency: item.quote,
-      archived: true,
-      color: ["#82b7ff", "#4b82bd", "#9299a5", "#b4bac4", "#91a2b9", "#cbd8eb"][index % 6],
-    }));
-  }, [instruments]);
+  const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
 
   // Desktop always opens a real mechanics view for the first Archive item.
   // This keeps the right-hand workspace useful on a fresh/anonymous visit.
