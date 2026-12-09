@@ -455,7 +455,9 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     const next = replayFrames[replayIndex + 1];
     if (!next) { setReplayPlaying(false); return; }
     const sourceDelta = Math.max(0, next.event_ts_ms - current.event_ts_ms);
-    const delay = Math.max(35, Math.min(1200, sourceDelta / replaySpeed));
+    // Preserve the recorded event-time gap at the selected playback speed.
+    // Only apply a small floor for bursts of near-simultaneous source events.
+    const delay = Math.max(16, sourceDelta / replaySpeed);
     const timer = window.setTimeout(() => setReplayIndex(index => Math.min(index + 1, replayFrames.length - 1)), delay);
     return () => window.clearTimeout(timer);
   }, [historicalReplay, replayPlaying, replayFrames, replayIndex, replaySpeed]);
