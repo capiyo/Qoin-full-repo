@@ -17,7 +17,11 @@ socket.addEventListener("open", async () => {
   try {
     const response = await fetch("http://127.0.0.1:8081/internal/events", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // Match the disposable token configured by the Axum-Drogon integration fixture.
+        "x-qoin-ledger-maintenance-token": process.env.QOIN_LEDGER_MAINTENANCE_TOKEN || "ci-ledger-maintenance-token"
+      },
       body: JSON.stringify({
         event_id: eventId,
         venue: "ci_ws",
