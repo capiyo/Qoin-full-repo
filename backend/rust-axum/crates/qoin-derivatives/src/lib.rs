@@ -135,6 +135,39 @@ mod tests {
     }
 
     #[test]
+    fn call_and_put_greeks_match_central_finite_differences() {
+        for kind in [OptionKind::Call, OptionKind::Put] {
+            let input = option(kind);
+            let base = black_scholes(input).unwrap();
+
+            let spot_step = 0.05;
+            let spot_up = black_scholes(BlackScholesInput { spot: input.spot + spot_step, ..input }).unwrap().theoretical_price;
+            let spot_down = black_scholes(BlackScholesInput { spot: input.spot - spot_step, ..input }).unwrap().theoretical_price;
+            let delta_fd = (spot_up - spot_down) / (2.0 * spot_step);
+            let gamma_fd = (spot_up - 2.0 * base.theoretical_price + spot_down) / spot_step.powi(2);
+            assert!((delta_fd - base.delta).abs() < 0.00002, "{kind:?} delta: {delta_fd} vs {}", base.delta);
+            assert!((gamma_fd - base.gamma).abs() < 0.00002, "{kind:?} gamma: {gamma_fd} vs {}", base.gamma);
+
+            let volatility_step = 0.01;
+            let vol_up = black_scholes(BlackScholesInput { volatility: input.volatility + volatility_step, ..input }).unwrap().theoretical_price;
+            let vol_down = black_scholes(BlackScholesInput { volatility: input.volatility - volatility_step, ..input }).unwrap().theoretical_price;
+            let vega_fd = (vol_up - vol_down) / 2.0;
+            assert!((vega_fd - base.vega_per_vol_point).abs() < 0.0002, "{kind:?} vega: {vega_fd} vs {}", base.vega_per_vol_point);
+
+            let day = 1.0 / 365.0;
+            let one_day_less = black_scholes(BlackScholesInput { time_years: input.time_years - day, ..input }).unwrap().theoretical_price;
+            let theta_fd = one_day_less - base.theoretical_price;
+            assert!((theta_fd - base.theta_per_day).abs() < 0.0002, "{kind:?} theta: {theta_fd} vs {}", base.theta_per_day);
+
+            let rate_step = 0.01;
+            let rate_up = black_scholes(BlackScholesInput { risk_free_rate: input.risk_free_rate + rate_step, ..input }).unwrap().theoretical_price;
+            let rate_down = black_scholes(BlackScholesInput { risk_free_rate: input.risk_free_rate - rate_step, ..input }).unwrap().theoretical_price;
+            let rho_fd = (rate_up - rate_down) / 2.0;
+            assert!((rho_fd - base.rho_per_rate_point).abs() < 0.0002, "{kind:?} rho: {rho_fd} vs {}", base.rho_per_rate_point);
+        }
+    }
+
+    #[test]
     fn contract_multiplier_scales_price_and_all_greeks() {
         let base = black_scholes(option(OptionKind::Call)).unwrap();
         let scaled = black_scholes(BlackScholesInput { multiplier: 100.0, ..option(OptionKind::Call) }).unwrap();
