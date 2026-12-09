@@ -145,7 +145,7 @@ pub(super) async fn preview(
     Ok(Json(json!({
         "instrument_id": instrument_id,
         "symbol": format!("{base}/{quote_currency}"),
-        "routing_policy": "freshest_valid_quote_then_lowest_spread",
+        "routing_policy": "lowest_spread_then_freshest_quote",
         "quote_max_age_ms": MAX_QUOTE_AGE_MS,
         "checked_accounts": checked_accounts,
         "unavailable_accounts": unavailable_accounts,
