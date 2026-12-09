@@ -4532,6 +4532,43 @@ pub(crate) async fn get_instruments()->impl IntoResponse {
     }
     (StatusCode::OK,Json(serde_json::json!({"source":"Qoin instrument registry","items":items,"count":items.as_array().map(|v|v.len()).unwrap_or(0)})))
 }
+pub(crate) async fn get_stock_instruments()->impl IntoResponse {
+    // Reuse the canonical registry so Stocks never drifts from the instruments
+    // used by the vector engine. This endpoint only narrows the asset class.
+    let response=get_instruments().await.into_response();
+    let (parts,body)=response.into_parts();
+    let bytes=match axum::body::to_bytes(body,1_048_576).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,"stock instrument registry response could not be read");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                "source":"Qoin instrument registry","status":"unavailable","items":[],"count":0
+            })));
+        }
+    };
+    let mut payload:serde_json::Value=match serde_json::from_slice(&bytes) {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,"stock instrument registry response was invalid");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                "source":"Qoin instrument registry","status":"unavailable","items":[],"count":0
+            })));
+        }
+    };
+    if let Some(items)=payload.get_mut("items").and_then(serde_json::Value::as_array_mut) {
+        items.retain(|item|item.get("asset_class").and_then(serde_json::Value::as_str)==Some("Equities"));
+        let count=items.len();
+        if let Some(object)=payload.as_object_mut() {
+            object.insert("source".into(),serde_json::json!("Qoin equities registry"));
+            object.insert("count".into(),serde_json::json!(count));
+        }
+        (parts.status,Json(payload))
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "source":"Qoin instrument registry","status":"invalid_registry","items":[],"count":0
+        })))
+    }
+}
 pub(crate) async fn get_calendar()->impl IntoResponse {
     let key=env::var("FINNHUB_API_KEY").unwrap_or_default();
     if key.trim().is_empty() {
