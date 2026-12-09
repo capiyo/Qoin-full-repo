@@ -63,9 +63,23 @@ fn fx_instrument_matches(
         && spec_quote.eq_ignore_ascii_case(quote_currency)
 }
 
+fn fx_spec_eligible(
+    spec: &crate::broker_contract::InstrumentSpec,
+    broker_id: &str,
+    instrument_id: &str,
+    base: &str,
+    quote_currency: &str,
+) -> bool {
+    spec.broker_id.eq_ignore_ascii_case(broker_id)
+        && spec.instrument_id == instrument_id
+        && fx_instrument_matches(spec.asset_class, spec.base_currency.as_deref(), &spec.quote_currency, base, quote_currency)
+        && spec.validate().is_ok()
+}
+
 fn quote_spread_bps(bid: Decimal, ask: Decimal) -> Option<Decimal> {
-    let midpoint = (bid + ask) / Decimal::from(2u32);
-    if midpoint <= Decimal::ZERO || ask < bid { return None; }
+    if bid <= Decimal::ZERO || ask < bid { return None; }
+    let midpoint = bid.checked_add(ask)?.checked_div(Decimal::from(2u32))?;
+    if midpoint <= Decimal::ZERO { return None; }
     let spread = ask.checked_sub(bid)?
         .checked_mul(Decimal::from(10_000u32))?
         .checked_div(midpoint)?;
@@ -95,8 +109,7 @@ async fn inspect_candidate(
         PROVIDER_TIMEOUT,
         adapter.instrument_spec(&owner_uid, &account_id, &instrument_id),
     ).await.ok()?.ok()?;
-    if !fx_instrument_matches(spec.asset_class, spec.base_currency.as_deref(), &spec.quote_currency, &base, &quote_currency)
-        || spec.validate().is_err() {
+    if !fx_spec_eligible(&spec, &broker_id, &instrument_id, &base, &quote_currency) {
         return None;
     }
     let quote = tokio::time::timeout(
