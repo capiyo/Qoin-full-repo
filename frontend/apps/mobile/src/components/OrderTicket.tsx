@@ -75,6 +75,7 @@ export function OrderTicket({ symbol }: Props) {
   const qty=Number(quantity),protectiveStop=Number(stop);
   const canReview=!!selected&&selected.account_type==="live"&&selected.status==="active"
     &&selected.trading_enabled&&!!readiness?.can_submit&&readiness.dispatch_enabled
+    &&!!readiness?.items.some(item=>item.id===selected.broker_id&&item.execution_ready)
     &&(!fxPair||(!routeLoading&&!!routePreview?.routes.some(route=>route.broker_id===selected.broker_id&&route.account_id===selected.account_id)))
     &&Number.isFinite(qty)&&qty>0&&Number.isFinite(protectiveStop)&&protectiveStop>0&&!busy;
 
