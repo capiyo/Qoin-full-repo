@@ -102,6 +102,7 @@ pub struct SessionState<const D: usize> {
     pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
     pub pending_decision: Option<DecisionRecord<D>>,
+    pub pending_position: Option<PositionRecord<D>>,
 }
 pub type V1SessionState = SessionState<7>;
 
@@ -122,25 +123,37 @@ pub struct DecisionRecord<const D: usize> {
     pub trigger_angle: Option<f64>,
     pub risk_results: serde_json::Value,
     pub order_id: Option<String>,
+    pub position_id: Option<String>,
     pub created_at_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PositionRecord<const D: usize> {
     pub position_id: String,
     pub session_id: String,
+    pub venue: String,
     pub symbol: String,
     pub status: PositionStatus,
+    pub side: PositionSide,
+    pub execution_mode: String,
     pub entry_price: f64,
+    pub last_mark_price: f64,
     pub size: f64,
+    pub entry_score: f64,
     pub s_entry: Vec<f64>,
     pub entry_snapshot: Vec<WindowSummary<D>>,
     pub opened_at_ms: i64,
+    pub stop_loss_bps: f64,
+    pub max_hold_ms: i64,
     pub exit_price: Option<f64>,
     pub exit_snapshot: Option<Vec<WindowSummary<D>>>,
     pub exit_reason: Option<ExitReason>,
     pub realized_pnl: Option<f64>,
     pub closed_at_ms: Option<i64>,
 }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PositionSide { Long, Short }
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PositionStatus {
@@ -196,6 +209,11 @@ pub struct StatePacedConfig {
     pub checkpoint_ttl_seconds: u64,
     pub backtest_retention: usize,
     pub max_active_sessions: usize,
+    pub stop_loss_bps: f64,
+    pub max_hold_ms: i64,
+    pub max_daily_loss_bps: f64,
+    pub max_relationship_angle_radians: f64,
+    pub position_size: f64,
 }
 impl Default for StatePacedConfig {
     fn default() -> Self {
@@ -212,6 +230,11 @@ impl Default for StatePacedConfig {
             checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS,
             backtest_retention: DEFAULT_BACKTEST_RETENTION,
             max_active_sessions: 256,
+            stop_loss_bps: 150.0,
+            max_hold_ms: 4 * 60 * 60 * 1_000,
+            max_daily_loss_bps: 300.0,
+            max_relationship_angle_radians: 0.75,
+            position_size: 1.0,
         }
     }
 }
@@ -1090,6 +1113,7 @@ mod tests {
             last_committed_window_end_ms: Some(DEFAULT_WINDOW_MS),
             last_decision_id: Some("decision-1".to_owned()),
             pending_decision: None,
+            pending_position: None,
         };
         let checkpoint = SessionCheckpoint {
             session_id: "session-1".to_owned(),
@@ -1148,6 +1172,7 @@ mod tests {
             trigger_angle: None,
             risk_results: serde_json::json!({"passed": false}),
             order_id: None,
+            position_id: None,
             created_at_ms: DEFAULT_WINDOW_MS,
         };
         let mut state = SessionState {
@@ -1167,6 +1192,7 @@ mod tests {
             last_committed_window_end_ms: None,
             last_decision_id: Some(decision.decision_id.clone()),
             pending_decision: Some(decision),
+            pending_position: None,
         };
         assert!(state.validate().is_ok());
         state.last_decision_id = Some("different-decision".to_owned());
