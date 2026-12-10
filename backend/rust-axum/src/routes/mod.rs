@@ -389,15 +389,6 @@ pub(crate) async fn run(){
     let db=client.database(&env::var("QOIN_MONGODB_DATABASE").unwrap_or_else(|_|"qoin".into()));
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
     let events:Collection<Document>=db.collection("market_events");
-    events.create_index(
-        mongodb::IndexModel::builder()
-            .keys(doc!{"provider":1,"venue":1,"symbol":1,"ts_ms":1,"event_id":1})
-            .options(IndexOptions::builder()
-                .partial_filter_expression(doc!{"historical_only":true})
-                .build())
-            .build(),
-        None,
-    ).await.expect("provider-scoped historical replay index");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
     let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
