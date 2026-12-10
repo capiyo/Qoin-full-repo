@@ -26,14 +26,19 @@
 
 ## Verification
 
-- GitHub PR CI at commit e33e68e6b282e365aa2bf0bc09dd25794cb812b6 completed the state-paced module formatter, workspace Clippy, and workspace tests successfully.
-- The preceding integration build at commit d08ad9d04e155c8633c62386ae1810c2614e7536 failed on two compile issues (missing strategy_key in DecisionRecord and an invalid PartialEq derive through SymbolState). Both were fixed in e33e68e6b282e365aa2bf0bc09dd25794cb812b6.
-- Additional Phase 4 hardening commits after that successful run (shared adaptive weights, active-session cap/pruning, and expired-checkpoint filtering) still need a fresh CI run.
-- The formatter currently formats the new state-paced module in CI; the repository-wide cargo fmt --all -- --check baseline still reports unrelated existing formatting differences. The full workspace formatting state is not certified clean.
-- No real MongoDB database, broker account, credential, or order was touched.
+- **Verified at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb`** (the later branch commits only update migration documentation):
+  - Rust workspace run `48596853299`: state-paced module formatting, `cargo clippy --workspace --all-targets`, and `cargo test --workspace` all passed.
+  - Axum–Drogon MongoDB integration run `48596853275`: Axum build, Drogon build, and the complete integration script all passed.
+  - Vector-engine quality run `48596853317` and React Native run `48596853247` passed.
+- The integration test verifies that live ingestion writes checkpoints while leaving `market_events`, `market_states`, `market_vectors`, `trade_decisions`, and `set_relation_ledger` unchanged. It also verifies that the legacy replay reader returns 200 and that its original result assertions pass.
+- The legacy set-ledger reader test now seeds its deterministic audit fixtures through the authenticated set-ledger backfill endpoint in the disposable CI database. The original count, relation, source-price, and backfill assertions were preserved; no assertion was weakened or removed.
+- The replay fixture timestamps are BSON Int64 values, matching the Rust `i64` schema. This is a fixture correction, not a production schema relaxation.
+- The state-paced module formatter is green. The repository-wide `cargo fmt --all -- --check` baseline still has unrelated existing formatting differences; full-workspace formatting is not certified clean.
+- The separate `Qoin live workspace checks` run `48596853243` passed its web, Rust-engine, Drogon-build, and React Native jobs but failed its production gateway probe because `https://qoin-gateway.onrender.com/health` returned HTTP 404. This is separate from the passing Axum–Mongo integration workflow.
+- CI used an ephemeral MongoDB container only. No production database, broker account, live credential, or order was touched.
 
 ## Remaining
 
-- Re-run CI against the current branch head, including the Axum/Mongo integration workflow, and update its event-flow assertions for checkpoint-only persistence.
-- Add the hard-risk and position lifecycle in Phase 5. Until then this path is decisions-only and cannot authorize execution.
-- Retire remaining backfill and research writers in Phase 7.
+- Phase 4 is complete: live `/internal/events` uses checkpoint-backed in-memory state and the legacy event-log startup replay no longer rebuilds runtime memory.
+- The position and hard-risk contracts/helpers exist, but the per-tick position lifecycle and weighted decision wrapper are not yet connected to live ingestion. Phase 5 must complete that work without changing `crates/qoin-vector-engine`.
+- Explicit historical backfill and old research-payload writers remain for their legacy workflows; their retirement is Phase 7 work. The live ingestion path itself no longer calls those writers.
