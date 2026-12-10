@@ -1,0 +1,45 @@
+# Phase 8 — Mongo-backed state-paced backtest endpoint
+
+**Status:** Implemented on `state-paced-engine`; production data availability and provider licensing remain separate acceptance gates.
+
+## Request path
+
+The web Backtest panel calls the authenticated gateway route:
+
+`POST /api/v1/backtest/state-paced`
+
+The Drogon gateway forwards the request to Axum:
+
+`POST /internal/backtest/state-paced/mongo`
+
+The handler requires a valid Qoin user session. It selects the immutable historical source by provider, venue, symbol, inclusive timestamp range, and optional exact dataset ID. The Mongo query always requires `historical_only: true`, orders by `ts_ms` then `event_id`, and reads from the existing `market_events` collection.
+
+Request fields:
+
+- `provider`: exact provider identifier stored on the historical event documents.
+- `dataset_id`: optional exact dataset identity; when supplied it is an additional Mongo filter.
+- `symbol`, `venue`: one instrument and one venue only.
+- `range_start_ms`, `range_end_ms`: required positive bounded inclusive range.
+- `data_mode`: `trade_level` or `proxy`; synthetic mode is rejected.
+- `max_events`: optional hard ceiling (1–1,000,000; default 250,000).
+
+## Engine behavior
+
+The endpoint invokes the same `run_state_paced_backtest` runner used by the synthetic fixture route, but the production route constructs `MongoHistoricalWindowSource` directly over MongoDB. It therefore uses the configured five-minute window cadence, twelve-window ring capacity, minimum observation/window quality gates, exponential half-life decay, and learning-only interval. It does not invoke a separate copy of the seven-force vector engine.
+
+Trade-level mode fails closed if a trade event lacks an observed size or explicit buy/sell aggressor side, and the selected range must contain at least one trade. Proxy mode accepts observed price or bid/ask quote observations; it does not invent trade side, traded size, open interest, fills, or liquidity.
+
+The source is read-only. It fetches one row beyond the requested event ceiling and fails rather than returning a silently truncated replay. Events must be historical-only, match the selected provider/symbol/venue/range, and be strictly ordered by timestamp and event ID. Optional dataset IDs are applied as exact filters.
+
+Only compact run metadata is persisted to `backtest_runs`; raw historical events are never changed. The run is user-scoped in its configuration and fingerprint. The response contains decision traces and aggregate event/window counts, not execution fills or PnL. `execution_mode` remains `decisions_only`; no broker order route is called.
+
+## Frontend
+
+The web Backtest panel now has a separate “State-paced engine · Mongo historical replay” section. It exposes the provider ID, optional dataset ID, observation mode and bounded range, then displays the run fingerprint, model version, event/window counts and the latest decision rows. Existing persisted-event execution-cost replay and walk-forward evaluation remain separate workflows.
+
+## Remaining acceptance gates
+
+- Confirm the deployed Mongo event documents use the expected `provider`, `dataset_id` (when selected), `historical_only`, `ts_ms`, `event_id`, `event_type`, and normalized event field names.
+- Confirm a real licensed dataset is present for the requested provider/symbol/venue/range. The endpoint does not import data or resolve provider licensing.
+- Verify the Rust workspace, Drogon gateway, web build and integration workflows on the final branch head.
+- Do not treat a successful state-paced decision replay as a profitable strategy or as live broker execution.
