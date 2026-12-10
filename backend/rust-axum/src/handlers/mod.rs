@@ -1140,6 +1140,9 @@ pub(crate) async fn persist_set_ledger_records(
     ledger: &Collection<Document>,
     event: &MarketEvent,
 ) -> Result<usize,String> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return Err("set_relation_ledger writes are disabled by default".to_owned());
+    }
     // Always derive from the canonical event already stored in the immutable
     // source log. A duplicate delivery with a reused ID but altered payload must
     // never create memberships or relation edges from caller-supplied data.
@@ -2089,7 +2092,13 @@ pub(crate) async fn backfill_mt5_ticks(
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
-    let broker_id=request.broker_id.trim().to_ascii_lowercase();
+    let broker_id=request.broker_id.trim().to_ascii_lowercase();    if !crate::legacy_write_guards::explicitly_enabled("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"MT5 historical tick backfill is disabled by default",
+            "opt_in":"QOIN_MT5_HISTORICAL_BACKFILL_ENABLED=true"
+        })));
+    }
+
     let account_id=request.account_id.trim();
     let symbol=request.symbol.trim();
     let limit=request.limit.unwrap_or(5000);
@@ -2191,7 +2200,13 @@ pub(crate) async fn backfill_binance_usdm_aggregate_trades(
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
-    let now_ms = chrono::Utc::now().timestamp_millis();
+    let now_ms = chrono::Utc::now().timestamp_millis();    if !crate::legacy_write_guards::explicitly_enabled("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"Binance USDM historical backfill is disabled by default",
+            "opt_in":"QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED=true"
+        })));
+    }
+
     let request = match request.validate(now_ms) {
         Ok(value) => value,
         Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
@@ -3112,7 +3127,13 @@ pub(crate) async fn import_exness_historical_ticks(
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
-    let instrument = request.instrument.trim().to_ascii_uppercase();
+    let instrument = request.instrument.trim().to_ascii_uppercase();    if !crate::legacy_write_guards::explicitly_enabled("QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"Exness historical tick import is disabled by default",
+            "opt_in":"QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true"
+        })));
+    }
+
     let file_hash = request.source_file_sha256.trim().to_ascii_lowercase();
     if instrument.is_empty() || instrument.len() > 48
         || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte,b'.'|b'_'|b'-'))
@@ -4068,6 +4089,12 @@ pub(crate) async fn propose_set_ledger_correction(
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"set_relation_ledger writes are disabled by default",
+            "opt_in":"QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true"
+        })));
+    }
     if request.symbol.trim().is_empty() || request.symbol.len()>96
         || request.venue.trim().is_empty() || request.venue.len()>64
         || request.event_id.trim().is_empty() || request.event_id.len()>256
@@ -4205,6 +4232,12 @@ pub(crate) async fn backfill_set_ledger(
 ) -> impl IntoResponse {
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"set_relation_ledger backfill is disabled by default",
+            "opt_in":"QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true"
+        })));
     }
     let symbol = q.symbol.unwrap_or_default();
     if symbol.trim().is_empty() || symbol.len() > 96 {
