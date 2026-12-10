@@ -1744,7 +1744,10 @@ pub(crate) async fn ingest(
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
-                "risk_checks":"not_run_in_decisions_only_mode"
+                "risk_checks":"not_run_in_decisions_only_mode",
+                "position_lifecycle":"blocked_by_B-002_daily_realized_loss_source",
+                "execution_mode":"decision_only",
+                "broker_order_submitted":false
             }),
             order_id: None,
             position_id: None,
