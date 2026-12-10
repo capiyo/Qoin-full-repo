@@ -627,7 +627,7 @@ mod tests {
         let metadata = WindowSourceMetadata {
             symbol: "BTCUSDT".to_owned(),
             venue: "live_fixture".to_owned(),
-            data_mode: BacktestDataMode::TradeLevel,
+            data_mode: BacktestDataMode::Synthetic,
             range_start_ms: None,
             range_end_ms: None,
         };
