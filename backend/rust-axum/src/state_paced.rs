@@ -49,7 +49,7 @@ pub struct AccumulatorCheckpoint<const D: usize> {
     pub sell_pressure: u64, pub window_start_ms: i64, pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>,
     pub max_feed_gap_ms: i64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionState<const D: usize> {
     pub session_id: String, pub venue: String, pub symbol: String, pub started_at_ms: i64,
     pub rolling_state: crate::SymbolState,
@@ -65,6 +65,7 @@ pub type V1SessionState = SessionState<7>;
 pub struct DecisionRecord<const D: usize> {
     pub decision_id: String, pub session_id: String, pub venue: String, pub symbol: String,
     pub window_start_ms: i64, pub window_end_ms: i64, pub model_version: String,
+    pub strategy_key: String,
     pub windows_used: Vec<WindowSummary<D>>, pub combined_state: Vec<f64>,
     pub decision: String, pub size: f64, pub trigger_angle: Option<f64>,
     pub risk_results: serde_json::Value, pub order_id: Option<String>, pub created_at_ms: i64,
@@ -84,7 +85,7 @@ pub enum PositionStatus { Open, Closed }
 #[serde(rename_all = "snake_case")]
 pub enum ExitReason { HardRisk, OppositeTrigger, Decay }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionCheckpoint<const D: usize> {
     pub session_id: String, pub state: SessionState<D>, pub updated_at_ms: i64,
     pub expires_at: mongodb::bson::DateTime,
