@@ -183,3 +183,18 @@ All imported MT5 rows carry historical_only=true; they are not fed into live rol
 Exness public tick-history CSV/ZIP files can be imported with backend/research/import_exness_tick_history.py. The importer writes quote-only bid/ask observations as historical book events under the Exness venue and creates immutable manifests. It preserves the archive SHA-256 and source row index for reproducibility. Use --gateway-url with the public Drogon gateway, or QOIN_AXUM_INTERNAL_URL for direct Axum access.
 
 These archive records are indicative bid/ask quotes, not trade executions and not executable size. They support spread/price-path research but do not create synthetic trade volume or fill liquidity. Qoin returns execution_liquidity_available=false for this import.
+
+## Confirmed platform-wide multi-asset requirement
+
+Qoin's market-data architecture is multi-asset from the outset: **crypto, forex, equities, futures, indices, and commodities**. This is a platform-level contract, not a promise that every provider or every market has already been integrated. Adapters and entitlements can be added incrementally without changing the engine's provider-neutral ingestion contract.
+
+Provider selection is per dataset and asset class. A provider must be evaluated for the exact required fields, historical depth, live delivery, timestamp semantics, instrument definitions, regional availability, commercial-use rights, redistribution rights, rate limits, and cost. A provider catalogue entry is not proof of entitlement.
+
+The normalized event contract must preserve provenance and native semantics. In particular:
+- Do not equate indicative FX quotes with executable quotes.
+- Do not equate broker tick volume with centralized traded volume or aggressor-side trade data.
+- Do not equate an index value with a tradable futures/CFD instrument.
+- Do not mix futures contracts without expiry, multiplier, tick-size, and roll metadata.
+- Do not infer missing depth, open interest, aggressor side, corporate actions, or observations.
+
+Historical datasets and live feeds are separately entitled and separately verified. Research runs must pin source identity, schema/version, instrument metadata, time range, content hash, and quality/gap report. Commercial/production use and redistribution require explicit provider permission. Binance remains one optional crypto adapter; its archives stay disabled until their terms and Qoin's intended use are independently cleared.
