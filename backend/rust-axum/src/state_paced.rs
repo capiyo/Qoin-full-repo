@@ -5,10 +5,10 @@ use mongodb::{
     options::UpdateOptions,
     Collection,
 };
+use qoin_vector_engine::{Decision as EngineDecision, EngineConfig, RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
-use qoin_vector_engine::{Decision as EngineDecision, EngineConfig, RejectReason, Signal};
 
 pub const WINDOW_SCHEMA_VERSION: u16 = 1;
 pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
@@ -295,14 +295,20 @@ impl StatePacedConfig {
         }
         fn optional_float(name: &str) -> Result<Option<f64>, String> {
             match std::env::var(name) {
-                Ok(value) => value.parse::<f64>().map(Some).map_err(|error| format!("{name}: {error}")),
+                Ok(value) => value
+                    .parse::<f64>()
+                    .map(Some)
+                    .map_err(|error| format!("{name}: {error}")),
                 Err(std::env::VarError::NotPresent) => Ok(None),
                 Err(error) => Err(format!("{name}: {error}")),
             }
         }
         fn optional_integer(name: &str) -> Result<Option<i64>, String> {
             match std::env::var(name) {
-                Ok(value) => value.parse::<i64>().map(Some).map_err(|error| format!("{name}: {error}")),
+                Ok(value) => value
+                    .parse::<i64>()
+                    .map(Some)
+                    .map_err(|error| format!("{name}: {error}")),
                 Err(std::env::VarError::NotPresent) => Ok(None),
                 Err(error) => Err(format!("{name}: {error}")),
             }
@@ -371,7 +377,10 @@ impl StatePacedConfig {
             max_daily_loss_bps.is_some(),
             max_relationship_angle_radians.is_some(),
             position_size.is_some(),
-        ].into_iter().filter(|value| *value).count();
+        ]
+        .into_iter()
+        .filter(|value| *value)
+        .count();
         config.position_risk = match configured {
             0 => None,
             5 => Some(PositionRiskConfig {
@@ -409,7 +418,10 @@ impl StatePacedConfig {
             && self.backtest_retention > 0
             && self.max_active_sessions > 0
             && self.max_active_sessions <= 10_000
-            && self.position_risk.as_ref().is_none_or(PositionRiskConfig::validate)
+            && self
+                .position_risk
+                .as_ref()
+                .is_none_or(PositionRiskConfig::validate)
     }
 }
 
@@ -985,8 +997,7 @@ pub fn weighted_entry_signal(
     {
         return Err("weighted entry inputs must be finite");
     }
-    let entry_score =
-        config.learned_weight * learned.score + config.live_weight * live.score;
+    let entry_score = config.learned_weight * learned.score + config.live_weight * live.score;
     if !entry_score.is_finite() {
         return Err("weighted entry score is not finite");
     }
@@ -1000,8 +1011,7 @@ pub fn weighted_entry_signal(
     } else {
         false
     };
-    let spread_present =
-        learned.diagnostics.spread_present && live.diagnostics.spread_present;
+    let spread_present = learned.diagnostics.spread_present && live.diagnostics.spread_present;
     let spread_within_limit =
         learned.diagnostics.spread_within_limit && live.diagnostics.spread_within_limit;
     let spread_fresh = learned.diagnostics.spread_fresh && live.diagnostics.spread_fresh;
@@ -1025,7 +1035,9 @@ pub fn weighted_entry_signal(
         }
         EngineDecision::Wait if !spread_fresh => Some(RejectReason::SpreadStale),
         EngineDecision::Wait if flat_vector => Some(RejectReason::FlatVector),
-        EngineDecision::Wait if !magnitude_passed && !(alignment_passed && angular_trigger_passed) => {
+        EngineDecision::Wait
+            if !magnitude_passed && !(alignment_passed && angular_trigger_passed) =>
+        {
             Some(RejectReason::Both)
         }
         EngineDecision::Wait if !magnitude_passed => Some(RejectReason::LowMagnitude),
@@ -1042,7 +1054,8 @@ pub fn weighted_entry_signal(
         EngineDecision::Sell => "sell",
         EngineDecision::Close => "close",
         EngineDecision::Wait => "wait",
-    }.to_owned();
+    }
+    .to_owned();
     signal.diagnostics.spread_present = spread_present;
     signal.diagnostics.spread_within_limit = spread_within_limit;
     signal.diagnostics.spread_fresh = spread_fresh;
@@ -1620,14 +1633,14 @@ mod tests {
             },
             &engine,
             false,
-        ).unwrap();
+        )
+        .unwrap();
         let mut learned = positive.clone();
         learned.score = 0.10;
         let mut live = positive.clone();
         live.score = 0.80;
 
-        let (signal, trace) =
-            weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
+        let (signal, trace) = weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
         close(trace.entry_score, 0.66, 1e-12);
         assert_eq!(signal.decision, EngineDecision::Buy);
         assert_eq!(trace.learned_weight, 0.20);
@@ -1638,8 +1651,7 @@ mod tests {
         // A live score that reverses the weighted sign cannot bypass the
         // learned-state angular trigger.
         live.score = -1.0;
-        let (rejected, trace) =
-            weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
+        let (rejected, trace) = weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
         assert_eq!(rejected.decision, EngineDecision::Wait);
         assert!(!trace.angular_trigger_passed);
     }
