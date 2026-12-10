@@ -397,6 +397,33 @@ pub async fn persist_decision_once(
     Ok(result.upserted_id.is_some())
 }
 
+
+/// Load and validate every unexpired active-session checkpoint before the
+/// server begins accepting new events. Corrupt checkpoints fail closed rather
+/// than silently discarding resumable state.
+pub async fn load_active_session_checkpoints(
+    collection: &Collection<Document>,
+) -> Result<std::collections::HashMap<String, V1SessionState>, String> {
+    use futures_util::TryStreamExt;
+    let mut cursor = collection.find(doc! {}, None).await
+        .map_err(|error| format!("open session checkpoint recovery cursor failed: {error}"))?;
+    let mut sessions = std::collections::HashMap::new();
+    while let Some(mut document) = cursor.try_next().await
+        .map_err(|error| format!("read session checkpoint failed: {error}"))? {
+        document.remove("_id");
+        let checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
+            .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
+        if checkpoint.session_id != checkpoint.state.session_id {
+            return Err("session checkpoint identity mismatch".to_owned());
+        }
+        checkpoint.state.validate().map_err(|error| format!("invalid session checkpoint: {error}"))?;
+        if sessions.insert(checkpoint.session_id.clone(), checkpoint.state).is_some() {
+            return Err("duplicate active session checkpoint identity".to_owned());
+        }
+    }
+    Ok(sessions)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,7 +431,7 @@ mod tests {
         WindowSummary { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: 7, n: 30, mean: vec![0.0; 7],
             co_moment: vec![0.0; 49], buy_pressure: 15, sell_pressure: 15,
             window_start_ms: start, window_end_ms: start + DEFAULT_WINDOW_MS,
-            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0, valid }
+            first_observation_ms: Some(start + 1), last_observation_ms: Some(start + 2), max_feed_gap_ms: 0, valid }
     }
     #[test]
     fn ring_is_bounded_and_counts_only_valid_dimensionally_correct_windows() {
