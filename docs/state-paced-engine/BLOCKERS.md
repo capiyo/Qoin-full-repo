@@ -2,7 +2,7 @@
 
 ## B-001 — Multi-asset historical data sources and commercial-use authorization
 
-**Status:** Partially resolved — the user has confirmed that Qoin must support crypto, forex, equities, futures, indices, and commodities from the outset. Provider selection, dataset coverage, and commercial-use authorization remain open.
+**Status:** Partially resolved — the user has confirmed the six-asset-class scope and selected Exness as Qoin's initial forex source, with a free independent source to be evaluated next. Existing adapters must be audited/reused rather than recreated. Historical-source authorization and state-paced backtest wiring remain open.
 
 **Architecture decision:** Qoin is a multi-asset platform, not a Binance platform and not an exchange-specific trading system. Binance is an optional provider adapter only. The state-paced engine and its source contract must remain provider-neutral and support incremental adapters across all six asset classes. A provider's presence in a catalogue or a successful public connection does not establish historical coverage, entitlement, or permission for Qoin's commercial/production use.
 
@@ -26,7 +26,11 @@ A vendor may serve multiple groups, but each dataset and exchange entitlement mu
 
 **Provider research:** `docs/state-paced-engine/MULTI_ASSET_DATA_SOURCE_MATRIX.md` records the initial candidate portfolio, documented capabilities, limitations, and the acceptance checklist. It is research only; no provider or dataset is approved by that matrix.
 
-**Next required resolution:** Select the initial provider/dataset portfolio from the matrix, then verify the actual contracting terms, required fields, history, regional eligibility, commercial use, storage, display and redistribution rights for each dataset. Do not pick one vendor for all markets by default.
+**Initial forex direction (user confirmed 2026-12-10):** Start with Exness for forex. Reuse the existing native Exness Trader API adapter and Exness historical tick importer. Evaluate one independent free source only after checking its current license and exact data semantics. Do not add duplicate Exness adapters.
+
+**Existing-code gap to verify/close:** The Exness live stream currently feeds the shared /internal/events path, and the Exness CSV/ZIP importer writes historical-only quote observations. However, Phase 6's state-paced WindowSource currently has an in-memory historical implementation used by the synthetic runner; there is no verified Exness/Mongo historical-event source wired into the state-paced runner. The existing general replay/backtest route is separate and must not be mistaken for state-paced backtesting. Connect an authorized Exness dataset to WindowSource only after preserving bid/ask quote semantics and the historical-only isolation.
+
+**Next required resolution:** Verify the Exness archive/API terms for Qoin's intended storage and commercial research use, verify actual instrument/time coverage and account entitlements, and implement/test the state-paced historical-source bridge. Evaluate a free independent source as a separate provider with its own provenance and license. Do not use free/public access as a proxy for permission.
 
 ## B-002 — Daily realized-loss source and denominator for state-paced positions
 
