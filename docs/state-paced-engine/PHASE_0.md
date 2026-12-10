@@ -13,10 +13,11 @@
 - The legacy Binance and MT5 backfill workers both remain disabled unless their explicit opt-in environment flags are set. No such flags were enabled as part of this migration.
 - The branch's authoritative seven-force engine files remain unchanged.
 - No production MongoDB database, collection, index, or document was accessed or modified; no broker account, live credential, or order was used.
-- On branch head `9bf93824000585364eb3b11100d3bc4e4d437bf5`, GitHub Actions passed the state-paced formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`. The vector-engine quality workflow also passed workspace formatting and vector-engine checks.
-- The integration workflow is tracked separately; its result does not replace the Rust workspace verification above.
+- Subsequent verification at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb`: Rust workspace run `48596853299` passed the state-paced module formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
+- Vector-engine quality run `48596853317` passed formatting, all-feature vector-engine tests, and Clippy with warnings denied. The workflow formats/checks the vector-engine crate, not the entire Rust workspace.
+- Axum–Drogon integration run `48596853275` passed with an ephemeral MongoDB container. The integration environment left the historical Binance and MT5 backfill workers disabled by default.
+- Full-repository `cargo fmt --all -- --check` was not run. No production MongoDB database, broker account, live credential, or order was accessed.
 
 ## Remaining
 
-- Run formatting, clippy, and the Rust test suite against this branch before treating Phase 0 as verified.
-- Keep both legacy historical backfill flags disabled throughout the migration.
+- Phase 0 is verified. Keep both legacy historical backfill flags disabled throughout the migration; explicit enablement remains a deliberate exception.
