@@ -58,8 +58,10 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
         config.stability_tolerance,
     )?;
     config.label_horizon_ms = env_i64("QOIN_ADAPTIVE_LABEL_HORIZON_MS", config.label_horizon_ms)?;
-    config.live_weight = env_f64("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
-    config.learned_weight = env_f64("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
+    let adaptive_live_weight = env_f64("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
+    let adaptive_learned_weight = env_f64("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
+    config.live_weight = env_f64("QOIN_STATE_PACED_LIVE_WEIGHT", adaptive_live_weight)?;
+    config.learned_weight = env_f64("QOIN_STATE_PACED_LEARNED_WEIGHT", adaptive_learned_weight)?;
     config.enable_learned_influence = env_bool("QOIN_ADAPTIVE_ENABLE_LEARNED_INFLUENCE", false)?;
     config.validation_passed = env_bool("QOIN_ADAPTIVE_VALIDATION_PASSED", false)?;
     config.risk_checks_passed = env_bool("QOIN_ADAPTIVE_RISK_CHECKS_PASSED", false)?;
