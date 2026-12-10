@@ -1,5 +1,8 @@
 """Pure helper tests for the Windows MT5 bridge (no terminal required)."""
 import importlib.util
+import os
+import sys
+import types
 import copy
 from pathlib import Path
 import unittest
@@ -203,6 +206,10 @@ class FakeCollection:
         self.indexes.append((keys, kwargs))
         return kwargs.get("name", "fake_index")
 
+    def with_options(self, **kwargs):
+        self.write_concern = kwargs.get("write_concern")
+        return self
+
     def insert_one(self, document):
         client_id = document["client_order_id"]
         comment_key = (document["broker_id"], document["account_id"], document["broker_comment"])
@@ -377,6 +384,46 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(BRIDGE.magic_for(self.client_id), BRIDGE.magic_for(self.client_id))
         self.assertNotEqual(BRIDGE.magic_for(self.client_id), BRIDGE.magic_for("another-id"))
         self.assertNotEqual(BRIDGE.comment_for(self.client_id), BRIDGE.comment_for("another-id"))
+
+    def test_mongo_store_creates_unique_client_id_reservation_index(self):
+        collection = FakeCollection()
+
+        class FakeDatabase:
+            def __getitem__(self, _name):
+                return collection
+
+        class FakeMongoClient:
+            def __init__(self, uri, **kwargs):
+                self.uri = uri
+                self.kwargs = kwargs
+
+            def __getitem__(self, _name):
+                return FakeDatabase()
+
+        pymongo_module = types.ModuleType("pymongo")
+        pymongo_module.ASCENDING = 1
+        pymongo_module.MongoClient = FakeMongoClient
+        write_concern_module = types.ModuleType("pymongo.write_concern")
+        write_concern_module.WriteConcern = lambda **kwargs: kwargs
+
+        with patch.dict(sys.modules, {
+            "pymongo": pymongo_module,
+            "pymongo.write_concern": write_concern_module,
+        }), patch.dict(os.environ, {
+            "QOIN_MONGODB_URI": "mongodb://mock-host:27017",
+            "QOIN_MONGODB_DATABASE": "qoin_test",
+            "QOIN_MT5_IDEMPOTENCY_COLLECTION": "mt5_order_idempotency",
+        }), patch.object(BRIDGE, "_ORDER_KEYS", None), patch.object(BRIDGE, "_MONGO_CLIENT", None):
+            actual = BRIDGE.order_keys()
+
+        self.assertIs(actual, collection)
+        client_index = next(
+            kwargs for keys, kwargs in collection.indexes
+            if keys == [("client_order_id", 1)]
+        )
+        self.assertTrue(client_index["unique"])
+        self.assertEqual(client_index["name"], "uq_mt5_client_order_id")
+        self.assertEqual(collection.write_concern, {"w": "majority", "j": True})
 
 
 if __name__ == "__main__":
