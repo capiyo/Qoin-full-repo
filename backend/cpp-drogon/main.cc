@@ -603,6 +603,12 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/mechanics/3d/simulate");
     }, {drogon::Post});
 
+    // Historical state-paced replay reads only the explicitly selected Mongo dataset.
+    drogon::app().registerHandler("/api/v1/backtest/state-paced", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mongo");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
