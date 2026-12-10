@@ -246,6 +246,16 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
   </View>;
 }
 
+function historicalProviderId(provider: string, venue: string): string {
+  const id=provider.trim().toLowerCase();
+  const venueId=venue.trim().toLowerCase();
+  if(id.includes("exness")) return "exness_public_tick_history";
+  if(id.includes("binance")) return "binance_usdm";
+  if(id.startsWith("mt5_")) return id;
+  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
+  return id;
+}
+
 function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
   const [capital, setCapital] = useState("10000");
   const [fee, setFee] = useState("10");
@@ -259,13 +269,13 @@ function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVe
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [mechanicsOpen, setMechanicsOpen] = useState(false);
-  const [statePacedProvider,setStatePacedProvider]=useState(provider);
+  const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
   const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
   const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(provider.toLowerCase().includes("exness")?"proxy":"trade_level");
   const [statePacedBusy,setStatePacedBusy]=useState(false);
   const [statePacedStatus,setStatePacedStatus]=useState("");
   const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setStatePacedProvider(provider);setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
+  useEffect(()=>{setStatePacedProvider(historicalProviderId(provider,venue));setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
   const runStatePaced=async()=>{
     const rangeStart=from.trim()?Date.parse(from):NaN;
     const rangeEnd=to.trim()?Date.parse(to):NaN;
