@@ -13,12 +13,11 @@
 
 ## Verification
 
-- Added tests for BSON checkpoint round-trip, completed-window retention, mid-window continuation, state validation, and deterministic decision IDs.
-- A PR CI attempt reached Clippy after formatting the new module and found two compile errors in the initial accumulator implementation (an incorrect timestamp field reference and a test fixture missing timestamp fields). Both were corrected in subsequent commits.
-- The CI attempt did not complete Clippy/tests successfully; the available run is pinned to the earlier commit. No successful build/test result exists for the final Phase 3 head.
-- No real MongoDB connection or database operation was performed in this phase. The Mongo persistence helpers and indexes require integration verification in a disposable test database.
+- The initial implementation exposed two CI compile errors (timestamp field reference and incomplete test fixture); both were corrected in subsequent commits.
+- Subsequent verification at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb`: Rust workspace run `48596853299` passed the state-paced module formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
+- Axum–Drogon integration run `48596853275` passed using an ephemeral MongoDB container. It exercised live checkpoint persistence, compact decision reads, and the zero-write assertions for the legacy live collections.
+- Checkpoint recovery validates identity/state and retries pending position/decision records before serving events. No production MongoDB database or real broker was accessed.
 
 ## Remaining
 
-- Re-run cargo fmt, cargo clippy, and cargo test against the current branch head; verify the new Mongo helpers against an ephemeral MongoDB instance.
-- Phase 4 must route live ingestion through the in-memory accumulator and persist checkpoints/decisions before removing any legacy event-log writer or startup replay.
+- Phase 3 checkpoint persistence/recovery is implemented and build/integration verified. Phase 4 has since replaced live event-log reconstruction with checkpoint-backed state; no Phase 3-specific implementation remains outstanding.
