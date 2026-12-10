@@ -82,26 +82,43 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const [simulatedPositions,setSimulatedPositions]=useState<Record<number,QoinParticle3DOutput>|undefined>(undefined);
   useEffect(()=>{
     let active=true;
-    setSimulatedPositions(undefined);
-    if(historicalReplay||!visibleDecision||frame.vectors.length===0)return()=>{active=false;};
-    const particles=frame.vectors.map((vector,index)=>({
-      id:index+1,x:(vector.origin.x-0.5)*4,y:(0.5-vector.origin.y)*4,
-      z:Math.max(-0.8,Math.min(0.8,(vector.normalizedValue??vector.magnitude??0)*0.8)),
-      weight:1+(Math.abs(vector.weight??0)*0.2),
-    }));
-    const decisionVector=visibleDecision.decision_vector;
-    const finite=(value:number|undefined)=>typeof value==="number"&&Number.isFinite(value)?value:0;
-    simulateQoinMechanics3D(particles,{
-      bullish:finite(decisionVector?.[0]),bearish:finite(decisionVector?.[1]),
-      structural:finite(visibleDecision.interaction_contribution),iterations:24,repulsion:0.012,damping:0.88,
-    }).then(result=>{
-      if(!active||result.execution_authorized||result.engine!=="qoin-vector-motion-3d-v1")return;
-      setSimulatedPositions(Object.fromEntries(result.particles.map(point=>[point.id,point])));
-    }).catch(()=>{
-      // Keep the deterministic mechanics layout when the authenticated 3D service is unavailable.
-    });
-    return()=>{active=false;};
-  },[frame,visibleDecision,historicalReplay]);
+    if(historicalReplay||!visibleDecision||frame.vectors.length===0){
+      setSimulatedPositions(undefined);
+      return()=>{active=false;};
+    }
+    // Coalesce rapid live ticks so a burst of trades cannot flood the 3D API.
+    const timer=setTimeout(()=>{
+      const finite=(value:number|null|undefined)=>typeof value==="number"&&Number.isFinite(value)?value:0;
+      const clamp=(value:number,limit=1)=>Math.max(-limit,Math.min(limit,value));
+      const flow=clamp(finite(marketState?.order_flow_imbalance));
+      const liquidity=clamp(finite(marketState?.liquidity_imbalance));
+      const volatility=clamp(finite(marketState?.ewma_abs_return)*100);
+      const funding=clamp(finite(marketState?.funding_rate)*100);
+      const openInterest=clamp(finite(marketState?.open_interest_change));
+      const liquidation=clamp(finite(marketState?.liquidation_pressure));
+      const basis=clamp(finite(marketState?.basis_bps)/100);
+      const structural=clamp((flow+liquidity+volatility+funding+openInterest+liquidation+basis)/7);
+      const particles=frame.vectors.map((vector,index)=>({
+        id:index+1,
+        x:(vector.origin.x-0.5)*4+flow*0.035*(index%2?1:-1),
+        y:(0.5-vector.origin.y)*4+liquidity*0.035*(index%3?1:-1),
+        z:Math.max(-0.8,Math.min(0.8,(vector.normalizedValue??vector.magnitude??0)*0.8))+(volatility+liquidation)*0.018,
+        weight:1+(Math.abs(vector.weight??0)*0.2)+Math.abs(openInterest)*0.08,
+      }));
+      const decisionVector=visibleDecision.decision_vector;
+      simulateQoinMechanics3D(particles,{
+        bullish:finite(decisionVector?.[0]),bearish:finite(decisionVector?.[1]),
+        structural:clamp(structural+finite(visibleDecision.interaction_contribution)),
+        iterations:24,repulsion:0.012,damping:0.88,
+      }).then(result=>{
+        if(!active||result.execution_authorized||result.engine!=="qoin-vector-motion-3d-v1")return;
+        setSimulatedPositions(Object.fromEntries(result.particles.map(point=>[point.id,point])));
+      }).catch(()=>{
+        // Preserve the last valid geometry if the authenticated simulator is unavailable.
+      });
+    },100);
+    return()=>{active=false;clearTimeout(timer);};
+  },[frame,visibleDecision,marketState,historicalReplay]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
