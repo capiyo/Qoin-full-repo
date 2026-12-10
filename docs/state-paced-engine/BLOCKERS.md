@@ -11,3 +11,13 @@
 **Required resolution:** Obtain and record written authorization covering Qoin's intended use, or confirm that the dataset use is strictly personal, non-commercial, and non-production. Do not infer permission from public download access.
 
 **Primary source:** https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md (sections 3–4).
+
+## B-002 — Daily realized-loss source and denominator for state-paced positions
+
+**Status:** Open — blocks enabling the state-paced position lifecycle.
+
+**Missing definition:** The original design requires a model-independent daily-loss hard stop, but does not specify its scope (session or account), denominator (for example, equity or notional), aggregation formula, day boundary/timezone, or authoritative source. The state-paced position schema is session-scoped and does not identify a broker account or capital base. Existing broker-account risk snapshots are account-scoped currency PnL and are not mapped to these sessions.
+
+**Impact:** Do not infer a daily realized-loss bps formula or compare unlike units. The hard-risk helper can accept an explicit daily-loss bps input, but the live handler must not fabricate one. Keep new state-paced position entries disabled until this input is defined and supplied. Existing broker risk checks and idempotency remain unchanged; no order submission is introduced.
+
+**Required resolution:** The user must specify the loss scope, denominator, aggregation/timezone, and authoritative source (or an existing risk snapshot that already supplies the required bps value). Stop-loss bps, maximum hold duration, relationship-decay threshold, and position size also have no inferred defaults; the code accepts them only as an explicit complete configuration.
