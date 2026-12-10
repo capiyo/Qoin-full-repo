@@ -711,6 +711,7 @@ mod tests {
             window_start_ms: 0,
             window_end_ms: DEFAULT_WINDOW_MS,
             model_version: DEFAULT_MODEL_VERSION.to_owned(),
+            strategy_key: "qoin-vector-baseline".to_owned(),
             windows_used: Vec::new(),
             combined_state: vec![0.0; 7],
             decision: "WAIT".to_owned(),
