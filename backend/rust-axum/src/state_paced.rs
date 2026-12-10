@@ -376,7 +376,10 @@ impl<const D: usize> SessionState<D> {
             if !window.has_expected_dimensions() || window.window_end_ms <= window.window_start_ms
                 || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite())
                 || (window.n == 0 && (window.first_observation_ms.is_some() || window.last_observation_ms.is_some()))
-                || (window.n > 0 && (window.first_observation_ms.is_none() || window.last_observation_ms.is_none())) {
+                || (window.n > 0 && (window.first_observation_ms.is_none() || window.last_observation_ms.is_none()))
+                || window.first_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
+                || window.last_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
+                || window.first_observation_ms.zip(window.last_observation_ms).is_some_and(|(first, last)| last < first) {
                 return Err("invalid completed window summary");
             }
             if previous_end.is_some_and(|end| window.window_start_ms < end) {
@@ -386,9 +389,20 @@ impl<const D: usize> SessionState<D> {
         }
         MomentAccumulator::<D>::from_checkpoint(&self.in_progress, self.in_progress.window_end_ms)?;
         if self.last_committed_window_end_ms.is_some_and(|end| {
-            self.in_progress.window_start_ms < end || self.in_progress.window_end_ms <= end
+            self.in_progress.window_start_ms != end || self.in_progress.window_end_ms <= end
         }) {
-            return Err("in-progress window overlaps the last committed window");
+            return Err("in-progress window does not follow the last committed window");
+        }
+        if let Some(last_event_ms) = self.rolling_state.last_event_ts_ms {
+            if last_event_ms < self.in_progress.window_start_ms || last_event_ms >= self.in_progress.window_end_ms
+                || self.in_progress.last_observation_ms != Some(last_event_ms) {
+                return Err("rolling state and in-progress accumulator cursors disagree");
+            }
+        }
+        if let (Some(end), Some(last_window)) = (self.last_committed_window_end_ms, self.ring.windows.back()) {
+            if last_window.window_end_ms != end {
+                return Err("ring tail and committed-window cursor disagree");
+            }
         }
         if let Some(pending) = &self.pending_decision {
             if pending.session_id != self.session_id || self.last_decision_id.as_deref() != Some(pending.decision_id.as_str()) {
