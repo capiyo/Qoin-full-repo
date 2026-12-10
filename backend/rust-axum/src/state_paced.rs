@@ -435,7 +435,8 @@ impl StatePacedConfig {
             && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
             && self.checkpoint_ttl_seconds > 0
-            && self.backtest_retention > 0\n            && self.backtest_retention <= 10_000
+            && self.backtest_retention > 0
+            && self.backtest_retention <= 10_000
             && self.max_active_sessions > 0
             && self.max_active_sessions <= 10_000
             && self
