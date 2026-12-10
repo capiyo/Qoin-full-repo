@@ -444,7 +444,8 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
                 raise IdempotencyConflict("client order ID or broker comment conflicts with an existing reservation") from error
             if existing.get("broker_id") != broker_id or str(existing.get("account_id")) != normalized_account:
                 raise IdempotencyConflict("client_order_id is already reserved for another broker account") from error
-            if existing.get("request_fingerprint") != fingerprint:
+            stored_fingerprint = existing.get("request_fingerprint")
+            if stored_fingerprint is not None and stored_fingerprint != fingerprint:
                 raise IdempotencyConflict("client_order_id was reused with a different order request") from error
             if existing.get("receipt"):
                 return existing["receipt"]
