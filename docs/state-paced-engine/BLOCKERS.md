@@ -1,16 +1,30 @@
 # State-paced engine blockers
 
-## B-001 — Binance Vision dataset license for Qoin use
+## B-001 — Multi-asset historical data sources and commercial-use authorization
 
-**Status:** Open — blocks downloading, caching, or using Binance Vision data in any Qoin commercial/production workflow.
+**Status:** Partially resolved — the user has confirmed that Qoin must support crypto, forex, equities, futures, indices, and commodities from the outset. Provider selection, dataset coverage, and commercial-use authorization remain open.
 
-**Evidence (provisional):** The prior review recorded Binance Vision Dataset Terms v1.0, last updated 2026-08-26, as granting a CC BY-NC-SA 4.0 non-commercial license and restricting use to non-commercial research/personal non-production use absent separate written authorization. The project owner has not verified or accepted that interpretation; it is not a legal determination. Treat the terms as potentially restrictive until the provider's current terms are independently reviewed and the user decides.
+**Architecture decision:** Qoin is a multi-asset platform, not a Binance platform and not an exchange-specific trading system. Binance is an optional provider adapter only. The state-paced engine and its source contract must remain provider-neutral and support incremental adapters across all six asset classes. A provider's presence in a catalogue or a successful public connection does not establish historical coverage, entitlement, or permission for Qoin's commercial/production use.
 
-**Impact:** The requested USD-M individual-trade and metrics archive is technically suitable for research, but must not be downloaded, cached, ingested, or used for Qoin commercial/production backtests or signals unless Qoin obtains a written Binance enterprise data license. Phase 6 may continue with the HistoricalWindowSource contract and synthetic/mock fixtures, but the Binance archive adapter must remain disabled and no strategy-performance claim may be made from Vision data until authorization is documented.
+**Required data-source behavior:**
+- Normalize all providers through a shared, versioned market-event and instrument contract while preserving original provider, venue, instrument, event ID, event timestamp, receive timestamp, units, and source-specific provenance.
+- Keep venue/provider histories isolated unless an explicit, tested consolidation policy proves that instruments, timestamps, units, sessions, and market semantics are comparable. Never silently blend indicative FX quotes with executable prices, broker tick volume with centralized trade volume, or different contract specifications.
+- Support historical and live acquisition independently. Historical backtests must pin the provider, dataset identity/hash, coverage interval, schema version, and entitlement/provenance metadata.
+- Represent unavailable fields and coverage gaps as unavailable; never synthesize aggressor side, open interest, depth, or missing observations to make a dataset appear complete.
+- Select data providers per asset class and required observation type. No single provider is assumed to cover every market or every required field.
 
-**Required resolution:** Obtain and record written authorization covering Qoin's intended use, or confirm that the dataset use is strictly personal, non-commercial, and non-production. Do not infer permission from public download access.
+**Candidate provider groups (not approvals or active entitlements):**
+- Crypto spot/derivatives: exchange feeds and licensed consolidated vendors.
+- FX: OANDA, Twelve Data, institutional FX feeds, and broker feeds, with indicative versus executable quote semantics explicitly separated.
+- Equities: Massive/Polygon, Alpaca, Finnhub, exchange-authorized feeds, and licensed consolidated vendors.
+- Futures: Databento, CME/ICE/Cboe-authorized distributors, and other vendors with contract-level trade/open-interest history.
+- Indices: index owners and licensed distributors; distinguish index values from tradable index futures/CFDs.
+- Commodities: exchange-authorized futures data, licensed spot/reference feeds, and broker feeds with explicit instrument semantics.
+A vendor may serve multiple groups, but each dataset and exchange entitlement must be verified independently.
 
-**Primary source:** https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md (sections 3–4).
+**Licensing and safety gate:** No provider's historical archives may be downloaded, cached, ingested, redistributed, or used in Qoin commercial/production research until its current contract/terms explicitly permit the intended use. Public accessibility is not permission. Binance Vision remains disabled unless its terms are independently reviewed and the required authorization is documented. Synthetic fixtures remain plumbing/test data only and are not strategy-performance evidence.
+
+**Next required resolution:** Build a provider-by-asset-class capability and licensing matrix covering individual trades/aggressor side, bid/ask ticks, L1/L2 depth, funding, open interest, corporate actions/adjustments, contract metadata, historical depth, real-time access, region/account eligibility, commercial use, redistribution, and cost. Then select an authorized initial provider for each required dataset. Do not pick one vendor for all markets by default.
 
 ## B-002 — Daily realized-loss source and denominator for state-paced positions
 
