@@ -1861,6 +1861,7 @@ mod tests {
         signal.score = 0.75;
         let windows = (0..DEFAULT_MIN_VALID_WINDOWS)
             .map(|index| WindowSummary {
+                schema_version: WINDOW_SCHEMA_VERSION,
                 dimension_count: 7,
                 n: DEFAULT_MIN_OBSERVATIONS,
                 mean: vec![index as f64; 7],
