@@ -80,45 +80,62 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]),stale=!historicalReplay&&streamStatus!=="connected";
   const [simulatedPositions,setSimulatedPositions]=useState<Record<number,QoinParticle3DOutput>|undefined>(undefined);
+  const latestSimulationInput=useRef<{frame:typeof frame;decision:QoinVectorDecision;marketState?:QoinMarketState|null}|null>(null);
+  const simulationTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const simulationGeneration=useRef(0);
   useEffect(()=>{
-    let active=true;
     if(historicalReplay||!visibleDecision||frame.vectors.length===0){
+      latestSimulationInput.current=null;
+      simulationGeneration.current+=1;
+      if(simulationTimer.current!==null)clearTimeout(simulationTimer.current);
+      simulationTimer.current=null;
       setSimulatedPositions(undefined);
-      return()=>{active=false;};
+      return;
     }
-    // Coalesce rapid live ticks so a burst of trades cannot flood the 3D API.
-    const timer=setTimeout(()=>{
+    latestSimulationInput.current={frame,decision:visibleDecision,marketState};
+    // True trailing throttle: preserve one pending timer and always simulate
+    // the newest live snapshot, even when market events arrive continuously.
+    if(simulationTimer.current!==null)return;
+    simulationTimer.current=setTimeout(()=>{
+      simulationTimer.current=null;
+      const input=latestSimulationInput.current;
+      if(!input)return;
+      const generation=++simulationGeneration.current;
       const finite=(value:number|null|undefined)=>typeof value==="number"&&Number.isFinite(value)?value:0;
       const clamp=(value:number,limit=1)=>Math.max(-limit,Math.min(limit,value));
-      const flow=clamp(finite(marketState?.order_flow_imbalance));
-      const liquidity=clamp(finite(marketState?.liquidity_imbalance));
-      const volatility=clamp(finite(marketState?.ewma_abs_return)*100);
-      const funding=clamp(finite(marketState?.funding_rate)*100);
-      const openInterest=clamp(finite(marketState?.open_interest_change));
-      const liquidation=clamp(finite(marketState?.liquidation_pressure));
-      const basis=clamp(finite(marketState?.basis_bps)/100);
+      const flow=clamp(finite(input.marketState?.order_flow_imbalance));
+      const liquidity=clamp(finite(input.marketState?.liquidity_imbalance));
+      const volatility=clamp(finite(input.marketState?.ewma_abs_return)*100);
+      const funding=clamp(finite(input.marketState?.funding_rate)*100);
+      const openInterest=clamp(finite(input.marketState?.open_interest_change));
+      const liquidation=clamp(finite(input.marketState?.liquidation_pressure));
+      const basis=clamp(finite(input.marketState?.basis_bps)/100);
       const structural=clamp((flow+liquidity+volatility+funding+openInterest+liquidation+basis)/7);
-      const particles=frame.vectors.map((vector,index)=>({
+      const particles=input.frame.vectors.map((vector,index)=>({
         id:index+1,
         x:(vector.origin.x-0.5)*4+flow*0.035*(index%2?1:-1),
         y:(0.5-vector.origin.y)*4+liquidity*0.035*(index%3?1:-1),
         z:Math.max(-0.8,Math.min(0.8,(vector.normalizedValue??vector.magnitude??0)*0.8))+(volatility+liquidation)*0.018,
         weight:1+(Math.abs(vector.weight??0)*0.2)+Math.abs(openInterest)*0.08,
       }));
-      const decisionVector=visibleDecision.decision_vector;
+      const decisionVector=input.decision.decision_vector;
       simulateQoinMechanics3D(particles,{
         bullish:finite(decisionVector?.[0]),bearish:finite(decisionVector?.[1]),
-        structural:clamp(structural+finite(visibleDecision.interaction_contribution)),
+        structural:clamp(structural+finite(input.decision.interaction_contribution)),
         iterations:24,repulsion:0.012,damping:0.88,
       }).then(result=>{
-        if(!active||result.execution_authorized||result.engine!=="qoin-vector-motion-3d-v1")return;
+        if(generation!==simulationGeneration.current||result.execution_authorized||result.engine!=="qoin-vector-motion-3d-v1")return;
         setSimulatedPositions(Object.fromEntries(result.particles.map(point=>[point.id,point])));
       }).catch(()=>{
         // Preserve the last valid geometry if the authenticated simulator is unavailable.
       });
     },100);
-    return()=>{active=false;clearTimeout(timer);};
   },[frame,visibleDecision,marketState,historicalReplay]);
+  useEffect(()=>()=> {
+    latestSimulationInput.current=null;
+    simulationGeneration.current+=1;
+    if(simulationTimer.current!==null)clearTimeout(simulationTimer.current);
+  },[]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
