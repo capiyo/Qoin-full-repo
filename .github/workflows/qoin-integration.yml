@@ -225,7 +225,7 @@ jobs:
             cat /tmp/state-paced-backtest.json
             exit 1
           fi
-          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and (.decisions | length == 1) and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:")) and .decisions[0].entry_trace != null' /tmp/state-paced-backtest.json
+          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and (.decisions | length == 12) and .decisions[0].reason == "learning_only" and .decisions[0].entry_trace == null and .decisions[11].decision_at_ms == 3601000 and .decisions[11].entry_trace != null and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-backtest.json
           state_paced_run_id=$(jq -r '.run.run_id' /tmp/state-paced-backtest.json)
           curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-duplicate.json
           state_paced_run_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.backtest_runs.countDocuments({run_id:\"$state_paced_run_id\"})")
