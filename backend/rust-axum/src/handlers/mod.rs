@@ -1218,6 +1218,113 @@ async fn persist_state_paced_checkpoint(
     crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
 }
 
+fn market_event_mark_price(event: &MarketEvent) -> Option<f64> {
+    event
+        .price
+        .filter(|price| price.is_finite() && *price > 0.0)
+        .or_else(|| {
+            let bid = event.bid.filter(|price| price.is_finite() && *price > 0.0)?;
+            let ask = event.ask.filter(|price| price.is_finite() && *price > 0.0)?;
+            let mid = (bid + ask) / 2.0;
+            (mid.is_finite() && mid > 0.0).then_some(mid)
+        })
+}
+
+async fn evaluate_open_position_hard_risk_tick(
+    state: &AppState,
+    session: &crate::state_paced::V1SessionState,
+    event: &MarketEvent,
+) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
+    let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
+        return Ok(None);
+    };
+    let Some(mut position) =
+        crate::state_paced::load_open_position(&state.positions, &session.session_id).await?
+    else {
+        return Ok(None);
+    };
+    let mark_price = market_event_mark_price(event).unwrap_or(position.last_mark_price);
+    let daily_realized_loss_bps: Option<f64> = None; // B-002: no authoritative source/denominator is defined.
+    let hard_exit = match crate::state_paced::hard_risk_exit_reason(
+        &position,
+        mark_price,
+        event.ts_ms,
+        daily_realized_loss_bps,
+        risk,
+    ) {
+        Ok(value) => value,
+        Err("daily realized loss input is unavailable; position lifecycle must fail closed") => {
+            // Stop-loss and max-hold were checked first. Without the B-002
+            // daily-loss source, do not proceed to a model exit or open entries.
+            if mark_price != position.last_mark_price {
+                crate::state_paced::update_open_position_mark(
+                    &state.positions,
+                    &position.position_id,
+                    mark_price,
+                )
+                .await?;
+            }
+            return Ok(None);
+        }
+        Err(error) => return Err(error.to_owned()),
+    };
+    let Some(reason) = hard_exit else {
+        if mark_price != position.last_mark_price {
+            crate::state_paced::update_open_position_mark(
+                &state.positions,
+                &position.position_id,
+                mark_price,
+            )
+            .await?;
+        }
+        return Ok(None);
+    };
+
+    position.status = crate::state_paced::PositionStatus::Closed;
+    position.last_mark_price = mark_price;
+    position.exit_price = Some(mark_price);
+    position.exit_snapshot = Some(session.ring.windows.iter().cloned().collect());
+    position.exit_reason = Some(reason);
+    position.realized_pnl = None; // decision-only mark, not a broker fill or realized cash PnL
+    position.closed_at_ms = Some(event.ts_ms);
+
+    let decision_id = crate::state_paced::deterministic_position_exit_decision_id(
+        &position.position_id,
+        reason,
+    );
+    let decision = crate::state_paced::DecisionRecord {
+        decision_id,
+        session_id: session.session_id.clone(),
+        venue: session.venue.clone(),
+        symbol: session.symbol.clone(),
+        window_start_ms: session.in_progress.window_start_ms,
+        window_end_ms: event.ts_ms,
+        model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+        strategy_key: "qoin-vector-baseline".to_owned(),
+        windows_used: session.ring.windows.iter().cloned().collect(),
+        combined_state: session
+            .ring
+            .combined_mean(state.state_paced_config.decay_half_life_windows)
+            .unwrap_or_default(),
+        decision: "CLOSE_HARD_RISK".to_owned(),
+        size: position.size,
+        trigger_angle: None,
+        entry_trace: None,
+        risk_results: serde_json::json!({
+            "status":"hard_risk_exit",
+            "exit_reason":reason,
+            "hard_risk_precedence":true,
+            "daily_realized_loss_bps_available":false,
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        }),
+        order_id: None,
+        position_id: Some(position.position_id.clone()),
+        created_at_ms: event.ts_ms,
+    };
+    Ok(Some((position, decision)))
+}
+
 pub(crate) async fn ingest(
     State(s): State<AppState>,
     headers: HeaderMap,
