@@ -14,6 +14,7 @@ on:
     paths:
       - "backend/mt5-bridge/**"
       - "backend/tests/test_mt5_bridge.py"
+      - "backend/tests/test_mt5_bridge_migration.py"
       - ".github/workflows/qoin-mt5-bridge.yml"
   workflow_dispatch:
 
