@@ -1,7 +1,9 @@
 """Pure helper tests for the Windows MT5 bridge (no terminal required)."""
 import importlib.util
+import copy
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -186,6 +188,195 @@ class Mt5BridgeHelperTests(unittest.TestCase):
         if BRIDGE.mt5 is None:
             with self.assertRaises(RuntimeError):
                 BRIDGE.require_terminal()
+
+
+class FakeDuplicateKey(Exception):
+    code = 11000
+
+
+class FakeCollection:
+    def __init__(self):
+        self.documents = {}
+        self.indexes = []
+
+    def create_index(self, keys, **kwargs):
+        self.indexes.append((keys, kwargs))
+        return kwargs.get("name", "fake_index")
+
+    def insert_one(self, document):
+        client_id = document["client_order_id"]
+        comment_key = (document["broker_id"], document["account_id"], document["broker_comment"])
+        if client_id in self.documents or any(
+            (item["broker_id"], item["account_id"], item["broker_comment"]) == comment_key
+            for item in self.documents.values()
+        ):
+            raise FakeDuplicateKey("E11000 duplicate key")
+        self.documents[client_id] = copy.deepcopy(document)
+        return SimpleNamespace(inserted_id=client_id)
+
+    def find_one(self, query):
+        for document in self.documents.values():
+            if all(document.get(key) == value for key, value in query.items()):
+                return copy.deepcopy(document)
+        return None
+
+    def update_one(self, query, update):
+        for document in self.documents.values():
+            if all(document.get(key) == value for key, value in query.items()):
+                document.update(copy.deepcopy(update.get("$set", {})))
+                return SimpleNamespace(matched_count=1, modified_count=1)
+        return SimpleNamespace(matched_count=0, modified_count=0)
+
+
+class FakeTerminal:
+    TRADE_ACTION_DEAL = 1
+    TRADE_ACTION_PENDING = 5
+    ORDER_TYPE_BUY = 0
+    ORDER_TYPE_SELL = 1
+    ORDER_TYPE_BUY_LIMIT = 2
+    ORDER_TYPE_SELL_LIMIT = 3
+    ORDER_TYPE_BUY_STOP = 4
+    ORDER_TYPE_SELL_STOP = 5
+    ORDER_TIME_GTC = 0
+    ORDER_FILLING_FOK = 0
+    ORDER_FILLING_IOC = 1
+    ORDER_FILLING_RETURN = 2
+    SYMBOL_FILLING_FOK = 1
+    SYMBOL_FILLING_IOC = 2
+    TRADE_RETCODE_DONE = 10009
+    TRADE_RETCODE_PLACED = 10008
+    TRADE_RETCODE_DONE_PARTIAL = 10010
+    ORDER_STATE_FILLED = 1
+    ORDER_STATE_CANCELED = 2
+    ORDER_STATE_EXPIRED = 3
+    ORDER_STATE_PARTIAL = 4
+    ORDER_STATE_REJECTED = 5
+
+    def __init__(self, result=None, collection=None, client_id=""):
+        self.result = result if result is not None else SimpleNamespace(
+            retcode=self.TRADE_RETCODE_DONE, order=12345, deal=0
+        )
+        self.collection = collection
+        self.client_id = client_id
+        self.send_count = 0
+        self.request = None
+        self.on_send = None
+
+    def symbol_info_tick(self, _symbol):
+        return SimpleNamespace(ask=100.2, bid=100.0)
+
+    def order_check(self, _request):
+        return SimpleNamespace(retcode=0)
+
+    def order_send(self, request):
+        self.send_count += 1
+        self.request = request
+        if self.on_send:
+            self.on_send(request)
+        return self.result
+
+
+class Mt5MongoIdempotencyTests(unittest.TestCase):
+    def setUp(self):
+        self.collection = FakeCollection()
+        self.client_id = "qoin-mt5-client-order-001"
+        self.payload = {
+            "order": {
+                "client_order_id": self.client_id,
+                "instrument_id": "EURUSD",
+                "quantity": "0.10",
+                "side": "buy",
+                "order_type": "market",
+                "reduce_only": False,
+            },
+            "protective_stop_price": "99.0",
+        }
+        self.info = SimpleNamespace(
+            volume_min=0.01,
+            volume_max=100.0,
+            volume_step=0.01,
+            filling_mode=3,
+        )
+
+    def _submit_context(self, terminal, broker="hfm", account="123456"):
+        return (
+            patch.object(BRIDGE, "order_keys", return_value=self.collection),
+            patch.object(
+                BRIDGE,
+                "account_for",
+                return_value=(terminal, SimpleNamespace(login=account, server="mock")),
+            ),
+            patch.object(BRIDGE, "symbol_for", return_value=self.info),
+        )
+
+    def test_reservation_precedes_send_and_retry_never_sends_twice(self):
+        terminal = FakeTerminal(collection=self.collection, client_id=self.client_id)
+        terminal.on_send = lambda _request: self.assertEqual(
+            self.collection.documents[self.client_id]["state"], "submitting"
+        )
+        patches = self._submit_context(terminal)
+        with patches[0], patches[1], patches[2]:
+            first = BRIDGE.submit_order("hfm", "123456", self.payload)
+            second = BRIDGE.submit_order("hfm", "123456", self.payload)
+
+        self.assertEqual(first, second)
+        self.assertEqual(terminal.send_count, 1)
+        record = self.collection.documents[self.client_id]
+        self.assertEqual(record["state"], "accepted")
+        self.assertEqual(record["ticket"], "12345")
+        self.assertEqual(terminal.request["comment"], BRIDGE.comment_for(self.client_id))
+        self.assertEqual(terminal.request["magic"], BRIDGE.magic_for(self.client_id))
+        self.assertEqual(record["magic"], BRIDGE.magic_for(self.client_id))
+
+    def test_same_client_id_with_changed_request_is_a_conflict(self):
+        terminal = FakeTerminal()
+        patches = self._submit_context(terminal)
+        with patches[0], patches[1], patches[2]:
+            BRIDGE.submit_order("hfm", "123456", self.payload)
+            changed = copy.deepcopy(self.payload)
+            changed["order"]["quantity"] = "0.20"
+            with self.assertRaises(BRIDGE.IdempotencyConflict):
+                BRIDGE.submit_order("hfm", "123456", changed)
+        self.assertEqual(terminal.send_count, 1)
+
+    def test_unknown_send_outcome_is_never_resubmitted(self):
+        terminal = FakeTerminal(result=None)
+        patches = self._submit_context(terminal)
+        with patches[0], patches[1], patches[2], patch.object(BRIDGE, "_find_by_comment", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "reservation retained for reconciliation"):
+                BRIDGE.submit_order("hfm", "123456", self.payload)
+            with self.assertRaisesRegex(RuntimeError, "never resubmit automatically"):
+                BRIDGE.submit_order("hfm", "123456", self.payload)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(self.collection.documents[self.client_id]["state"], "unknown")
+
+    def test_ambiguous_send_is_reconciled_by_comment_without_resubmission(self):
+        terminal = FakeTerminal(result=None)
+        found = SimpleNamespace(ticket=98765, state=0)
+        patches = self._submit_context(terminal)
+        with patches[0], patches[1], patches[2]:
+            with patch.object(BRIDGE, "_find_by_comment", return_value=None):
+                with self.assertRaises(RuntimeError):
+                    BRIDGE.submit_order("hfm", "123456", self.payload)
+            with patch.object(BRIDGE, "_find_by_comment", return_value=found):
+                receipt = BRIDGE.submit_order("hfm", "123456", self.payload)
+        self.assertEqual(receipt["broker_order_id"], "98765")
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(self.collection.documents[self.client_id]["state"], "accepted")
+
+    def test_client_order_id_is_globally_reserved_across_accounts(self):
+        terminal = FakeTerminal()
+        patches = self._submit_context(terminal)
+        with patches[0], patches[1], patches[2]:
+            BRIDGE.submit_order("hfm", "123456", self.payload)
+            with self.assertRaises(BRIDGE.IdempotencyConflict):
+                BRIDGE.submit_order("xm", "987654", self.payload)
+        self.assertEqual(terminal.send_count, 1)
+
+    def test_magic_and_comment_are_stable_and_id_specific(self):
+        self.assertEqual(BRIDGE.magic_for(self.client_id), BRIDGE.magic_for(self.client_id))
+        self.assertNotEqual(BRIDGE.magic_for(self.client_id), BRIDGE.magic_for("another-id"))
+        self.assertNotEqual(BRIDGE.comment_for(self.client_id), BRIDGE.comment_for("another-id"))
 
 
 if __name__ == "__main__":
