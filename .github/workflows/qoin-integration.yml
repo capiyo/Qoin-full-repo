@@ -178,13 +178,31 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
-          jq -e '.status == "accepted" and .decision.strategy_version == "baseline-v2"' /tmp/trade.json
+          jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .decision.reason == "window_not_complete"' /tmp/trade.json
+          MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
+          test -n "$MONGO_CONTAINER"
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            checkpoints:db.session_checkpoints.countDocuments({}),
+            decisions:db.decisions.countDocuments({}),
+            raw_events:db.market_events.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            legacy_decisions:db.trade_decisions.countDocuments({}),
+            relation_ledger:db.set_relation_ledger.countDocuments({})
+          }))' >/tmp/live-growth.json
+          jq -e '.checkpoints == 2 and .decisions == 0 and .raw_events == 0 and .market_states == 0 and .market_vectors == 0 and .legacy_decisions == 0 and .relation_ledger == 0' /tmp/live-growth.json
           # Point-in-time vector lookup must use the source event timestamp and
           # must not fall back to a newer/current decision when no history exists.
-          curl -fsS 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&at_ms=1792860000100' >/tmp/vector-at-time.json
-          jq -e '.event_ts_ms == 1792860000100 and .input_event.event_ts_ms == 1792860000100' /tmp/vector-at-time.json
+          no_decision_status=$(curl -sS -o /tmp/vector-at-time.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000100')
+          test "$no_decision_status" = "404"
           no_history_status=$(curl -sS -o /tmp/vector-no-history.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&at_ms=1792859999999')
           test "$no_history_status" = "404"
+          # Backtest/set-ledger legacy readers are exercised with explicit fixtures
+          # in the ephemeral CI database; the live event handler itself stores none.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.insertMany([
+            {event_id:"ci-book-1",venue:"ci",symbol:"BTCUSDT",event_type:"book",ts_ms:1792860000000,bid:100,ask:100.01,bid_size:4,ask_size:3},
+            {event_id:"ci-trade-1",venue:"ci",symbol:"BTCUSDT",event_type:"trade",ts_ms:1792860000100,price:100.01,size:1,side:"buy"}
+          ])'
           curl -fsS 'http://127.0.0.1:8080/api/v1/backtest?symbol=BTCUSDT&venue=ci&from_ts_ms=1792860000000&to_ts_ms=1792860000100&initial_capital=10000&fee_bps=10&slippage_bps=5&latency_ms=50&max_participation_rate=0.5&market_impact_bps=10&historical_only=false' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/backtest.json
           jq -e '.symbol == "BTCUSDT" and .venue == "ci" and .events_replayed == 2 and .strategy_version == "baseline-v2" and .latency_ms == 50 and .max_participation_rate == 0.5 and .market_impact_bps == 10 and .market_impact_paid >= 0 and (.execution_stress_scenarios | length == 3) and .execution_stress_scenarios[2].cost_multiplier == 2 and .execution_stress_scenarios[2].fills_recomputed == false and .net_funding_cashflow == 0 and .funding_settlements == 0 and .max_event_gap_ms == 100 and .event_gaps_over_5m == 0' /tmp/backtest.json
           mixed_status=$(curl -sS -o /tmp/mixed-venue-backtest.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/backtest?symbol=BTCUSDT&from_ts_ms=1792860000000&to_ts_ms=1792860000100' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
@@ -220,7 +238,11 @@ jobs:
           test "$duplicate_mechanics_status" = "422"
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-liquidation-1","venue":"ci","symbol":"BTCUSDT","event_type":"liquidation","ts_ms":1792860000200,"price":100.02,"size":1,"liquidation_side":"long"}' >/tmp/liquidation.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":999.99,"size":1,"side":"buy"}' >/tmp/duplicate-event.json
-          jq -e '.status == "duplicate_ignored" and .ledger_repair_attempted == true' /tmp/duplicate-event.json
+          jq -e '.status == "late_event_ignored" and .event_persisted == false and .decision_generated == false' /tmp/duplicate-event.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.insertMany([
+            {event_id:"ci-z-other-venue",venue:"finnhub",symbol:"BTCUSDT",event_type:"trade",ts_ms:1792860000100,price:100.02,size:1,side:"buy"},
+            {event_id:"ci-liquidation-1",venue:"ci",symbol:"BTCUSDT",event_type:"liquidation",ts_ms:1792860000200,price:100.02,size:1,liquidation_side:"long"}
+          ])'
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger?symbol=BTCUSDT&limit=100' >/tmp/set-ledger.json
           jq '{schema_version, status, universe_count, requested_limit, universe_truncated, sets: [.sets[] | {set_id, counting_measure: .measure.counting_measure}], relations: [.relations[] | {relation_id, edge_count}], durable_record_count, durable_relation_count, durable_records_returned: (.durable_records | length), durable_records: [.durable_records[] | {record_type, source_event_id, venue, source_event_price: .source_event.price, relation_id, source_event_key, target_event_key}], persistence}' /tmp/set-ledger.json
           jq -e '.schema_version == "qoin-set-ledger-v2-alpha1" and .status == "derived_projection_with_append_only_records" and .universe_count == 4 and .requested_limit == 100 and .universe_truncated == false and (.sets | length == 12) and (.relations | length == 3) and ([.sets[] | select(.set_id == "trades")][0].measure.counting_measure == 2) and ([.sets[] | select(.set_id == "buy_trades")][0].measure.counting_measure == 2) and .durable_record_count == 6 and .durable_relation_count == 2 and (.durable_records | length == 6) and (.durable_records | map(select(.record_type == "observation" and .source_event_id == "ci-trade-1" and .venue == "ci"))[0].source_event.price == 100.01) and (.persistence | contains("append_only"))' /tmp/set-ledger.json
@@ -294,11 +316,11 @@ jobs:
           fi
           # Late source events remain auditable but must not rewind the live V1 state.
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event.json
-          jq -e '.status == "late_event_stored_not_applied" and .event_ts_ms == 1792860000150 and .event_persisted == true and .decision_generated == false' /tmp/late-event.json
+          jq -e '.status == "late_event_ignored" and .event_ts_ms == 1792860000150 and .event_persisted == false and .decision_generated == false' /tmp/late-event.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event-duplicate.json
-          jq -e '.status == "duplicate_ignored" and .event_id == "ci-late-1"' /tmp/late-event-duplicate.json
-          curl -fsS 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000150' >/tmp/vector-after-late-event.json
-          jq -e '.event_ts_ms == 1792860000100 and .input_event.event_ts_ms == 1792860000100' /tmp/vector-after-late-event.json
+          jq -e '.status == "late_event_ignored" and .event_ts_ms == 1792860000150 and .event_persisted == false' /tmp/late-event-duplicate.json
+          no_decision_after_late_status=$(curl -sS -o /tmp/vector-after-late-event.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000150')
+          test "$no_decision_after_late_status" = "404"
           jq -n '{
             experiment_id:"ci-research-experiment-1",
             experiment_fingerprint:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
