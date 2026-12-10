@@ -1481,6 +1481,14 @@ pub async fn load_active_session_checkpoints(
             .state
             .validate()
             .map_err(|error| format!("invalid session checkpoint: {error}"))?;
+        if sessions.len() >= max_active_sessions {
+            return Err(format!(
+                "active session checkpoints exceed configured max_active_sessions ({max_active_sessions}); increase the bounded limit or resolve stale checkpoints before startup"
+            ));
+        }
+        if sessions.contains_key(&checkpoint.session_id) {
+            return Err("duplicate active session checkpoint identity".to_owned());
+        }
         let mut checkpoint_changed = false;
         if let Some(position) = checkpoint.state.pending_position.clone() {
             persist_position_state(positions, &position).await?;
@@ -1495,17 +1503,7 @@ pub async fn load_active_session_checkpoints(
         if checkpoint_changed {
             save_session_checkpoint(collection, &checkpoint).await?;
         }
-        if sessions.len() >= max_active_sessions {
-            return Err(format!(
-                "active session checkpoints exceed configured max_active_sessions ({max_active_sessions});                  increase the bounded limit or resolve stale checkpoints before startup"
-            ));
-        }
-        if sessions
-            .insert(checkpoint.session_id.clone(), checkpoint.state)
-            .is_some()
-        {
-            return Err("duplicate active session checkpoint identity".to_owned());
-        }
+        sessions.insert(checkpoint.session_id.clone(), checkpoint.state);
     }
     Ok(sessions)
 }
