@@ -458,6 +458,16 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
  return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
+function historicalProviderId(provider: string, venue: string): string {
+  const id=provider.trim().toLowerCase();
+  const venueId=venue.trim().toLowerCase();
+  if(id.includes("exness")) return "exness_public_tick_history";
+  if(id.includes("binance")) return "binance_usdm";
+  if(id.startsWith("mt5_")) return id;
+  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
+  return id;
+}
+
 function BacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, authenticated, onRequireAuth, onPersistResearch }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; authenticated: boolean; onRequireAuth: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
@@ -484,13 +494,13 @@ function BacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion,
   const [portfolioBusy,setPortfolioBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [mechanicsOpen,setMechanicsOpen]=useState(false);
-  const [statePacedProvider,setStatePacedProvider]=useState(provider);
+  const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
   const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
   const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(provider.toLowerCase().includes("exness")?"proxy":"trade_level");
   const [statePacedBusy,setStatePacedBusy]=useState(false);
   const [statePacedStatus,setStatePacedStatus]=useState("");
   const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setStatePacedProvider(provider);setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
+  useEffect(()=>{setStatePacedProvider(historicalProviderId(provider,venue));setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
   const runStatePaced=async()=>{
     if(!authenticated){onRequireAuth();return;}
     setStatePacedBusy(true);setStatePacedStatus("");setStatePacedResult(null);
