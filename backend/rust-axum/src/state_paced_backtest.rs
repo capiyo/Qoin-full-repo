@@ -81,7 +81,9 @@ impl<S: LiveStream> WindowSource for LiveWindowSource<S> {
             .as_ref()
             .is_some_and(|previous| key <= *previous)
         {
-            return Err("live stream events must be strictly ordered by timestamp and event ID".to_owned());
+            return Err(
+                "live stream events must be strictly ordered by timestamp and event ID".to_owned(),
+            );
         }
         self.last_order_key = Some(key);
         Ok(Some(event))
@@ -121,7 +123,10 @@ impl HistoricalWindowSource {
             };
             validate_source_event(event, &metadata)?;
             let key = (event.ts_ms, event.event_id.clone());
-            if previous_key.as_ref().is_some_and(|previous| key <= *previous) {
+            if previous_key
+                .as_ref()
+                .is_some_and(|previous| key <= *previous)
+            {
                 return Err("historical source contains duplicate event ordering keys".to_owned());
             }
             previous_key = Some(key);
@@ -160,7 +165,9 @@ fn validate_source_event(
         return Err("window source cannot mix symbols or venues".to_owned());
     }
     if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
-        return Err("window source event requires a non-empty ID and positive timestamp".to_owned());
+        return Err(
+            "window source event requires a non-empty ID and positive timestamp".to_owned(),
+        );
     }
     let numeric = [
         event.price,
@@ -172,14 +179,23 @@ fn validate_source_event(
         event.funding_rate,
         event.open_interest,
     ];
-    if numeric.into_iter().flatten().any(|value| !value.is_finite()) {
+    if numeric
+        .into_iter()
+        .flatten()
+        .any(|value| !value.is_finite())
+    {
         return Err("window source contains a non-finite market value".to_owned());
     }
     if event.price.is_some_and(|value| value <= 0.0)
-        || [event.size, event.bid_size, event.ask_size, event.open_interest]
-            .into_iter()
-            .flatten()
-            .any(|value| value < 0.0)
+        || [
+            event.size,
+            event.bid_size,
+            event.ask_size,
+            event.open_interest,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|value| value < 0.0)
         || matches!((event.bid, event.ask), (Some(bid), Some(ask)) if bid <= 0.0 || ask < bid)
     {
         return Err("window source contains invalid price, size, or book values".to_owned());
@@ -354,7 +370,10 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     while let Some(event) = source.next_event().await? {
         validate_source_event(&event, &metadata)?;
         let order_key = (event.ts_ms, event.event_id.clone());
-        if last_order_key.as_ref().is_some_and(|previous| order_key <= *previous) {
+        if last_order_key
+            .as_ref()
+            .is_some_and(|previous| order_key <= *previous)
+        {
             return Err("window source emitted an event out of chronological order".to_owned());
         }
         if !event_follows_state(&event, &state) {
@@ -387,7 +406,8 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 )
                 .map_err(|error| error.to_owned())?,
             );
-        } else if target_window_start_ms > current_window_start_ms.unwrap_or(target_window_start_ms) {
+        } else if target_window_start_ms > current_window_start_ms.unwrap_or(target_window_start_ms)
+        {
             let current_start = current_window_start_ms.unwrap_or(target_window_start_ms);
             let windows_to_close =
                 target_window_start_ms.saturating_sub(current_start) / config.window_ms;
@@ -403,9 +423,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 );
                 boundary_closed = true;
             } else {
-                while current_window_start_ms
-                    .is_some_and(|start| start < target_window_start_ms)
-                {
+                while current_window_start_ms.is_some_and(|start| start < target_window_start_ms) {
                     let current = accumulator
                         .take()
                         .ok_or_else(|| "window accumulator missing at boundary".to_owned())?;
@@ -429,8 +447,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         }
 
         if boundary_closed {
-            let window_end_ms = current_window_start_ms
-                .unwrap_or(target_window_start_ms);
+            let window_end_ms = current_window_start_ms.unwrap_or(target_window_start_ms);
             let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
             let decision = decision_from_boundary(
                 &event,
@@ -469,9 +486,18 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "source": &metadata,
     });
     let run_id = deterministic_backtest_run_id(&dataset_hash, model_version, &run_config);
-    let buy_count = decisions.iter().filter(|decision| decision.action == "buy").count();
-    let sell_count = decisions.iter().filter(|decision| decision.action == "sell").count();
-    let wait_count = decisions.iter().filter(|decision| decision.action == "wait").count();
+    let buy_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "buy")
+        .count();
+    let sell_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "sell")
+        .count();
+    let wait_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "wait")
+        .count();
     let aggregate_metrics = serde_json::json!({
         "events_processed": events_processed,
         "windows_processed": windows_processed,
@@ -623,7 +649,10 @@ mod tests {
     #[tokio::test]
     async fn live_stream_adapter_preserves_event_time_order() {
         let events = synthetic_fixture_events("BTCUSDT", "live_fixture", 300_000, 1, 2);
-        let expected_ids = events.iter().map(|event| event.event_id.clone()).collect::<Vec<_>>();
+        let expected_ids = events
+            .iter()
+            .map(|event| event.event_id.clone())
+            .collect::<Vec<_>>();
         let metadata = WindowSourceMetadata {
             symbol: "BTCUSDT".to_owned(),
             venue: "live_fixture".to_owned(),
@@ -677,7 +706,10 @@ mod tests {
     async fn future_events_change_dataset_hash_not_prior_committed_decision() {
         let base = synthetic_events(13);
         let mut extended = base.clone();
-        let mut future = synthetic_events(14).into_iter().skip(base.len()).collect::<Vec<_>>();
+        let mut future = synthetic_events(14)
+            .into_iter()
+            .skip(base.len())
+            .collect::<Vec<_>>();
         for event in &mut future {
             if event.ts_ms > 3_601_000 {
                 if let Some(price) = event.price.as_mut() {
@@ -706,7 +738,10 @@ mod tests {
         .await
         .unwrap();
 
-        assert_ne!(base_result.run.dataset_hash, extended_result.run.dataset_hash);
+        assert_ne!(
+            base_result.run.dataset_hash,
+            extended_result.run.dataset_hash
+        );
         assert_eq!(base_result.decisions[11], extended_result.decisions[11]);
     }
 
