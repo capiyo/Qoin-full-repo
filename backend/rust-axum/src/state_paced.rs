@@ -282,11 +282,15 @@ impl<const D: usize> MomentAccumulator<D> {
 
     pub fn from_checkpoint(checkpoint: &AccumulatorCheckpoint<D>, window_end_ms: i64) -> Result<Self, &'static str> {
         if checkpoint.dimension_count != D || checkpoint.window_end_ms != window_end_ms
+            || checkpoint.window_end_ms <= checkpoint.window_start_ms
             || checkpoint.mean.len() != D
             || checkpoint.co_moment.len() != D * D
             || checkpoint.mean.iter().chain(checkpoint.co_moment.iter()).any(|value| !value.is_finite())
             || checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some())
-            || checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none()) {
+            || checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none())
+            || checkpoint.first_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
+            || checkpoint.last_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
+            || checkpoint.first_observation_ms.zip(checkpoint.last_observation_ms).is_some_and(|(first, last)| last < first) {
             return Err("invalid accumulator checkpoint");
         }
         Ok(Self { n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
