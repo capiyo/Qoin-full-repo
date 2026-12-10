@@ -1429,6 +1429,28 @@ pub(crate) async fn ingest(
         })));
     }
 
+    // Complete a checkpointed position transition before advancing the
+    // session. Position persistence precedes its decision record on recovery.
+    if let Some(pending_position) = session.pending_position.clone() {
+        if let Err(error) =
+            crate::state_paced::persist_position_state(&s.positions, &pending_position).await
+        {
+            tracing::error!(error=%error,position_id=%pending_position.position_id,
+                "pending state-paced position recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"pending position recovery unavailable"
+            })));
+        }
+        session.pending_position = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "pending state-paced position checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"position checkpoint recovery cleanup failed"
+            })));
+        }
+    }
+
     // Complete any previously checkpointed decision before advancing the
     // session. This is also a retry path for an earlier Mongo response loss.
     if let Some(pending) = session.pending_decision.clone() {
@@ -1525,6 +1547,22 @@ pub(crate) async fn ingest(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
     }
     session.in_progress = accumulator.checkpoint();
+
+    // Hard-risk position exits run on every accepted market event, not just
+    // five-minute model boundaries. B-002 leaves the daily-loss source absent,
+    // so this path can still enforce configured stop/time exits but cannot
+    // create entries or proceed to model exits.
+    let hard_risk_exit = match evaluate_open_position_hard_risk_tick(&s, &session, &event).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,session_id=%session_id,
+                "state-paced per-tick position risk evaluation failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"position risk evaluation unavailable",
+                "event_persisted":false
+            })));
+        }
+    };
 
     let received_at_ms = chrono::Utc::now().timestamp_millis();
     let mut decision_json = serde_json::json!({
@@ -1717,6 +1755,27 @@ pub(crate) async fn ingest(
         decision_record = Some(record);
     }
 
+    // A per-tick hard-risk exit overrides any model entry decision generated
+    // at the same boundary. It is a decision-only close; no broker order is
+    // created or handed off.
+    if let Some((closed_position, exit_record)) = hard_risk_exit {
+        decision_json = serde_json::json!({
+            "decision":"CLOSE",
+            "action":"close",
+            "reason":"hard_risk_exit",
+            "exit_reason":exit_record.risk_results["exit_reason"],
+            "position_id":closed_position.position_id,
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        });
+        actual_signal = None;
+        entry_trace = None;
+        session.last_decision_id = Some(exit_record.decision_id.clone());
+        session.pending_position = Some(closed_position);
+        session.pending_decision = Some(exit_record.clone());
+        decision_record = Some(exit_record);
+    }
+
     if let Err(error) = session.validate() {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error})));
     }
@@ -1729,6 +1788,20 @@ pub(crate) async fn ingest(
                 "state-paced pending checkpoint persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
         }
+        if let Some(pending_position) = session.pending_position.clone() {
+            if let Err(error) =
+                crate::state_paced::persist_position_state(&s.positions, &pending_position).await
+            {
+                if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                    sessions.insert(session_id.clone(), session.clone());
+                }
+                tracing::error!(error=%error,position_id=%pending_position.position_id,
+                    "state-paced position persistence failed; pending checkpoint retained");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"position persistence failed","checkpoint_persisted":true
+                })));
+            }
+        }
         if let Err(error) = crate::state_paced::persist_decision_once(&s.state_paced_decisions, record).await {
             if let Ok(mut sessions) = s.state_paced_sessions.write() {
                 sessions.insert(session_id.clone(), session.clone());
@@ -1737,8 +1810,11 @@ pub(crate) async fn ingest(
                 "state-paced decision persistence failed; pending checkpoint retained");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"decision persistence failed","checkpoint_persisted":true})));
         }
+        let pending_position = session.pending_position.clone();
+        session.pending_position = None;
         session.pending_decision = None;
         if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+            session.pending_position = pending_position;
             session.pending_decision = Some(record.clone());
             if let Ok(mut sessions) = s.state_paced_sessions.write() {
                 sessions.insert(session_id.clone(), session.clone());
