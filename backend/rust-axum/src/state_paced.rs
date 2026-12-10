@@ -55,6 +55,7 @@ pub struct SessionState<const D: usize> {
     pub ring: WindowRing<D>, pub in_progress: AccumulatorCheckpoint<D>,
     pub learning_only_until_ms: i64, pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
+    pub pending_decision: Option<DecisionRecord<D>>,
 }
 pub type V1SessionState = SessionState<7>;
 
@@ -312,7 +313,9 @@ impl<const D: usize> SessionState<D> {
         let mut previous_end = None;
         for window in &self.ring.windows {
             if !window.has_expected_dimensions() || window.window_end_ms <= window.window_start_ms
-                || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite()) {
+                || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite())
+                || (window.n == 0 && (window.first_observation_ms.is_some() || window.last_observation_ms.is_some()))
+                || (window.n > 0 && (window.first_observation_ms.is_none() || window.last_observation_ms.is_none())) {
                 return Err("invalid completed window summary");
             }
             if previous_end.is_some_and(|end| window.window_start_ms < end) {
@@ -325,6 +328,11 @@ impl<const D: usize> SessionState<D> {
             self.in_progress.window_start_ms < end || self.in_progress.window_end_ms <= end
         }) {
             return Err("in-progress window overlaps the last committed window");
+        }
+        if let Some(pending) = &self.pending_decision {
+            if pending.session_id != self.session_id || self.last_decision_id.as_deref() != Some(&pending.decision_id) {
+                return Err("pending decision identity does not match session checkpoint");
+            }
         }
         Ok(())
     }
@@ -403,6 +411,7 @@ pub async fn persist_decision_once(
 /// than silently discarding resumable state.
 pub async fn load_active_session_checkpoints(
     collection: &Collection<Document>,
+    decisions: &Collection<Document>,
 ) -> Result<std::collections::HashMap<String, V1SessionState>, String> {
     use futures_util::TryStreamExt;
     let mut cursor = collection.find(doc! {}, None).await
@@ -417,6 +426,11 @@ pub async fn load_active_session_checkpoints(
             return Err("session checkpoint identity mismatch".to_owned());
         }
         checkpoint.state.validate().map_err(|error| format!("invalid session checkpoint: {error}"))?;
+        if let Some(pending) = checkpoint.state.pending_decision.clone() {
+            persist_decision_once(decisions, &pending).await?;
+            checkpoint.state.pending_decision = None;
+            save_session_checkpoint(collection, &checkpoint).await?;
+        }
         if sessions.insert(checkpoint.session_id.clone(), checkpoint.state).is_some() {
             return Err("duplicate active session checkpoint identity".to_owned());
         }
@@ -593,6 +607,7 @@ mod tests {
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
             last_committed_window_end_ms: Some(DEFAULT_WINDOW_MS),
             last_decision_id: Some("decision-1".to_owned()),
+            pending_decision: None,
         };
         let checkpoint = SessionCheckpoint {
             session_id: "session-1".to_owned(),
