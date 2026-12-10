@@ -164,3 +164,12 @@ The user will choose among these alternatives. No choice is implied by this reco
 - The one-time `migrate_sqlite_idempotency.py` utility opens the old SQLite journal read-only, imports its existing reservation records, verifies the row count, and writes the Mongo migration marker. It never modifies or deletes the SQLite file. A missing/empty journal requires explicit `--confirm-empty`.
 - B-003 is open because this session cannot inspect the actual Windows bridge host's SQLite file or Mongo secret. The bridge must not be activated for real orders until that file is migrated or its emptiness is explicitly verified. Conflicting client IDs across accounts must be resolved; the marker must not be bypassed.
 - Existing Rust `live_orders`, wallet, M-Pesa, and broker-fanout idempotency implementations are not changed. Tests use a fake Mongo collection and mock MT5 terminal; no broker account or order is used.
+
+
+## Phase 9 — Growth guards and retention
+
+- Active-session admission must be atomic under the shared session registry write lock; a read-count check alone is insufficient because different symbol lock stripes can race.
+- The state-paced in-memory session cap defaults to 256 and is bounded to 10,000. Checkpoints expire through their TTL index and are explicitly removed on normal session completion.
+- Backtest run metadata is retained by count, default 100, bounded to 10,000. Cleanup preserves the newest records by `created_at_ms` descending and `run_id` ascending.
+- Retention applies only to compact `backtest_runs` metadata. Decisions, positions, and financial/execution records are not automatically pruned.
+- CI uses a disposable MongoDB database and a retention limit of two to verify that three distinct synthetic runs leave exactly two metadata records.
