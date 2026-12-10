@@ -1970,6 +1970,9 @@ async fn persist_historical_market_event(
     event: &MarketEvent,
     provider: &str,
 ) -> Result<bool,String> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED") {
+        return Err("Binance historical event writes are disabled by default".to_owned());
+    }
     if validate_event(event).is_err() { return Ok(false); }
     let mut document=mongodb::bson::to_document(event).map_err(|error|error.to_string())?;
     document.insert("historical_only",true);
@@ -1996,6 +1999,12 @@ pub(crate) async fn backfill_binance_derivatives(
 ) -> impl IntoResponse {
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"Binance historical derivatives import is disabled by default",
+            "opt_in":"QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED=true"
+        })));
     }
     let symbol=request.symbol.trim().to_ascii_uppercase();
     let period=request.oi_period.as_deref().unwrap_or("1h");
