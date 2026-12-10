@@ -926,6 +926,86 @@ pub fn deterministic_position_id(
     format!("qoin-position-{}", hex::encode(digest.finalize()))
 }
 
+pub fn deterministic_position_exit_decision_id(position_id: &str, reason: ExitReason) -> String {
+    let reason = match reason {
+        ExitReason::HardRisk => "hard_risk",
+        ExitReason::OppositeTrigger => "opposite_trigger",
+        ExitReason::Decay => "decay",
+    };
+    let mut digest = Sha256::new();
+    digest.update((position_id.len() as u64).to_be_bytes());
+    digest.update(position_id.as_bytes());
+    digest.update(reason.as_bytes());
+    format!("qoin-position-exit-{}", hex::encode(digest.finalize()))
+}
+
+/// Construct a decision-only position snapshot. This does not submit an order
+/// or imply a fill; the caller must also have a configured daily-loss source
+/// before persisting an open position.
+pub fn position_from_entry(
+    session_id: &str,
+    venue: &str,
+    symbol: &str,
+    window_end_ms: i64,
+    model_version: &str,
+    signal: &Signal,
+    mark_price: f64,
+    learned_state: &[f64],
+    entry_snapshot: &[WindowSummary<7>],
+    risk: &PositionRiskConfig,
+) -> Result<PositionRecord<7>, &'static str> {
+    if !risk.validate()
+        || session_id.trim().is_empty()
+        || venue.trim().is_empty()
+        || symbol.trim().is_empty()
+        || window_end_ms <= 0
+        || model_version.trim().is_empty()
+        || !mark_price.is_finite()
+        || mark_price <= 0.0
+        || !signal.score.is_finite()
+        || learned_state.len() != 7
+        || learned_state.iter().any(|value| !value.is_finite())
+        || entry_snapshot.len() < DEFAULT_MIN_VALID_WINDOWS
+        || entry_snapshot.iter().any(|window| {
+            !window.valid
+                || window.n < DEFAULT_MIN_OBSERVATIONS
+                || !window.has_expected_dimensions()
+                || window.mean.iter().any(|value| !value.is_finite())
+                || window.co_moment.iter().any(|value| !value.is_finite())
+        })
+    {
+        return Err("position entry snapshot or risk configuration is invalid");
+    }
+    let side = match signal.decision {
+        EngineDecision::Buy => PositionSide::Long,
+        EngineDecision::Sell => PositionSide::Short,
+        _ => return Err("only learned-state BUY or SELL decisions can open a position"),
+    };
+    Ok(PositionRecord {
+        position_id: deterministic_position_id(session_id, window_end_ms, model_version),
+        session_id: session_id.to_owned(),
+        venue: venue.trim().to_ascii_lowercase(),
+        symbol: symbol.trim().to_ascii_uppercase(),
+        status: PositionStatus::Open,
+        side,
+        execution_mode: "decision_only".to_owned(),
+        entry_price: mark_price,
+        last_mark_price: mark_price,
+        size: risk.position_size,
+        entry_score: signal.score,
+        s_entry: learned_state.to_vec(),
+        entry_snapshot: entry_snapshot.to_vec(),
+        opened_at_ms: window_end_ms,
+        stop_loss_bps: risk.stop_loss_bps,
+        max_hold_ms: risk.max_hold_ms,
+        exit_price: None,
+        exit_snapshot: None,
+        exit_reason: None,
+        realized_pnl: None,
+        closed_at_ms: None,
+    })
+}
+
 pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
     if !entry_price.is_finite()
         || !mark_price.is_finite()
@@ -1252,6 +1332,25 @@ pub async fn persist_position_state(
         Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
         _ => Err("position close found no matching open position".to_owned()),
     }
+}
+
+pub async fn update_open_position_mark(
+    collection: &Collection<Document>,
+    position_id: &str,
+    mark_price: f64,
+) -> Result<bool, String> {
+    if !mark_price.is_finite() || mark_price <= 0.0 {
+        return Err("position mark price must be finite and positive".to_owned());
+    }
+    let result = collection
+        .update_one(
+            doc! { "position_id": position_id, "status": "open" },
+            doc! { "$set": { "last_mark_price": mark_price } },
+            None,
+        )
+        .await
+        .map_err(|error| format!("open position mark update failed: {error}"))?;
+    Ok(result.modified_count > 0)
 }
 
 /// Load and validate every unexpired active-session checkpoint before the
@@ -1697,6 +1796,76 @@ mod tests {
             max_relationship_angle_radians: 0.75,
             position_size: 1.0,
         }
+    }
+
+    #[test]
+    fn position_entry_persists_learned_state_and_window_snapshot_without_order() {
+        let risk = sample_risk_config();
+        let mut signal = sample_engine_signal();
+        signal.decision = EngineDecision::Buy;
+        signal.action = "buy".to_owned();
+        signal.score = 0.75;
+        let windows = (0..DEFAULT_MIN_VALID_WINDOWS)
+            .map(|index| WindowSummary {
+                dimension_count: 7,
+                n: DEFAULT_MIN_OBSERVATIONS,
+                mean: vec![index as f64; 7],
+                co_moment: vec![0.0; 49],
+                buy_pressure: 20,
+                sell_pressure: 10,
+                window_start_ms: index as i64 * DEFAULT_WINDOW_MS,
+                window_end_ms: (index as i64 + 1) * DEFAULT_WINDOW_MS,
+                first_observation_ms: Some(index as i64 * DEFAULT_WINDOW_MS + 1),
+                last_observation_ms: Some((index as i64 + 1) * DEFAULT_WINDOW_MS - 1),
+                max_feed_gap_ms: 1_000,
+                valid: true,
+            })
+            .collect::<Vec<_>>();
+        let learned_state = vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7];
+        let position = position_from_entry(
+            "session-entry",
+            "BINANCE_USDM",
+            "btcusdt",
+            3_600_000,
+            DEFAULT_MODEL_VERSION,
+            &signal,
+            100.25,
+            &learned_state,
+            &windows,
+            &risk,
+        )
+        .unwrap();
+
+        assert_eq!(position.status, PositionStatus::Open);
+        assert_eq!(position.side, PositionSide::Long);
+        assert_eq!(position.execution_mode, "decision_only");
+        assert_eq!(position.s_entry, learned_state);
+        assert_eq!(position.entry_snapshot, windows);
+        assert_eq!(position.entry_price, 100.25);
+        assert_eq!(position.size, risk.position_size);
+        assert!(position.exit_price.is_none());
+        assert!(position.exit_reason.is_none());
+    }
+
+    #[test]
+    fn position_entry_rejects_wait_and_incomplete_snapshots() {
+        let risk = sample_risk_config();
+        let mut signal = sample_engine_signal();
+        signal.decision = EngineDecision::Wait;
+        let windows = Vec::new();
+        assert!(position_from_entry(
+            "session-entry",
+            "binance_usdm",
+            "BTCUSDT",
+            3_600_000,
+            DEFAULT_MODEL_VERSION,
+            &signal,
+            100.0,
+            &[0.0; 7],
+            &windows,
+            &risk,
+        )
+        .is_err());
     }
 
     #[test]
