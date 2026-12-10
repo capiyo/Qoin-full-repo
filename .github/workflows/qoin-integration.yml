@@ -260,16 +260,25 @@ jobs:
           for retired_path in \
             /internal/backtest \
             /internal/backtest/jobs \
+            /internal/backtest/walk-forward \
             /internal/market-data/backfill/binance-usdm \
             /internal/market-data/backfill/mt5-ticks \
             /internal/market-data/backfill/binance-derivatives \
+            /internal/market-data/backfill/legacy-job \
             /internal/market-data/import/exness-ticks \
+            /internal/market-data/candles \
             /internal/datasets \
+            /internal/set-ledger \
             /internal/set-ledger/backfill \
+            /internal/set-ledger/reconstruct \
             /internal/set-ledger/corrections \
+            /internal/set-ledger/integrity \
+            /internal/v2/relationships \
             /internal/v2/relationships/discover \
             /internal/research/experiments \
+            /internal/research/experiments/user \
             /internal/market-vector \
+            /internal/market-vector/history \
             /internal/market-data/coverage; do
             retired_status=$(curl -sS -o /tmp/retired-route.json -w '%{http_code}' -X POST "http://127.0.0.1:8081${retired_path}")
             if [[ "$retired_status" != "404" ]]; then
@@ -288,7 +297,8 @@ jobs:
             market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
             research_experiments:db.research_experiments.countDocuments({}),
             backtest_jobs:db.backtest_jobs.countDocuments({}),
-            market_backfill_jobs:db.market_backfill_jobs.countDocuments({})
+            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
+            paper_session_runs:db.paper_session_runs.countDocuments({})
           }))')
           echo "$legacy_counts" | jq -e 'all(.[]; . == 0)'
           curl -fsS http://127.0.0.1:8080/api/v1/instruments >/tmp/instruments.json
