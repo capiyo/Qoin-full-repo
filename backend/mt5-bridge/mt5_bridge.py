@@ -563,7 +563,7 @@ def order_by_client_id(broker_id: str, account_id: str, client_id: str):
     raise RuntimeError("submission outcome remains unknown; no automatic retry is permitted")
 
 
-def _client_id_for_ticket(broker_id: str, account_id: str, ticket: sdef _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
+def _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
     record = order_keys().find_one({
         "broker_id": broker_id,
         "account_id": str(account_id),
