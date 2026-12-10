@@ -25,3 +25,10 @@
 - set_relation_ledger is retained only as bounded correction/audit data, not as a market replay source. Detailed paper-session runs/decisions/trades and market dataset manifests move to local research archives; Mongo retains only current paper session state and bounded aggregate summaries.
 - Proposed indexes are additive unique/query/TTL indexes on the new compact collections. They are not created until their startup path and query patterns are implemented; no index operation has been run against a database.
 - notifications and set_relation_ledger are bounded by explicit retention policy; email_verification_codes retains its existing TTL semantics.
+
+
+## Phase 2 — Accumulator semantics
+
+- Welford co-moments are stored as a row-major centered D×D matrix; sample covariance is derived only when needed by dividing by n−1. Raw observations are never retained.
+- Chan merging is allowed only for chronologically adjacent partitions/windows with matching dimensions. Cross-boundary feed gaps are included in the merged validity statistics.
+- Exponential decay is represented as relative weights with newest window weight 1.0 and older weights halved per configured half-life; this does not mutate the underlying sufficient statistics.
