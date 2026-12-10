@@ -60,6 +60,14 @@ pub(crate) struct SymbolState {
     pub(crate) state_quality: f64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct SyntheticStatePacedBacktestRequest {
+    pub(crate) symbol: String,
+    pub(crate) venue: String,
+    pub(crate) window_count: usize,
+    pub(crate) observations_per_window: usize,
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
