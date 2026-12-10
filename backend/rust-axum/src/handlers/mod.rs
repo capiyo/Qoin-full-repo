@@ -2588,7 +2588,14 @@ pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:He
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"unauthorized"})));
     }
-    if request.symbol.trim().is_empty() || request.symbol.len()>96 || request.venue.trim().is_empty()
+    if request.symbol.trim().is_empty()
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_DATASET_MANIFEST_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"MongoDB dataset manifest persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_DATASET_MANIFEST_WRITES_ENABLED=true"
+        })));
+    }
+ || request.symbol.len()>96 || request.venue.trim().is_empty()
         || request.venue.len()>64 || request.from_ts_ms<=0 || request.to_ts_ms<request.from_ts_ms
         || request.max_gap_ms.is_some_and(|gap|gap<=0) {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid dataset symbol, venue, time range, or max_gap_ms"})));
@@ -3259,6 +3266,13 @@ pub(crate) async fn persist_research_experiment(
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"MongoDB research experiment persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED=true"
+        })));
+    }
+
     let experiment_id = input.experiment_id.trim();
     let fingerprint = input.experiment_fingerprint.trim().to_ascii_lowercase();
     let owner_uid = input.owner_uid.as_deref().unwrap_or("research-global").trim();
@@ -3349,6 +3363,13 @@ pub(crate) async fn persist_user_research_experiment(
         Ok(value) => value,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"MongoDB research experiment persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED=true"
+        })));
+    }
+
     let experiment_id = input.experiment_id.trim();
     let fingerprint = input.experiment_fingerprint.trim().to_ascii_lowercase();
     if experiment_id.is_empty() || experiment_id.len() > 96
