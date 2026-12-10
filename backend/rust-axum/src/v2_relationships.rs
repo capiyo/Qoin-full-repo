@@ -26,6 +26,12 @@ pub(super) async fn discover_relationships(
     if !ledger_maintenance_token_authorized(&headers) {
         return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"}))));
     }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED") {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"legacy V2 relationship ledger writes are disabled by default",
+            "opt_in":"QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true"
+        }))));
+    }
     if request.candidates.is_empty() || request.candidates.len() > 500
         || request.recorded_at_ms <= 0 || request.model_version.trim().is_empty()
         || request.model_version.len() > 128
@@ -136,6 +142,12 @@ pub(super) async fn append_relationship_event(
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
     if !ledger_maintenance_token_authorized(&headers) {
         return Err((StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"}))));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED") {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"legacy V2 relationship ledger writes are disabled by default",
+            "opt_in":"QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true"
+        }))));
     }
     event.validate().map_err(|error| (
         StatusCode::BAD_REQUEST,
