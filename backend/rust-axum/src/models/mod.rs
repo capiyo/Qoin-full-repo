@@ -75,6 +75,7 @@ pub(crate) struct AppState {
     pub(crate) decisions: Collection<Document>,
     pub(crate) state_paced_decisions: Collection<Document>,
     pub(crate) session_checkpoints: Collection<Document>,
+    pub(crate) state_paced_sessions: Arc<RwLock<HashMap<String, state_paced::V1SessionState>>>,
     pub(crate) strategies: Collection<Document>,
     pub(crate) orders: Collection<Document>,
     pub(crate) trading_controls: Collection<Document>,
