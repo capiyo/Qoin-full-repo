@@ -77,3 +77,15 @@ Primary references:
 ## License gate for Binance Vision
 
 Binance Vision Dataset Terms v1.0 (last updated 2026-08-26) grant a CC BY-NC-SA 4.0 non-commercial license. Sections 4.1–4.4 restrict use to personal/non-production or other non-commercial research and prohibit integration into commercial financial products or trading-bot platforms without a separate written enterprise data license. Therefore the Binance USD-M archive adapter must remain disabled for Qoin commercial/production use until written authorization is recorded. Phase 6 can proceed with the generic source contract and synthetic/mock fixtures only. See `docs/state-paced-engine/BLOCKERS.md` (B-001).
+
+## Phase 6 — Real trade-level source alternatives (B-001 remains open)
+
+No Binance Vision archive is to be downloaded, cached, ingested, or used while B-001 is open. The generic source contract and window-at-a-time runner must be developed and tested only with deterministic synthetic fixtures until the user selects and authorizes a real source.
+
+The available real-source alternatives are:
+
+1. **Written provider license:** obtain written authorization from Binance that explicitly covers Qoin's intended commercial/production use of the required USD-M trade-level and open-interest datasets, including derived signals and backtests.
+2. **Paid market-data vendor:** select a vendor whose contract explicitly permits Qoin's commercial/production use and whose feed provides individual trade records with aggressor-side information plus the required open-interest series and coverage metadata.
+3. **Record our own live feed:** use the existing live-feed recorder to write the required trade-level and open-interest observations to local archive files, with event-time ordering, source metadata, gap reporting, and rolling checksums. This establishes forward coverage only; it does not create missing historical data.
+
+The user will choose among these alternatives. No choice is implied by this record, and no provider-specific adapter may be enabled before the corresponding permission and data-coverage requirements are verified.
