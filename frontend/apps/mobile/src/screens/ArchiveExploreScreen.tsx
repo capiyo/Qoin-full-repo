@@ -255,6 +255,10 @@ function historicalProviderId(provider: string, venue: string): string {
   if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
   return id;
 }
+function historicalDataMode(provider: string, venue: string): "trade_level"|"proxy" {
+  const id=historicalProviderId(provider,venue);
+  return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
+}
 
 function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
   const [capital, setCapital] = useState("10000");
@@ -271,7 +275,7 @@ function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVe
   const [mechanicsOpen, setMechanicsOpen] = useState(false);
   const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
   const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
-  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(provider.toLowerCase().includes("exness")?"proxy":"trade_level");
+  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
   const [statePacedBusy,setStatePacedBusy]=useState(false);
   const [statePacedStatus,setStatePacedStatus]=useState("");
   const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
