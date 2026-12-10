@@ -998,7 +998,9 @@ pub fn hard_risk_exit_reason<const D: usize>(
         return Ok(Some(ExitReason::HardRisk));
     }
     if daily_realized_loss_bps.is_none() {
-        return Err("daily realized loss input is unavailable; position lifecycle must fail closed");
+        return Err(
+            "daily realized loss input is unavailable; position lifecycle must fail closed",
+        );
     }
     Ok(None)
 }
@@ -1015,16 +1017,26 @@ pub fn model_exit_reason<const D: usize>(
     if !risk.validate()
         || position.s_entry.len() != D
         || current_learned_state.len() != D
-        || position.s_entry.iter().chain(current_learned_state).any(|value| !value.is_finite())
+        || position
+            .s_entry
+            .iter()
+            .chain(current_learned_state)
+            .any(|value| !value.is_finite())
     {
         return Err("position relationship state or risk configuration is invalid");
     }
     let opposite_trigger = match position.side {
         PositionSide::Long => {
-            matches!(learned_signal.decision, EngineDecision::Sell | EngineDecision::Close)
+            matches!(
+                learned_signal.decision,
+                EngineDecision::Sell | EngineDecision::Close
+            )
         }
         PositionSide::Short => {
-            matches!(learned_signal.decision, EngineDecision::Buy | EngineDecision::Close)
+            matches!(
+                learned_signal.decision,
+                EngineDecision::Buy | EngineDecision::Close
+            )
         }
     };
     if opposite_trigger {
