@@ -33,3 +33,9 @@ The renderer is downstream of Qoin's canonical market state and decision payload
 - **Safety:** The 3D endpoint remains visualization-only (`simulation_only=true`, `execution_authorized=false`). Its output never changes the seven-force signal, strategy, risk gate, order routing or broker execution.
 
 Provider support is determined by the upstream normalized event/decision pipeline, not by this renderer. Historical provider replay still requires a licensed dataset and a verified state-paced runner path; a 3D renderer integration is not evidence that every provider's historical data is available.
+
+## Live market-state updates
+
+The existing authenticated `/api/v1/stream` WebSocket publishes each accepted `market.update` after the state-paced live event handler has applied the canonical event and committed its compact checkpoint/decision state. The web and mobile Mechanics screens consume the same `QoinMarketState` and decision contracts from that stream. Each renderer feeds the latest live state into the same authenticated `/api/v1/mechanics/3d/simulate` visualization-only endpoint; bursty updates are coalesced with a trailing throttle so the latest observation is simulated at a bounded cadence rather than issuing one request per tick. A stale or unavailable feed is surfaced by the existing stream status, and the renderer retains its last valid geometry rather than manufacturing market observations.
+
+The live geometry may respond to order-flow imbalance, liquidity imbalance, volatility, funding, open-interest change, liquidation pressure, and basis between five-minute decision boundaries. These are visual inputs only: they do not create an additional signal, modify the seven-force engine, bypass learning-only/warm-up checks, or authorize broker execution. The live stream currently represents research/decision state; the state-paced path explicitly records `execution_mode=decision_only` and `broker_order_submitted=false`.
