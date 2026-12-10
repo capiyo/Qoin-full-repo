@@ -32,9 +32,11 @@
   source range, model/config identity, and `data_mode`.
 - `backtest_runs` persistence is insert-once under a unique `run_id` index.
   Retries do not create duplicate run metadata.
-- An authenticated synthetic-only runner endpoint creates deterministic
-  fixtures for integration testing. It does not persist raw fixture events,
-  simulate broker fills, claim PnL, or submit orders.
+- The authenticated synthetic-only runner endpoint remains for deterministic
+  integration testing. A separate authenticated Mongo state-paced endpoint now
+  reads preserved historical-only records through the provider-neutral source;
+  it does not restore retired import routes, write raw events, simulate broker
+  fills, claim PnL, or submit orders.
 
 ## Provider selection
 
@@ -42,8 +44,12 @@ Exness is the only selected provider profile for the initial forex pass. Other
 providers remain documented as commented/inactive choices; their existing
 adapters are not disabled globally. The generic Mongo source contains no
 Exness-specific API or parser logic. Exness historical quote data must be
-labeled `proxy`, not `trade_level`. The Mongo adapter is committed but the
-real-source runner endpoint and integration tests remain outstanding.
+labeled `proxy`, not `trade_level`. The authenticated runner endpoint is now
+connected to the read-only Mongo adapter. It can replay only historical records
+already preserved in the retired `market_events` collection; Phase 7's
+historical import routes and raw-event write paths remain retired. Actual data
+availability, schema compatibility, licensing and current-head CI remain
+acceptance gates.
 
 ## B-001 source constraint
 
@@ -74,10 +80,14 @@ See `docs/state-paced-engine/BLOCKERS.md` — B-001 and the alternatives in
 - Source tests cover chronological ordering, live stream adaptation, source
   validation, shared window accumulation, learning-only behavior, and
   deterministic dataset/run identity.
-- No real historical source, production database, broker credential, or order
-  was used.
+- No production database, broker credential, or order was used. The endpoint
+  was not exercised against a production dataset.
 
 ## Remaining
+- Verify a preserved, authorized historical-only Mongo dataset exists and its
+  top-level provider/venue/symbol/event fields match the source contract.
+- Do not restore retired market-data import routes or create startup indexes
+  on the legacy `market_events` collection as part of this read-only endpoint.
 
 1. Keep the Exness importer opt-in and do not run real history until B-001 data-rights approval is resolved; the source adapter itself is read-only.
 2. Do not treat synthetic output as trading-performance evidence.
