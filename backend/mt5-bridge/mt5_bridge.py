@@ -110,6 +110,16 @@ def order_keys():
         partialFilterExpression={"ticket": {"$type": "string"}},
         name="uq_mt5_ticket_per_account",
     )
+    migration_meta = database["mt5_order_idempotency_meta"].with_options(
+        write_concern=WriteConcern(w="majority", j=True)
+    )
+    migration_marker = migration_meta.find_one({"_id": "sqlite_import_v1"})
+    if not migration_marker or migration_marker.get("status") != "complete":
+        client.close()
+        raise RuntimeError(
+            "MT5 idempotency cutover is blocked until the existing SQLite journal "
+            "is imported or an empty journal is explicitly confirmed"
+        )
     _MONGO_CLIENT = client
     _ORDER_KEYS = collection
     return collection
