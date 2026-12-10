@@ -82,7 +82,7 @@ pub enum ExitReason { HardRisk, OppositeTrigger, Decay }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionCheckpoint<const D: usize> {
     pub session_id: String, pub state: SessionState<D>, pub updated_at_ms: i64,
-    pub expires_at: bson::DateTime,
+    pub expires_at: mongodb::bson::DateTime,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
