@@ -228,7 +228,12 @@ impl MongoHistoricalWindowSource {
             "ts_ms": { "$gte": from_ms, "$lte": to_ms },
         };
         if let Some(dataset_id) = metadata.dataset_id.as_deref() {
-            filter.insert("dataset_id", dataset_id);
+            // The retired Exness importer recorded its immutable file identity
+            // as source_file_sha256; newer canonical rows may use dataset_id.
+            filter.extend(doc!{"$or":[
+                {"dataset_id":dataset_id},
+                {"source_file_sha256":dataset_id}
+            ]});
         }
         // Fetch one extra row so hitting the configured ceiling is never
         // mistaken for a complete replay.
