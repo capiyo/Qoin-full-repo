@@ -39,7 +39,7 @@ pub(crate) struct SymbolState {
     #[serde(default)] pub(crate) liquidity_imbalance: f64,
     #[serde(default)] pub(crate) liquidity_available: bool,
     #[serde(default)] pub(crate) last_trade_ts_ms: Option<i64>,
-    #[serde(skip)] pub(crate) last_price_ts_ms: Option<i64>,
+    #[serde(default)] pub(crate) last_price_ts_ms: Option<i64>,
     #[serde(skip)] pub(crate) recent_return_observations: VecDeque<(i64, f64)>,
     pub(crate) signed_flow: f64,
     pub(crate) total_trade_size: f64,
