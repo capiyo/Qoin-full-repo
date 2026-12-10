@@ -19,105 +19,6 @@ pub struct WindowSummary<const D: usize> {
     pub schema_version: u16, pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>,
     pub buy_pressure: u64, pub sell_pressure: u64, pub window_start_ms: i64,
     pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>, pub max_feed_gap_ms: i64, pub valid: bool,
-
-    fn close(left: f64, right: f64, tolerance: f64) {
-        assert!((left - right).abs() <= tolerance, "{left} != {right}");
-    }
-
-    fn observation(index: usize) -> [f64; 3] {
-        let x = index as f64;
-        [((x * 0.17).sin()), ((x * 0.071).cos() * 2.0), ((x % 11.0) - 5.0) / 7.0]
-    }
-
-    #[test]
-    fn chan_merge_matches_single_pass_across_twelve_windows() {
-        let mut whole = MomentAccumulator::<3>::new(0, 10_000).unwrap();
-        let mut pieces = Vec::new();
-        for part in 0..12 {
-            pieces.push(MomentAccumulator::<3>::new(0, 10_000).unwrap());
-            for index in (part * 10)..((part + 1) * 10) {
-                let values = observation(index);
-                whole.update(index as i64 + 1, &values, if index % 2 == 0 { FlowSide::Buy } else { FlowSide::Sell }).unwrap();
-                pieces[part].update(index as i64 + 1, &values, if index % 2 == 0 { FlowSide::Buy } else { FlowSide::Sell }).unwrap();
-            }
-        }
-        let mut merged = pieces.remove(0);
-        for piece in pieces { merged.merge(&piece).unwrap(); }
-        assert_eq!(merged.n, whole.n);
-        assert_eq!(merged.buy_pressure, whole.buy_pressure);
-        assert_eq!(merged.sell_pressure, whole.sell_pressure);
-        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-12); }
-        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-9); }
-    }
-
-    #[test]
-    fn chan_merge_is_stable_over_deterministic_random_partition_splits() {
-        let mut seed = 0x9e37_79b9_u64;
-        let mut boundaries = vec![0usize];
-        while *boundaries.last().unwrap() < 120 {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let next = (boundaries.last().unwrap() + 1 + ((seed >> 32) as usize % 13)).min(120);
-            boundaries.push(next);
-        }
-        let mut whole = MomentAccumulator::<3>::new(0, 10_000).unwrap();
-        let mut parts = Vec::new();
-        for pair in boundaries.windows(2) {
-            let mut part = MomentAccumulator::<3>::new(0, 10_000).unwrap();
-            for index in pair[0]..pair[1] {
-                let values = observation(index);
-                whole.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
-                part.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
-            }
-            parts.push(part);
-        }
-        let mut merged = parts.remove(0);
-        for part in parts { merged.merge(&part).unwrap(); }
-        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-11); }
-        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
-    }
-
-    #[test]
-    fn welford_remains_stable_for_large_offsets() {
-        let mut accumulator = MomentAccumulator::<1>::new(0, 10_000).unwrap();
-        for index in 0..1_000 {
-            let value = 1.0e12 + (index % 17) as f64 * 0.125;
-            accumulator.update(index + 1, &[value], FlowSide::Neutral).unwrap();
-        }
-        let variance = accumulator.co_moment[0] / (accumulator.n - 1) as f64;
-        assert!(variance.is_finite());
-        assert!(variance > 0.25 && variance < 0.40, "unexpected variance {variance}");
-    }
-
-    #[test]
-    fn checkpoint_round_trip_preserves_in_progress_moments() {
-        let mut accumulator = MomentAccumulator::<2>::new(0, 10_000).unwrap();
-        accumulator.update(10, &[1.0, 2.0], FlowSide::Buy).unwrap();
-        accumulator.update(20, &[3.0, 4.0], FlowSide::Sell).unwrap();
-        let checkpoint = accumulator.checkpoint();
-        let restored = MomentAccumulator::from_checkpoint(&checkpoint, 10_000).unwrap();
-        assert_eq!(restored, accumulator);
-    }
-
-    #[test]
-    fn feed_gap_controls_window_validity() {
-        let mut accumulator = MomentAccumulator::<1>::new(0, 10_000).unwrap();
-        for index in 0..30 { accumulator.update(index * 2_000, &[index as f64], FlowSide::Neutral).unwrap(); }
-        let summary = accumulator.summary(30, 1_000);
-        assert!(!summary.valid);
-        assert_eq!(summary.max_feed_gap_ms, 2_000);
-    }
-
-    #[test]
-    fn exponential_decay_weights_oldest_windows_less() {
-        let mut ring = WindowRing::<7>::default();
-        for index in 0..12 { ring.push(summary(index * DEFAULT_WINDOW_MS, true)); }
-        let weights = ring.decay_weights(6.0).unwrap();
-        assert_eq!(weights.len(), 12);
-        close(*weights.last().unwrap(), 1.0, 1e-12);
-        assert!(weights[0] < weights[5] && weights[5] < weights[11]);
-        assert!(ring.decay_weights(0.0).is_none());
-    }
-
 }
 impl<const D: usize> WindowSummary<D> {
     pub fn has_expected_dimensions(&self) -> bool { self.dimension_count == D && self.mean.len() == D && self.co_moment.len() == D.saturating_mul(D) }
@@ -423,4 +324,104 @@ mod tests {
         let mut config = StatePacedConfig::default(); config.min_valid_windows = config.ring_capacity + 1;
         assert!(!config.validate());
     }
+
+    fn close(left: f64, right: f64, tolerance: f64) {
+        assert!((left - right).abs() <= tolerance, "{left} != {right}");
+    }
+
+    fn observation(index: usize) -> [f64; 3] {
+        let x = index as f64;
+        [(x * 0.17).sin(), (x * 0.071).cos() * 2.0, ((index % 11) as f64 - 5.0) / 7.0]
+    }
+
+    #[test]
+    fn chan_merge_matches_single_pass_across_twelve_partitions() {
+        let mut whole = MomentAccumulator::<3>::new(0, 10_000).unwrap();
+        let mut pieces = Vec::new();
+        for part in 0..12 {
+            pieces.push(MomentAccumulator::<3>::new(0, 10_000).unwrap());
+            for index in (part * 10)..((part + 1) * 10) {
+                let values = observation(index);
+                let side = if index % 2 == 0 { FlowSide::Buy } else { FlowSide::Sell };
+                whole.update(index as i64 + 1, &values, side).unwrap();
+                pieces[part].update(index as i64 + 1, &values, side).unwrap();
+            }
+        }
+        let mut merged = pieces.remove(0);
+        for piece in pieces { merged.merge(&piece).unwrap(); }
+        assert_eq!(merged.n, whole.n);
+        assert_eq!(merged.buy_pressure, whole.buy_pressure);
+        assert_eq!(merged.sell_pressure, whole.sell_pressure);
+        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-12); }
+        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-9); }
+    }
+
+    #[test]
+    fn chan_merge_matches_single_pass_for_deterministic_random_splits() {
+        let mut seed = 0x9e37_79b9_u64;
+        let mut boundaries = vec![0usize];
+        while *boundaries.last().unwrap() < 120 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let next = (boundaries.last().unwrap() + 1 + ((seed >> 32) as usize % 13)).min(120);
+            boundaries.push(next);
+        }
+        let mut whole = MomentAccumulator::<3>::new(0, 10_000).unwrap();
+        let mut parts = Vec::new();
+        for pair in boundaries.windows(2) {
+            let mut part = MomentAccumulator::<3>::new(0, 10_000).unwrap();
+            for index in pair[0]..pair[1] {
+                let values = observation(index);
+                whole.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
+                part.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
+            }
+            parts.push(part);
+        }
+        let mut merged = parts.remove(0);
+        for part in parts { merged.merge(&part).unwrap(); }
+        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-11); }
+        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
+    }
+
+    #[test]
+    fn welford_remains_stable_for_large_offsets() {
+        let mut accumulator = MomentAccumulator::<1>::new(0, 10_000).unwrap();
+        for index in 0..1_000 {
+            let value = 1.0e12 + (index % 17) as f64 * 0.125;
+            accumulator.update(index + 1, &[value], FlowSide::Neutral).unwrap();
+        }
+        let variance = accumulator.co_moment[0] / (accumulator.n - 1) as f64;
+        assert!(variance.is_finite());
+        assert!(variance > 0.25 && variance < 0.40, "unexpected variance {variance}");
+    }
+
+    #[test]
+    fn checkpoint_round_trip_preserves_in_progress_moments() {
+        let mut accumulator = MomentAccumulator::<2>::new(0, 10_000).unwrap();
+        accumulator.update(10, &[1.0, 2.0], FlowSide::Buy).unwrap();
+        accumulator.update(20, &[3.0, 4.0], FlowSide::Sell).unwrap();
+        let checkpoint = accumulator.checkpoint();
+        let restored = MomentAccumulator::from_checkpoint(&checkpoint, 10_000).unwrap();
+        assert_eq!(restored, accumulator);
+    }
+
+    #[test]
+    fn feed_gap_controls_window_validity() {
+        let mut accumulator = MomentAccumulator::<1>::new(0, 100_000).unwrap();
+        for index in 0..30 { accumulator.update(index * 2_000, &[index as f64], FlowSide::Neutral).unwrap(); }
+        let summary = accumulator.summary(30, 1_000);
+        assert!(!summary.valid);
+        assert_eq!(summary.max_feed_gap_ms, 2_000);
+    }
+
+    #[test]
+    fn exponential_decay_weights_oldest_windows_less() {
+        let mut ring = WindowRing::<7>::default();
+        for index in 0..12 { ring.push(summary(index * DEFAULT_WINDOW_MS, true)); }
+        let weights = ring.decay_weights(6.0).unwrap();
+        assert_eq!(weights.len(), 12);
+        close(*weights.last().unwrap(), 1.0, 1e-12);
+        assert!(weights[0] < weights[5] && weights[5] < weights[11]);
+        assert!(ring.decay_weights(0.0).is_none());
+    }
+
 }
