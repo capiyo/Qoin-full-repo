@@ -967,21 +967,93 @@ pub fn hard_risk_exit_reason<const D: usize>(
     position: &PositionRecord<D>,
     mark_price: f64,
     now_ms: i64,
-    daily_realized_loss_bps: f64,
+    daily_realized_loss_bps: Option<f64>,
     risk: &PositionRiskConfig,
-) -> Option<ExitReason> {
-    if daily_realized_loss_bps <= -risk.max_daily_loss_bps {
-        return Some(ExitReason::HardRisk);
+) -> Result<Option<ExitReason>, &'static str> {
+    if !risk.validate()
+        || !mark_price.is_finite()
+        || mark_price <= 0.0
+        || !position.entry_price.is_finite()
+        || position.entry_price <= 0.0
+        || !position.stop_loss_bps.is_finite()
+        || position.stop_loss_bps <= 0.0
+        || position.max_hold_ms <= 0
+    {
+        return Err("position or hard-risk configuration is invalid");
+    }
+    if let Some(loss_bps) = daily_realized_loss_bps {
+        if !loss_bps.is_finite() {
+            return Err("daily realized loss input must be finite");
+        }
+        if loss_bps <= -risk.max_daily_loss_bps {
+            return Ok(Some(ExitReason::HardRisk));
+        }
     }
     if position_pnl_bps(position.side, position.entry_price, mark_price)
         .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps)
     {
-        return Some(ExitReason::HardRisk);
+        return Ok(Some(ExitReason::HardRisk));
     }
     if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
-        return Some(ExitReason::HardRisk);
+        return Ok(Some(ExitReason::HardRisk));
     }
-    None
+    if daily_realized_loss_bps.is_none() {
+        return Err("daily realized loss input is unavailable; position lifecycle must fail closed");
+    }
+    Ok(None)
+}
+
+/// Model-derived exits are evaluated only after hard risk has returned no exit.
+/// The learned-state engine signal controls opposite-trigger exits; live state
+/// cannot override the learned-state exit rule.
+pub fn model_exit_reason<const D: usize>(
+    position: &PositionRecord<D>,
+    learned_signal: &Signal,
+    current_learned_state: &[f64],
+    risk: &PositionRiskConfig,
+) -> Result<Option<ExitReason>, &'static str> {
+    if !risk.validate()
+        || position.s_entry.len() != D
+        || current_learned_state.len() != D
+        || position.s_entry.iter().chain(current_learned_state).any(|value| !value.is_finite())
+    {
+        return Err("position relationship state or risk configuration is invalid");
+    }
+    let opposite_trigger = match position.side {
+        PositionSide::Long => {
+            matches!(learned_signal.decision, EngineDecision::Sell | EngineDecision::Close)
+        }
+        PositionSide::Short => {
+            matches!(learned_signal.decision, EngineDecision::Buy | EngineDecision::Close)
+        }
+    };
+    if opposite_trigger {
+        return Ok(Some(ExitReason::OppositeTrigger));
+    }
+    let angle = relationship_angle(&position.s_entry, current_learned_state)
+        .ok_or("position relationship angle could not be evaluated")?;
+    if angle >= risk.max_relationship_angle_radians {
+        return Ok(Some(ExitReason::Decay));
+    }
+    Ok(None)
+}
+
+/// The single exit evaluator enforces hard-risk-first ordering on every tick.
+pub fn evaluate_position_exit<const D: usize>(
+    position: &PositionRecord<D>,
+    mark_price: f64,
+    now_ms: i64,
+    daily_realized_loss_bps: Option<f64>,
+    learned_signal: &Signal,
+    current_learned_state: &[f64],
+    risk: &PositionRiskConfig,
+) -> Result<Option<ExitReason>, &'static str> {
+    if let Some(reason) =
+        hard_risk_exit_reason(position, mark_price, now_ms, daily_realized_loss_bps, risk)?
+    {
+        return Ok(Some(reason));
+    }
+    model_exit_reason(position, learned_signal, current_learned_state, risk)
 }
 
 pub fn weighted_entry_signal(
@@ -1586,31 +1658,132 @@ mod tests {
         }
     }
 
-    #[test]
-    fn hard_risk_overrides_model_state_for_stop_time_and_daily_loss() {
-        let risk = PositionRiskConfig {
+    fn sample_engine_signal() -> Signal {
+        qoin_vector_engine::decide(
+            qoin_vector_engine::ForceObservation {
+                ofi: 2.0,
+                liquidity: 1.0,
+                volatility: 0.2,
+                funding: -0.5,
+                open_interest_change: 1.0,
+                liquidation_pressure: 0.5,
+                basis: 0.0,
+                spread_bps: Some(2.0),
+                spread_age_ms: Some(0),
+            },
+            &EngineConfig::default(),
+            false,
+        )
+        .unwrap()
+    }
+
+    fn sample_risk_config() -> PositionRiskConfig {
+        PositionRiskConfig {
             stop_loss_bps: 100.0,
             max_hold_ms: 60_000,
             max_daily_loss_bps: 300.0,
             max_relationship_angle_radians: 0.75,
             position_size: 1.0,
-        };
+        }
+    }
+
+    #[test]
+    fn hard_risk_overrides_model_state_and_missing_daily_loss_fails_closed() {
+        let risk = sample_risk_config();
         assert!(risk.validate());
         let position = sample_position();
         assert_eq!(
-            hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &risk),
+            hard_risk_exit_reason(&position, 98.0, 2_000, None, &risk).unwrap(),
             Some(ExitReason::HardRisk)
         );
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &risk),
+            hard_risk_exit_reason(&position, 100.0, 62_000, None, &risk).unwrap(),
             Some(ExitReason::HardRisk)
         );
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 2_000, -risk.max_daily_loss_bps, &risk),
+            hard_risk_exit_reason(
+                &position,
+                100.0,
+                2_000,
+                Some(-risk.max_daily_loss_bps),
+                &risk,
+            )
+            .unwrap(),
             Some(ExitReason::HardRisk)
         );
+        assert!(hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).is_err());
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &risk),
+            hard_risk_exit_reason(&position, 100.0, 2_000, Some(0.0), &risk).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn position_exit_order_is_hard_risk_then_opposite_trigger_then_decay() {
+        let risk = sample_risk_config();
+        let position = sample_position();
+        let mut learned = sample_engine_signal();
+        learned.decision = EngineDecision::Sell;
+        let orthogonal_state = vec![1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
+        // A stop loss wins even when the learned signal is already opposite.
+        assert_eq!(
+            evaluate_position_exit(
+                &position,
+                98.0,
+                2_000,
+                None,
+                &learned,
+                &orthogonal_state,
+                &risk,
+            )
+            .unwrap(),
+            Some(ExitReason::HardRisk)
+        );
+
+        // With hard risk clear, an opposite learned trigger wins over decay.
+        assert_eq!(
+            evaluate_position_exit(
+                &position,
+                100.0,
+                2_000,
+                Some(0.0),
+                &learned,
+                &orthogonal_state,
+                &risk,
+            )
+            .unwrap(),
+            Some(ExitReason::OppositeTrigger)
+        );
+
+        // Same-direction learned signal allows the relationship-decay exit.
+        learned.decision = EngineDecision::Buy;
+        assert_eq!(
+            evaluate_position_exit(
+                &position,
+                100.0,
+                2_000,
+                Some(0.0),
+                &learned,
+                &orthogonal_state,
+                &risk,
+            )
+            .unwrap(),
+            Some(ExitReason::Decay)
+        );
+
+        // Similarity to S_entry and no hard risk means hold.
+        assert_eq!(
+            evaluate_position_exit(
+                &position,
+                100.0,
+                2_000,
+                Some(0.0),
+                &learned,
+                &position.s_entry,
+                &risk,
+            )
+            .unwrap(),
             None
         );
     }
