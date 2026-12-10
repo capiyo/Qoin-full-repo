@@ -510,6 +510,10 @@ pub(crate) async fn run(){
         }
     };
     tracing::info!(strategy_key=%active.strategy_key,version=%active.version,"loaded legacy edge-map compatibility settings; active decisions use qoin-vector-engine");
+    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(&session_checkpoints)
+        .await.expect("recover state-paced session checkpoints before accepting events");
+    tracing::info!(restored_sessions=restored_state_paced_sessions.len(),
+        "recovered active state-paced sessions from compact MongoDB checkpoints");
     // Rebuild rolling state from the immutable event log on every process start.
     // Snapshot-only recovery can preserve a stale snapshot when a crash occurs
     // after event insertion but before snapshot persistence. Replaying the raw
@@ -589,7 +593,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
