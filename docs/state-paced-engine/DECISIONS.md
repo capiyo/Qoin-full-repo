@@ -17,3 +17,11 @@
 - The seven V1 coordinates remain distinct from the adaptive learner's 13 V2 coordinates. Any adapter between them must be explicit and must not mutate either feature definition.
 - Historical candle-derived proxy data may be used for plumbing tests only and must be labeled `proxy`; it is not strategy-performance evidence.
 - Until a historical source proves it supplies all required inputs with adequate history, a backtest is not considered trade-level equivalent to live operation.
+
+## Phase 1 — Storage contracts
+
+- The service-owned contract module uses dimension-parameterized summaries and records; V1 is a seven-coordinate alias. The schema carries explicit dimensions so deserialization cannot silently reinterpret a differently dimensioned summary.
+- Adaptive V2 remains a separate 13-coordinate learner. Similar feature names do not authorize implicit mapping where definitions or units differ; no V1/V2 coordinate merge or learned-influence enablement is made here.
+- set_relation_ledger is retained only as bounded correction/audit data, not as a market replay source. Detailed paper-session runs/decisions/trades and market dataset manifests move to local research archives; Mongo retains only current paper session state and bounded aggregate summaries.
+- Proposed indexes are additive unique/query/TTL indexes on the new compact collections. They are not created until their startup path and query patterns are implemented; no index operation has been run against a database.
+- notifications and set_relation_ledger are bounded by explicit retention policy; email_verification_codes retains its existing TTL semantics.
