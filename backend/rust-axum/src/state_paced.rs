@@ -46,7 +46,7 @@ impl<const D: usize> WindowRing<D> {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AccumulatorCheckpoint<const D: usize> {
     pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>, pub buy_pressure: u64,
-    pub sell_pressure: u64, pub window_start_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>,
+    pub sell_pressure: u64, pub window_start_ms: i64, pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>,
     pub max_feed_gap_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -235,13 +235,14 @@ impl<const D: usize> MomentAccumulator<D> {
     pub fn checkpoint(&self) -> AccumulatorCheckpoint<D> {
         AccumulatorCheckpoint { dimension_count: D, n: self.n, mean: self.mean.clone(),
             co_moment: self.co_moment.clone(), buy_pressure: self.buy_pressure,
-            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms,
+            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
             first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
             max_feed_gap_ms: self.max_feed_gap_ms }
     }
 
     pub fn from_checkpoint(checkpoint: &AccumulatorCheckpoint<D>, window_end_ms: i64) -> Result<Self, &'static str> {
-        if checkpoint.dimension_count != D || checkpoint.mean.len() != D
+        if checkpoint.dimension_count != D || checkpoint.window_end_ms != window_end_ms
+            || checkpoint.mean.len() != D
             || checkpoint.co_moment.len() != D * D
             || checkpoint.mean.iter().chain(checkpoint.co_moment.iter()).any(|value| !value.is_finite())
             || checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some())
@@ -250,7 +251,7 @@ impl<const D: usize> MomentAccumulator<D> {
         }
         Ok(Self { n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
             buy_pressure: checkpoint.buy_pressure, sell_pressure: checkpoint.sell_pressure,
-            window_start_ms: checkpoint.window_start_ms, window_end_ms,
+            window_start_ms: checkpoint.window_start_ms, window_end_ms: checkpoint.window_end_ms,
             first_observation_ms: checkpoint.first_observation_ms, last_observation_ms: checkpoint.last_observation_ms,
             max_feed_gap_ms: checkpoint.max_feed_gap_ms })
     }
@@ -299,6 +300,35 @@ impl<const D: usize> WindowRing<D> {
     }
 }
 
+
+
+impl<const D: usize> SessionState<D> {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.session_id.trim().is_empty() || self.symbol.trim().is_empty()
+            || self.ring.capacity == 0 || self.ring.capacity > DEFAULT_RING_CAPACITY
+            || self.ring.windows.len() > self.ring.capacity {
+            return Err("invalid session identity or ring bounds");
+        }
+        let mut previous_end = None;
+        for window in &self.ring.windows {
+            if !window.has_expected_dimensions() || window.window_end_ms <= window.window_start_ms
+                || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite()) {
+                return Err("invalid completed window summary");
+            }
+            if previous_end.is_some_and(|end| window.window_start_ms < end) {
+                return Err("session window ring is not chronological");
+            }
+            previous_end = Some(window.window_end_ms);
+        }
+        MomentAccumulator::<D>::from_checkpoint(&self.in_progress, self.in_progress.window_end_ms)?;
+        if self.last_committed_window_end_ms.is_some_and(|end| {
+            self.in_progress.window_start_ms < end || self.in_progress.window_end_ms <= end
+        }) {
+            return Err("in-progress window overlaps the last committed window");
+        }
+        Ok(())
+    }
+}
 
 /// Deterministic identity for one evaluation boundary. Replays of the same
 /// session/window/model produce the same key and cannot create duplicate rows.
