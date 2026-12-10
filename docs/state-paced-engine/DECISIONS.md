@@ -192,3 +192,13 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Keep provider/venue series isolated by default. Cross-source consolidation requires explicit semantic compatibility and tests; indicative quotes, executable quotes, broker tick volume, centralized trades, futures contracts, and index values are not interchangeable.
 - Historical and live acquisition are independent capabilities. Every research run must pin its source and immutable dataset identity. Missing fields remain missing; no synthetic market observations may be used as real performance evidence.
 - B-001 remains open only for provider selection, data coverage, and commercial-use authorization. No historical source is authorized merely by confirming the multi-asset scope.
+
+
+## Initial forex source decision — user confirmed 2026-12-10
+
+- Start Qoin's forex data work with Exness. Reuse the existing native signed Exness Trader API integration and the existing Exness historical bid/ask tick archive importer. Do not build duplicate Exness provider adapters.
+- Evaluate an independent free forex data source after Exness is verified. "Free to download" is not sufficient permission for Qoin to store, build a database, use commercially, redistribute, or operate production research on the data.
+- The Exness public tick-history page describes downloadable historical bid/ask ticks as indicative reference/informational data, not trade executions or guaranteed execution prices. Preserve this distinction: quote ticks support price-path/spread research but do not supply centralized trade prints, aggressor side, executed size, or fill liquidity.
+- The Exness live API adapter is account-scoped and credential/allowlist gated. Its quote stream is a live feed, not an unrestricted public consolidated FX feed.
+- The Exness historical importer writes historical-only quote observations. Phase 6 state-paced backtesting currently uses the in-memory HistoricalWindowSource with synthetic fixtures; the production Exness/Mongo historical-event-to-WindowSource bridge remains to be implemented and tested before any real Exness dataset is replayed by the state-paced engine.
+- Independent free-source candidates to evaluate: Dukascopy historical export (its website terms appear to limit downloads to personal/non-commercial use and prohibit database construction; unsuitable for Qoin commercial use unless written permission is obtained), TrueFX (the download page's rights terms are unclear), and HistData (free files but no clear data license found). Do not ingest any of these for Qoin commercial/production use until rights are explicit.
