@@ -12,9 +12,26 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
-    pub price: Option<f64>, pub size: Option<f64>, pub side: Option<String>,
-    pub bid: Option<f64>, pub ask: Option<f64>, pub bid_size: Option<f64>, pub ask_size: Option<f64>,
-    pub funding_rate: Option<f64>, pub open_interest: Option<f64>, pub liquidation_side: Option<String>,
+    #[serde(default)]
+    pub price: Option<f64>,
+    #[serde(default)]
+    pub size: Option<f64>,
+    #[serde(default)]
+    pub side: Option<String>,
+    #[serde(default)]
+    pub bid: Option<f64>,
+    #[serde(default)]
+    pub ask: Option<f64>,
+    #[serde(default)]
+    pub bid_size: Option<f64>,
+    #[serde(default)]
+    pub ask_size: Option<f64>,
+    #[serde(default)]
+    pub funding_rate: Option<f64>,
+    #[serde(default)]
+    pub open_interest: Option<f64>,
+    #[serde(default)]
+    pub liquidation_side: Option<String>,
 }
 #[derive(Debug, Clone, Default)]
 struct ReplayState {
