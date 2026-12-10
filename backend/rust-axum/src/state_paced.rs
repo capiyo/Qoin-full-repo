@@ -116,8 +116,45 @@ impl Default for StatePacedConfig {
     }
 }
 impl StatePacedConfig {
+
+    pub fn from_env() -> Result<Self, String> {
+        let mut config = Self::default();
+        fn integer(name: &str, default: i64) -> Result<i64, String> {
+            match std::env::var(name) {
+                Ok(value) => value.parse::<i64>().map_err(|error| format!("{name}: {error}")),
+                Err(_) => Ok(default),
+            }
+        }
+        fn float(name: &str, default: f64) -> Result<f64, String> {
+            match std::env::var(name) {
+                Ok(value) => value.parse::<f64>().map_err(|error| format!("{name}: {error}")),
+                Err(_) => Ok(default),
+            }
+        }
+        config.window_ms = integer("QOIN_STATE_PACED_WINDOW_MS", config.window_ms)?;
+        config.ring_capacity = integer("QOIN_STATE_PACED_RING_CAPACITY", config.ring_capacity as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_RING_CAPACITY must be positive".to_owned())?;
+        config.min_observations = integer("QOIN_STATE_PACED_MIN_OBSERVATIONS", config.min_observations as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_MIN_OBSERVATIONS must be positive".to_owned())?;
+        config.min_valid_windows = integer("QOIN_STATE_PACED_MIN_VALID_WINDOWS", config.min_valid_windows as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_MIN_VALID_WINDOWS must be positive".to_owned())?;
+        config.max_feed_gap_ms = integer("QOIN_STATE_PACED_MAX_FEED_GAP_MS", config.max_feed_gap_ms)?;
+        config.decay_half_life_windows = float("QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS", config.decay_half_life_windows)?;
+        config.learning_only_ms = integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
+        config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
+        config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", config.live_weight)?;
+        config.checkpoint_ttl_seconds = integer("QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS", config.checkpoint_ttl_seconds as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
+        config.backtest_retention = integer("QOIN_STATE_PACED_BACKTEST_RETENTION", config.backtest_retention as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_BACKTEST_RETENTION must be positive".to_owned())?;
+        if !config.validate() {
+            return Err("state-paced configuration contains an invalid value".to_owned());
+        }
+        Ok(config)
+    }
+
     pub fn validate(&self) -> bool {
-        self.window_ms > 0 && self.ring_capacity > 0 && self.min_observations > 0
+        self.window_ms > 0 && self.ring_capacity > 0 && self.ring_capacity <= DEFAULT_RING_CAPACITY && self.min_observations > 0
             && self.min_valid_windows > 0 && self.min_valid_windows <= self.ring_capacity
             && self.max_feed_gap_ms >= 0 && self.decay_half_life_windows.is_finite()
             && self.decay_half_life_windows > 0.0 && self.learning_only_ms >= 0
