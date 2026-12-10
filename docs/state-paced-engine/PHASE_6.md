@@ -8,6 +8,12 @@
   boundary.
 - Added `HistoricalWindowSource` for ordered historical/synthetic events and
   `LiveWindowSource` for a strictly ordered live stream.
+- Added `MongoHistoricalWindowSource`, a read-only provider-neutral adapter
+  over the canonical MongoDB event collection. Callers supply provider,
+  optional dataset identity, venue, symbol, data mode and a bounded time range.
+  It reads only exact-provider `historical_only=true` events in
+  `(ts_ms,event_id)` order, enforces a bounded result count, and rejects
+  mismatched provenance, range violations and non-monotonic events.
 - Source validation rejects mixed symbol/venue data, invalid timestamps,
   duplicate/out-of-order event keys, non-finite values, and invalid price/book
   observations.
@@ -22,13 +28,22 @@
   30 observations in each valid window and at least 8 valid windows in the
   12-window ring.
 - A rolling SHA-256 dataset digest includes the run scope and each consumed
-  event. Run metadata includes the hash, source range, model/config identity,
-  and `data_mode`.
+  event. Run metadata includes the hash, provider and optional dataset identity,
+  source range, model/config identity, and `data_mode`.
 - `backtest_runs` persistence is insert-once under a unique `run_id` index.
   Retries do not create duplicate run metadata.
 - An authenticated synthetic-only runner endpoint creates deterministic
   fixtures for integration testing. It does not persist raw fixture events,
   simulate broker fills, claim PnL, or submit orders.
+
+## Provider selection
+
+Exness is the only selected provider profile for the initial forex pass. Other
+providers remain documented as commented/inactive choices; their existing
+adapters are not disabled globally. The generic Mongo source contains no
+Exness-specific API or parser logic. Exness historical quote data must be
+labeled `proxy`, not `trade_level`. The Mongo adapter is committed but the
+real-source runner endpoint and integration tests remain outstanding.
 
 ## B-001 source constraint
 
@@ -64,7 +79,7 @@ See `docs/state-paced-engine/BLOCKERS.md` — B-001 and the alternatives in
 
 ## Remaining
 
-1. Keep all real historical sources disabled until B-001 is resolved.
+1. Keep the Exness importer opt-in and do not run real history until B-001 data-rights approval is resolved; the source adapter itself is read-only.
 2. Do not treat synthetic output as trading-performance evidence.
 3. Phase 7 must retire the legacy replay/backfill pipeline without deleting
    existing database records.
