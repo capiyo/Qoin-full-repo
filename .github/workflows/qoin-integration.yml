@@ -261,6 +261,28 @@ jobs:
           curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"SOLUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-sol.json
           retained_backtest_runs=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
           test "$retained_backtest_runs" = "2"
+          # Three-hour synthetic run: 36 five-minute windows, 30 observations
+          # each. Verify warm-up, ring rollover, every boundary decision,
+          # and that the runner only writes bounded backtest metadata.
+          decisions_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.decisions.countDocuments({})')
+          positions_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
+          live_orders_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
+          market_events_before_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
+          multi_hour_status=$(curl -sS -o /tmp/state-paced-multi-hour.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"MULTIHR","venue":"synthetic_ci","window_count":36,"observations_per_window":30}')
+          if [[ "$multi_hour_status" != "200" ]]; then
+            echo "Three-hour synthetic state-paced run returned HTTP $multi_hour_status:"
+            cat /tmp/state-paced-multi-hour.json
+            exit 1
+          fi
+          jq -e '.events_processed == 1080 and .windows_processed == 35 and .valid_windows == 12 and (.decisions | length == 35) and ([.decisions[0:11][] | select(.reason == "learning_only" and .entry_trace == null)] | length == 11) and .decisions[11].decision_at_ms == 3601000 and .decisions[11].entry_trace != null and .decisions[34].entry_trace != null and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-multi-hour.json
+          decisions_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.decisions.countDocuments({})')
+          positions_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
+          live_orders_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
+          market_events_after_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
+          test "$decisions_before" = "$decisions_after"
+          test "$positions_before" = "$positions_after"
+          test "$live_orders_before" = "$live_orders_after"
+          test "$market_events_before_multi" = "$market_events_after_multi"
           market_events_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
           test "$market_events_before" = "$market_events_after"
           # Phase 7 retires legacy market-data/replay persistence entry points.
