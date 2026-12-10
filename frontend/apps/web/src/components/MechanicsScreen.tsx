@@ -173,6 +173,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
       return;
     }
     latestSimulationInput.current = { decision, marketState, scene };
+    simulationGeneration.current += 1;
     // True trailing throttle: keep one timer alive while ticks arrive, and
     // consume the newest snapshot at ~10 Hz without starving on busy feeds.
     if (simulationTimer.current !== null) return;
