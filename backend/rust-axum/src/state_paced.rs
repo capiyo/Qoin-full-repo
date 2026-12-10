@@ -334,10 +334,10 @@ impl StatePacedConfig {
         )?;
         config.learning_only_ms =
             integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
-        let adaptive_learned_weight = float("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
-        let adaptive_live_weight = float("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
-        config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", adaptive_learned_weight)?;
-        config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", adaptive_live_weight)?;
+        // State-paced V1 weights are independent of the adaptive V2 learner's
+        // influence settings and must never inherit its environment variables.
+        config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
+        config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", config.live_weight)?;
         config.checkpoint_ttl_seconds = integer(
             "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS",
             config.checkpoint_ttl_seconds as i64,
@@ -1611,7 +1611,7 @@ mod tests {
                 ofi: 2.0,
                 liquidity: 1.0,
                 volatility: 0.2,
-                funding: 0.5,
+                funding: -0.5,
                 open_interest_change: 1.0,
                 liquidation_pressure: 0.5,
                 basis: 0.0,
