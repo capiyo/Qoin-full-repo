@@ -63,7 +63,7 @@ pub type V1SessionState = SessionState<7>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DecisionRecord<const D: usize> {
-    pub decision_id: String, pub session_id: String, pub symbol: String,
+    pub decision_id: String, pub session_id: String, pub venue: String, pub symbol: String,
     pub window_start_ms: i64, pub window_end_ms: i64, pub model_version: String,
     pub windows_used: Vec<WindowSummary<D>>, pub combined_state: Vec<f64>,
     pub decision: String, pub size: f64, pub trigger_angle: Option<f64>,
@@ -706,6 +706,7 @@ mod tests {
         let decision = DecisionRecord {
             decision_id: "decision-pending".to_owned(),
             session_id: "session-pending".to_owned(),
+            venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             window_start_ms: 0,
             window_end_ms: DEFAULT_WINDOW_MS,
