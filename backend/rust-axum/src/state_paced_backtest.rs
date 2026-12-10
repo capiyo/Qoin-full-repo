@@ -5,9 +5,10 @@
 use std::collections::VecDeque;
 
 use async_trait::async_trait;
+use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, Document},
-    options::UpdateOptions,
+    options::{FindOptions, UpdateOptions},
     Collection,
 };
 use qoin_vector_engine::{decide as decide_signal, EngineConfig, ForceObservation};
@@ -544,6 +545,56 @@ pub(crate) fn deterministic_backtest_run_id(
         digest.update(encoded);
     }
     format!("qoin-backtest-{}", hex::encode(digest.finalize()))
+}
+
+/// Keep only the newest configured number of compact run metadata records.
+/// Financial decisions, positions, and execution records are never pruned here.
+pub(crate) async fn prune_backtest_runs(
+    collection: &Collection<Document>,
+    retention: usize,
+) -> Result<u64, String> {
+    if retention == 0 || retention > 10_000 {
+        return Err("backtest retention must be between 1 and 10000".to_owned());
+    }
+    let options = FindOptions::builder()
+        .sort(doc! { "created_at_ms": -1, "run_id": 1 })
+        .skip(retention as u64)
+        .limit(1)
+        .projection(doc! { "created_at_ms": 1, "run_id": 1 })
+        .build();
+    let mut cursor = collection
+        .find(None, options)
+        .await
+        .map_err(|error| format!("backtest retention boundary query failed: {error}"))?;
+    let Some(boundary) = cursor
+        .try_next()
+        .await
+        .map_err(|error| format!("backtest retention cursor failed: {error}"))?
+    else {
+        return Ok(0);
+    };
+    let cutoff_created_at_ms = boundary
+        .get_i64("created_at_ms")
+        .map_err(|error| format!("backtest retention timestamp invalid: {error}"))?;
+    let cutoff_run_id = boundary
+        .get_str("run_id")
+        .map_err(|error| format!("backtest retention run ID invalid: {error}"))?;
+    let result = collection
+        .delete_many(
+            doc! {
+                "$or": [
+                    { "created_at_ms": { "$lt": cutoff_created_at_ms } },
+                    {
+                        "created_at_ms": cutoff_created_at_ms,
+                        "run_id": { "$gte": cutoff_run_id }
+                    }
+                ]
+            },
+            None,
+        )
+        .await
+        .map_err(|error| format!("backtest retention cleanup failed: {error}"))?;
+    Ok(result.deleted_count)
 }
 
 /// Insert-once run metadata. The unique run_id index makes retries idempotent.
