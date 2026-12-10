@@ -401,6 +401,7 @@ pub(crate) async fn run(){
     let decisions:Collection<Document>=db.collection("trade_decisions");
     let state_paced_decisions:Collection<Document>=db.collection("decisions");
     let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
+    let positions:Collection<Document>=db.collection("positions");
     let strategies:Collection<Document>=db.collection("edge_strategy");
     let orders:Collection<Document>=db.collection("live_orders");
     let trading_controls:Collection<Document>=db.collection("trading_controls");
@@ -498,6 +499,13 @@ pub(crate) async fn run(){
         .keys(doc!{"expires_at":1})
         .options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await
         .expect("state-paced checkpoint TTL safety net");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"position_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("state-paced position idempotency index");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1,"status":1}).build(),None).await
+        .expect("state-paced open position lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"strategy_key":1,"stored_at":-1}).build(),None).await.expect("venue scoped vector history index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
@@ -515,7 +523,7 @@ pub(crate) async fn run(){
         }
     };
     tracing::info!(strategy_key=%active.strategy_key,version=%active.version,"loaded legacy edge-map compatibility settings; active decisions use qoin-vector-engine");
-    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(&session_checkpoints, &state_paced_decisions)
+    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(&session_checkpoints, &state_paced_decisions, &positions)
         .await.expect("recover state-paced session checkpoints before accepting events");
     tracing::info!(restored_sessions=restored_state_paced_sessions.len(),
         "recovered active state-paced sessions from compact MongoDB checkpoints");
@@ -576,7 +584,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
