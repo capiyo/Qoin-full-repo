@@ -150,7 +150,7 @@ def migrate(sqlite_path: Path, confirm_empty: bool) -> dict:
         if not collection_name or not collection_name.replace("_", "").isalnum():
             raise RuntimeError("invalid QOIN_MT5_IDEMPOTENCY_COLLECTION")
         write_concern = WriteConcern(w="majority", j=True)
-        collection = database = client[database_name]
+        database = client[database_name]
         keys = database[collection_name].with_options(write_concern=write_concern)
         metadata = database["mt5_order_idempotency_meta"].with_options(write_concern=write_concern)
 
