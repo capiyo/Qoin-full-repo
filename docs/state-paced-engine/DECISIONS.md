@@ -74,3 +74,6 @@ Primary references:
 - Binance historical market data API change (historicalTrades): https://www.binance.com/en/support/announcement/detail/f04e986e02464015b3e85d5ef76cbb2a
 - Binance Vision dataset terms: https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md
 
+## License gate for Binance Vision
+
+Binance Vision Dataset Terms v1.0 (last updated 2026-08-26) grant a CC BY-NC-SA 4.0 non-commercial license. Sections 4.1–4.4 restrict use to personal/non-production or other non-commercial research and prohibit integration into commercial financial products or trading-bot platforms without a separate written enterprise data license. Therefore the Binance USD-M archive adapter must remain disabled for Qoin commercial/production use until written authorization is recorded. Phase 6 can proceed with the generic source contract and synthetic/mock fixtures only. See `docs/state-paced-engine/BLOCKERS.md` (B-001).
