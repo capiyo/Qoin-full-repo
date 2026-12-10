@@ -1469,17 +1469,8 @@ pub(crate) async fn ingest(
                 for (_, key) in &stale_sessions { memory.remove(key); }
             }
         }
-        let active_count = match s.state_paced_sessions.read() {
-            Ok(sessions) => sessions.len(),
-            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
-        };
-        if active_count >= config.max_active_sessions {
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"active state-paced session capacity reached",
-                "max_active_sessions":config.max_active_sessions
-            })));
-        }
     }
+    let is_new_session = existing_session.is_none();
     let mut session = existing_session.unwrap_or_else(|| {
         let window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
         let window_end_ms = window_start_ms.saturating_add(config.window_ms);
@@ -1507,6 +1498,27 @@ pub(crate) async fn ingest(
             pending_position: None,
         }
     });
+
+    // Admission and insertion happen under one write lock. The per-symbol
+    // stripe protects this key; the registry lock prevents concurrent symbols
+    // from passing a stale read-count and exceeding the global session cap.
+    if is_new_session {
+        let mut sessions = match s.state_paced_sessions.write() {
+            Ok(sessions) => sessions,
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+        };
+        if !crate::state_paced::reserve_session_slot(
+            &mut sessions,
+            session_id.clone(),
+            session.clone(),
+            config.max_active_sessions,
+        ) {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"active state-paced session capacity reached",
+                "max_active_sessions":config.max_active_sessions
+            })));
+        }
+    }
 
     if session.rolling_state.last_event_id.as_deref() == Some(event.event_id.as_str())
         && session.rolling_state.last_event_venue.as_deref() == Some(event.venue.as_str()) {
