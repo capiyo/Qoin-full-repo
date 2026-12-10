@@ -492,8 +492,14 @@ pub(crate) async fn run(){
         }
     };
     tracing::info!(strategy_key=%active.strategy_key,version=%active.version,"loaded legacy edge-map compatibility settings; active decisions use qoin-vector-engine");
-    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(&session_checkpoints, &state_paced_decisions, &positions)
-        .await.expect("recover state-paced session checkpoints before accepting events");
+    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(
+        &session_checkpoints,
+        &state_paced_decisions,
+        &positions,
+        state_paced_config.max_active_sessions,
+    )
+    .await
+    .expect("recover bounded state-paced session checkpoints before accepting events");
     tracing::info!(restored_sessions=restored_state_paced_sessions.len(),
         "recovered active state-paced sessions from compact MongoDB checkpoints");
     // The compact checkpoint is now the sole source of live rolling state.
