@@ -603,9 +603,21 @@ pub(crate) async fn run(){
         "restored live market state from compact session checkpoints");
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
-    paper_session_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session archive index");
-    paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper Mirror event index");
-    paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1}).build(),None).await.expect("per-user paper trade history index");
+    if explicitly_enabled(env::var("QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED").ok().as_deref()) {
+        paper_session_runs.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"cycle_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await
+            .expect("legacy per-user paper session archive index");
+        paper_session_decisions.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await
+            .expect("legacy per-user paper Mirror event index");
+        paper_session_trades.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1})
+            .build(),None).await.expect("legacy per-user paper trade history index");
+    } else {
+        tracing::info!("legacy paper session archive indexes are disabled by default; detailed archives remain local");
+    }
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
     let email_codes: Collection<Document> = db.collection("email_verification_codes");
     email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await.expect("email verification code expiry index");
