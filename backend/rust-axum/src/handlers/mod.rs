@@ -1199,105 +1199,112 @@ pub(crate) async fn persist_set_ledger_records(
     Ok(inserted)
 }
 
-pub(crate) async fn ingest(State(s):State<AppState>, headers: HeaderMap, Json(event):Json<MarketEvent>)->impl IntoResponse{
+
+async fn persist_state_paced_checkpoint(
+    state: &AppState,
+    session: &crate::state_paced::V1SessionState,
+) -> Result<(), String> {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let ttl_ms = i64::try_from(state.state_paced_config.checkpoint_ttl_seconds)
+        .map_err(|_| "checkpoint TTL exceeds supported range".to_owned())?
+        .saturating_mul(1_000);
+    let checkpoint = crate::state_paced::SessionCheckpoint {
+        session_id: session.session_id.clone(),
+        state: session.clone(),
+        updated_at_ms: now_ms,
+        expires_at: mongodb::bson::DateTime::from_millis(now_ms.saturating_add(ttl_ms)),
+    };
+    crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
+}
+
+pub(crate) async fn ingest(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<MarketEvent>,
+) -> impl IntoResponse {
     if !ledger_maintenance_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
     }
-    // Serialize the full persistence/decision pipeline per canonical symbol.
-    // The memory lock alone only protects state mutation; without this guard,
-    // concurrent events could persist snapshots and decisions out of order.
-    // A fixed set of lock stripes bounds memory even if malformed/internal
-    // callers submit an unbounded number of distinct symbol strings.
+    if let Err(message) = validate_event(&event) {
+        tracing::warn!(symbol=%event.symbol,event_type=%event.event_type,reason=%message,
+            "invalid market event rejected");
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
+
+    // A bounded lock stripe serializes each symbol's state transition without
+    // retaining raw events or creating a lock per caller-controlled symbol.
     let lock_stripe = event.symbol.bytes().fold(0usize, |hash, byte|
         hash.wrapping_mul(31).wrapping_add(byte as usize)) % s.symbol_ingest_locks.len();
     let _symbol_guard = s.symbol_ingest_locks[lock_stripe].lock().await;
-    if let Err(message)=validate_event(&event){tracing::warn!(symbol=%event.symbol,event_type=%event.event_type,reason=%message,"invalid market event rejected");return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":message})));}
 
-    // Idempotent retries are handled before event-time ordering checks.
-    let duplicate_filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
-    match s.events.find_one(duplicate_filter.clone(),None).await {
-        Ok(Some(_)) => {
-            if let Err(error)=persist_set_ledger_records(&s.events,&s.set_ledger_records,&event).await {
-                tracing::error!(error=%error,symbol=%event.symbol,event_id=%event.event_id,"duplicate event ledger repair failed");
-                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable set ledger append failed","event_persisted":true})));
-            }
-            return (StatusCode::OK,Json(serde_json::json!({"status":"duplicate_ignored","event_id":event.event_id,"ledger_repair_attempted":true})));
+    let config = &s.state_paced_config;
+    let session_id = format!("live:{}:{}", event.venue, event.symbol);
+    let mut session = match s.state_paced_sessions.read() {
+        Ok(sessions) => sessions.get(&session_id).cloned(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+    }.unwrap_or_else(|| {
+        let window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
+        let window_end_ms = window_start_ms.saturating_add(config.window_ms);
+        let accumulator = crate::state_paced::MomentAccumulator::<7>::new(window_start_ms, window_end_ms)
+            .expect("validated state-paced window configuration");
+        let mut rolling_state = SymbolState::default();
+        rolling_state.venue = event.venue.clone();
+        rolling_state.symbol = event.symbol.clone();
+        crate::state_paced::SessionState {
+            session_id: session_id.clone(),
+            venue: event.venue.clone(),
+            symbol: event.symbol.clone(),
+            started_at_ms: event.ts_ms,
+            rolling_state,
+            adaptive_state: None,
+            ring: crate::state_paced::WindowRing {
+                capacity: config.ring_capacity,
+                windows: VecDeque::with_capacity(config.ring_capacity),
+            },
+            in_progress: accumulator.checkpoint(),
+            learning_only_until_ms: event.ts_ms.saturating_add(config.learning_only_ms),
+            last_committed_window_end_ms: None,
+            last_decision_id: None,
+            pending_decision: None,
         }
-        Ok(None) => {}
-        Err(error) => {
-            tracing::error!(error=%error,"duplicate event lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"event lookup unavailable"})));
-        }
-    }
-    let state_key=venue_state_key(&event.venue,&event.symbol);
-    // Preserve late observations in the immutable source log for audit and
-    // historical reconstruction, but never let them rewind live state or V1.
-    let late_event = match s.memory.read() {
-        Ok(memory) => memory.get(&state_key).and_then(|previous| {
-            (!event_follows_state(&event, previous)).then(|| (
-                previous.last_event_ts_ms,
-                previous.last_event_id.clone(),
-                previous.last_event_venue.clone(),
-            ))
-        }),
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state lock poisoned"}))),
-    };
-    let received_at_ms = chrono::Utc::now().timestamp_millis();
-    let mut raw=match mongodb::bson::to_document(&event){Ok(v)=>v,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"event serialization failed"})))};
-    raw.insert("received_at_ms", received_at_ms);
-    let newly_inserted = match s.events.insert_one(raw,None).await{
-        Ok(_)=>true,
-        Err(e) if e.to_string().contains("E11000")=>false,
-        Err(e)=>{tracing::error!(error=%e,"event persistence failed");return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"event persistence failed"})));}
-    };
-    // Repair the derived ledger on duplicate delivery too: this closes the
-    // crash window between raw-event persistence and ledger-record persistence.
-    if let Err(error)=persist_set_ledger_records(&s.events,&s.set_ledger_records,&event).await {
-        tracing::error!(error=%error,symbol=%event.symbol,event_id=%event.event_id,"durable V2 ledger append failed");
-        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable set ledger append failed","event_persisted":true})));
-    }
-    if !newly_inserted {
-        return (StatusCode::OK,Json(serde_json::json!({"status":"duplicate_ignored","event_id":event.event_id,"ledger_repair_attempted":true})));
-    }
-    if let Some((last_applied_event_ts_ms,last_applied_event_id,last_applied_venue))=late_event {
-        return (StatusCode::OK,Json(serde_json::json!({
-            "status":"late_event_stored_not_applied",
-            "event_id":event.event_id,
-            "event_ts_ms":event.ts_ms,
-            "last_applied_event_ts_ms":last_applied_event_ts_ms,
-            "last_applied_event_id":last_applied_event_id,
-            "last_applied_venue":last_applied_venue,
-            "event_persisted":true,
-            "decision_generated":false
+    });
+
+    if session.rolling_state.last_event_id.as_deref() == Some(event.event_id.as_str())
+        && session.rolling_state.last_event_venue.as_deref() == Some(event.venue.as_str()) {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "status":"duplicate_ignored","event_id":event.event_id,
+            "event_persisted":false,"state_persisted":true,"decision_generated":false
         })));
     }
-    let (snapshot, mut peer_states)={
-        let mut guard=match s.memory.write(){Ok(v)=>v,Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state lock poisoned"})))};
-        let snapshot={
-            let state=guard.entry(state_key.clone()).or_default();
-            apply(state,&event);
-            state.clone()
-        };
-        let mut peers=guard.iter()
-            .filter(|(key,_)| *key != &state_key)
-            .map(|(_,peer)| peer.clone())
-            .filter(|peer| peer.venue == event.venue && peer.symbol != event.symbol)
-            .collect::<Vec<_>>();
-        peers.sort_by(|left,right| right.last_price_ts_ms.cmp(&left.last_price_ts_ms)
-            .then_with(|| left.symbol.cmp(&right.symbol)));
-        peers.truncate(50);
-        (snapshot,peers)
-    };
-    let mut state_doc=mongodb::bson::to_document(&snapshot).unwrap_or_default();
-    state_doc.insert("stored_at",mongodb::bson::DateTime::now());
-    if let Err(e)=s.states.insert_one(state_doc,None).await{
-        tracing::error!(error=%e,"state snapshot persistence failed");
-        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"state persistence failed","event_persisted":true})));
+    if !event_follows_state(&event, &session.rolling_state) {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "status":"late_event_ignored","event_id":event.event_id,
+            "event_ts_ms":event.ts_ms,
+            "last_applied_event_ts_ms":session.rolling_state.last_event_ts_ms,
+            "event_persisted":false,"decision_generated":false
+        })));
     }
-    // The seven-force vector engine is the single decision authority for every
-    // newly ingested event. All features are derived from the causal rolling
-    // state rebuilt from the immutable event log; unavailable basis is zero,
-    // and a missing/stale spread forces WAIT inside the engine.
+
+    // Complete any previously checkpointed decision before advancing the
+    // session. This is also a retry path for an earlier Mongo response loss.
+    if let Some(pending) = session.pending_decision.clone() {
+        if let Err(error) = crate::state_paced::persist_decision_once(&s.state_paced_decisions, &pending).await {
+            tracing::error!(error=%error,decision_id=%pending.decision_id,
+                "pending state-paced decision recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"pending decision recovery unavailable"})));
+        }
+        session.pending_decision = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "pending state-paced decision checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint recovery cleanup failed"})));
+        }
+    }
+
+    let mut snapshot = session.rolling_state.clone();
+    apply(&mut snapshot, &event);
+    session.rolling_state = snapshot.clone();
+
     let observation = ForceObservation::from_rolling_market_state(
         snapshot.order_flow_imbalance,
         snapshot.liquidity_imbalance,
@@ -1310,248 +1317,353 @@ pub(crate) async fn ingest(State(s):State<AppState>, headers: HeaderMap, Json(ev
         snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms)
             .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
     );
-    let mut signal = match decide_signal(observation, &s.signal_config, false) {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error, symbol=%snapshot.symbol, "authoritative vector engine rejected market state");
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"vector decision failed","event_persisted":true,"state_persisted":true})));
-        }
-    };
-    signal.strategy_version = s.signal_strategy_version.clone();
-    let signal_for_paper = signal.clone();
-    let market_vector = market_vector::build_market_vector(&event, &snapshot, &signal, received_at_ms, &peer_states);
-    let market_vector_persisted = if let Some(vector) = market_vector.as_ref() {
-        let mut document = mongodb::bson::to_document(vector).unwrap_or_default();
-        document.insert("source_event_id", &event.event_id);
-        document.insert("source_event_type", &event.event_type);
-        if let Some(price) = event.price {
-            document.insert("source_event_price", price);
-        }
-        document.insert("stored_at", mongodb::bson::DateTime::now());
-        match s.market_vectors.insert_one(document, None).await {
-            Ok(_) => true,
-            Err(error) => { tracing::error!(error=%error,vector_id=%vector.vector_id,"market vector persistence failed"); false }
-        }
-    } else { false };
-    // V2 is appended as a research-only shadow payload. It never replaces or
-    // mutates the authoritative V1 signal or its paper/risk decision path.
-    let adaptive_v2 = match market_vector.as_ref() {
-        Some(vector) if market_vector_persisted => {
-            match adaptive_learning::update_adaptive_state(
-                &s.adaptive_memory,
-                &s.events,
-                &s.market_vectors,
-                &s.relationship_ledger,
-                vector,
-                &event.event_id,
-                if event.event_type == "trade" { event.price } else { None },
-                signal.score,
-            ).await {
-                Ok(value) => match serde_json::to_value(value) {
-                    Ok(mut payload) => {
-                        let candidate_score = payload["composition"]["candidate_composed_score"]
-                            .as_f64().unwrap_or(signal.score);
-                        let gates_passed = signal.diagnostics.spread_within_limit
-                            && signal.diagnostics.spread_fresh
-                            && signal.diagnostics.alignment_passed
-                            && signal.diagnostics.angle_passed;
-                        let candidate_decision = if !gates_passed { "WAIT" }
-                            else if candidate_score >= s.signal_config.signal_threshold { "BUY" }
-                            else if candidate_score <= -s.signal_config.signal_threshold { "SELL" }
-                            else { "WAIT" };
-                        let influence_enabled = payload["composition"]["learned_influence_enabled"]
-                            .as_bool().unwrap_or(false);
-                        let active_decision = if influence_enabled { candidate_decision } else { "WAIT" };
-                        if let Some(object) = payload.as_object_mut() {
-                            object.insert("candidate_decision".into(), serde_json::json!(candidate_decision));
-                            object.insert("active_decision".into(), serde_json::json!(active_decision));
-                            object.insert("decision_threshold".into(), serde_json::json!(s.signal_config.signal_threshold));
-                            object.insert("decision_gates_passed".into(), serde_json::json!(gates_passed));
-                            object.insert("orders_authorized".into(), serde_json::json!(false));
-                        }
-                        Some(payload)
-                    }
-                    Err(error) => {
-                        tracing::warn!(error=%error, "adaptive V2 payload serialization failed");
-                        Some(serde_json::json!({"status":"shadow_unavailable","mode":"shadow"}))
-                    }
-                },
-                Err(error) => {
-                    tracing::warn!(error=%error, venue=%event.venue, symbol=%event.symbol,
-                        "adaptive V2 shadow update unavailable; V1 decision remains authoritative");
-                    Some(serde_json::json!({"status":"shadow_unavailable","mode":"shadow","reason":error}))
-                }
+
+    let mut boundary_closed = false;
+    let target_window_start = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
+    if target_window_start > session.in_progress.window_start_ms {
+        let windows_to_close = target_window_start
+            .saturating_sub(session.in_progress.window_start_ms) / config.window_ms;
+        if windows_to_close > config.ring_capacity as i64 {
+            // A long feed outage invalidates the old ring. Do not perform an
+            // unbounded catch-up loop or pretend missing windows were observed.
+            session.ring.windows.clear();
+            session.last_committed_window_end_ms = Some(target_window_start);
+            let next_end = target_window_start.saturating_add(config.window_ms);
+            session.in_progress = crate::state_paced::MomentAccumulator::<7>::new(
+                target_window_start, next_end,
+            ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error":error}))))?.checkpoint();
+            boundary_closed = true;
+        } else {
+            while session.in_progress.window_start_ms < target_window_start {
+                let accumulator = crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+                    &session.in_progress, session.in_progress.window_end_ms,
+                ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":error}))))?;
+                let summary = accumulator.summary(config.min_observations, config.max_feed_gap_ms);
+                let next_start = session.in_progress.window_end_ms;
+                session.ring.push(summary);
+                session.last_committed_window_end_ms = Some(next_start);
+                let next_end = next_start.saturating_add(config.window_ms);
+                session.in_progress = crate::state_paced::MomentAccumulator::<7>::new(
+                    next_start, next_end,
+                ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error":error}))))?.checkpoint();
+                boundary_closed = true;
             }
         }
-        Some(_) => Some(serde_json::json!({"status":"market_vector_not_persisted","mode":"shadow"})),
-        None => Some(serde_json::json!({"status":"no_qualified_market_vector","mode":"shadow"})),
-    };
-    let decision = serde_json::json!({
-        "symbol": snapshot.symbol,
-        "input_event": {
-            "event_id": event.event_id,
-            "venue": event.venue,
-            "event_type": event.event_type,
-            "event_ts_ms": event.ts_ms,
-            "state_event_count": snapshot.event_count,
-            "state_last_event_ts_ms": snapshot.last_event_ts_ms
-        },
-        "strategy_key": "qoin-vector-baseline",
-        "strategy_version": signal.strategy_version,
-        "config_fingerprint": signal.config_fingerprint,
-        "reject_reason": signal.reject_reason,
-        "rationale": signal.rationale,
-        "model_version": "qoin-seven-force-vector-v1",
-        "decision": signal.decision,
-        "score": signal.score,
-        "alignment": signal.alignment,
-        "active_force_count": signal.active_force_count,
-        "raw_inputs": signal.raw_inputs,
-        "feature_trace": signal.feature_trace,
-        "strategy_parameters": s.signal_config,
-        "features": signal.features,
-        "feature_names": signal.feature_names,
-        "attention": signal.attention,
-        "attended_features": signal.attended_features,
-        "decision_vector": signal.decision_vector,
-        "magnitude": signal.magnitude,
-        "interaction_contribution": signal.interaction_contribution,
-        "angle_radians": signal.angle_radians,
-        "angle_degrees": signal.angle_degrees,
-        "angular_threshold_radians": s.signal_config.max_angle_radians,
-        "diagnostics": signal.diagnostics,
-        "adaptive_v2": adaptive_v2,
-        "action": signal.action,
-        "reason": signal.rationale,
-        "research_only": true,
-        "liquidation_side": snapshot.last_liquidation_side,
-        "data_coverage": {
-            "spread_available": snapshot.spread_bps.is_some(),
-            "spread_age_ms": snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms).map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
-            "liquidity_available": snapshot.liquidity_available,
-            "order_flow_available": snapshot.last_trade_ts_ms.zip(snapshot.last_event_ts_ms)
-                 .is_some_and(|(trade_ts, latest_ts)| latest_ts.saturating_sub(trade_ts) <= 60_000) && snapshot.total_trade_size > 0.0,
-            "volatility_available": snapshot.last_price.is_some(),
-            "funding_available": snapshot.funding_rate.is_some(),
-            "open_interest_available": snapshot.open_interest.is_some(),
-            "liquidation_available": snapshot.liquidation_events > 0,
-            "basis_available": snapshot.basis_bps.is_some()
+    }
+
+    let side = if event.event_type == "trade" {
+        match event.side.as_deref() {
+            Some("buy") => crate::state_paced::FlowSide::Buy,
+            Some("sell") => crate::state_paced::FlowSide::Sell,
+            _ => crate::state_paced::FlowSide::Neutral,
         }
+    } else {
+        crate::state_paced::FlowSide::Neutral
+    };
+    let mut accumulator = crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+        &session.in_progress, session.in_progress.window_end_ms,
+    ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error":error}))))?;
+    accumulator.update(event.ts_ms, &observation.values(), side)
+        .map_err(|error| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))))?;
+    session.in_progress = accumulator.checkpoint();
+
+    let received_at_ms = chrono::Utc::now().timestamp_millis();
+    let mut decision_json = serde_json::json!({
+        "decision":"WAIT","action":"wait","reason":"window_not_complete",
+        "model_version":"qoin-seven-force-vector-v1",
+        "next_window_end_ms":session.in_progress.window_end_ms
     });
-    let mut decision_doc=mongodb::bson::to_document(&decision).unwrap_or_default();
-    decision_doc.insert("symbol",&event.symbol);
-    decision_doc.insert("venue",&event.venue);
-    decision_doc.insert("strategy_key","qoin-vector-baseline");
-    if let Some(vector)=market_vector.as_ref(){decision_doc.insert("market_vector_id",&vector.vector_id);}
-    decision_doc.insert("event_id",&event.event_id);
-    let mut input_event=mongodb::bson::to_document(&event).unwrap_or_default();
-    input_event.insert("event_ts_ms",event.ts_ms);
-    decision_doc.insert("input_event",input_event);
-    decision_doc.insert("stored_at",mongodb::bson::DateTime::now());
-    if let Err(e)=s.decisions.insert_one(decision_doc,None).await{
-        tracing::error!(error=%e,"decision persistence failed");
-        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision persistence failed","event_persisted":true,"state_persisted":true})));
-    }
-    let mut cycle_persist = Vec::new();
-    let mut paper_eligible = HashSet::new();
-    let mut paper_completed = HashSet::new();
-    {
-        let mut cycles = s.active_cycles.lock().await;
-        for (owner_uid, cycle) in cycles.iter_mut() {
-            let before = cycle.snapshot();
-            if before.phase == "completed" {
-                cycle.stop();
-                cycle_persist.push((owner_uid.clone(), cycle.clone()));
-                paper_completed.insert(owner_uid.clone());
-                continue;
+    let mut decision_record = None;
+    let mut actual_signal: Option<Signal> = None;
+    let mut market_vector_value: Option<serde_json::Value> = None;
+    let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
+    let mut combined_state = Vec::new();
+
+    if boundary_closed {
+        let window_end_ms = session.last_committed_window_end_ms.unwrap_or(target_window_start);
+        let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
+        let valid_windows = session.ring.valid_window_count();
+        let warmup_complete = event.ts_ms >= session.learning_only_until_ms;
+        combined_state = session.ring.combined_mean(config.decay_half_life_windows).unwrap_or_default();
+
+        // The live seven-force observation remains separate from the decayed
+        // learned state. The current V1 engine is evaluated only at a window
+        // boundary; its implementation and thresholds are untouched.
+        let shadow_signal = match decide_signal(observation, &s.signal_config, false) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                tracing::warn!(error=%error,symbol=%event.symbol,
+                    "state-paced shadow signal unavailable at window boundary");
+                None
             }
-            if before.active {
-                if before.phase == "observation" { cycle.record_observation(); }
-                else if before.phase == "weight_evaluation" {
-                    let bullish = signal_for_paper.feature_trace.iter().map(|trace| (trace.name.clone(), trace.bullish_weight)).collect::<BTreeMap<_,_>>();
-                    let bearish = signal_for_paper.feature_trace.iter().map(|trace| (trace.name.clone(), trace.bearish_weight)).collect::<BTreeMap<_,_>>();
-                    cycle.record_signal_evaluation(signal_for_paper.score, signal_for_paper.alignment, &signal_for_paper.action,
-                        &signal_for_paper.features, &signal_for_paper.attention, &signal_for_paper.attended_features, &bullish, &bearish);
+        };
+
+        if let Some(shadow) = shadow_signal.as_ref() {
+            let peers = match s.memory.read() {
+                Ok(memory) => {
+                    let mut peers = memory.values()
+                        .filter(|peer| peer.venue == event.venue && peer.symbol != event.symbol)
+                        .cloned().collect::<Vec<_>>();
+                    peers.sort_by(|left, right| right.last_price_ts_ms.cmp(&left.last_price_ts_ms)
+                        .then_with(|| left.symbol.cmp(&right.symbol)));
+                    peers.truncate(50);
+                    peers
                 }
-                let after = cycle.snapshot();
-                if after.phase == "paper_session" && after.config.mode == "paper" { paper_eligible.insert(owner_uid.clone()); }
-                if before.phase == "observation" || before.phase == "weight_evaluation" { cycle_persist.push((owner_uid.clone(), cycle.clone())); }
+                Err(_) => Vec::new(),
+            };
+            if let Some(vector) = market_vector::build_market_vector(
+                &event, &snapshot, shadow, received_at_ms, &peers,
+            ) {
+                let decision_id = crate::state_paced::deterministic_decision_id(
+                    &session.session_id, &session.symbol, window_end_ms,
+                    crate::state_paced::DEFAULT_MODEL_VERSION,
+                );
+                let previous_adaptive = session.adaptive_state.clone();
+                match adaptive_learning::update_adaptive_state_memory(
+                    &mut session.adaptive_state,
+                    &vector,
+                    &decision_id,
+                    event.price,
+                    event.event_type == "trade",
+                    shadow.score,
+                ) {
+                    Ok(value) => adaptive_v2 = serde_json::to_value(value).unwrap_or_else(|_| {
+                        serde_json::json!({"status":"serialization_failed","mode":"checkpoint_memory"})
+                    }),
+                    Err(error) => {
+                        session.adaptive_state = previous_adaptive;
+                        tracing::warn!(error=%error,symbol=%event.symbol,
+                            "adaptive V2 in-memory update unavailable; V1 remains authoritative");
+                        adaptive_v2 = serde_json::json!({"status":"shadow_unavailable","mode":"checkpoint_memory"});
+                    }
+                }
+                market_vector_value = serde_json::to_value(vector).ok();
             }
         }
-    }
-    for (owner_uid, cycle) in cycle_persist {
-        if let Err(error) = persist_operating_cycle(&s, &owner_uid, &cycle).await {
-            tracing::error!(error=%error, owner_uid=%owner_uid, event_id=%event.event_id, "operating cycle telemetry persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"operating cycle telemetry persistence failed","event_persisted":true,"state_persisted":true,"decision_persisted":true})));
-        }
-    }
-    let mut paper_updates = Vec::new();
-    let mut paper_finalized = Vec::new();
-    {
-        let mut sessions = s.active_paper_sessions.lock().await;
-        for (owner_uid, paper) in sessions.iter_mut() {
-            if paper_completed.contains(owner_uid) {
-                paper.stop();
-                paper_finalized.push((owner_uid.clone(), paper.clone()));
-            } else if paper_eligible.contains(owner_uid) {
-                if let Some((mirror, trade)) = paper.process_event(&event, &signal_for_paper, &s.signal_strategy_version) {
-                    paper_updates.push((owner_uid.clone(), mirror, trade, paper.clone()));
+
+        let hold_reason = if !warmup_complete {
+            Some("learning_only")
+        } else if valid_windows < config.min_valid_windows {
+            Some("insufficient_state")
+        } else if combined_state.len() != 7 {
+            Some("insufficient_state")
+        } else {
+            None
+        };
+
+        if let Some(reason) = hold_reason {
+            decision_json = serde_json::json!({
+                "decision":"WAIT","action":"wait","reason":reason,
+                "model_version":"qoin-seven-force-vector-v1",
+                "window_start_ms":window_start_ms,"window_end_ms":window_end_ms,
+                "valid_windows":valid_windows,"required_valid_windows":config.min_valid_windows,
+                "combined_state":combined_state,"adaptive_v2":adaptive_v2
+            });
+        } else {
+            let combined_observation = ForceObservation {
+                ofi: combined_state[0],
+                liquidity: combined_state[1],
+                volatility: combined_state[2],
+                funding: combined_state[3],
+                open_interest_change: combined_state[4],
+                liquidation_pressure: combined_state[5],
+                basis: combined_state[6],
+                spread_bps: observation.spread_bps,
+                spread_age_ms: observation.spread_age_ms,
+            };
+            match decide_signal(combined_observation, &s.signal_config, false) {
+                Ok(signal) => {
+                    decision_json = serde_json::to_value(&signal).unwrap_or_default();
+                    if let Some(object) = decision_json.as_object_mut() {
+                        object.insert("window_start_ms".into(), serde_json::json!(window_start_ms));
+                        object.insert("window_end_ms".into(), serde_json::json!(window_end_ms));
+                        object.insert("valid_windows".into(), serde_json::json!(valid_windows));
+                        object.insert("combined_state".into(), serde_json::json!(combined_state));
+                        object.insert("adaptive_v2".into(), adaptive_v2.clone());
+                    }
+                    actual_signal = Some(signal);
+                }
+                Err(error) => {
+                    tracing::error!(error=%error,symbol=%event.symbol,
+                        "authoritative seven-force evaluation failed at state-paced boundary");
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                        "error":"vector decision failed","event_persisted":false,"checkpoint_persisted":false
+                    })));
                 }
             }
         }
+
+        let decision_id = crate::state_paced::deterministic_decision_id(
+            &session.session_id, &session.symbol, window_end_ms,
+            crate::state_paced::DEFAULT_MODEL_VERSION,
+        );
+        let decision_label = actual_signal.as_ref()
+            .map(|signal| signal.action.to_ascii_uppercase())
+            .unwrap_or_else(|| "WAIT".to_owned());
+        let record = crate::state_paced::DecisionRecord {
+            decision_id: decision_id.clone(),
+            session_id: session.session_id.clone(),
+            venue: session.venue.clone(),
+            symbol: session.symbol.clone(),
+            window_start_ms,
+            window_end_ms,
+            model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+            windows_used: session.ring.windows.iter().cloned().collect(),
+            combined_state: combined_state.clone(),
+            decision: decision_label,
+            size: 0.0,
+            trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
+            risk_results: serde_json::json!({
+                "status":"not_authorized",
+                "execution_authorized":false,
+                "hard_risk_layer":"phase_5_pending"
+            }),
+            order_id: None,
+            created_at_ms: received_at_ms,
+        };
+        session.last_decision_id = Some(decision_id);
+        session.pending_decision = Some(record.clone());
+        decision_record = Some(record);
     }
-    for (owner_uid, mirror, trade, paper) in paper_updates {
-        let mut mirror_doc = match mongodb::bson::to_document(&mirror) { Ok(value) => value, Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"paper Mirror serialization failed"}))) };
-        mirror_doc.insert("owner_uid", &owner_uid);
-        mirror_doc.insert("stored_at", mongodb::bson::DateTime::now());
-        if let Err(error) = s.paper_session_decisions.insert_one(mirror_doc, None).await {
-            tracing::error!(error=%error, owner_uid=%owner_uid, event_id=%event.event_id, "paper Mirror persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper Mirror persistence failed","event_persisted":true,"decision_persisted":true})));
+
+    session.validate().map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error":error}))))?;
+
+    // Commit the checkpoint before the insert-once decision. Startup recovery
+    // finishes any pending decision left by a crash between these two writes.
+    if let Some(record) = decision_record.as_ref() {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "state-paced pending checkpoint persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
         }
-        if let Some(trade) = trade {
-            let mut trade_doc = match mongodb::bson::to_document(&trade) { Ok(value) => value, Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"paper trade serialization failed"}))) };
-            trade_doc.insert("owner_uid", &owner_uid);
-            trade_doc.insert("stored_at", mongodb::bson::DateTime::now());
-            if let Err(error) = s.paper_session_trades.insert_one(trade_doc, None).await {
-                tracing::error!(error=%error, owner_uid=%owner_uid, event_id=%event.event_id, "paper trade persistence failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper trade persistence failed","event_persisted":true,"decision_persisted":true})));
+        if let Err(error) = crate::state_paced::persist_decision_once(&s.state_paced_decisions, record).await {
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                sessions.insert(session_id.clone(), session.clone());
+            }
+            tracing::error!(error=%error,decision_id=%record.decision_id,
+                "state-paced decision persistence failed; pending checkpoint retained");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"decision persistence failed","checkpoint_persisted":true})));
+        }
+        session.pending_decision = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+            session.pending_decision = Some(record.clone());
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                sessions.insert(session_id.clone(), session.clone());
+            }
+            tracing::error!(error=%error,decision_id=%record.decision_id,
+                "state-paced checkpoint finalization failed; pending marker retained");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint finalization failed","decision_persisted":true})));
+        }
+    } else if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+        tracing::error!(error=%error,session_id=%session_id,"state-paced checkpoint persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
+    }
+
+    if let Ok(mut sessions) = s.state_paced_sessions.write() {
+        sessions.insert(session_id.clone(), session.clone());
+    } else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"})));
+    }
+    if let Ok(mut memory) = s.memory.write() {
+        memory.insert(venue_state_key(&event.venue, &event.symbol), snapshot.clone());
+    } else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"state lock poisoned"})));
+    }
+
+    // Operating cycles and paper sessions remain state documents only. Detailed
+    // per-event paper decisions/trades are intentionally not inserted into Mongo.
+    if let Some(signal) = actual_signal.as_ref() {
+        let mut cycle_updates = Vec::new();
+        {
+            let mut cycles = s.active_cycles.lock().await;
+            for (owner_uid, cycle) in cycles.iter_mut() {
+                let before = cycle.snapshot();
+                if before.phase == "completed" {
+                    cycle.stop();
+                    cycle_updates.push((owner_uid.clone(), cycle.clone()));
+                    continue;
+                }
+                if before.active {
+                    if before.phase == "observation" {
+                        cycle.record_observation();
+                    } else if before.phase == "weight_evaluation" {
+                        let bullish = signal.feature_trace.iter()
+                            .map(|trace| (trace.name.clone(), trace.bullish_weight))
+                            .collect::<BTreeMap<_, _>>();
+                        let bearish = signal.feature_trace.iter()
+                            .map(|trace| (trace.name.clone(), trace.bearish_weight))
+                            .collect::<BTreeMap<_, _>>();
+                        cycle.record_signal_evaluation(
+                            signal.score, signal.alignment, &signal.action, &signal.features,
+                            &signal.attention, &signal.attended_features, &bullish, &bearish,
+                        );
+                    }
+                    if before.phase == "observation" || before.phase == "weight_evaluation" {
+                        cycle_updates.push((owner_uid.clone(), cycle.clone()));
+                    }
+                }
             }
         }
-        if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
-            tracing::error!(error=%error, owner_uid=%owner_uid, event_id=%event.event_id, "paper session state persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session state persistence failed","event_persisted":true,"decision_persisted":true})));
+        for (owner_uid, cycle) in cycle_updates {
+            if let Err(error) = persist_operating_cycle(&s, &owner_uid, &cycle).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,
+                    "operating cycle state persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"operating cycle state persistence failed","checkpoint_persisted":true
+                })));
+            }
+        }
+
+        let paper_updates = {
+            let mut sessions = s.active_paper_sessions.lock().await;
+            sessions.iter_mut().map(|(owner_uid, paper)| {
+                let _ = paper.process_event(&event, signal, &s.signal_strategy_version);
+                (owner_uid.clone(), paper.clone())
+            }).collect::<Vec<_>>()
+        };
+        for (owner_uid, paper) in paper_updates {
+            if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,
+                    "paper session state upsert failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"paper session state persistence failed","checkpoint_persisted":true
+                })));
+            }
         }
     }
-    for (owner_uid, paper) in paper_finalized {
-        if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "completed paper session persistence failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"completed paper session persistence failed"})));
-        }
-        if let Err(error) = archive_paper_session(&s, &owner_uid, &paper).await {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "completed paper session archive failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"completed paper session archive failed"})));
-        }
-    }
-    let update=serde_json::json!({
+
+    let update = serde_json::json!({
         "type":"market.update",
         "symbol":snapshot.symbol,
         "event":event,
         "state":snapshot,
-        "decision":decision,
-        // Shared V1 market vector is published alongside the authoritative V1 decision.
-        "market_vector":market_vector.as_ref(),
-        "market_vector_persisted":market_vector_persisted,
-        // V2 discovery is an explicit evidence-set operation, not an automatic
-        // per-event decision path. Report that boundary in the live stream.
+        "decision":decision_json,
+        "market_vector":market_vector_value,
+        "market_vector_persisted":false,
         "v2_relationship_discovery":{
             "status":"explicit_request_required",
             "decision_authority":"version-1-vector-engine",
             "orders_authorized":false
         },
+        "decision_generated":boundary_closed,
         "server_ts_ms":chrono::Utc::now().timestamp_millis()
     });
-    let _=s.stream.send(update);
-    (StatusCode::OK,Json(serde_json::json!({"status":"accepted","state":snapshot,"decision":decision,"market_vector_persisted":market_vector_persisted})))
+    let _ = s.stream.send(update);
+    (StatusCode::OK, Json(serde_json::json!({
+        "status":"accepted",
+        "state":snapshot,
+        "decision":decision_json,
+        "market_vector_persisted":false,
+        "event_persisted":false,
+        "state_persisted":true,
+        "decision_generated":boundary_closed,
+        "window_end_ms":session.last_committed_window_end_ms
+    })))
 }
 pub(crate) async fn get_state(State(s):State<AppState>,Query(q):Query<SymbolQuery>)->impl IntoResponse{
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
