@@ -2867,6 +2867,89 @@ pub(crate) async fn get_market_data_coverage(
     })))
 }
 
+pub(crate) async fn run_synthetic_state_paced_backtest(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<SyntheticStatePacedBacktestRequest>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => {
+            return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"})));
+        }
+    };
+    let symbol = request.symbol.trim().to_ascii_uppercase();
+    let venue = request.venue.trim().to_ascii_lowercase();
+    if symbol.is_empty()
+        || symbol.len() > 32
+        || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        || venue.is_empty()
+        || venue.len() > 64
+        || !venue.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"synthetic backtest requires a valid symbol and venue"
+        })));
+    }
+    if !(1..=64).contains(&request.window_count)
+        || !(1..=1_000).contains(&request.observations_per_window)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"window_count must be 1..64 and observations_per_window must be 1..1000"
+        })));
+    }
+
+    let events = crate::state_paced_backtest::synthetic_fixture_events(
+        &symbol,
+        &venue,
+        s.state_paced_config.window_ms,
+        request.window_count,
+        request.observations_per_window,
+    );
+    let mut source = match crate::state_paced_backtest::HistoricalWindowSource::new(
+        events,
+        crate::state_paced::BacktestDataMode::Synthetic,
+    ) {
+        Ok(source) => source,
+        Err(error) => {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+        }
+    };
+    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
+        &mut source,
+        &s.state_paced_config,
+        &s.signal_config,
+        crate::state_paced::DEFAULT_MODEL_VERSION,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => {
+            tracing::error!(error=%error,symbol=%symbol,venue=%venue,
+                "synthetic state-paced backtest failed");
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error})));
+        }
+    };
+    if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("owner_uid".to_owned(), serde_json::json!(owner_uid));
+    }
+    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
+        &result.run.dataset_hash,
+        &result.run.model_version,
+        &result.run.config,
+    );
+    if let Err(error) =
+        crate::state_paced_backtest::persist_backtest_run_once(&s.backtest_runs, &result.run).await
+    {
+        tracing::error!(error=%error,run_id=%result.run.run_id,
+            "synthetic state-paced backtest metadata persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"backtest run metadata persistence failed"
+        })));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default()))
+}
+
 pub(crate) async fn run_backtest(
     State(s): State<AppState>,
     headers: HeaderMap,
