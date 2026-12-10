@@ -62,3 +62,9 @@
 - The write-path audit found no enabled normal-path writer to raw market events, market states/vectors, per-event trade decisions, dataset manifests, research payloads, paper-session run archives, or legacy backtest jobs. Those compatibility writers/indexes are disabled by default or explicitly gated; remaining compatibility routes are read-only. Financial/execution records, compact decisions, bounded current session state, checkpoints, and backtest-run metadata remain within the storage contract.
 - No assertions were weakened or deleted. The only assertion correction was to the newly added synthetic test: it now verifies all 12 five-minute boundary records and the 60-minute first eligible evaluation, as explained in `DECISIONS.md`.
 - The production live-workspace check separately returned HTTP 404 from the already-deployed external Render gateway health URL. That is not the Axum–Drogon integration workflow and does not invalidate the passing branch integration test; it remains an external deployment issue.
+
+## Subsequent Phase 5 integration
+
+- The former Phase 4 note that the position lifecycle was not yet connected is superseded by `PHASE_5.md`: per-tick hard-risk evaluation, decision-only position closes, entry snapshots, and learned-state model exits are now wired into the live handler.
+- B-002 remains open, so new entries and model-derived exits remain disabled until the daily realized-loss source is defined. Stop-loss and maximum-hold hard-risk exits are still enforced per tick.
+- Latest Rust workspace and Axum–Drogon integration verification is recorded in `PHASE_5.md` and `PHASE_6.md`.
