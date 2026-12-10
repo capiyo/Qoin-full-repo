@@ -1,6 +1,8 @@
 //! Durable contracts for the state-paced engine.
 //! Compact summaries and financial decisions only; no raw market-data rows.
+use mongodb::{bson::{doc, Document}, options::UpdateOptions, Collection};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 
 pub const WINDOW_SCHEMA_VERSION: u16 = 1;
@@ -295,6 +297,74 @@ impl<const D: usize> WindowRing<D> {
             2.0_f64.powf(-((newest - index) as f64) / half_life_windows)
         }).collect())
     }
+}
+
+
+/// Deterministic identity for one evaluation boundary. Replays of the same
+/// session/window/model produce the same key and cannot create duplicate rows.
+pub fn deterministic_decision_id(session_id: &str, symbol: &str, window_end_ms: i64, model_version: &str) -> String {
+    let mut digest = Sha256::new();
+    for part in [session_id.as_bytes(), symbol.as_bytes(), model_version.as_bytes()] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    digest.update(window_end_ms.to_be_bytes());
+    format!("qoin-decision-{}", hex::encode(digest.finalize()))
+}
+
+/// One document per active session. Upsert replaces the complete checkpoint
+/// atomically; the unique session_id index is installed during service startup.
+pub async fn save_session_checkpoint(
+    collection: &Collection<Document>,
+    checkpoint: &SessionCheckpoint<7>,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(checkpoint).map_err(|error| error.to_string())?;
+    document.remove("_id");
+    collection.update_one(
+        doc! { "session_id": &checkpoint.session_id },
+        doc! { "$set": document },
+        UpdateOptions::builder().upsert(true).build(),
+    ).await.map_err(|error| format!("session checkpoint upsert failed: {error}"))?;
+    Ok(())
+}
+
+pub async fn load_session_checkpoint(
+    collection: &Collection<Document>,
+    session_id: &str,
+) -> Result<Option<SessionCheckpoint<7>>, String> {
+    let Some(mut document) = collection.find_one(doc! { "session_id": session_id }, None)
+        .await.map_err(|error| format!("session checkpoint read failed: {error}"))? else {
+        return Ok(None);
+    };
+    document.remove("_id");
+    mongodb::bson::from_document(document).map(Some)
+        .map_err(|error| format!("stored session checkpoint is invalid: {error}"))
+}
+
+/// Explicit normal-session cleanup; TTL is only a crash-safety backstop.
+pub async fn delete_session_checkpoint(
+    collection: &Collection<Document>,
+    session_id: &str,
+) -> Result<(), String> {
+    collection.delete_one(doc! { "session_id": session_id }, None).await
+        .map_err(|error| format!("session checkpoint cleanup failed: {error}"))?;
+    Ok(())
+}
+
+/// Insert-once decision persistence. A unique decision_id index makes retries
+/// safe even when the client loses the response after MongoDB commits.
+pub async fn persist_decision_once(
+    collection: &Collection<Document>,
+    decision: &DecisionRecord<7>,
+) -> Result<bool, String> {
+    let mut document = mongodb::bson::to_document(decision).map_err(|error| error.to_string())?;
+    document.remove("_id");
+    let result = collection.update_one(
+        doc! { "decision_id": &decision.decision_id },
+        doc! { "$setOnInsert": document },
+        UpdateOptions::builder().upsert(true).build(),
+    ).await.map_err(|error| format!("decision persistence failed: {error}"))?;
+    Ok(result.upserted_id.is_some())
 }
 
 #[cfg(test)]
