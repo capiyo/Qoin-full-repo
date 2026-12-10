@@ -1,45 +1,79 @@
 # Phase 5 — Position lifecycle and weighted decision handoff
 
-**Status: IN PROGRESS — B-002 blocks enabling the position lifecycle.**
+**Status: IMPLEMENTED — position activation remains constrained by open blocker B-002.**
 
-## Implemented in this phase so far
+## Implemented
 
-- Added a state-paced entry wrapper around the existing V1 engine outputs:
+- The live state-paced decision path combines existing V1 engine scores using
   `entry_score = w_learned * learned_signal.score + w_live * live_signal.score`.
-- The default weights remain 0.20 learned / 0.80 live. The wrapper preserves the existing angular threshold and evaluates its direction against `S_learned`; the seven-force engine crate and its math were not changed.
-- The decision JSON and persisted `DecisionRecord` now carry the component scores, weights, entry score, and angular-trigger trace.
-- State-paced V1 weights are isolated from the adaptive V2 learner's environment variables.
-- Removed inferred numeric risk defaults. Position-risk configuration is optional and all-or-none through the five documented `QOIN_STATE_PACED_*` variables. If absent, position management remains disabled.
-- Existing position schema, deterministic IDs, unique-index requirements, persistence helpers, recovery marker, PnL helper, and hard-risk helper remain available. Hard-risk helper tests use explicit test-only values.
+  Defaults are 0.20 learned / 0.80 live. The seven-force engine crate and its
+  mathematics remain unchanged.
+- The existing angular trigger is evaluated against the learned-state signal.
+  The live signal contributes its scalar score only; it cannot replace the
+  learned-state angular gate.
+- Persisted decision records include learned/live component scores, weights,
+  blended score, and angular-trigger trace.
+- Position risk configuration has no inferred defaults. Stop-loss bps, maximum
+  hold duration, daily-loss cap bps, relationship-decay angle, and size must be
+  explicitly supplied together.
+- The `/internal/events` handler loads an open position and evaluates hard
+  risk on every accepted event, including events that do not close a five-minute
+  window. Stop-loss and maximum-hold checks run before any model-derived exit.
+- A hard-risk exit overrides an entry or model decision at the same event. It
+  records the exit price, reason, timestamp, and window snapshot, then persists
+  the position close and a decision-only CLOSE record.
+- At completed-window boundaries, model exits use the learned-state signal and
+  the stored `S_entry` snapshot. Opposite learned trigger is evaluated before
+  relationship-angle decay.
+- Eligible entry construction captures `S_entry`, the full ring snapshot,
+  entry score, price, size, stop, and maximum hold. It rejects WAIT signals and
+  incomplete/invalid snapshots.
+- Position and decision writes use the checkpoint pending-marker recovery
+  protocol. Startup recovery completes pending position persistence before
+  serving events.
+- The state-paced path is decisions-only: it does not call broker submission,
+  does not create an order ID, and records `execution_authorized=false` /
+  `broker_order_submitted=false`.
 
-## Not implemented / not verified
+## B-002 activation constraint
 
-- Per-tick open-position loading and hard-risk-first lifecycle are not yet wired into `/internal/events`.
-- Position opening/closing, `S_entry` capture at entry, exit snapshots, and model-derived opposite-trigger/relationship-decay exits are not yet connected to ingestion.
-- No state-paced position documents were written by this phase's tests.
-- The daily realized-loss bps input has no defined scope, denominator, aggregation/timezone, or authoritative source. Do not infer it from session PnL or broker account equity. B-002 remains open; do not enable new positions until resolved.
-- No broker order, live credential, or production database was used. Decisions remain `execution_authorized=false`; no execution handoff was added.
+The authoritative daily realized-loss bps source is still undefined. The live
+handler deliberately supplies no fabricated value.
+
+- Configured stop-loss and maximum-hold exits remain enforceable per tick.
+- If neither fires and the daily-loss input is unavailable, the handler does
+  not proceed to a model exit.
+- New state-paced positions and model-derived exits remain disabled until the
+  user defines the loss scope, denominator, aggregation/timezone, and source.
+- No position sizing or daily-loss denominator is inferred from session PnL,
+  broker equity, or unrelated account snapshots.
+
+See `docs/state-paced-engine/BLOCKERS.md` — B-002.
 
 ## Verification
 
-- Rust workspace run `48599044853` at code commit `9201380ff48080da291d792cd05a0c845cd03cf9` passed state-paced formatting, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
-- This verifies the weighted-entry wrapper, explicit risk-config validation, and helper tests. It does **not** verify the missing per-tick position lifecycle or a production daily-loss source.
-- Axum–Drogon integration for this code commit is still pending at the time of this note.
+- Rust workspace run `48614634386` at branch head
+  `74713d96fc9fd75dc77de340548515111379b8db` passed the state-paced
+  `rustfmt --check`, `cargo clippy --workspace --all-targets`, and
+  `cargo test --workspace` steps.
+- Axum–Drogon MongoDB integration run `48614634226` passed against its
+  disposable MongoDB service. It verified per-tick stop-loss closure, persisted
+  exit reason/price/snapshot, the CLOSE decision, zero matching live orders,
+  and zero live writes to legacy market events, market states, market vectors,
+  trade decisions, and set-relation ledger.
+- Unit tests cover learned-state entry snapshots, eight-valid-of-twelve
+  eligibility, invalid snapshot rejection, hard-risk precedence, opposite
+  trigger, relationship decay, hold behavior, and missing daily-loss fail-closed
+  behavior.
+- The integration test's hard-risk response assertion was corrected to inspect
+  the nested `decision` object. Its Mongo fixture query was corrected to the
+  canonical `decisions` and `live_orders` collections. No safety assertion
+  was weakened or removed.
+- The seven-force crate was not changed. No production database, broker
+  credential, or real order was used.
 
 ## Remaining
 
-1. Resolve B-002 without inventing a daily-loss formula or denominator.
-2. Wire the position lifecycle with hard-risk checks before model exits, then opposite-trigger and relationship-decay exits at window boundaries.
-3. Persist `S_entry`, exit reason, exit snapshot, and realized PnL using the pending-position checkpoint/recovery protocol.
-4. Keep the decisions-only handoff and kill switch off by default; add no broker order path.
-5. Run Rust workspace and ephemeral MongoDB integration CI before marking Phase 5 complete.
-
-
-## Additional implementation since the initial note
-
-- The weighted 20/80 entry wrapper is now connected at the live state-paced decision boundary. The persisted decision trace records learned/live component scores, weights, weighted score, and the existing learned-state angular gate.
-- Added a pure `evaluate_position_exit` contract. It evaluates hard risk first (stop loss, maximum hold, then supplied daily-loss cap), then learned-state opposite trigger, then relationship-angle decay. Missing daily realized-loss input fails closed if no earlier hard stop has fired.
-- Added tests proving hard-risk precedence over an opposite learned signal, opposite-trigger precedence over decay, decay behavior, and hold behavior when the learned state remains aligned with `S_entry`.
-- These are pure helper tests only. The per-tick Mongo-backed position lifecycle, entry/exit persistence, checkpoint recovery for positions, and decisions-only handoff are still not wired into `/internal/events`.
-- B-002 remains open, so no new state-paced position entry is enabled. No broker order path or live credential has been used.
-- The new helper code and test coverage are undergoing fresh branch CI verification; do not reuse the earlier Phase 5 green result as verification of these later additions.
+1. Resolve B-002 before enabling new state-paced entries or model-derived exits.
+2. Preserve the decisions-only mode and kill switch default; do not add broker
+   submission to this phase.
