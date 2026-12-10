@@ -28,7 +28,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Check state-paced formatting
-        run: rustfmt --edition 2021 --check backend/rust-axum/src/state_paced.rs
+        run: rustfmt --edition 2021 --check backend/rust-axum/src/state_paced.rs backend/rust-axum/src/state_paced_backtest.rs backend/rust-axum/src/legacy_write_guards.rs
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets
       - name: Run tests
