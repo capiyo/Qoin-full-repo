@@ -70,3 +70,25 @@ Before enabling a historical or live source in a Qoin production or commercial r
 ## Decision state
 
 The user has confirmed the six asset classes. This matrix does not select a paid provider, grant data rights, or authorize downloads. B-001 remains open until Qoin chooses its initial dataset/provider portfolio and the actual commercial/production terms and required fields are verified for each selected dataset.
+
+
+## Initial forex source choice (user confirmed 2026-12-10)
+
+Exness is Qoin's first forex source. Reuse the existing integration; do not create a second Exness adapter. There are two distinct surfaces:
+
+- **Live account-scoped API:** authenticated signed Trader API and WebSocket quote ticks, gated by server-side credentials, linked-account ownership and account allowlist.
+- **Historical public tick archive:** CSV/ZIP bid/ask quotes imported as historical_only events. These are indicative quotes, not executions, centralized trade prints, aggressor-side volume, executable size or fill liquidity.
+
+The Exness history page calls its data an indicative reference for informational purposes. Verify the applicable Exness account/API and archive terms for Qoin's storage and commercial research use before enabling real-data state-paced backtests.
+
+### Independent free-source candidates (not approved)
+
+- **Dukascopy:** has broad historical FX/CFD tick exports, but its website terms appear to restrict use to personal/non-commercial purposes and prohibit constructing a database. Not suitable for Qoin commercial use without written permission.
+- **TrueFX:** historical tick downloads are available at no charge, but the reviewed download page did not provide clear license/redistribution terms. Treat as unapproved until the provider confirms permitted uses in writing.
+- **HistData:** free tick/M1 files are available, but the reviewed pages provide disclaimers rather than a clear data license. Treat as unapproved until the provider confirms permitted uses in writing.
+
+A free download is not a commercial-use license. Do not scrape, download, cache or ingest these candidates into Qoin production research until the terms are resolved.
+
+### State-paced integration gap
+
+The existing Exness importer persists quote events to the shared historical event store. Phase 6's state-paced WindowSource currently has an in-memory historical source used by synthetic fixtures; the real Exness historical-event-to-state-paced-source bridge has not been verified/implemented. The general historical replay endpoint is a separate code path. Do not describe Exness as state-paced-backtest-ready until this bridge is implemented and tested with historical-only source filtering, venue/symbol isolation, strict chronological ordering, dataset identity, and quote-only semantics.
