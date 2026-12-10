@@ -699,7 +699,9 @@ mod tests {
         assert_eq!(result.decisions[11].decision_at_ms, 3_601_000);
         assert_eq!(result.run.data_mode, BacktestDataMode::Synthetic);
         assert!(result.run.dataset_hash.starts_with("sha256:"));
-        assert_eq!(result.run.aggregate_metrics["no_lookahead"], true);
+        assert!(result.run.aggregate_metrics["no_lookahead"]
+            .as_bool()
+            .unwrap_or(false));
         assert!(result.decisions[11].entry_trace.is_some());
     }
 
