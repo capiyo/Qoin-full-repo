@@ -19,7 +19,7 @@ use crate::{
     market_data_quality::DatasetDigest,
     state_paced::{
         weighted_entry_signal, BacktestDataMode, BacktestRun, FlowSide, MomentAccumulator,
-        StatePacedConfig, WeightedEntryTrace, WindowRing, DEFAULT_MODEL_VERSION,
+        StatePacedConfig, WeightedEntryTrace, WindowRing,
     },
     MarketEvent, SymbolState,
 };
@@ -409,7 +409,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                     let current = accumulator
                         .take()
                         .ok_or_else(|| "window accumulator missing at boundary".to_owned())?;
-                    let window_start_ms = current.window_start_ms;
                     let window_end_ms = current.window_end_ms;
                     ring.push(current.summary(config.min_observations, config.max_feed_gap_ms));
                     windows_processed += 1;
@@ -425,7 +424,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                     if window_end_ms >= target_window_start_ms {
                         break;
                     }
-                    let _ = window_start_ms;
                 }
             }
         }
@@ -601,6 +599,7 @@ pub(crate) fn synthetic_fixture_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state_paced::DEFAULT_MODEL_VERSION;
 
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
         synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
