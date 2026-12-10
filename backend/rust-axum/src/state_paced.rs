@@ -1465,14 +1465,17 @@ pub async fn load_active_session_checkpoints(
         .find(doc! { "expires_at": { "$gt": now } }, options)
         .await
         .map_err(|error| format!("open session checkpoint recovery cursor failed: {error}"))?;
-    let mut sessions = std::collections::HashMap::new();
+    // Materialize at most max_active_sessions + 1 compact checkpoints first.
+    // If the cap is exceeded, fail startup before replaying any pending writes.
+    let mut checkpoints = Vec::with_capacity(max_active_sessions);
+    let mut checkpoint_ids = std::collections::HashSet::new();
     while let Some(mut document) = cursor
         .try_next()
         .await
         .map_err(|error| format!("read session checkpoint failed: {error}"))?
     {
         document.remove("_id");
-        let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
+        let checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
@@ -1481,26 +1484,30 @@ pub async fn load_active_session_checkpoints(
             .state
             .validate()
             .map_err(|error| format!("invalid session checkpoint: {error}"))?;
-        if sessions.len() >= max_active_sessions {
+        if !checkpoint_ids.insert(checkpoint.session_id.clone()) {
+            return Err("duplicate active session checkpoint identity".to_owned());
+        }
+        checkpoints.push(checkpoint);
+        if checkpoints.len() > max_active_sessions {
             return Err(format!(
                 "active session checkpoints exceed configured max_active_sessions ({max_active_sessions}); increase the bounded limit or resolve stale checkpoints before startup"
             ));
         }
-        if sessions.contains_key(&checkpoint.session_id) {
-            return Err("duplicate active session checkpoint identity".to_owned());
-        }
-        let mut checkpoint_changed = false;
+    }
+
+    let mut sessions = std::collections::HashMap::with_capacity(checkpoints.len());
+    for mut checkpoint in checkpoints {
         if let Some(position) = checkpoint.state.pending_position.clone() {
             persist_position_state(positions, &position).await?;
             checkpoint.state.pending_position = None;
-            checkpoint_changed = true;
         }
         if let Some(pending) = checkpoint.state.pending_decision.clone() {
             persist_decision_once(decisions, &pending).await?;
             checkpoint.state.pending_decision = None;
-            checkpoint_changed = true;
         }
-        if checkpoint_changed {
+        if checkpoint.state.pending_position.is_none()
+            && checkpoint.state.pending_decision.is_none()
+        {
             save_session_checkpoint(collection, &checkpoint).await?;
         }
         sessions.insert(checkpoint.session_id.clone(), checkpoint.state);
