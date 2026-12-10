@@ -200,8 +200,8 @@ jobs:
           # Backtest/set-ledger legacy readers are exercised with explicit fixtures
           # in the ephemeral CI database; the live event handler itself stores none.
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.insertMany([
-            {event_id:"ci-book-1",venue:"ci",symbol:"BTCUSDT",event_type:"book",ts_ms:1792860000000,bid:100,ask:100.01,bid_size:4,ask_size:3},
-            {event_id:"ci-trade-1",venue:"ci",symbol:"BTCUSDT",event_type:"trade",ts_ms:1792860000100,price:100.01,size:1,side:"buy"}
+            {event_id:"ci-book-1",venue:"ci",symbol:"BTCUSDT",event_type:"book",ts_ms:NumberLong("1792860000000"),bid:100,ask:100.01,bid_size:4,ask_size:3},
+            {event_id:"ci-trade-1",venue:"ci",symbol:"BTCUSDT",event_type:"trade",ts_ms:NumberLong("1792860000100"),price:100.01,size:1,side:"buy"}
           ])'
           fixture_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci",ts_ms:{$gte:1792860000000,$lte:1792860000100}})')
           test "$fixture_count" = "2"
