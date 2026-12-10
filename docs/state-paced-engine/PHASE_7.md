@@ -56,8 +56,8 @@ All results below are for branch commit
 - Vector engine quality run `48618662993`: passed; no vector-engine math changes.
 - Engine checks run `48618662697`: passed.
 - React Native run `48618662971`: passed.
-- Container build run `48618662604`: was still running when this note was written;
-  no success is claimed here.
+- Container build run `48618662604`: passed Compose validation, Axum and
+  Drogon image builds, and the private service-stack smoke test.
 - Production live-workspace run `48618662879`: web application returned HTTP 200,
   but the separately deployed Render gateway returned HTTP 404 at
   `https://qoin-gateway.onrender.com/health`. This is an external deployment
