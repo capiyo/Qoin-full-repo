@@ -487,6 +487,9 @@ pub(crate) async fn run(){
     state_paced_decisions.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"session_id":1,"window_end_ms":-1}).build(),None).await
         .expect("state-paced session decision lookup index");
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"symbol":1,"venue":1,"window_end_ms":-1}).build(),None).await
+        .expect("state-paced symbol decision history index");
     session_checkpoints.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"session_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
