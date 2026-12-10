@@ -5,7 +5,7 @@
 ## Changes
 
 - Active-session admission is now atomic under the session registry write lock. Per-symbol lock stripes still serialize same-symbol event updates; the registry lock prevents concurrent symbols from passing a stale count and exceeding `max_active_sessions`.
-- A newly admitted session reserves its slot before processing/persisting the event. Failed requests do not create additional reservations, and stale sessions remain eligible for TTL-based pruning.
+- A new session key reserves one slot before event processing; subsequent requests reuse that key. A capacity rejection does not insert a session, and stale sessions remain eligible for TTL-based pruning.
 - Added a unit test for capacity boundaries and idempotent re-admission of an existing session key.
 - `backtest_retention` is now enforced after insert-once `backtest_runs` persistence. The cleanup query keeps the newest configured number of run metadata documents using deterministic ordering by `created_at_ms` descending and `run_id` ascending.
 - Added the matching compound history/retention index and bounded the configured retention value to 1..10,000.
