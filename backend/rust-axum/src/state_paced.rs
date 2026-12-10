@@ -605,6 +605,7 @@ mod tests {
         assert_eq!(restored.state.ring.windows.len(), 1);
         assert_eq!(restored.state.in_progress.n, 2);
         assert_eq!(restored.state.last_committed_window_end_ms, Some(DEFAULT_WINDOW_MS));
+        restored.state.validate().unwrap();
         let mut resumed = MomentAccumulator::from_checkpoint(
             &restored.state.in_progress, 2 * DEFAULT_WINDOW_MS,
         ).unwrap();
