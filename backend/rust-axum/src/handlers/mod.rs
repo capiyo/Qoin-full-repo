@@ -1438,7 +1438,7 @@ pub(crate) async fn ingest(
                     &mut session.adaptive_state,
                     &vector,
                     &decision_id,
-                    event.price,
+                    event.price.filter(|_| event.event_type == "trade"),
                     event.event_type == "trade",
                     shadow.score,
                 ) {
