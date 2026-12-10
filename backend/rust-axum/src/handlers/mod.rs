@@ -2366,8 +2366,9 @@ async fn persist_historical_market_event(
     if validate_event(event).is_err() { return Ok(false); }
     let mut document=mongodb::bson::to_document(event).map_err(|error|error.to_string())?;
     document.insert("historical_only",true);
+    document.insert("provider",provider);
     let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
-    let update=doc!{"$setOnInsert":document,"$set":{"provider":provider}};
+    let update=doc!{"$setOnInsert":document};
     let result=events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build()))
         .await.map_err(|error|error.to_string())?;
     Ok(result.upserted_id.is_some())
@@ -2568,8 +2569,9 @@ pub(crate) async fn backfill_mt5_ticks(
             let mut document=match mongodb::bson::to_document(&event){Ok(value)=>value,Err(_)=>{invalid+=1;continue;}};
             document.insert("historical_only",true);
             document.insert("backfill_job_id",&job_id);
+            document.insert("provider",format!("mt5_{broker_id}"));
             let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
-            let update=doc!{"$setOnInsert":document,"$set":{"provider":format!("mt5_{broker_id}")}};
+            let update=doc!{"$setOnInsert":document};
             match s.events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build())).await {
                 Ok(result) if result.upserted_id.is_some()=>inserted+=1,
                 Ok(_)=>duplicates+=1,
@@ -2856,7 +2858,7 @@ pub(crate) async fn backfill_binance_usdm_aggregate_trades(
                 "symbol":&event.symbol,
                 "event_id":&event.event_id
             };
-            let update = doc!{"$setOnInsert":event_document,"$set":{"provider":"binance_usdm"}};
+            let update = doc!{"$setOnInsert":event_document};
             let options = UpdateOptions::builder().upsert(true).build();
             if let Err(error) = s.events.update_one(filter,update,Some(options)).await {
                 release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",
@@ -3691,7 +3693,6 @@ pub(crate) async fn import_exness_historical_ticks(
         };
         document.insert("historical_only", true);
         document.insert("provider", "exness_public_tick_history");
-        document.insert("dataset_id", file_hash.clone());
         document.insert("source_file_sha256", file_hash.clone());
         document.insert("source_row_index", i64::try_from(tick.row_index).unwrap_or(i64::MAX));
         document.insert("historical_granularity", "tick_quote");
