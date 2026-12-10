@@ -2,14 +2,44 @@
 use super::*;
 use crate::handlers::*;
 
+/// Legacy historical backfill is opt-in only. Missing, empty, or unrecognized
+/// values must never start a worker.
+fn explicitly_enabled(value: Option<&str>) -> bool {
+    value
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn log_legacy_backfill_startup_policy() {
+    for variable in [
+        "QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED",
+        "QOIN_MT5_HISTORICAL_BACKFILL_ENABLED",
+    ] {
+        let enabled = explicitly_enabled(env::var(variable).ok().as_deref());
+        if enabled {
+            tracing::warn!(
+                variable,
+                "legacy historical backfill explicitly enabled; this worker can write historical market data to MongoDB"
+            );
+        } else {
+            tracing::info!(
+                variable,
+                "legacy historical backfill refused; worker remains disabled unless explicitly opted in"
+            );
+        }
+    }
+}
 
 /// Continuously backfill completed UTC days into the historical-only event log.
 /// The existing Rust replay endpoint consumes these exact normalized events;
 /// historical rows never enter the live rolling state or trigger live orders.
 fn spawn_binance_historical_backfill_worker(internal_addr: String) {
-    let enabled = env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
+    let enabled = explicitly_enabled(env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
     if !enabled {
         tracing::info!("automatic Binance historical backfill disabled by configuration");
         return;
@@ -221,9 +251,7 @@ async fn import_mt5_backfill_range(
 /// Overfull ranges are recursively bisected by millisecond so the bridge's
 /// bounded tick response can be imported without silently truncating history.
 fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
-    let enabled = env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
+    let enabled = explicitly_enabled(env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
     if !enabled {
         tracing::info!("automatic MT5 historical backfill disabled by configuration");
         return;
@@ -646,6 +674,7 @@ pub(crate) async fn run(){
     // Bind address may be 0.0.0.0 inside a container; provider callbacks must
     // connect through a concrete local interface instead of the wildcard address.
     let internal_addr=env::var("QOIN_AXUM_INTERNAL_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
+    log_legacy_backfill_startup_policy();
     spawn_binance_historical_backfill_worker(internal_addr.clone());
     spawn_mt5_historical_backfill_worker(internal_addr.clone());
     let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
@@ -708,4 +737,24 @@ pub(crate) async fn run(){
     let listener=tokio::net::TcpListener::bind(&addr).await.expect("bind Axum listener");
     tracing::info!("Qoin Axum research engine listening on {addr}; live dispatch remains release-gated");
     axum::serve(listener,app).await.expect("Axum server failed");
+}
+
+
+#[cfg(test)]
+mod historical_backfill_gate_tests {
+    use super::explicitly_enabled;
+
+    #[test]
+    fn historical_backfill_requires_an_explicit_truthy_value() {
+        for value in [None, Some(""), Some("0"), Some("false"), Some("off"), Some("enabled")] {
+            assert!(!explicitly_enabled(value), "unexpectedly enabled for {value:?}");
+        }
+    }
+
+    #[test]
+    fn historical_backfill_accepts_only_documented_truthy_values() {
+        for value in [Some("1"), Some("true"), Some("YES"), Some(" On ")] {
+            assert!(explicitly_enabled(value), "did not enable for {value:?}");
+        }
+    }
 }
