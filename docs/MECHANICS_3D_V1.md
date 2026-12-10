@@ -23,3 +23,13 @@ Request shape:
 ```
 
 The simulation caps input at 512 particles and 120 iterations. Invalid, duplicate or non-finite inputs fail closed. The endpoint is separate from the authoritative seven-force trading decision and is never an execution path.
+
+## Provider-neutral visualization contract
+
+The renderer is downstream of Qoin's canonical market state and decision payload. It must not call a broker/provider API, parse vendor-native records, or branch on provider names. The ingestion adapters normalize their observations into the common event pipeline; the market-state/vector services remain authoritative; the mechanics renderer consumes only the resulting decision, market-state and replay-frame contracts. Therefore a newly enabled provider or asset class does not require a new renderer.
+
+- **Web and Tauri:** `MechanicsScreen` renders the server-simulated particle geometry in the WebGL canvas. It builds the scene from the selected instrument's current Qoin decision and can consume timestamped replay positions.
+- **Mobile:** `MobileMechanicsScreen` now sends the same decision-derived particle set and motion parameters to the authenticated `/internal/mechanics/3d/simulate` endpoint. The native SVG surface projects the returned 3D coordinates into its view and uses replay-frame coordinates when replaying. If the endpoint is unavailable, it preserves the deterministic mechanics layout; it does not invent a simulation result.
+- **Safety:** The 3D endpoint remains visualization-only (`simulation_only=true`, `execution_authorized=false`). Its output never changes the seven-force signal, strategy, risk gate, order routing or broker execution.
+
+Provider support is determined by the upstream normalized event/decision pipeline, not by this renderer. Historical provider replay still requires a licensed dataset and a verified state-paced runner path; a 3D renderer integration is not evidence that every provider's historical data is available.
