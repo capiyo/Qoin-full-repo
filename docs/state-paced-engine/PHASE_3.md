@@ -7,6 +7,7 @@
 - Added atomic one-document-per-session checkpoint upsert, checkpoint read, and explicit session-end deletion helpers.
 - Added insert-once decision persistence using deterministic SHA-256 identity derived from session, symbol, window end, and model version. The unique index plus $setOnInsert protects retries after a lost response.
 - Added startup recovery that loads and validates all checkpoint documents into an in-memory session map before the HTTP server accepts events. Invalid or duplicate checkpoint identities fail startup rather than silently discarding resumable state.
+- Checkpoints include an optional pending decision. Startup recovery inserts that decision idempotently before clearing the pending marker, covering crashes between checkpoint commit and decision commit without duplicating a decision.
 - Checkpoints now retain exact in-progress window bounds, count, means, co-moments, pressure counters, and first/last observation times. The BSON round-trip test simulates a crash after a completed window and during the next window, then resumes accumulation without losing the partial count or prior ring.
 - The old market_events replay remains in place for now. Phase 3 does not remove or disable any existing writer; checkpoint recovery is established before Phase 4 changes ingestion.
 
