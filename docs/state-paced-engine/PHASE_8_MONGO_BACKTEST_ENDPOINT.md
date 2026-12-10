@@ -35,7 +35,7 @@ Only compact run metadata is persisted to `backtest_runs`; raw historical events
 
 ## Frontend
 
-The web Backtest panel now has a separate “State-paced engine · Mongo historical replay” section. It exposes the provider ID, optional dataset ID, observation mode and bounded range, then displays the run fingerprint, model version, event/window counts and the latest decision rows. Existing persisted-event execution-cost replay and walk-forward evaluation remain separate workflows.
+The web and mobile Backtest panels now have a separate “State-paced engine · Mongo historical replay” section. They expose the provider ID, optional dataset ID, observation mode and bounded range, then display the run fingerprint, model version, event/window counts and recent decision rows. Existing persisted-event execution-cost replay and walk-forward evaluation remain separate workflows.
 
 ## Remaining acceptance gates
 
