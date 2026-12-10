@@ -330,7 +330,7 @@ impl<const D: usize> SessionState<D> {
             return Err("in-progress window overlaps the last committed window");
         }
         if let Some(pending) = &self.pending_decision {
-            if pending.session_id != self.session_id || self.last_decision_id.as_deref() != Some(&pending.decision_id) {
+            if pending.session_id != self.session_id || self.last_decision_id.as_deref() != Some(pending.decision_id.as_str()) {
                 return Err("pending decision identity does not match session checkpoint");
             }
         }
@@ -420,7 +420,7 @@ pub async fn load_active_session_checkpoints(
     while let Some(mut document) = cursor.try_next().await
         .map_err(|error| format!("read session checkpoint failed: {error}"))? {
         document.remove("_id");
-        let checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
+        let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
