@@ -179,6 +179,29 @@ pub(crate) struct MongoHistoricalWindowSource {
     trade_events_seen: bool,
 }
 
+fn validate_mongo_event_mode(
+    event: &MarketEvent,
+    mode: BacktestDataMode,
+) -> Result<(bool, bool), String> {
+    match mode {
+        BacktestDataMode::TradeLevel if event.event_type == "trade" => {
+            if !event.size.is_some_and(|size| size.is_finite() && size > 0.0)
+                || !matches!(event.side.as_deref(), Some("buy" | "sell"))
+            {
+                return Err("trade-level dataset contains a trade without positive observed size and explicit buy/sell aggressor side".to_owned());
+            }
+            Ok((true, true))
+        }
+        BacktestDataMode::TradeLevel | BacktestDataMode::Proxy => Ok((
+            event.price.is_some() || (event.bid.is_some() && event.ask.is_some()),
+            false,
+        )),
+        BacktestDataMode::Synthetic => {
+            Err("Mongo historical source cannot be used for synthetic data".to_owned())
+        }
+    }
+}
+
 impl MongoHistoricalWindowSource {
     pub(crate) async fn new(
         events: Collection<Document>,
@@ -265,30 +288,9 @@ impl WindowSource for MongoHistoricalWindowSource {
         let event: MarketEvent = mongodb::bson::from_document(document)
             .map_err(|error| format!("historical event document is invalid: {error}"))?;
         validate_source_event(&event, &self.metadata)?;
-        match self.metadata.data_mode {
-            BacktestDataMode::TradeLevel if event.event_type == "trade" => {
-                if event.size.is_none()
-                    || !matches!(event.side.as_deref(), Some("buy" | "sell"))
-                {
-                    return Err("trade-level dataset contains a trade without observed size and aggressor side".to_owned());
-                }
-                self.trade_events_seen = true;
-                self.usable_events_seen = true;
-            }
-            BacktestDataMode::TradeLevel => {
-                // Auxiliary book/funding/open-interest observations are allowed,
-                // but they do not substitute for at least one actual trade.
-                self.usable_events_seen |= event.price.is_some()
-                    || (event.bid.is_some() && event.ask.is_some());
-            }
-            BacktestDataMode::Proxy => {
-                self.usable_events_seen |= event.price.is_some()
-                    || (event.bid.is_some() && event.ask.is_some());
-            }
-            BacktestDataMode::Synthetic => {
-                return Err("Mongo historical source cannot be used for synthetic data".to_owned());
-            }
-        }
+        let (usable, trade) = validate_mongo_event_mode(&event, self.metadata.data_mode)?;
+        self.usable_events_seen |= usable;
+        self.trade_events_seen |= trade;
         if self
             .metadata
             .range_start_ms
@@ -859,6 +861,29 @@ mod tests {
 
     fn historical_source(events: Vec<MarketEvent>) -> HistoricalWindowSource {
         HistoricalWindowSource::new(events, BacktestDataMode::Synthetic).unwrap()
+    }
+
+    #[test]
+    fn mongo_trade_level_requires_real_size_and_aggressor_side() {
+        let events = synthetic_fixture_events("BTCUSDT", "fixture", 300_000, 1, 2);
+        let trade = events.into_iter().find(|event| event.event_type == "trade").unwrap();
+        assert_eq!(validate_mongo_event_mode(&trade, BacktestDataMode::TradeLevel), Ok((true, true)));
+
+        let mut missing_side = trade.clone();
+        missing_side.side = None;
+        assert!(validate_mongo_event_mode(&missing_side, BacktestDataMode::TradeLevel).is_err());
+
+        let mut zero_size = trade;
+        zero_size.size = Some(0.0);
+        assert!(validate_mongo_event_mode(&zero_size, BacktestDataMode::TradeLevel).is_err());
+    }
+
+    #[test]
+    fn mongo_proxy_mode_accepts_observed_quotes_without_fabricating_trade_fields() {
+        let quote = synthetic_fixture_events("EURUSD", "exness", 300_000, 1, 2)
+            .into_iter().find(|event| event.event_type == "book").unwrap();
+        assert_eq!(validate_mongo_event_mode(&quote, BacktestDataMode::Proxy), Ok((true, false)));
+        assert!(validate_mongo_event_mode(&quote, BacktestDataMode::Synthetic).is_err());
     }
 
     struct FixtureLiveStream {
