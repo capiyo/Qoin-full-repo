@@ -937,7 +937,7 @@ export type QoinStatePacedBacktestResult = {
   run: {
     run_id: string; config: Record<string, unknown>; model_version: string;
     symbol: string; range_start_ms: number; range_end_ms: number;
-    dataset_hash: string; data_mode: "TradeLevel" | "Proxy" | "Synthetic";
+    dataset_hash: string; data_mode: "trade_level" | "proxy" | "synthetic";
     aggregate_metrics: Record<string, unknown>; created_at_ms: number;
   };
   events_processed: number; windows_processed: number; valid_windows: number;
