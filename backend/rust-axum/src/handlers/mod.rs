@@ -4536,67 +4536,51 @@ pub(crate) async fn get_vector_history(State(s):State<AppState>,Query(q):Query<H
     if symbol.is_empty() || symbol.len()>96 {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid instrument symbol"})));
     }
-
-    // Axon historical-memory lookups use the source event timestamp, never the
-    // database insertion time. Keep the existing bounded history response when
-    // at_ms is omitted so current Qoin clients remain backward compatible.
     if let Some(at_ms)=q.at_ms {
         if at_ms<=0 {
             return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"at_ms must be a positive Unix timestamp in milliseconds"})));
         }
-        let mut filter=doc!{
-            "symbol":&symbol,
-            "strategy_key":"qoin-vector-baseline",
-            "input_event.event_ts_ms":{"$lte":at_ms}
-        };
+        let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline","window_end_ms":{"$lte":at_ms}};
         if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
-        let options=FindOneOptions::builder().sort(doc!{"input_event.event_ts_ms":-1}).build();
-        return match s.decisions.find_one(filter,Some(options)).await {
+        let options=FindOneOptions::builder().sort(doc!{"window_end_ms":-1}).build();
+        return match s.state_paced_decisions.find_one(filter,Some(options)).await {
             Ok(Some(mut document))=>{
-                let event_ts_ms=document.get_document("input_event").ok()
-                    .and_then(|event|event.get_i64("event_ts_ms").ok());
                 document.remove("_id");
-                document.remove("stored_at");
-                let mut value=mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default();
-                if let (Some(timestamp),Some(object))=(event_ts_ms,value.as_object_mut()) {
-                    object.insert("event_ts_ms".into(),serde_json::json!(timestamp));
-                }
-                (StatusCode::OK,Json(value))
+                (StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
             }
             Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({
-                "error":"no Qoin market vector exists at or before this timestamp",
-                "symbol":symbol,
-                "at_ms":at_ms
+                "error":"no state-paced decision exists at or before this timestamp",
+                "symbol":symbol,"at_ms":at_ms
             }))),
             Err(error)=>{
-                tracing::error!(%error,"historical Qoin vector lookup failed");
-                (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical vector storage unavailable"})))
+                tracing::error!(%error,"historical state-paced decision lookup failed");
+                (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical decision storage unavailable"})))
             }
         };
     }
-
     let limit=q.limit.unwrap_or(120).clamp(1,500);
     let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline"};
     if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
-    let options=FindOptions::builder().sort(doc!{"stored_at":-1}).limit(limit).build();
-    let mut cursor=match s.decisions.find(filter,Some(options)).await {
+    let options=FindOptions::builder().sort(doc!{"window_end_ms":-1}).limit(limit).build();
+    let mut cursor=match s.state_paced_decisions.find(filter,Some(options)).await {
         Ok(cursor)=>cursor,
-        Err(error)=>{tracing::error!(error=%error,"vector history query failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"vector history unavailable","symbol":symbol}))); }
+        Err(error)=>{
+            tracing::error!(error=%error,"state-paced decision history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision history unavailable","symbol":symbol})));
+        }
     };
     let mut items=Vec::new();
     loop {
         match cursor.try_next().await {
             Ok(Some(mut document))=>{
-                let stored_at=document.get_datetime("stored_at").ok().map(|value|chrono::DateTime::<chrono::Utc>::from_timestamp_millis(value.timestamp_millis()).map(|v|v.to_rfc3339()).unwrap_or_default());
-                document.remove("_id"); document.remove("stored_at");
-                let mut value= mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default();
-                if let (Some(object),Some(timestamp))=(value.as_object_mut(),stored_at){object.insert("stored_at".into(),serde_json::Value::String(timestamp));}
-                items.push(value);
+                document.remove("_id");
+                items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());
             }
             Ok(None)=>break,
-            Err(error)=>{tracing::error!(error=%error,"vector history cursor failed");
-                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"vector history read failed","symbol":symbol}))); }
+            Err(error)=>{
+                tracing::error!(error=%error,"state-paced decision history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision history read failed","symbol":symbol})));
+            }
         }
     }
     items.reverse();
