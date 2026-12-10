@@ -8,6 +8,7 @@ use mongodb::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
+use qoin_vector_engine::{Decision as EngineDecision, EngineConfig, RejectReason, Signal};
 
 pub const WINDOW_SCHEMA_VERSION: u16 = 1;
 pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
@@ -107,6 +108,19 @@ pub struct SessionState<const D: usize> {
 pub type V1SessionState = SessionState<7>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WeightedEntryTrace {
+    pub entry_score: f64,
+    pub learned_score: f64,
+    pub live_score: f64,
+    pub learned_weight: f64,
+    pub live_weight: f64,
+    pub angular_trigger_radians: f64,
+    pub angular_trigger_threshold_radians: f64,
+    pub angular_trigger_passed: bool,
+    pub angular_trigger_source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DecisionRecord<const D: usize> {
     pub decision_id: String,
     pub session_id: String,
@@ -121,6 +135,8 @@ pub struct DecisionRecord<const D: usize> {
     pub decision: String,
     pub size: f64,
     pub trigger_angle: Option<f64>,
+    #[serde(default)]
+    pub entry_trace: Option<WeightedEntryTrace>,
     pub risk_results: serde_json::Value,
     pub order_id: Option<String>,
     pub position_id: Option<String>,
@@ -199,6 +215,30 @@ pub struct BacktestRun {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PositionRiskConfig {
+    pub stop_loss_bps: f64,
+    pub max_hold_ms: i64,
+    pub max_daily_loss_bps: f64,
+    pub max_relationship_angle_radians: f64,
+    pub position_size: f64,
+}
+
+impl PositionRiskConfig {
+    pub fn validate(&self) -> bool {
+        self.stop_loss_bps.is_finite()
+            && self.stop_loss_bps > 0.0
+            && self.max_hold_ms > 0
+            && self.max_daily_loss_bps.is_finite()
+            && self.max_daily_loss_bps > 0.0
+            && self.max_relationship_angle_radians.is_finite()
+            && self.max_relationship_angle_radians > 0.0
+            && self.max_relationship_angle_radians <= std::f64::consts::PI
+            && self.position_size.is_finite()
+            && self.position_size > 0.0
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StatePacedConfig {
     pub window_ms: i64,
     pub ring_capacity: usize,
@@ -212,11 +252,8 @@ pub struct StatePacedConfig {
     pub checkpoint_ttl_seconds: u64,
     pub backtest_retention: usize,
     pub max_active_sessions: usize,
-    pub stop_loss_bps: f64,
-    pub max_hold_ms: i64,
-    pub max_daily_loss_bps: f64,
-    pub max_relationship_angle_radians: f64,
-    pub position_size: f64,
+    /// Position management is disabled until every risk parameter is explicitly configured.
+    pub position_risk: Option<PositionRiskConfig>,
 }
 impl Default for StatePacedConfig {
     fn default() -> Self {
@@ -233,11 +270,7 @@ impl Default for StatePacedConfig {
             checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS,
             backtest_retention: DEFAULT_BACKTEST_RETENTION,
             max_active_sessions: 256,
-            stop_loss_bps: 150.0,
-            max_hold_ms: 4 * 60 * 60 * 1_000,
-            max_daily_loss_bps: 300.0,
-            max_relationship_angle_radians: 0.75,
-            position_size: 1.0,
+            position_risk: None,
         }
     }
 }
@@ -258,6 +291,20 @@ impl StatePacedConfig {
                     .parse::<f64>()
                     .map_err(|error| format!("{name}: {error}")),
                 Err(_) => Ok(default),
+            }
+        }
+        fn optional_float(name: &str) -> Result<Option<f64>, String> {
+            match std::env::var(name) {
+                Ok(value) => value.parse::<f64>().map(Some).map_err(|error| format!("{name}: {error}")),
+                Err(std::env::VarError::NotPresent) => Ok(None),
+                Err(error) => Err(format!("{name}: {error}")),
+            }
+        }
+        fn optional_integer(name: &str) -> Result<Option<i64>, String> {
+            match std::env::var(name) {
+                Ok(value) => value.parse::<i64>().map(Some).map_err(|error| format!("{name}: {error}")),
+                Err(std::env::VarError::NotPresent) => Ok(None),
+                Err(error) => Err(format!("{name}: {error}")),
             }
         }
         config.window_ms = integer("QOIN_STATE_PACED_WINDOW_MS", config.window_ms)?;
@@ -309,6 +356,33 @@ impl StatePacedConfig {
         )?
         .try_into()
         .map_err(|_| "QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS must be positive".to_owned())?;
+
+        // Risk parameters have no inferred defaults. Configure all five together
+        // before enabling position lifecycle; absent configuration keeps positions disabled.
+        let stop_loss_bps = optional_float("QOIN_STATE_PACED_STOP_LOSS_BPS")?;
+        let max_hold_ms = optional_integer("QOIN_STATE_PACED_MAX_HOLD_MS")?;
+        let max_daily_loss_bps = optional_float("QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS")?;
+        let max_relationship_angle_radians =
+            optional_float("QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS")?;
+        let position_size = optional_float("QOIN_STATE_PACED_POSITION_SIZE")?;
+        let configured = [
+            stop_loss_bps.is_some(),
+            max_hold_ms.is_some(),
+            max_daily_loss_bps.is_some(),
+            max_relationship_angle_radians.is_some(),
+            position_size.is_some(),
+        ].into_iter().filter(|value| *value).count();
+        config.position_risk = match configured {
+            0 => None,
+            5 => Some(PositionRiskConfig {
+                stop_loss_bps: stop_loss_bps.unwrap(),
+                max_hold_ms: max_hold_ms.unwrap(),
+                max_daily_loss_bps: max_daily_loss_bps.unwrap(),
+                max_relationship_angle_radians: max_relationship_angle_radians.unwrap(),
+                position_size: position_size.unwrap(),
+            }),
+            _ => return Err("configure all five QOIN_STATE_PACED position-risk settings together; no risk defaults are inferred".to_owned()),
+        };
         if !config.validate() {
             return Err("state-paced configuration contains an invalid value".to_owned());
         }
@@ -335,6 +409,7 @@ impl StatePacedConfig {
             && self.backtest_retention > 0
             && self.max_active_sessions > 0
             && self.max_active_sessions <= 10_000
+            && self.position_risk.as_ref().is_none_or(PositionRiskConfig::validate)
     }
 }
 
@@ -880,9 +955,9 @@ pub fn hard_risk_exit_reason<const D: usize>(
     mark_price: f64,
     now_ms: i64,
     daily_realized_loss_bps: f64,
-    config: &StatePacedConfig,
+    risk: &PositionRiskConfig,
 ) -> Option<ExitReason> {
-    if daily_realized_loss_bps <= -config.max_daily_loss_bps {
+    if daily_realized_loss_bps <= -risk.max_daily_loss_bps {
         return Some(ExitReason::HardRisk);
     }
     if position_pnl_bps(position.side, position.entry_price, mark_price)
@@ -894,6 +969,114 @@ pub fn hard_risk_exit_reason<const D: usize>(
         return Some(ExitReason::HardRisk);
     }
     None
+}
+
+pub fn weighted_entry_signal(
+    learned: &Signal,
+    live: &Signal,
+    engine: &EngineConfig,
+    config: &StatePacedConfig,
+) -> Result<(Signal, WeightedEntryTrace), &'static str> {
+    if !learned.score.is_finite()
+        || !live.score.is_finite()
+        || !learned.angle_radians.is_finite()
+        || !engine.signal_threshold.is_finite()
+        || !engine.max_angle_radians.is_finite()
+    {
+        return Err("weighted entry inputs must be finite");
+    }
+    let entry_score =
+        config.learned_weight * learned.score + config.live_weight * live.score;
+    if !entry_score.is_finite() {
+        return Err("weighted entry score is not finite");
+    }
+
+    // Preserve the existing angular trigger against S_learned. Only the scalar
+    // score is blended; no seven-force math is repeated or modified here.
+    let angular_trigger_passed = if entry_score > 0.0 {
+        learned.angle_radians <= engine.max_angle_radians
+    } else if entry_score < 0.0 {
+        (std::f64::consts::PI - learned.angle_radians) <= engine.max_angle_radians
+    } else {
+        false
+    };
+    let spread_present =
+        learned.diagnostics.spread_present && live.diagnostics.spread_present;
+    let spread_within_limit =
+        learned.diagnostics.spread_within_limit && live.diagnostics.spread_within_limit;
+    let spread_fresh = learned.diagnostics.spread_fresh && live.diagnostics.spread_fresh;
+    let alignment_passed = learned.diagnostics.alignment_passed;
+    let magnitude_passed = entry_score.abs() >= engine.signal_threshold;
+    let flat_vector = learned.active_force_count == 0;
+
+    let decision = if !spread_present || !spread_within_limit || !spread_fresh || flat_vector {
+        EngineDecision::Wait
+    } else if magnitude_passed && alignment_passed && angular_trigger_passed && entry_score > 0.0 {
+        EngineDecision::Buy
+    } else if magnitude_passed && alignment_passed && angular_trigger_passed && entry_score < 0.0 {
+        EngineDecision::Sell
+    } else {
+        EngineDecision::Wait
+    };
+    let reject_reason = match decision {
+        EngineDecision::Buy | EngineDecision::Sell => None,
+        EngineDecision::Wait if !spread_present || !spread_within_limit => {
+            Some(RejectReason::SpreadMissingOrWide)
+        }
+        EngineDecision::Wait if !spread_fresh => Some(RejectReason::SpreadStale),
+        EngineDecision::Wait if flat_vector => Some(RejectReason::FlatVector),
+        EngineDecision::Wait if !magnitude_passed && !(alignment_passed && angular_trigger_passed) => {
+            Some(RejectReason::Both)
+        }
+        EngineDecision::Wait if !magnitude_passed => Some(RejectReason::LowMagnitude),
+        EngineDecision::Wait => Some(RejectReason::Misaligned),
+    };
+
+    let mut signal = learned.clone();
+    signal.score = entry_score;
+    signal.magnitude = entry_score.abs();
+    signal.decision_vector = [entry_score.max(0.0), (-entry_score).max(0.0)];
+    signal.decision = decision;
+    signal.action = match decision {
+        EngineDecision::Buy => "buy",
+        EngineDecision::Sell => "sell",
+        EngineDecision::Close => "close",
+        EngineDecision::Wait => "wait",
+    }.to_owned();
+    signal.diagnostics.spread_present = spread_present;
+    signal.diagnostics.spread_within_limit = spread_within_limit;
+    signal.diagnostics.spread_fresh = spread_fresh;
+    signal.diagnostics.alignment_passed = alignment_passed;
+    signal.diagnostics.magnitude_passed = magnitude_passed;
+    signal.diagnostics.angle_passed = angular_trigger_passed;
+    signal.diagnostics.signal_threshold = engine.signal_threshold;
+    signal.diagnostics.alignment_threshold = engine.min_alignment;
+    signal.diagnostics.angle_limit_radians = engine.max_angle_radians;
+    signal.reject_reason = reject_reason;
+    signal.rationale = match decision {
+        EngineDecision::Buy | EngineDecision::Sell => format!(
+            "State-paced entry score {:.6} passed the existing learned-state angular trigger.",
+            entry_score
+        ),
+        EngineDecision::Wait => format!(
+            "WAIT: state-paced entry score {:.6} did not pass the existing spread, magnitude, alignment and learned-state angular gates.",
+            entry_score
+        ),
+        EngineDecision::Close => "CLOSE is reserved for the position lifecycle.".to_owned(),
+    };
+
+    let trace = WeightedEntryTrace {
+        entry_score,
+        learned_score: learned.score,
+        live_score: live.score,
+        learned_weight: config.learned_weight,
+        live_weight: config.live_weight,
+        angular_trigger_radians: learned.angle_radians,
+        angular_trigger_threshold_radians: engine.max_angle_radians,
+        angular_trigger_passed,
+        angular_trigger_source: "S_learned".to_owned(),
+    };
+    Ok((signal, trace))
 }
 
 pub fn relationship_angle(left: &[f64], right: &[f64]) -> Option<f64> {
@@ -1062,10 +1245,11 @@ mod tests {
         assert!(ring.windows.back().unwrap().has_expected_dimensions());
     }
     #[test]
-    fn default_config_is_valid_and_weights_sum_to_one() {
+    fn default_config_is_valid_and_weights_sum_to_one_without_enabling_positions() {
         let config = StatePacedConfig::default();
         assert!(config.validate());
         assert!((config.learned_weight + config.live_weight - 1.0).abs() < 1e-12);
+        assert!(config.position_risk.is_none());
     }
     #[test]
     fn invalid_configuration_is_rejected() {
@@ -1331,6 +1515,7 @@ mod tests {
             decision: "WAIT".to_owned(),
             size: 0.0,
             trigger_angle: None,
+            entry_trace: None,
             risk_results: serde_json::json!({"passed": false}),
             order_id: None,
             position_id: None,
@@ -1388,22 +1573,29 @@ mod tests {
 
     #[test]
     fn hard_risk_overrides_model_state_for_stop_time_and_daily_loss() {
-        let config = StatePacedConfig::default();
+        let risk = PositionRiskConfig {
+            stop_loss_bps: 100.0,
+            max_hold_ms: 60_000,
+            max_daily_loss_bps: 300.0,
+            max_relationship_angle_radians: 0.75,
+            position_size: 1.0,
+        };
+        assert!(risk.validate());
         let position = sample_position();
         assert_eq!(
-            hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &config),
+            hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &risk),
             Some(ExitReason::HardRisk)
         );
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &config),
+            hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &risk),
             Some(ExitReason::HardRisk)
         );
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 2_000, -config.max_daily_loss_bps, &config),
+            hard_risk_exit_reason(&position, 100.0, 2_000, -risk.max_daily_loss_bps, &risk),
             Some(ExitReason::HardRisk)
         );
         assert_eq!(
-            hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &config),
+            hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &risk),
             None
         );
     }
