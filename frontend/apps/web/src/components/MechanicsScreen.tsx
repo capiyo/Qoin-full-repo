@@ -162,42 +162,45 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
 
   useEffect(() => {
     let active = true;
-    setSimulatedPoints(null);
-    if (replayPositions !== undefined || !decision || !scene.nodes.length) return () => { active = false; };
-    const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
-    const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
-    // The seven-force decision is evaluated at completed windows; live market
-    // observations still move the scene between decisions without changing the signal.
-    const flow = clamp(finite(marketState?.order_flow_imbalance));
-    const liquidity = clamp(finite(marketState?.liquidity_imbalance));
-    const volatility = clamp(finite(marketState?.ewma_abs_return) * 100);
-    const funding = clamp(finite(marketState?.funding_rate) * 100);
-    const openInterest = clamp(finite(marketState?.open_interest_change));
-    const liquidation = clamp(finite(marketState?.liquidation_pressure));
-    const basis = clamp(finite(marketState?.basis_bps) / 100);
-    const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
-    const particles = scene.nodes.map((node, index) => ({
-      id: index + 1,
-      x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
-      y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
-      z: node.point[2] + (volatility + liquidation) * 0.018,
-      weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
-    }));
-    const vector = decision.decision_vector;
-    simulateQoinMechanics3D(particles, {
-      bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
-      structural: clamp(structural + finite(decision.interaction_contribution)),
-      iterations: 24, repulsion: 0.012, damping: 0.88,
-    }).then(result => {
-      if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
-      const next: Record<number, Vec3> = {};
-      for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
-      setSimulatedPoints(next);
-    }).catch(() => {
-      // Preserve the engine-derived static layout when the authenticated
-      // simulation endpoint is unavailable; never fabricate a result.
-    });
-    return () => { active = false; };
+    if (replayPositions !== undefined || !decision || !scene.nodes.length) {
+      setSimulatedPoints(null);
+      return () => { active = false; };
+    }
+    // Coalesce bursty exchange ticks; render the newest market snapshot at most
+    // about ten times per second instead of flooding the authenticated simulator.
+    const timer = window.setTimeout(() => {
+      const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+      const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
+      const flow = clamp(finite(marketState?.order_flow_imbalance));
+      const liquidity = clamp(finite(marketState?.liquidity_imbalance));
+      const volatility = clamp(finite(marketState?.ewma_abs_return) * 100);
+      const funding = clamp(finite(marketState?.funding_rate) * 100);
+      const openInterest = clamp(finite(marketState?.open_interest_change));
+      const liquidation = clamp(finite(marketState?.liquidation_pressure));
+      const basis = clamp(finite(marketState?.basis_bps) / 100);
+      const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
+      const particles = scene.nodes.map((node, index) => ({
+        id: index + 1,
+        x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
+        y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
+        z: node.point[2] + (volatility + liquidation) * 0.018,
+        weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
+      }));
+      const vector = decision.decision_vector;
+      simulateQoinMechanics3D(particles, {
+        bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
+        structural: clamp(structural + finite(decision.interaction_contribution)),
+        iterations: 24, repulsion: 0.012, damping: 0.88,
+      }).then(result => {
+        if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
+        const next: Record<number, Vec3> = {};
+        for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
+        setSimulatedPoints(next);
+      }).catch(() => {
+        // Preserve the last valid geometry; never fabricate a simulation result.
+      });
+    }, 100);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [decision, marketState, scene, replayPositions]);
 
   const replayPointMap = useMemo(() => replayPositions?.length
