@@ -255,10 +255,16 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
 
     def test_mongo_store_creates_unique_client_id_index_with_majority_write(self):
         collection = FakeCollection()
+        metadata = FakeCollection()
+        metadata.documents["sqlite_import_v1"] = {
+            "_id": "sqlite_import_v1",
+            "status": "complete",
+            "schema_version": 1,
+        }
 
         class FakeDatabase:
-            def __getitem__(self, _name):
-                return collection
+            def __getitem__(self, name):
+                return metadata if name == "mt5_order_idempotency_meta" else collection
 
         class FakeMongoClient:
             def __init__(self, uri, **kwargs):
