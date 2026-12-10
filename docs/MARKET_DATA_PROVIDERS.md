@@ -2,6 +2,53 @@
 
 Qoin's decision engine consumes normalized observations. It must not depend on an exchange-specific SDK, symbol format, authentication scheme, or transport. Each provider adapter owns its connection lifecycle and translates observations into the shared `MarketEvent` shape before submitting them to the internal Axum ingestion route.
 
+
+## State-paced historical source selection (provider-neutral)
+
+The state-paced runner consumes the common `WindowSource` contract. Its MongoDB implementation is `MongoHistoricalWindowSource`; it does not contain Exness API calls, provider-specific parsing, or write operations. A caller supplies the provider identity, venue, symbol, immutable dataset/manifest identity, bounded time range, and data mode. The query is restricted to matching `historical_only=true` events and ordered by `ts_ms,event_id`. Provider and dataset identity are included in the run scope and reproducibility configuration. Provider-specific ingestion remains outside the runner.
+
+### Provider catalogue for the common source contract
+
+The entries below are selectable only when the relevant adapter, historical importer, event schema, dataset coverage and license are actually available. The catalogue is not an entitlement list.
+
+| Asset class | Existing Qoin adapters / feeds | Additional provider candidates |
+|---|---|---|
+| Crypto spot | Coinbase Advanced Trade, Kraken Spot, Binance (optional) | OKX, Bybit, Bitstamp, Coinbase Exchange, licensed consolidated feeds such as CoinAPI, Kaiko, Coin Metrics, CoinDesk Data, Tardis.dev |
+| Crypto derivatives | Binance USD-M live trades/book ticker/depth/mark/funding/liquidation/open-interest | OKX, Bybit, Deribit, Hyperliquid; licensed derivatives datasets from Databento, Kaiko, CoinAPI, Amberdata |
+| Forex | Exness, HFM, XM, FXPesa/EGM Securities, FXTM through MT5; Finnhub supplemental | OANDA, Twelve Data, Massive, institutional FX feeds, Dukascopy, TrueFX, HistData (rights/coverage must be verified) |
+| Equities | Finnhub | Massive/Polygon, Alpaca, Databento, exchange-authorized direct feeds, Twelve Data |
+| Futures | Current MT5 broker feeds where the terminal exposes the contract; Binance USD-M crypto futures | Databento, Massive futures, CME/ICE/Cboe-authorized distributors and direct exchange feeds |
+| Indices | Finnhub where entitled; broker index/CFD quotes remain broker-specific | Index owners and licensed distributors, Databento, Massive, Twelve Data |
+| Commodities | Finnhub where entitled; MT5 broker quotes remain broker-specific | Databento, Massive, Twelve Data spot/reference feeds, CME/ICE-authorized futures feeds |
+| Rates / macro | No state-paced trade-feed adapter is implied | FRED, central banks, Treasury, IMF, World Bank and licensed macro vendors |
+| News / events | Finnhub news/economic calendar | GDELT for open event discovery; licensed news providers for commercial redistribution/use |
+
+### Initial selection profile — Exness only
+
+For the first forex source profile, Exness is the only selected provider. Other providers stay listed above as inactive options; they are not deleted, their existing adapters are not disabled globally, and they are not silently blended into the Exness series. In provider-selection/configuration examples, keep every alternative commented out and leave only the Exness historical source selected:
+
+```text
+# provider = binance_usdm
+# provider = mt5_hfm
+# provider = mt5_xm
+# provider = mt5_fxpesa
+# provider = mt5_fxtm
+# provider = coinbase_advanced_trade
+# provider = kraken_spot
+# provider = finnhub
+# provider = oanda
+# provider = twelve_data
+# provider = databento
+# provider = massive
+# provider = alpaca
+# provider = dukascopy
+# provider = truefx
+# provider = histdata
+provider = exness_public_tick_history
+```
+
+This is a documented selection profile, not a new runtime environment variable. The existing Exness historical importer still has its explicit opt-in guard, and the provider's applicable terms must be verified before real data is imported or replayed. The neutral Mongo source can be reused for any future provider that writes the same canonical historical event contract.
+
 ## Implemented adapters on this branch
 
 | Provider | Feed | Data | Configuration | Status |
