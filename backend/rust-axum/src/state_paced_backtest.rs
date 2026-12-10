@@ -693,8 +693,7 @@ mod tests {
         assert_eq!(result.valid_windows, 12);
         assert_eq!(result.decisions.len(), 12);
         assert!(result.decisions[..11].iter().all(|decision| {
-            decision.reason.as_deref() == Some("learning_only")
-                && decision.entry_trace.is_none()
+            decision.reason.as_deref() == Some("learning_only") && decision.entry_trace.is_none()
         }));
         assert_eq!(result.decisions[11].decision_at_ms, 3_601_000);
         assert_eq!(result.run.data_mode, BacktestDataMode::Synthetic);
