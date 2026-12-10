@@ -1,6 +1,6 @@
 # Phase 8 — Replace MT5 SQLite idempotency with MongoDB reservations
 
-**Status: IMPLEMENTED — verification pending the dedicated mock-bridge workflow.**
+**Status: IMPLEMENTED — mock CI and bridge-host cutover remain separate gates (B-003 open).**
 
 ## Changes
 
@@ -10,7 +10,9 @@
 - A deterministic broker comment and magic value are derived from the client order ID and included in the MT5 order request.
 - The request fingerprint prevents reuse of a client ID with a different order payload. Duplicate requests return a saved receipt or reconcile by deterministic comment.
 - Unknown submission outcomes remain reserved and are never automatically resubmitted.
-- The bridge README and environment example now document MongoDB configuration. Existing local SQLite files, if any, are left untouched; no migration or deletion is attempted.
+- The bridge README and environment example document MongoDB configuration. A separate one-time utility imports an existing SQLite journal through a read-only connection; it never changes or deletes the source file.
+- The bridge requires a completed Mongo migration marker before reporting ready or accepting an order. The marker is written only after source row-count verification. A missing/unavailable source requires explicit `--confirm-empty` after operator verification; the bridge cannot bypass this gate.
+- B-003 remains open because the actual Windows bridge host and its legacy journal are not available in this repository session. No real bridge cutover or order routing is authorized.
 
 ## Mock verification
 
@@ -31,6 +33,6 @@ This phase changes only `backend/mt5-bridge` idempotency. Wallet, M-Pesa, `live_
 
 ## Verification
 
-- Awaiting the dedicated `Qoin MT5 bridge tests` workflow at the next branch head.
+- The dedicated `Qoin MT5 bridge tests` workflow runs both bridge reservation tests and read-only migration tests; results are pending for the current branch head.
 - Existing Rust, Axum–Drogon, gateway, container, and live-workspace workflows remain separate verification gates. No results are inferred from this phase.
 - No production database, live credential, or real order was used.
