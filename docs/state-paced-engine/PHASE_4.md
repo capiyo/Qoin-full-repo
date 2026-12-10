@@ -42,3 +42,18 @@
 - Phase 4 is complete: live `/internal/events` uses checkpoint-backed in-memory state and the legacy event-log startup replay no longer rebuilds runtime memory.
 - The position and hard-risk contracts/helpers exist, but the per-tick position lifecycle and weighted decision wrapper are not yet connected to live ingestion. Phase 5 must complete that work without changing `crates/qoin-vector-engine`.
 - Explicit historical backfill and old research-payload writers remain for their legacy workflows; their retirement is Phase 7 work. The live ingestion path itself no longer calls those writers.
+
+
+## Post-verification legacy write-path containment
+
+- The manual Binance derivatives importer and its shared event upsert helper now require `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED=true`. This closes the separate funding/open-interest import path that was not covered by the original Binance aggregate-trade gate.
+- Legacy Exness imports, MT5 imports, Binance imports, set-ledger writers, V2 relationship-ledger writers, adaptive snapshot persistence, research-experiment payload persistence, and dataset-manifest persistence are default-disabled behind explicit opt-in flags.
+- The legacy asynchronous `backtest_jobs` API, startup recovery update, and index creation require `QOIN_LEGACY_BACKTEST_JOBS_ENABLED=true`. The synchronous legacy replay remains temporarily available for its integration contract and is scheduled for Phase 7 retirement.
+- Legacy `market_vectors`, `market_events`, and `market_states` indexes are now opt-in. Normal startup creates the state-paced decision, checkpoint, position, backtest-run, and financial/execution indexes without creating legacy market-data indexes. The disposable integration workflow explicitly opts into only the legacy stores needed by its maintenance/replay fixtures.
+- The integration workflow explicitly enables legacy research-experiment persistence only against its disposable MongoDB container to retain the existing compatibility assertions. Production defaults remain disabled.
+
+## Current branch revalidation
+
+- The original Phase 4 implementation remains verified at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb` as recorded above.
+- The expanded branch has additional safety gates and the synthetic state-paced runner. At the latest code commit `7a2325fa928bf0dabc7470ad5add179debede3cc7`, Axum–Drogon integration run `48605261744` is in progress and Rust workspace run `48605261983` is queued. The documentation-only follow-up is `a2e8ed0b2cc2c77381d9b53a13ab3befea13aeeb`.
+- Do not treat the expanded Phase 4 revalidation as green until those branch CI runs complete successfully. No assertions have been weakened or deleted.
