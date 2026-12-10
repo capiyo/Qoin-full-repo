@@ -278,6 +278,9 @@ pub(super) async fn update_adaptive_state(
     reference_price: Option<f64>,
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return Err("legacy adaptive snapshots in set_relation_ledger are disabled by default".to_owned());
+    }
     let runtime_config = adaptive_config()?;
     let cache_key = format!("{}:{}", vector.venue, vector.symbol);
     let cached = cache.read().map_err(|_| "adaptive state cache lock poisoned".to_owned())?
