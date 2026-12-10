@@ -393,6 +393,12 @@ pub(crate) async fn run(){
     let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
+    let backtest_runs:Collection<Document>=db.collection("backtest_runs");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("state-paced backtest run idempotency index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1}).build(),None).await
+        .expect("state-paced backtest run history index");
     backtest_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("backtest job owner index");
     backtest_jobs.update_many(doc!{"status":{"$in":["queued","running","paused","stop_requested"]}},doc!{"$set":{"status":"interrupted","error":"server restarted before this replay completed","updated_at":mongodb::bson::DateTime::now()}},None).await.expect("recover interrupted backtest jobs");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
@@ -589,7 +595,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
