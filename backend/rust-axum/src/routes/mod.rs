@@ -397,6 +397,8 @@ pub(crate) async fn run(){
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
     let decisions:Collection<Document>=db.collection("trade_decisions");
+    let state_paced_decisions:Collection<Document>=db.collection("decisions");
+    let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
     let strategies:Collection<Document>=db.collection("edge_strategy");
     let orders:Collection<Document>=db.collection("live_orders");
     let trading_controls:Collection<Document>=db.collection("trading_controls");
@@ -476,6 +478,21 @@ pub(crate) async fn run(){
         .build(),None).await.expect("historical provider replay and chart coverage index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("state lookup index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"stored_at":-1}).build(),None).await.expect("latest state recovery index");
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"decision_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("state-paced decision idempotency index");
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1,"window_end_ms":-1}).build(),None).await
+        .expect("state-paced session decision lookup index");
+    session_checkpoints.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("one state-paced checkpoint per active session");
+    session_checkpoints.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"expires_at":1})
+        .options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await
+        .expect("state-paced checkpoint TTL safety net");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"strategy_key":1,"stored_at":-1}).build(),None).await.expect("venue scoped vector history index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
@@ -572,7 +589,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
