@@ -249,9 +249,9 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
   const venueId=venue.trim().toLowerCase();
+  if(id.startsWith("mt5_")) return id;
   if(id.includes("exness")) return "exness_public_tick_history";
   if(id.includes("binance")) return "binance_usdm";
-  if(id.startsWith("mt5_")) return id;
   if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
   return id;
 }
