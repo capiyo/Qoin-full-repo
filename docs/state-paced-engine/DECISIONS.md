@@ -40,3 +40,5 @@
 - Active checkpoints are validated and loaded before the server begins accepting new events. A malformed checkpoint fails startup closed rather than silently restarting a session from empty state.
 - Decision IDs are deterministic over session ID, symbol, window boundary, and model version; persistence uses a unique key and insert-only upsert semantics to tolerate retries.
 - The legacy event-log startup replay remains active until Phase 4 has moved ingestion to checkpoint-backed state. This avoids creating a recovery gap during the transition.
+
+- Checkpoints may carry one pending compact decision. Recovery uses insert-once persistence and clears the marker only after the decision write succeeds, closing the crash interval between checkpoint and decision persistence.
