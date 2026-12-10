@@ -1234,6 +1234,7 @@ async fn evaluate_open_position_hard_risk_tick(
     state: &AppState,
     session: &crate::state_paced::V1SessionState,
     event: &MarketEvent,
+    daily_realized_loss_bps: Option<f64>,
 ) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
     let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
         return Ok(None);
@@ -1244,7 +1245,6 @@ async fn evaluate_open_position_hard_risk_tick(
         return Ok(None);
     };
     let mark_price = market_event_mark_price(event).unwrap_or(position.last_mark_price);
-    let daily_realized_loss_bps: Option<f64> = None; // B-002: no authoritative source/denominator is defined.
     let hard_exit = match crate::state_paced::hard_risk_exit_reason(
         &position,
         mark_price,
@@ -1315,6 +1315,97 @@ async fn evaluate_open_position_hard_risk_tick(
             "exit_reason":reason,
             "hard_risk_precedence":true,
             "daily_realized_loss_bps_available":false,
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        }),
+        order_id: None,
+        position_id: Some(position.position_id.clone()),
+        created_at_ms: event.ts_ms,
+    };
+    Ok(Some((position, decision)))
+}
+
+async fn evaluate_open_position_model_exit(
+    state: &AppState,
+    session: &crate::state_paced::V1SessionState,
+    event: &MarketEvent,
+    daily_realized_loss_bps: Option<f64>,
+    learned_signal: &Signal,
+) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
+    let Some(daily_loss_bps) = daily_realized_loss_bps else {
+        return Ok(None);
+    };
+    let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
+        return Ok(None);
+    };
+    let Some(mut position) =
+        crate::state_paced::load_open_position(&state.positions, &session.session_id).await?
+    else {
+        return Ok(None);
+    };
+    let mark_price = market_event_mark_price(event).unwrap_or(position.last_mark_price);
+    let learned_state = session
+        .ring
+        .combined_mean(state.state_paced_config.decay_half_life_windows)
+        .unwrap_or_default();
+    let Some(reason) = crate::state_paced::evaluate_position_exit(
+        &position,
+        mark_price,
+        event.ts_ms,
+        Some(daily_loss_bps),
+        learned_signal,
+        &learned_state,
+        risk,
+    )
+    .map_err(str::to_owned)?
+    else {
+        if mark_price != position.last_mark_price {
+            crate::state_paced::update_open_position_mark(
+                &state.positions,
+                &position.position_id,
+                mark_price,
+            )
+            .await?;
+        }
+        return Ok(None);
+    };
+
+    position.status = crate::state_paced::PositionStatus::Closed;
+    position.last_mark_price = mark_price;
+    position.exit_price = Some(mark_price);
+    position.exit_snapshot = Some(session.ring.windows.iter().cloned().collect());
+    position.exit_reason = Some(reason);
+    position.realized_pnl = None;
+    position.closed_at_ms = Some(event.ts_ms);
+    let decision = crate::state_paced::DecisionRecord {
+        decision_id: crate::state_paced::deterministic_position_exit_decision_id(
+            &position.position_id,
+            reason,
+        ),
+        session_id: session.session_id.clone(),
+        venue: session.venue.clone(),
+        symbol: session.symbol.clone(),
+        window_start_ms: session.in_progress.window_start_ms,
+        window_end_ms: event.ts_ms,
+        model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+        strategy_key: "qoin-vector-baseline".to_owned(),
+        windows_used: session.ring.windows.iter().cloned().collect(),
+        combined_state: learned_state,
+        decision: match reason {
+            crate::state_paced::ExitReason::HardRisk => "CLOSE_HARD_RISK",
+            crate::state_paced::ExitReason::OppositeTrigger => "CLOSE_OPPOSITE_TRIGGER",
+            crate::state_paced::ExitReason::Decay => "CLOSE_DECAY",
+        }
+        .to_owned(),
+        size: position.size,
+        trigger_angle: None,
+        entry_trace: None,
+        risk_results: serde_json::json!({
+            "status":"position_exit",
+            "exit_reason":reason,
+            "hard_risk_precedence":true,
+            "daily_realized_loss_bps_available":true,
+            "model_exit_source":"S_learned",
             "execution_mode":"decision_only",
             "broker_order_submitted":false
         }),
