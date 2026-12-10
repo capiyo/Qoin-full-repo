@@ -26,7 +26,7 @@
 
 **Status:** Open — blocks enabling MT5 bridge order submission against the new MongoDB journal.
 
-**Missing evidence:** The previous bridge stored `broker_order_keys` in a local SQLite file on the Windows MT5 host. That file is not available in this repository session, and its contents have not been inspected or migrated. Switching directly to an empty MongoDB collection could forget previously accepted client order IDs and permit a duplicate broker submission if an old request is retried.
+**Missing evidence:** The previous bridge stored `broker_order_keys` in a local SQLite file on the Windows MT5 host. Its path was `QOIN_MT5_IDEMPOTENCY_DB`, defaulting to `qoin_mt5_bridge.sqlite3` in the bridge process working directory. That actual host file is not available in this repository session, and its contents have not been inspected or migrated. Switching directly to an empty MongoDB collection could forget previously accepted client order IDs and permit a duplicate broker submission if an old request is retried.
 
 **Safety behavior:** The new bridge requires a MongoDB migration marker before it reports ready or sends any order. Without the marker, health is not ready and order submission fails closed. No SQLite file is deleted or modified. No broker order is sent during migration or tests.
 
