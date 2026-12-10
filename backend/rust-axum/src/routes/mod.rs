@@ -516,41 +516,19 @@ pub(crate) async fn run(){
         .await.expect("recover state-paced session checkpoints before accepting events");
     tracing::info!(restored_sessions=restored_state_paced_sessions.len(),
         "recovered active state-paced sessions from compact MongoDB checkpoints");
-    // Rebuild rolling state from the immutable event log on every process start.
-    // Snapshot-only recovery can preserve a stale snapshot when a crash occurs
-    // after event insertion but before snapshot persistence. Replaying the raw
-    // log closes that specific recovery gap and uses deterministic event-time
-    // ordering across providers. Malformed legacy rows are skipped and surfaced.
-    let replay_options = FindOptions::builder()
-        .sort(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1})
-        .build();
-    let mut event_cursor = events.find(doc!{"historical_only":{"$ne":true}}, Some(replay_options)).await
-        .expect("open immutable market event log for recovery");
-    let mut restored_memory: HashMap<String, SymbolState> = HashMap::new();
-    let mut replayed_events: u64 = 0;
-    let mut skipped_events: u64 = 0;
-    while let Some(document) = event_cursor.try_next().await
-        .expect("read immutable market event log during recovery") {
-        match mongodb::bson::from_document::<MarketEvent>(document) {
-            Ok(event) if validate_event(&event).is_ok() => {
-                let state = restored_memory.entry(venue_state_key(&event.venue,&event.symbol)).or_default();
-                apply(state, &event);
-                replayed_events += 1;
-            }
-            Ok(event) => {
-                skipped_events += 1;
-                tracing::warn!(symbol=%event.symbol,event_id=%event.event_id,
-                    "skipping invalid persisted market event during recovery");
-            }
-            Err(error) => {
-                skipped_events += 1;
-                tracing::warn!(error=%error,
-                    "skipping malformed persisted market event during recovery");
-            }
-        }
-    }
-    tracing::info!(restored_symbols=restored_memory.len(),replayed_events,skipped_events,
-        "rebuilt market snapshots from immutable MongoDB event log");
+    // The compact checkpoint is now the sole source of live rolling state.
+    // Raw market_events are not read to rebuild runtime memory.
+    let restored_memory: HashMap<String, SymbolState> = restored_state_paced_sessions.values()
+        .map(|session| (
+            venue_state_key(&session.venue, &session.symbol),
+            session.rolling_state.clone(),
+        ))
+        .collect();
+    let replayed_events: u64 = 0;
+    let skipped_events: u64 = 0;
+    tracing::info!(restored_symbols=restored_memory.len(),
+        restored_sessions=restored_state_paced_sessions.len(),
+        "restored live market state from compact session checkpoints");
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
     paper_session_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session archive index");
