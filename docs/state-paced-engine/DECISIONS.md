@@ -109,6 +109,7 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Legacy `set_relation_ledger` and V2 `relationship_ledger_events` writes require `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` and `QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true`, respectively. Their indexes are not created on startup unless the matching flag is explicitly enabled. The old adaptive snapshot persistence helper is covered by the same set-ledger gate; the live memory-first handler uses the separate in-memory update helper and does not invoke the legacy persistence helper.
 - The disposable integration workflow explicitly sets `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` only to exercise the legacy maintenance backfill/correction contract. It verifies the live event path has written zero set-ledger records before invoking those maintenance endpoints. Production and ordinary test environments leave the flag unset.
 - The legacy asynchronous `backtest_jobs` API, its indexes, and restart recovery are gated by `QOIN_LEGACY_BACKTEST_JOBS_ENABLED=true`; default is disabled. The synchronous legacy replay endpoint remains temporarily for the Phase 4 fixture and is scheduled for retirement in Phase 7. Neither path is used by memory-first live ingestion.
+- The legacy `market_vectors` store has no active write callsites in the Rust backend; its indexes are now created only when `QOIN_LEGACY_MARKET_VECTOR_STORE_ENABLED=true`. The old store is not used by the state-paced runner and is scheduled for Phase 7 retirement.
 
 ## Phase 5 — Exit evaluation contract
 
