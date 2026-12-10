@@ -3367,6 +3367,24 @@ pub(crate) async fn run_synthetic_state_paced_backtest(
             "error":"backtest run metadata persistence failed"
         })));
     }
+    match crate::state_paced_backtest::prune_backtest_runs(
+        &s.backtest_runs,
+        s.state_paced_config.backtest_retention,
+    )
+    .await
+    {
+        Ok(deleted) if deleted > 0 => {
+            tracing::info!(deleted,retention=s.state_paced_config.backtest_retention,
+                "pruned expired state-paced backtest run metadata");
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"backtest run retention cleanup failed"
+            })));
+        }
+    }
     (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default()))
 }
 
