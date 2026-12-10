@@ -68,6 +68,19 @@ pub(crate) struct SyntheticStatePacedBacktestRequest {
     pub(crate) observations_per_window: usize,
 }
 
+/// Explicit, bounded request for the production Mongo-backed state-paced replay.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct MongoStatePacedBacktestRequest {
+    pub(crate) provider: String,
+    pub(crate) dataset_id: Option<String>,
+    pub(crate) symbol: String,
+    pub(crate) venue: String,
+    pub(crate) range_start_ms: i64,
+    pub(crate) range_end_ms: i64,
+    pub(crate) data_mode: String,
+    pub(crate) max_events: Option<i64>,
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
