@@ -1301,6 +1301,7 @@ pub(crate) async fn ingest(
             last_committed_window_end_ms: None,
             last_decision_id: None,
             pending_decision: None,
+            pending_position: None,
         }
     });
 
@@ -1570,6 +1571,7 @@ pub(crate) async fn ingest(
                 "risk_checks":"not_run_in_decisions_only_mode"
             }),
             order_id: None,
+            position_id: None,
             created_at_ms: received_at_ms,
         };
         session.last_decision_id = Some(decision_id);
