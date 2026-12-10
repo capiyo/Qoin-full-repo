@@ -16,12 +16,12 @@ pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 /// Mergeable sufficient statistics; co_moment is a row-major centered D×D matrix.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WindowSummary<const D: usize> {
-    pub schema_version: u16, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>,
+    pub schema_version: u16, pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>,
     pub buy_pressure: u64, pub sell_pressure: u64, pub window_start_ms: i64,
     pub window_end_ms: i64, pub max_feed_gap_ms: i64, pub valid: bool,
 }
 impl<const D: usize> WindowSummary<D> {
-    pub fn has_expected_dimensions(&self) -> bool { self.mean.len() == D && self.co_moment.len() == D.saturating_mul(D) }
+    pub fn has_expected_dimensions(&self) -> bool { self.dimension_count == D && self.mean.len() == D && self.co_moment.len() == D.saturating_mul(D) }
 }
 pub type V1WindowSummary = WindowSummary<7>;
 
@@ -43,7 +43,7 @@ impl<const D: usize> WindowRing<D> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AccumulatorCheckpoint<const D: usize> {
-    pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>, pub buy_pressure: u64,
+    pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>, pub buy_pressure: u64,
     pub sell_pressure: u64, pub window_start_ms: i64, pub last_observation_ms: Option<i64>,
     pub max_feed_gap_ms: i64,
 }
@@ -128,7 +128,7 @@ impl StatePacedConfig {
 mod tests {
     use super::*;
     fn summary(start: i64, valid: bool) -> V1WindowSummary {
-        WindowSummary { schema_version: WINDOW_SCHEMA_VERSION, n: 30, mean: vec![0.0; 7],
+        WindowSummary { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: 7, n: 30, mean: vec![0.0; 7],
             co_moment: vec![0.0; 49], buy_pressure: 15, sell_pressure: 15,
             window_start_ms: start, window_end_ms: start + DEFAULT_WINDOW_MS,
             max_feed_gap_ms: 0, valid }
