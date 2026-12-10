@@ -105,7 +105,7 @@ pub struct StatePacedConfig {
     pub window_ms: i64, pub ring_capacity: usize, pub min_observations: u64,
     pub min_valid_windows: usize, pub max_feed_gap_ms: i64, pub decay_half_life_windows: f64,
     pub learning_only_ms: i64, pub learned_weight: f64, pub live_weight: f64,
-    pub checkpoint_ttl_seconds: u64, pub backtest_retention: usize,
+    pub checkpoint_ttl_seconds: u64, pub backtest_retention: usize, pub max_active_sessions: usize,
 }
 impl Default for StatePacedConfig {
     fn default() -> Self {
@@ -113,7 +113,7 @@ impl Default for StatePacedConfig {
             min_observations: DEFAULT_MIN_OBSERVATIONS, min_valid_windows: DEFAULT_MIN_VALID_WINDOWS,
             max_feed_gap_ms: 30_000, decay_half_life_windows: 6.0,
             learning_only_ms: DEFAULT_LEARNING_ONLY_MS, learned_weight: 0.20, live_weight: 0.80,
-            checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS, backtest_retention: DEFAULT_BACKTEST_RETENTION }
+            checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS, backtest_retention: DEFAULT_BACKTEST_RETENTION, max_active_sessions: 256 }
     }
 }
 impl StatePacedConfig {
@@ -148,6 +148,8 @@ impl StatePacedConfig {
             .try_into().map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
         config.backtest_retention = integer("QOIN_STATE_PACED_BACKTEST_RETENTION", config.backtest_retention as i64)?
             .try_into().map_err(|_| "QOIN_STATE_PACED_BACKTEST_RETENTION must be positive".to_owned())?;
+        config.max_active_sessions = integer("QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS", config.max_active_sessions as i64)?
+            .try_into().map_err(|_| "QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS must be positive".to_owned())?;
         if !config.validate() {
             return Err("state-paced configuration contains an invalid value".to_owned());
         }
@@ -163,6 +165,7 @@ impl StatePacedConfig {
             && self.learned_weight >= 0.0 && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
             && self.checkpoint_ttl_seconds > 0 && self.backtest_retention > 0
+            && self.max_active_sessions > 0 && self.max_active_sessions <= 10_000
     }
 }
 
