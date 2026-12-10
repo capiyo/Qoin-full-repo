@@ -1,0 +1,96 @@
+# Qoin state-paced engine migration — final report
+
+**Report status: IMPLEMENTATION COMPLETE THROUGH PHASE 10; FINAL CI VERIFICATION PENDING.**
+
+Repository: `capiyo/Qoin-full-repo`  
+Work branch: `state-paced-engine`  
+Pull request: #37 (open, draft, base `master`)  
+Report branch head at creation: `722828e80c6c5e919387947b72b4431217f2ed1c`  
+Branch comparison: 257 commits ahead of `master`, zero commits behind. No `crates/qoin-vector-engine` files changed.
+
+## Executive result
+
+The state-paced migration is implemented through the multi-hour synthetic integration phase. The active state-paced path uses bounded in-memory windows/checkpoints, a 12-window ring, five-minute decisions, a 60-minute learning-only period, 30-observation minimums, eight-valid-of-twelve eligibility, exponential decay, learned/live score wrappers, hard-risk-first decision-only position management, and synthetic window-at-a-time backtesting.
+
+Legacy market-data/replay routes and automatic historical backfill workers are retired from the active route/startup surface. The synthetic runner persists compact `backtest_runs` metadata only. The MT5 bridge now uses MongoDB reservations and a read-only legacy SQLite import utility, but the actual bridge-host cutover is blocked until the operator can verify/import the existing local journal.
+
+**Do not treat this report as a claim that all current-head CI is green or that production trading is enabled.**
+
+## Phase results
+
+| Phase | Result | Evidence / outstanding |
+|---|---|---|
+| 0 — Safety baseline | Implemented | Historical backfill workers default disabled; opt-in parsing and warning tests. |
+| 1 — Typed contracts | Implemented | Dimension-checked 7D contracts, 12-window ring, checkpoints, positions and run metadata. |
+| 2 — Accumulators | Implemented | Welford/Chan, decay, validity and numerical-stability tests. |
+| 3 — Recovery | Implemented | Insert-once decisions, checkpoint recovery and pending-write protocol. |
+| 4 — Memory-first ingestion | Implemented | Historical verification includes Rust workspace run `48607229931` and Axum–Mongo integration run `48607229678`; live-path zero-write assertions passed. |
+| 5 — Position lifecycle | Implemented, activation constrained | Rust run `48614634386`; integration run `48614634226`; hard-risk-first close, snapshots, decision-only output. B-002 remains open. |
+| 6 — Window source/backtest | Implemented, synthetic only | Same Rust/integration runs `48614634386` / `48614634226`; no-lookahead, rolling hash, 12 boundary decisions and idempotent `backtest_runs`. B-001 remains open. |
+| 7 — Legacy pipeline retirement | Operationally retired | Rust `48618662784`; integration `48618662718`; gateway `48618662926`; vector quality `48618662993`; engine `48618662697`; React Native `48618662971`; container build `48618662604`. Legacy data was not dropped or truncated. |
+| 8 — MT5 MongoDB idempotency | Implemented; cutover blocked | Unique client ID reservation before send, majority+journal writes, deterministic comment/magic, duplicate/reconciliation handling, read-only SQLite import. Mock/migration CI pending; B-003 remains open. |
+| 9 — Growth guards/retention | Implemented; CI pending | Atomic session admission, capped startup checkpoint recovery, checkpoint TTL, bounded `backtest_runs` retention (default 100; max 10,000). Integration fixture sets retention to two. |
+| 10 — Multi-hour synthetic audit | Implemented; CI pending | Three-hour fixture: 1,080 events, 36 windows, 35 boundary decisions, 11 learning-only decisions; asserts no writes to decisions, positions, live orders, checkpoints, raw events, or retired stores. |
+
+## Storage and write-path audit
+
+### Active state-paced writes
+
+- Live `POST /internal/events` uses checkpoint-backed in-memory state.
+- State-paced decisions are written insert-once to `decisions`.
+- Position records use insert-once/conditional-open-to-closed persistence.
+- Active session checkpoints are upserted and protected by TTL plus explicit session-end cleanup.
+- The synthetic runner persists compact `backtest_runs` metadata only.
+- The MT5 bridge stores execution idempotency reservations and its migration marker in MongoDB.
+
+### Retired paths
+
+- Public Drogon `/api/v1/events` proxy removed.
+- Legacy synchronous replay and asynchronous backtest-job routes removed.
+- Historical backfill/import routes removed.
+- Legacy market-data, ledger-maintenance, dataset-manifest, research-archive and legacy market-vector routes removed.
+- Automatic historical Binance and MT5 workers no longer start.
+- Startup indexes/recovery mutations for retired stores removed.
+- Old helper implementations remain in source, but Phase 7 route and fresh-database integration assertions verify that retired paths are not reachable. Existing collections were left untouched.
+
+### Preserved current-state behavior requiring scope confirmation
+
+The live event handler still performs compact current-state upserts to `operating_cycles` and `paper_sessions` when those features are active. Detailed per-event paper decisions/trades and raw market events are not written. Phase 4 explicitly preserved these app-state records; B-004 records that the latest narrow collection allowlist does not name them explicitly.
+
+### Idempotency and seven-force protection
+
+- `crates/qoin-vector-engine` is unchanged; compare against `master` reports zero changed files in that crate.
+- Wallet, M-Pesa, `live_orders`, and `broker_fanout` idempotency implementations were not modified.
+- MT5 bridge reservations are inserted before `order_check`/`order_send`; unknown outcomes are never automatically resent.
+- Legacy SQLite is read only by the one-time migration utility. No ongoing SQLite persistence remains in the bridge. The source file is never modified or deleted by the utility.
+
+## CI verification status at report creation
+
+The current branch's new workflows were queued, not completed. In particular, the current-head Rust workspace, Axum–Mongo integration, MT5 mock/migration tests, vector quality, gateway, engine, container and live-workspace checks must complete before this report can be upgraded to fully CI-verified.
+
+Latest observed queued runs for code head `bb5d923f7d1c257c2c0709e17128210e51bee753`:
+- Rust workspace: `48624733750`
+- Axum–Drogon MongoDB integration: `48624733916`
+- MT5 mock/migration tests: `48624733822`
+- Vector engine quality: `48624733746`
+- Engine checks: `48624733884`
+- Live workspace: `48624733735`
+- Container build: `48624733911`
+- Drogon gateway: `48624733873`
+- React Native: `48624733839`
+- Seven-force/research ablation: `48624733925`
+
+A prior production live-workspace check failed because the separately deployed Render gateway health URL returned HTTP 404; this is distinct from the passing disposable Axum–Mongo integration runs. The current live-workspace check is still pending.
+
+No `cargo fmt`, Clippy, Rust test, Python test, or integration result is claimed for the latest code until the corresponding current-head CI run completes.
+
+## Open blockers — operator decisions/access required
+
+1. **B-001 — Historical data license.** Do not download or use Binance Vision archives. The user must independently resolve the license or choose a written provider license, paid vendor, or recording the live feed to local archives. Synthetic fixtures only until then.
+2. **B-002 — Daily realized-loss definition.** The user must define scope, denominator, aggregation/timezone and authoritative source. New state-paced entries and model-derived exits remain disabled. Independent stop-loss and max-hold exits remain available.
+3. **B-003 — MT5 bridge-host cutover.** The actual Windows host and its previous `QOIN_MT5_IDEMPOTENCY_DB` file (default `qoin_mt5_bridge.sqlite3` in the bridge working directory) are unavailable here. Run the read-only importer on that host and verify counts, or explicitly confirm empty with `--confirm-empty`. Until the Mongo migration marker is complete, bridge health/readiness and order submission fail closed.
+4. **B-004 — Mongo collection allowlist.** Confirm whether compact `operating_cycles` and `paper_sessions` current-state upserts are permitted operational/financial state or must move out of MongoDB. They were deliberately not removed because Phase 4 preserved user-facing session state.
+
+## Safety statement
+
+No production MongoDB database was queried, modified, dropped, truncated or migrated. No real broker credentials were used. No broker order was submitted. No Binance Vision archive was downloaded or used. The branch remains isolated from `master`; PR #37 remains open and draft.
