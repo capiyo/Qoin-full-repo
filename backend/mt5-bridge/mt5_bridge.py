@@ -89,7 +89,8 @@ def order_keys():
     if not collection_name or not collection_name.replace("_", "").isalnum():
         client.close()
         raise RuntimeError("invalid QOIN_MT5_IDEMPOTENCY_COLLECTION")
-    collection = client[database_name][collection_name].with_options(
+    database = client[database_name]
+    collection = database[collection_name].with_options(
         write_concern=WriteConcern(w="majority", j=True)
     )
     # These indexes are created before the collection is returned to any
