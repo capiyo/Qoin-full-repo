@@ -1772,7 +1772,6 @@ pub(crate) async fn ingest(
             "broker_order_submitted":false
         });
         actual_signal = None;
-        entry_trace = None;
         session.last_decision_id = Some(exit_record.decision_id.clone());
         session.pending_position = Some(closed_position);
         session.pending_decision = Some(exit_record.clone());
