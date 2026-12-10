@@ -800,6 +800,11 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setMechanicsTab((selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
     setSelected(item);
   };
+  const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
+    setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
+    setMechanicsTab((selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
+    setSelected(item);
+  };
   const toggle = (symbol: string) => {
     const target = items.find((item) => item.symbol === symbol);
     if (!target) return;
@@ -1068,6 +1073,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   </View>
                 </View>
                 {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#F4F6FA" }]}><Text style={[styles.addText, { color: "#2563EB" }]}>＋</Text></Pressable> : null}
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
+                <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
+                <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "#EEF3FF" }}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#2563EB" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#2563EB" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
+                </View>
               </View>
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
                 <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
