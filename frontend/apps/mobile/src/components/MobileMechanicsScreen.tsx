@@ -12,7 +12,7 @@ import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -68,7 +68,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack,onSwitchMode}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
@@ -152,7 +152,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
   return <View style={styles.screen}>
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor:"#FFFFFF"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color:"#2563EB",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",gap:8}}><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#2563EB",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#2563EB",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
-    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:8,paddingBottom:76}}>
+    {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor:"#FFFFFF"}}><View><Text style={{color:"#7B8494",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color:"#1D4ED8",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor:"#EEF3FF"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor:"#2563EB"}}><Text style={{color:"#FFFFFF",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color:"#2563EB",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View>:null}
+    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)} replayPositions={replayFrame?.mechanics_3d} simulatedPositions={simulatedPositions}/>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
