@@ -223,7 +223,7 @@ impl<const D: usize> MomentAccumulator<D> {
             schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: self.n,
             mean: self.mean.clone(), co_moment: self.co_moment.clone(),
             buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure,
-            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
+            window_start_ms: self.window_start_ms, window_end_ms: other.window_end_ms,
             first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
             max_feed_gap_ms: self.max_feed_gap_ms,
             valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms,
@@ -258,8 +258,8 @@ impl<const D: usize> WindowSummary<D> {
     /// Chan merge for chronological summaries from adjacent portions of one sample stream.
     pub fn merge(&self, other: &Self) -> Result<Self, &'static str> {
         if !self.has_expected_dimensions() || !other.has_expected_dimensions()
-            || self.window_start_ms != other.window_start_ms || self.window_end_ms != other.window_end_ms {
-            return Err("summary dimensions or window bounds do not match");
+            || other.window_start_ms < self.window_end_ms {
+            return Err("summary dimensions or chronological window bounds do not match");
         }
         if self.n == 0 { return Ok(other.clone()); }
         if other.n == 0 { return Ok(self.clone()); }
@@ -422,6 +422,31 @@ mod tests {
         close(*weights.last().unwrap(), 1.0, 1e-12);
         assert!(weights[0] < weights[5] && weights[5] < weights[11]);
         assert!(ring.decay_weights(0.0).is_none());
+    }
+
+
+    #[test]
+    fn twelve_window_summaries_merge_to_the_single_pass_state() {
+        let mut whole = MomentAccumulator::<3>::new(0, 12 * DEFAULT_WINDOW_MS).unwrap();
+        let mut merged_summary: Option<WindowSummary<3>> = None;
+        for window in 0..12 {
+            let start = window as i64 * DEFAULT_WINDOW_MS;
+            let end = start + DEFAULT_WINDOW_MS;
+            let mut current = MomentAccumulator::<3>::new(start, end).unwrap();
+            for offset in 0..10 {
+                let index = window * 10 + offset;
+                let timestamp = start + offset as i64 * 10_000 + 1;
+                let values = observation(index);
+                current.update(timestamp, &values, FlowSide::Neutral).unwrap();
+                whole.update(timestamp, &values, FlowSide::Neutral).unwrap();
+            }
+            let summary = current.summary(10, 30_000);
+            merged_summary = Some(match merged_summary { Some(previous) => previous.merge(&summary).unwrap(), None => summary });
+        }
+        let combined = merged_summary.unwrap();
+        assert_eq!(combined.n, whole.n);
+        for (left, right) in combined.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-11); }
+        for (left, right) in combined.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
     }
 
 }
