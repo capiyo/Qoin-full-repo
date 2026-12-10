@@ -169,7 +169,7 @@ The user will choose among these alternatives. No choice is implied by this reco
 ## Phase 9 — Growth guards and retention
 
 - Active-session admission must be atomic under the shared session registry write lock; a read-count check alone is insufficient because different symbol lock stripes can race. A new session key reserves one slot before processing, while retries reuse the existing key.
-- The state-paced in-memory session cap defaults to 256 and is bounded to 10,000. Checkpoints expire through their TTL index and are explicitly removed on normal session completion.
+- The state-paced in-memory session cap defaults to 256 and is bounded to 10,000. Startup recovery reads at most cap+1 unexpired checkpoints and rejects over-cap state before replay writes. Checkpoints expire through their TTL index and are explicitly removed on normal session completion.
 - Backtest run metadata is retained by count, default 100, bounded to 10,000. Cleanup preserves the newest records by `created_at_ms` descending and `run_id` ascending.
 - Retention applies only to compact `backtest_runs` metadata. Decisions, positions, and financial/execution records are not automatically pruned.
 - CI uses a disposable MongoDB database and a retention limit of two to verify that three distinct synthetic runs leave exactly two metadata records.
