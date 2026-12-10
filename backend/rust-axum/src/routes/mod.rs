@@ -397,8 +397,8 @@ pub(crate) async fn run(){
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("state-paced backtest run idempotency index");
-    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1}).build(),None).await
-        .expect("state-paced backtest run history index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1,"run_id":1}).build(),None).await
+        .expect("state-paced backtest run retention index");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
