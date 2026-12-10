@@ -19,7 +19,7 @@ use tower_http::trace::TraceLayer;
 
 mod adaptive_learning;
 pub mod state_paced;
-mod state_paced_backtest;
+pub(crate) mod state_paced_backtest;
 mod algorithm_catalogue;
 mod algorithm_entitlements;
 mod edge_strategy;
