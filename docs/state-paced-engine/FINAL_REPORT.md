@@ -91,6 +91,10 @@ No `cargo fmt`, Clippy, Rust test, Python test, or integration result is claimed
 3. **B-003 — MT5 bridge-host cutover.** The actual Windows host and its previous `QOIN_MT5_IDEMPOTENCY_DB` file (default `qoin_mt5_bridge.sqlite3` in the bridge working directory) are unavailable here. Run the read-only importer on that host and verify counts, or explicitly confirm empty with `--confirm-empty`. Until the Mongo migration marker is complete, bridge health/readiness and order submission fail closed.
 4. **B-004 — Mongo collection allowlist.** Confirm whether compact `operating_cycles` and `paper_sessions` current-state upserts are permitted operational/financial state or must move out of MongoDB. They were deliberately not removed because Phase 4 preserved user-facing session state.
 
+## Post-Phase-10 follow-up — Mongo state-paced replay endpoint
+
+After the Phase 10 report was drafted, the provider-neutral Mongo source was connected to an authenticated state-paced runner endpoint and exposed in the web/mobile Backtest panels. This endpoint reads only preserved historical-only rows from the retired `market_events` collection and persists compact `backtest_runs` metadata. It does not reactivate the retired historical import routes, create indexes on the retired collection, write raw events, or submit orders. It is useful only if compatible, authorized historical records already exist. Dataset availability, source licensing, and current-head CI remain unverified; if no preserved dataset exists, a new Mongo historical store/ingestion workflow requires explicit user authorization.
+
 ## Safety statement
 
 No production MongoDB database was queried, modified, dropped, truncated or migrated. No real broker credentials were used. No broker order was submitted. No Binance Vision archive was downloaded or used. The branch remains isolated from `master`; PR #37 remains open and draft.
