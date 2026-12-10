@@ -706,9 +706,7 @@ pub(crate) async fn run(){
         .route("/internal/derivatives/price",post(derivatives_api::price))
         .route("/internal/forex/route-preview",get(forex_routing::preview))
         .route("/internal/mechanics/3d/simulate",post(mechanics_3d_api::simulate))
-        .route("/internal/market-vector",get(market_vector_api::get_latest))
-        .route("/internal/market-vector/history",get(market_vector_api::get_history))
-        .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
+                        .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
         .route("/internal/notifications/record",post(notifications::record_client_event))
         .route("/internal/notifications/mark-read",post(notifications::mark_read))
         .route("/internal/notifications/preferences",get(notifications::get_preferences).post(notifications::update_preferences))
@@ -717,39 +715,13 @@ pub(crate) async fn run(){
         .route("/internal/orders",post(submit_live_order))
         .route("/internal/orders/:client_order_id/reconcile",get(reconcile_live_order))
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
-        .route("/internal/stream",get(stream_ws)).route("/internal/events",get(get_events).post(ingest))
+        .route("/internal/stream",get(stream_ws))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
-        .route("/internal/set-ledger",get(get_set_ledger))
-        .route("/internal/set-ledger/reconstruct",get(reconstruct_set_ledger))
-        .route("/internal/set-ledger/backfill",post(backfill_set_ledger))
-         .route("/internal/set-ledger/corrections",get(list_set_ledger_corrections).post(propose_set_ledger_correction))
-        .route("/internal/set-ledger/integrity",get(audit_set_ledger))
-        .route("/internal/v2/relationships",get(v2_relationships::list_relationship_events).post(v2_relationships::append_relationship_event))
-        .route("/internal/v2/relationships/discover",post(v2_relationships::discover_relationships))
-        .route("/internal/datasets",get(list_dataset_manifests).post(create_dataset_manifest))
-        .route("/internal/market-data/providers/health",get(get_market_provider_health))
-        .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
-        .route("/internal/market-data/backfill/mt5-ticks",post(backfill_mt5_ticks))
-        .route("/internal/market-data/backfill/binance-derivatives",post(backfill_binance_derivatives))
-        .route("/internal/market-data/coverage",get(get_market_data_coverage))
-        .route("/internal/market-data/candles",get(get_market_data_candles))
-        .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
-        .route("/internal/backtest/jobs",post(backtest_jobs::start))
-        .route("/internal/backtest/jobs/:job_id",get(backtest_jobs::get))
-        .route("/internal/backtest/jobs/:job_id/pause",post(backtest_jobs::pause))
-        .route("/internal/backtest/jobs/:job_id/resume",post(backtest_jobs::resume))
-        .route("/internal/backtest/jobs/:job_id/stop",post(backtest_jobs::stop))
-        .route("/internal/backtest",get(run_backtest))
-        .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
-        .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
-        .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment)
-            .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)))
-        .route("/internal/research/experiments/user",post(persist_user_research_experiment)
-            .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)))
-        .route("/internal/research/portfolio",post(evaluate_portfolio_research))
-        .route("/internal/market-data/import/exness-ticks",post(import_exness_historical_ticks))
-        .route("/internal/instruments",get(get_instruments))
+                                                                         .route("/internal/market-data/providers/health",get(get_market_provider_health))
+                                                                                                                .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
+                        .route("/internal/research/portfolio",post(evaluate_portfolio_research))
+                .route("/internal/instruments",get(get_instruments))
         .route("/internal/stocks/instruments",get(get_stock_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
         .route("/internal/strategy",get(get_strategy).put(put_strategy))
@@ -768,9 +740,8 @@ pub(crate) async fn run(){
     // Bind address may be 0.0.0.0 inside a container; provider callbacks must
     // connect through a concrete local interface instead of the wildcard address.
     let internal_addr=env::var("QOIN_AXUM_INTERNAL_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
-    log_legacy_backfill_startup_policy();
-    spawn_binance_historical_backfill_worker(internal_addr.clone());
-    spawn_mt5_historical_backfill_worker(internal_addr.clone());
+    // Legacy historical backfill workers were retired in Phase 7. Live streams
+    // continue through memory-first /internal/events without raw-event storage.
     let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
     if binance_enabled {
         let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
