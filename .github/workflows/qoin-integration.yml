@@ -90,6 +90,13 @@ jobs:
           export QOIN_BINANCE_STREAM_ENABLED=false
           export QOIN_COINBASE_STREAM_ENABLED=false
           export QOIN_KRAKEN_STREAM_ENABLED=false
+          # Exercise decision-only hard-risk position exits in the disposable
+          # CI database. No broker adapter or live order is enabled.
+          export QOIN_STATE_PACED_STOP_LOSS_BPS=100
+          export QOIN_STATE_PACED_MAX_HOLD_MS=60000
+          export QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS=300
+          export QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS=0.75
+          export QOIN_STATE_PACED_POSITION_SIZE=1
           ./target/debug/qoin-flow-engine >/tmp/qoin-axum.log 2>&1 &
           AXUM_PID=$!
           cleanup() { kill "${DROGON_PID:-}" "$AXUM_PID" 2>/dev/null || true; }
@@ -197,6 +204,36 @@ jobs:
             relation_ledger:db.set_relation_ledger.countDocuments({})
           }))' >/tmp/live-growth.json
           jq -e '.checkpoints == 2 and .decisions == 0 and .raw_events == 0 and .market_states == 0 and .market_vectors == 0 and .legacy_decisions == 0 and .relation_ledger == 0' /tmp/live-growth.json
+          # Hard-risk exits are evaluated on every tick, including events that
+          # do not close a five-minute window. They persist a decision-only
+          # position close and never submit a broker order.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
+            position_id:"ci-hard-risk-position",session_id:"live:ci:ETHUSDT",venue:"ci",symbol:"ETHUSDT",
+            status:"open",side:"long",execution_mode:"decision_only",entry_price:100,last_mark_price:100,
+            size:1,entry_score:0.5,s_entry:[1,1,1,1,1,1,1],entry_snapshot:[],
+            opened_at_ms:NumberLong("1792860000100"),stop_loss_bps:100,max_hold_ms:60000,
+            exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
+          })'
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-hard-risk-exit","venue":"ci","symbol":"ETHUSDT","event_type":"trade","ts_ms":1792860000200,"price":98,"size":1,"side":"sell"}' >/tmp/hard-risk-exit.json
+          jq -e '.decision == "CLOSE" and .reason == "hard_risk_exit" and .broker_order_submitted == false and .position_id == "ci-hard-risk-position"' /tmp/hard-risk-exit.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            position:db.positions.findOne({position_id:"ci-hard-risk-position"}),
+            decision:db.state_paced_decisions.findOne({position_id:"ci-hard-risk-position"}),
+            orders:db.orders.countDocuments({position_id:"ci-hard-risk-position"})
+          }))' >/tmp/hard-risk-persisted.json
+          jq -e '.position.status == "closed" and .position.exit_reason == "hard_risk" and .position.exit_price == 98 and .position.exit_snapshot != null and .decision.decision == "CLOSE_HARD_RISK" and .decision.order_id == null and .decision.risk_results.broker_order_submitted == false and .orders == 0' /tmp/hard-risk-persisted.json
+          # B-002 remains unresolved: with no daily-loss source and no stop/time
+          # breach, the existing position stays open and model exits fail closed.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
+            position_id:"ci-no-daily-loss-position",session_id:"live:ci:SOLUSDT",venue:"ci",symbol:"SOLUSDT",
+            status:"open",side:"long",execution_mode:"decision_only",entry_price:100,last_mark_price:100,
+            size:1,entry_score:0.5,s_entry:[1,1,1,1,1,1,1],entry_snapshot:[],
+            opened_at_ms:NumberLong("1792860000100"),stop_loss_bps:100,max_hold_ms:60000,
+            exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
+          })'
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-no-daily-loss","venue":"ci","symbol":"SOLUSDT","event_type":"trade","ts_ms":1792860000200,"price":100,"size":1,"side":"buy"}' >/tmp/no-daily-loss.json
+          jq -e '.decision.reason == "window_not_complete"' /tmp/no-daily-loss.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(db.positions.findOne({position_id:"ci-no-daily-loss-position"}).status)' | grep -qx 'open'
           # Point-in-time vector lookup must use the source event timestamp and
           # must not fall back to a newer/current decision when no history exists.
           no_decision_status=$(curl -sS -o /tmp/vector-at-time.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000100')
