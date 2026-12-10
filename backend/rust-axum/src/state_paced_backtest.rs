@@ -539,57 +539,71 @@ pub(crate) async fn persist_backtest_run_once(
     Ok(())
 }
 
+pub(crate) fn synthetic_fixture_events(
+    symbol: &str,
+    venue: &str,
+    window_ms: i64,
+    window_count: usize,
+    observations_per_window: usize,
+) -> Vec<MarketEvent> {
+    if window_ms <= 0 || window_count == 0 || observations_per_window == 0 {
+        return Vec::new();
+    }
+    let spacing_ms = (window_ms / observations_per_window as i64).max(1);
+    let mut events = Vec::with_capacity(window_count.saturating_mul(observations_per_window));
+    for window in 0..window_count {
+        let window_start = window as i64 * window_ms;
+        for index in 0..observations_per_window {
+            let ts_ms = window_start + 1_000 + index as i64 * spacing_ms;
+            if index % 2 == 0 {
+                let mid = 100.0 + window as f64 * 0.01 + index as f64 * 0.001;
+                events.push(MarketEvent {
+                    event_id: format!("synthetic-book-{window}-{index}"),
+                    venue: venue.to_owned(),
+                    symbol: symbol.to_owned(),
+                    event_type: "book".to_owned(),
+                    ts_ms,
+                    price: None,
+                    size: None,
+                    side: None,
+                    bid: Some(mid - 0.01),
+                    ask: Some(mid + 0.01),
+                    bid_size: Some(3.0),
+                    ask_size: Some(1.0),
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            } else {
+                events.push(MarketEvent {
+                    event_id: format!("synthetic-trade-{window}-{index}"),
+                    venue: venue.to_owned(),
+                    symbol: symbol.to_owned(),
+                    event_type: "trade".to_owned(),
+                    ts_ms,
+                    price: Some(100.0 + window as f64 * 0.01 + index as f64 * 0.001),
+                    size: Some(1.0),
+                    side: Some("buy".to_owned()),
+                    bid: None,
+                    ask: None,
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+        }
+    }
+    events
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
-        let window_ms = 300_000i64;
-        let mut events = Vec::new();
-        for window in 0..window_count {
-            let window_start = window as i64 * window_ms;
-            for index in 0..30 {
-                let ts_ms = window_start + 1_000 + index * 10_000;
-                if index % 2 == 0 {
-                    events.push(MarketEvent {
-                        event_id: format!("book-{window}-{index}"),
-                        venue: "synthetic_fixture".to_owned(),
-                        symbol: "BTCUSDT".to_owned(),
-                        event_type: "book".to_owned(),
-                        ts_ms,
-                        price: None,
-                        size: None,
-                        side: None,
-                        bid: Some(99.99),
-                        ask: Some(100.01),
-                        bid_size: Some(3.0),
-                        ask_size: Some(1.0),
-                        funding_rate: None,
-                        open_interest: None,
-                        liquidation_side: None,
-                    });
-                } else {
-                    events.push(MarketEvent {
-                        event_id: format!("trade-{window}-{index}"),
-                        venue: "synthetic_fixture".to_owned(),
-                        symbol: "BTCUSDT".to_owned(),
-                        event_type: "trade".to_owned(),
-                        ts_ms,
-                        price: Some(100.0 + window as f64 * 0.01 + index as f64 * 0.001),
-                        size: Some(1.0),
-                        side: Some("buy".to_owned()),
-                        bid: None,
-                        ask: None,
-                        bid_size: None,
-                        ask_size: None,
-                        funding_rate: None,
-                        open_interest: None,
-                        liquidation_side: None,
-                    });
-                }
-            }
-        }
-        events
+        synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
     }
 
     fn historical_source(events: Vec<MarketEvent>) -> HistoricalWindowSource {
