@@ -24,7 +24,9 @@ A vendor may serve multiple groups, but each dataset and exchange entitlement mu
 
 **Licensing and safety gate:** No provider's historical archives may be downloaded, cached, ingested, redistributed, or used in Qoin commercial/production research until its current contract/terms explicitly permit the intended use. Public accessibility is not permission. Binance Vision remains disabled unless its terms are independently reviewed and the required authorization is documented. Synthetic fixtures remain plumbing/test data only and are not strategy-performance evidence.
 
-**Next required resolution:** Build a provider-by-asset-class capability and licensing matrix covering individual trades/aggressor side, bid/ask ticks, L1/L2 depth, funding, open interest, corporate actions/adjustments, contract metadata, historical depth, real-time access, region/account eligibility, commercial use, redistribution, and cost. Then select an authorized initial provider for each required dataset. Do not pick one vendor for all markets by default.
+**Provider research:** `docs/state-paced-engine/MULTI_ASSET_DATA_SOURCE_MATRIX.md` records the initial candidate portfolio, documented capabilities, limitations, and the acceptance checklist. It is research only; no provider or dataset is approved by that matrix.
+
+**Next required resolution:** Select the initial provider/dataset portfolio from the matrix, then verify the actual contracting terms, required fields, history, regional eligibility, commercial use, storage, display and redistribution rights for each dataset. Do not pick one vendor for all markets by default.
 
 ## B-002 — Daily realized-loss source and denominator for state-paced positions
 
