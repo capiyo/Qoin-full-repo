@@ -1426,6 +1426,7 @@ pub(crate) async fn ingest(
     });
     let mut decision_record = None;
     let mut actual_signal: Option<Signal> = None;
+    let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
     let mut market_vector_value: Option<serde_json::Value> = None;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
     let mut combined_state = Vec::new();
@@ -1523,20 +1524,48 @@ pub(crate) async fn ingest(
                 spread_age_ms: observation.spread_age_ms,
             };
             match decide_signal(combined_observation, &s.signal_config, false) {
-                Ok(signal) => {
-                    decision_json = serde_json::to_value(&signal).unwrap_or_default();
-                    if let Some(object) = decision_json.as_object_mut() {
-                        object.insert("window_start_ms".into(), serde_json::json!(window_start_ms));
-                        object.insert("window_end_ms".into(), serde_json::json!(window_end_ms));
-                        object.insert("valid_windows".into(), serde_json::json!(valid_windows));
-                        object.insert("combined_state".into(), serde_json::json!(combined_state));
-                        object.insert("adaptive_v2".into(), adaptive_v2.clone());
+                Ok(learned_signal) => {
+                    if let Some(live_signal) = shadow_signal.as_ref() {
+                        let (signal, trace) = match crate::state_paced::weighted_entry_signal(
+                            &learned_signal,
+                            live_signal,
+                            &s.signal_config,
+                            &config,
+                        ) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,symbol=%event.symbol,
+                                    "state-paced weighted entry evaluation failed");
+                                return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                    "error":"weighted entry evaluation failed",
+                                    "event_persisted":false,"checkpoint_persisted":false
+                                })));
+                            }
+                        };
+                        decision_json = serde_json::to_value(&signal).unwrap_or_default();
+                        if let Some(object) = decision_json.as_object_mut() {
+                            object.insert("window_start_ms".into(), serde_json::json!(window_start_ms));
+                            object.insert("window_end_ms".into(), serde_json::json!(window_end_ms));
+                            object.insert("valid_windows".into(), serde_json::json!(valid_windows));
+                            object.insert("combined_state".into(), serde_json::json!(combined_state));
+                            object.insert("adaptive_v2".into(), adaptive_v2.clone());
+                            object.insert("state_paced_entry".into(), serde_json::to_value(&trace).unwrap_or_default());
+                        }
+                        entry_trace = Some(trace);
+                        actual_signal = Some(signal);
+                    } else {
+                        decision_json = serde_json::json!({
+                            "decision":"WAIT","action":"wait","reason":"live_signal_unavailable",
+                            "model_version":"qoin-state-paced-v1",
+                            "window_start_ms":window_start_ms,"window_end_ms":window_end_ms,
+                            "valid_windows":valid_windows,"required_valid_windows":config.min_valid_windows,
+                            "combined_state":combined_state,"adaptive_v2":adaptive_v2
+                        });
                     }
-                    actual_signal = Some(signal);
                 }
                 Err(error) => {
                     tracing::error!(error=%error,symbol=%event.symbol,
-                        "authoritative seven-force evaluation failed at state-paced boundary");
+                        "authoritative seven-force learned-state evaluation failed at state-paced boundary");
                     return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
                         "error":"vector decision failed","event_persisted":false,"checkpoint_persisted":false
                     })));
@@ -1565,6 +1594,7 @@ pub(crate) async fn ingest(
             decision: decision_label,
             size: 0.0,
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
+            entry_trace: entry_trace.clone(),
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
