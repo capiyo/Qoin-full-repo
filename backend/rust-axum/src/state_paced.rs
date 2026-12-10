@@ -143,8 +143,10 @@ impl StatePacedConfig {
         config.max_feed_gap_ms = integer("QOIN_STATE_PACED_MAX_FEED_GAP_MS", config.max_feed_gap_ms)?;
         config.decay_half_life_windows = float("QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS", config.decay_half_life_windows)?;
         config.learning_only_ms = integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
-        config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
-        config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", config.live_weight)?;
+        let adaptive_learned_weight = float("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
+        let adaptive_live_weight = float("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
+        config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", adaptive_learned_weight)?;
+        config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", adaptive_live_weight)?;
         config.checkpoint_ttl_seconds = integer("QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS", config.checkpoint_ttl_seconds as i64)?
             .try_into().map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
         config.backtest_retention = integer("QOIN_STATE_PACED_BACKTEST_RETENTION", config.backtest_retention as i64)?
