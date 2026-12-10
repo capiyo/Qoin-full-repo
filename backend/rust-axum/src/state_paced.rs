@@ -225,7 +225,7 @@ impl<const D: usize> MomentAccumulator<D> {
             schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: self.n,
             mean: self.mean.clone(), co_moment: self.co_moment.clone(),
             buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure,
-            window_start_ms: self.window_start_ms, window_end_ms: other.window_end_ms,
+            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
             first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
             max_feed_gap_ms: self.max_feed_gap_ms,
             valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms,
@@ -281,7 +281,7 @@ impl<const D: usize> WindowSummary<D> {
         Ok(Self { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: total, mean, co_moment,
             buy_pressure: self.buy_pressure.saturating_add(other.buy_pressure),
             sell_pressure: self.sell_pressure.saturating_add(other.sell_pressure),
-            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
+            window_start_ms: self.window_start_ms, window_end_ms: other.window_end_ms,
             first_observation_ms: self.first_observation_ms, last_observation_ms: other.last_observation_ms,
             max_feed_gap_ms: self.max_feed_gap_ms.max(other.max_feed_gap_ms).max(right_first.saturating_sub(left_last)),
             valid: self.valid && other.valid })
@@ -374,7 +374,7 @@ mod tests {
         WindowSummary { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: 7, n: 30, mean: vec![0.0; 7],
             co_moment: vec![0.0; 49], buy_pressure: 15, sell_pressure: 15,
             window_start_ms: start, window_end_ms: start + DEFAULT_WINDOW_MS,
-            max_feed_gap_ms: 0, valid }
+            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0, valid }
     }
     #[test]
     fn ring_is_bounded_and_counts_only_valid_dimensionally_correct_windows() {
