@@ -1244,6 +1244,28 @@ pub(crate) async fn ingest(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
     };
     if existing_session.is_none() {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let ttl_ms = i64::try_from(config.checkpoint_ttl_seconds)
+            .unwrap_or(i64::MAX).saturating_mul(1_000);
+        let stale_before_ms = now_ms.saturating_sub(ttl_ms);
+        let stale_sessions = match s.state_paced_sessions.read() {
+            Ok(sessions) => sessions.iter()
+                .filter_map(|(id, state)| {
+                    let last_seen = state.rolling_state.last_event_ts_ms.unwrap_or(state.started_at_ms);
+                    (last_seen <= stale_before_ms).then(|| (
+                        id.clone(), venue_state_key(&state.venue, &state.symbol),
+                    ))
+                }).collect::<Vec<_>>(),
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+        };
+        if !stale_sessions.is_empty() {
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                for (id, _) in &stale_sessions { sessions.remove(id); }
+            }
+            if let Ok(mut memory) = s.memory.write() {
+                for (_, key) in &stale_sessions { memory.remove(key); }
+            }
+        }
         let active_count = match s.state_paced_sessions.read() {
             Ok(sessions) => sessions.len(),
             Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
