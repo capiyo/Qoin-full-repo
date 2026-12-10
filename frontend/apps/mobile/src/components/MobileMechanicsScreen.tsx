@@ -93,6 +93,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       return;
     }
     latestSimulationInput.current={frame,decision:visibleDecision,marketState};
+    simulationGeneration.current+=1;
     // True trailing throttle: preserve one pending timer and always simulate
     // the newest live snapshot, even when market events arrive continuously.
     if(simulationTimer.current!==null)return;
