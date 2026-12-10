@@ -1697,9 +1697,9 @@ pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQue
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
     let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline"};
     if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
-    match s.decisions.find_one(filter,FindOneOptions::builder().sort(doc!{"stored_at":-1}).build()).await{
-        Ok(Some(mut d))=>{d.remove("_id");d.remove("stored_at");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default()))},
-        Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"strategy_key":"qoin-vector-baseline","model_version":"qoin-seven-force-vector-v1","action":"wait","reason":"no seven-force engine decision available yet"}))),
+    match s.state_paced_decisions.find_one(filter,FindOneOptions::builder().sort(doc!{"window_end_ms":-1}).build()).await{
+        Ok(Some(mut d))=>{d.remove("_id");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default()))},
+        Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"strategy_key":"qoin-vector-baseline","model_version":"qoin-seven-force-vector-v1","decision":"WAIT","action":"wait","reason":"no state-paced decision available yet"}))),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision storage unavailable"})))
     }
 }
