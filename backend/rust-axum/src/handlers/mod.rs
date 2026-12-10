@@ -1567,7 +1567,7 @@ pub(crate) async fn ingest(
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
-                "hard_risk_layer":"phase_5_pending"
+                "risk_checks":"not_run_in_decisions_only_mode"
             }),
             order_id: None,
             created_at_ms: received_at_ms,
