@@ -393,10 +393,12 @@ impl<const D: usize> SessionState<D> {
         }) {
             return Err("in-progress window does not follow the last committed window");
         }
+        if self.rolling_state.last_event_ts_ms != self.in_progress.last_observation_ms {
+            return Err("rolling state and in-progress accumulator cursors disagree");
+        }
         if let Some(last_event_ms) = self.rolling_state.last_event_ts_ms {
-            if last_event_ms < self.in_progress.window_start_ms || last_event_ms >= self.in_progress.window_end_ms
-                || self.in_progress.last_observation_ms != Some(last_event_ms) {
-                return Err("rolling state and in-progress accumulator cursors disagree");
+            if last_event_ms < self.in_progress.window_start_ms || last_event_ms >= self.in_progress.window_end_ms {
+                return Err("rolling state timestamp is outside the in-progress window");
             }
         }
         if let (Some(end), Some(last_window)) = (self.last_committed_window_end_ms, self.ring.windows.back()) {
@@ -678,7 +680,7 @@ mod tests {
             venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
-            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
+            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), last_event_ts_ms: Some(DEFAULT_WINDOW_MS + 2), last_event_id: Some("event-2".to_owned()), last_event_venue: Some("binance_usdm".to_owned()), ..Default::default() },
             adaptive_state: None,
             ring,
             in_progress: partial.checkpoint(),
