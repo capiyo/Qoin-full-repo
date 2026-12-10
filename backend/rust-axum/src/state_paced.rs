@@ -842,9 +842,10 @@ impl<const D: usize> SessionState<D> {
                     .iter()
                     .any(|window| !window.valid || !window.has_expected_dimensions())
                 || position.exit_snapshot.as_ref().is_some_and(|windows| {
-                    windows
-                        .iter()
-                        .any(|window| !window.valid || !window.has_expected_dimensions())
+                    windows.iter().any(|window| {
+                        !window.has_expected_dimensions()
+                            || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite())
+                    })
                 })
                 || position
                     .exit_price
@@ -1019,11 +1020,15 @@ pub fn position_from_entry(
         || !signal.score.is_finite()
         || learned_state.len() != 7
         || learned_state.iter().any(|value| !value.is_finite())
-        || entry_snapshot.len() < DEFAULT_MIN_VALID_WINDOWS
+        || entry_snapshot.is_empty()
+        || entry_snapshot.len() > DEFAULT_RING_CAPACITY
+        || entry_snapshot
+            .iter()
+            .filter(|window| window.valid && window.n >= DEFAULT_MIN_OBSERVATIONS)
+            .count()
+            < DEFAULT_MIN_VALID_WINDOWS
         || entry_snapshot.iter().any(|window| {
-            !window.valid
-                || window.n < DEFAULT_MIN_OBSERVATIONS
-                || !window.has_expected_dimensions()
+            !window.has_expected_dimensions()
                 || window.mean.iter().any(|value| !value.is_finite())
                 || window.co_moment.iter().any(|value| !value.is_finite())
         })
