@@ -1437,6 +1437,10 @@ pub(crate) async fn ingest(
     let _symbol_guard = s.symbol_ingest_locks[lock_stripe].lock().await;
 
     let config = &s.state_paced_config;
+    // B-002 remains open: no authoritative daily realized-loss provider or
+    // denominator has been approved, so this remains None and blocks entries
+    // and model-derived exits while independent stop/time exits still run.
+    let daily_realized_loss_bps: Option<f64> = None;
     let session_id = format!("live:{}:{}", event.venue, event.symbol);
     let existing_session = match s.state_paced_sessions.read() {
         Ok(sessions) => sessions.get(&session_id).cloned(),
@@ -1643,7 +1647,14 @@ pub(crate) async fn ingest(
     // five-minute model boundaries. B-002 leaves the daily-loss source absent,
     // so this path can still enforce configured stop/time exits but cannot
     // create entries or proceed to model exits.
-    let hard_risk_exit = match evaluate_open_position_hard_risk_tick(&s, &session, &event).await {
+    let hard_risk_exit = match evaluate_open_position_hard_risk_tick(
+        &s,
+        &session,
+        &event,
+        daily_realized_loss_bps,
+    )
+    .await
+    {
         Ok(value) => value,
         Err(error) => {
             tracing::error!(error=%error,session_id=%session_id,
@@ -1663,6 +1674,8 @@ pub(crate) async fn ingest(
     });
     let mut decision_record = None;
     let mut actual_signal: Option<Signal> = None;
+    let mut learned_signal_for_exit: Option<Signal> = None;
+    let mut new_position: Option<crate::state_paced::PositionRecord<7>> = None;
     let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
     let mut market_vector_value: Option<serde_json::Value> = None;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
@@ -1762,6 +1775,7 @@ pub(crate) async fn ingest(
             };
             match decide_signal(combined_observation, &s.signal_config, false) {
                 Ok(learned_signal) => {
+                    learned_signal_for_exit = Some(learned_signal.clone());
                     if let Some(live_signal) = shadow_signal.as_ref() {
                         let (signal, trace) = match crate::state_paced::weighted_entry_signal(
                             &learned_signal,
@@ -1790,6 +1804,57 @@ pub(crate) async fn ingest(
                         }
                         entry_trace = Some(trace);
                         actual_signal = Some(signal);
+                        if let (Some(risk), Some(daily_loss_bps)) =
+                            (config.position_risk.as_ref(), daily_realized_loss_bps)
+                        {
+                            if daily_loss_bps.is_finite()
+                                && daily_loss_bps > -risk.max_daily_loss_bps
+                                && hard_risk_exit.is_none()
+                            {
+                                let open_position = match crate::state_paced::load_open_position(
+                                    &s.positions,
+                                    &session.session_id,
+                                )
+                                .await
+                                {
+                                    Ok(value) => value,
+                                    Err(error) => {
+                                        tracing::error!(error=%error,session_id=%session.session_id,
+                                            "open position lookup failed before entry");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"open position lookup unavailable"
+                                        })));
+                                    }
+                                };
+                                if open_position.is_none() {
+                                    if let (Some(entry_signal), Some(mark_price)) = (
+                                        actual_signal.as_ref(),
+                                        market_event_mark_price(&event),
+                                    ) {
+                                        let entry_windows =
+                                            session.ring.windows.iter().cloned().collect::<Vec<_>>();
+                                        match crate::state_paced::position_from_entry(
+                                            &session.session_id,
+                                            &session.venue,
+                                            &session.symbol,
+                                            window_end_ms,
+                                            crate::state_paced::DEFAULT_MODEL_VERSION,
+                                            entry_signal,
+                                            mark_price,
+                                            &combined_state,
+                                            &entry_windows,
+                                            risk,
+                                        ) {
+                                            Ok(position) => new_position = Some(position),
+                                            Err(error) => tracing::warn!(
+                                                error=%error,session_id=%session.session_id,
+                                                "state-paced entry position rejected; decision remains non-executable"
+                                            ),
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         decision_json = serde_json::json!({
                             "decision":"WAIT","action":"wait","reason":"live_signal_unavailable",
@@ -1829,35 +1894,74 @@ pub(crate) async fn ingest(
             windows_used: session.ring.windows.iter().cloned().collect(),
             combined_state: combined_state.clone(),
             decision: decision_label,
-            size: 0.0,
+            size: new_position.as_ref().map_or(0.0, |position| position.size),
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
             entry_trace: entry_trace.clone(),
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
                 "risk_checks":"not_run_in_decisions_only_mode",
-                "position_lifecycle":"blocked_by_B-002_daily_realized_loss_source",
+                "position_lifecycle":if new_position.is_some() {
+                    "decision_only_position_opened"
+                } else if config.position_risk.is_some() {
+                    "blocked_by_B-002_daily_realized_loss_source"
+                } else {
+                    "disabled_missing_position_risk_config"
+                },
+                "daily_realized_loss_bps_available":daily_realized_loss_bps.is_some(),
                 "execution_mode":"decision_only",
                 "broker_order_submitted":false
             }),
             order_id: None,
-            position_id: None,
+            position_id: new_position.as_ref().map(|position| position.position_id.clone()),
             created_at_ms: received_at_ms,
         };
         session.last_decision_id = Some(decision_id);
         session.pending_decision = Some(record.clone());
+        if let Some(position) = new_position.clone() {
+            session.pending_position = Some(position);
+        }
         decision_record = Some(record);
     }
+
+    let model_exit = if hard_risk_exit.is_none() && boundary_closed {
+        if let Some(learned_signal) = learned_signal_for_exit.as_ref() {
+            match evaluate_open_position_model_exit(
+                &s,
+                &session,
+                &event,
+                daily_realized_loss_bps,
+                learned_signal,
+            )
+            .await
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,session_id=%session_id,
+                        "learned-state position exit evaluation failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"model position exit evaluation unavailable"
+                    })));
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     // A per-tick hard-risk exit overrides any model entry decision generated
     // at the same boundary. It is a decision-only close; no broker order is
     // created or handed off.
-    if let Some((closed_position, exit_record)) = hard_risk_exit {
+    if let Some((closed_position, exit_record)) = hard_risk_exit.or(model_exit) {
+        let is_hard_risk = closed_position.exit_reason
+            == Some(crate::state_paced::ExitReason::HardRisk);
         decision_json = serde_json::json!({
             "decision":"CLOSE",
             "action":"close",
-            "reason":"hard_risk_exit",
-            "exit_reason":exit_record.risk_results["exit_reason"],
+            "reason":if is_hard_risk { "hard_risk_exit" } else { "learned_state_exit" },
+            "exit_reason":closed_position.exit_reason,
             "position_id":closed_position.position_id,
             "execution_mode":"decision_only",
             "broker_order_submitted":false
