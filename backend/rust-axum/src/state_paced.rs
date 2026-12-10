@@ -1,6 +1,10 @@
 //! Durable contracts for the state-paced engine.
 //! Compact summaries and financial decisions only; no raw market-data rows.
-use mongodb::{bson::{doc, Document}, options::UpdateOptions, Collection};
+use mongodb::{
+    bson::{doc, Document},
+    options::UpdateOptions,
+    Collection,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -15,47 +19,87 @@ pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 
-/// Mergeable sufficient statistics; co_moment is a row-major centered D×D matrix.
+/// Mergeable sufficient statistics; co_moment is a row-major centered DÃD matrix.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WindowSummary<const D: usize> {
-    pub schema_version: u16, pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>,
-    pub buy_pressure: u64, pub sell_pressure: u64, pub window_start_ms: i64,
-    pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>, pub max_feed_gap_ms: i64, pub valid: bool,
+    pub schema_version: u16,
+    pub dimension_count: usize,
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
+    pub max_feed_gap_ms: i64,
+    pub valid: bool,
 }
 impl<const D: usize> WindowSummary<D> {
-    pub fn has_expected_dimensions(&self) -> bool { self.dimension_count == D && self.mean.len() == D && self.co_moment.len() == D.saturating_mul(D) }
+    pub fn has_expected_dimensions(&self) -> bool {
+        self.dimension_count == D
+            && self.mean.len() == D
+            && self.co_moment.len() == D.saturating_mul(D)
+    }
 }
 pub type V1WindowSummary = WindowSummary<7>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct WindowRing<const D: usize> { pub capacity: usize, pub windows: VecDeque<WindowSummary<D>> }
+pub struct WindowRing<const D: usize> {
+    pub capacity: usize,
+    pub windows: VecDeque<WindowSummary<D>>,
+}
 impl<const D: usize> Default for WindowRing<D> {
-    fn default() -> Self { Self { capacity: DEFAULT_RING_CAPACITY, windows: VecDeque::with_capacity(DEFAULT_RING_CAPACITY) } }
+    fn default() -> Self {
+        Self {
+            capacity: DEFAULT_RING_CAPACITY,
+            windows: VecDeque::with_capacity(DEFAULT_RING_CAPACITY),
+        }
+    }
 }
 impl<const D: usize> WindowRing<D> {
     pub fn push(&mut self, summary: WindowSummary<D>) {
         let capacity = self.capacity.max(1);
-        while self.windows.len() >= capacity { self.windows.pop_front(); }
+        while self.windows.len() >= capacity {
+            self.windows.pop_front();
+        }
         self.windows.push_back(summary);
     }
     pub fn valid_window_count(&self) -> usize {
-        self.windows.iter().filter(|window| window.valid && window.has_expected_dimensions()).count()
+        self.windows
+            .iter()
+            .filter(|window| window.valid && window.has_expected_dimensions())
+            .count()
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AccumulatorCheckpoint<const D: usize> {
-    pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>, pub buy_pressure: u64,
-    pub sell_pressure: u64, pub window_start_ms: i64, pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>,
+    pub dimension_count: usize,
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
     pub max_feed_gap_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionState<const D: usize> {
-    pub session_id: String, pub venue: String, pub symbol: String, pub started_at_ms: i64,
+    pub session_id: String,
+    pub venue: String,
+    pub symbol: String,
+    pub started_at_ms: i64,
     pub rolling_state: crate::SymbolState,
     pub adaptive_state: Option<qoin_set_theoretic_attention::AdaptiveModelState>,
-    pub ring: WindowRing<D>, pub in_progress: AccumulatorCheckpoint<D>,
-    pub learning_only_until_ms: i64, pub last_committed_window_end_ms: Option<i64>,
+    pub ring: WindowRing<D>,
+    pub in_progress: AccumulatorCheckpoint<D>,
+    pub learning_only_until_ms: i64,
+    pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
     pub pending_decision: Option<DecisionRecord<D>>,
 }
@@ -63,96 +107,182 @@ pub type V1SessionState = SessionState<7>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DecisionRecord<const D: usize> {
-    pub decision_id: String, pub session_id: String, pub venue: String, pub symbol: String,
-    pub window_start_ms: i64, pub window_end_ms: i64, pub model_version: String,
+    pub decision_id: String,
+    pub session_id: String,
+    pub venue: String,
+    pub symbol: String,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub model_version: String,
     pub strategy_key: String,
-    pub windows_used: Vec<WindowSummary<D>>, pub combined_state: Vec<f64>,
-    pub decision: String, pub size: f64, pub trigger_angle: Option<f64>,
-    pub risk_results: serde_json::Value, pub order_id: Option<String>, pub created_at_ms: i64,
+    pub windows_used: Vec<WindowSummary<D>>,
+    pub combined_state: Vec<f64>,
+    pub decision: String,
+    pub size: f64,
+    pub trigger_angle: Option<f64>,
+    pub risk_results: serde_json::Value,
+    pub order_id: Option<String>,
+    pub created_at_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PositionRecord<const D: usize> {
-    pub position_id: String, pub session_id: String, pub symbol: String, pub status: PositionStatus,
-    pub entry_price: f64, pub size: f64, pub s_entry: Vec<f64>,
-    pub entry_snapshot: Vec<WindowSummary<D>>, pub opened_at_ms: i64,
-    pub exit_price: Option<f64>, pub exit_snapshot: Option<Vec<WindowSummary<D>>>,
-    pub exit_reason: Option<ExitReason>, pub realized_pnl: Option<f64>, pub closed_at_ms: Option<i64>,
+    pub position_id: String,
+    pub session_id: String,
+    pub symbol: String,
+    pub status: PositionStatus,
+    pub entry_price: f64,
+    pub size: f64,
+    pub s_entry: Vec<f64>,
+    pub entry_snapshot: Vec<WindowSummary<D>>,
+    pub opened_at_ms: i64,
+    pub exit_price: Option<f64>,
+    pub exit_snapshot: Option<Vec<WindowSummary<D>>>,
+    pub exit_reason: Option<ExitReason>,
+    pub realized_pnl: Option<f64>,
+    pub closed_at_ms: Option<i64>,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum PositionStatus { Open, Closed }
+pub enum PositionStatus {
+    Open,
+    Closed,
+}
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum ExitReason { HardRisk, OppositeTrigger, Decay }
+pub enum ExitReason {
+    HardRisk,
+    OppositeTrigger,
+    Decay,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionCheckpoint<const D: usize> {
-    pub session_id: String, pub state: SessionState<D>, pub updated_at_ms: i64,
+    pub session_id: String,
+    pub state: SessionState<D>,
+    pub updated_at_ms: i64,
     pub expires_at: mongodb::bson::DateTime,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum BacktestDataMode { TradeLevel, Proxy }
+pub enum BacktestDataMode {
+    TradeLevel,
+    Proxy,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BacktestRun {
-    pub run_id: String, pub config: serde_json::Value, pub model_version: String,
-    pub symbol: String, pub range_start_ms: i64, pub range_end_ms: i64,
-    pub dataset_hash: String, pub data_mode: BacktestDataMode,
-    pub aggregate_metrics: serde_json::Value, pub created_at_ms: i64,
+    pub run_id: String,
+    pub config: serde_json::Value,
+    pub model_version: String,
+    pub symbol: String,
+    pub range_start_ms: i64,
+    pub range_end_ms: i64,
+    pub dataset_hash: String,
+    pub data_mode: BacktestDataMode,
+    pub aggregate_metrics: serde_json::Value,
+    pub created_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StatePacedConfig {
-    pub window_ms: i64, pub ring_capacity: usize, pub min_observations: u64,
-    pub min_valid_windows: usize, pub max_feed_gap_ms: i64, pub decay_half_life_windows: f64,
-    pub learning_only_ms: i64, pub learned_weight: f64, pub live_weight: f64,
-    pub checkpoint_ttl_seconds: u64, pub backtest_retention: usize, pub max_active_sessions: usize,
+    pub window_ms: i64,
+    pub ring_capacity: usize,
+    pub min_observations: u64,
+    pub min_valid_windows: usize,
+    pub max_feed_gap_ms: i64,
+    pub decay_half_life_windows: f64,
+    pub learning_only_ms: i64,
+    pub learned_weight: f64,
+    pub live_weight: f64,
+    pub checkpoint_ttl_seconds: u64,
+    pub backtest_retention: usize,
+    pub max_active_sessions: usize,
 }
 impl Default for StatePacedConfig {
     fn default() -> Self {
-        Self { window_ms: DEFAULT_WINDOW_MS, ring_capacity: DEFAULT_RING_CAPACITY,
-            min_observations: DEFAULT_MIN_OBSERVATIONS, min_valid_windows: DEFAULT_MIN_VALID_WINDOWS,
-            max_feed_gap_ms: 30_000, decay_half_life_windows: 6.0,
-            learning_only_ms: DEFAULT_LEARNING_ONLY_MS, learned_weight: 0.20, live_weight: 0.80,
-            checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS, backtest_retention: DEFAULT_BACKTEST_RETENTION, max_active_sessions: 256 }
+        Self {
+            window_ms: DEFAULT_WINDOW_MS,
+            ring_capacity: DEFAULT_RING_CAPACITY,
+            min_observations: DEFAULT_MIN_OBSERVATIONS,
+            min_valid_windows: DEFAULT_MIN_VALID_WINDOWS,
+            max_feed_gap_ms: 30_000,
+            decay_half_life_windows: 6.0,
+            learning_only_ms: DEFAULT_LEARNING_ONLY_MS,
+            learned_weight: 0.20,
+            live_weight: 0.80,
+            checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS,
+            backtest_retention: DEFAULT_BACKTEST_RETENTION,
+            max_active_sessions: 256,
+        }
     }
 }
 impl StatePacedConfig {
-
     pub fn from_env() -> Result<Self, String> {
         let mut config = Self::default();
         fn integer(name: &str, default: i64) -> Result<i64, String> {
             match std::env::var(name) {
-                Ok(value) => value.parse::<i64>().map_err(|error| format!("{name}: {error}")),
+                Ok(value) => value
+                    .parse::<i64>()
+                    .map_err(|error| format!("{name}: {error}")),
                 Err(_) => Ok(default),
             }
         }
         fn float(name: &str, default: f64) -> Result<f64, String> {
             match std::env::var(name) {
-                Ok(value) => value.parse::<f64>().map_err(|error| format!("{name}: {error}")),
+                Ok(value) => value
+                    .parse::<f64>()
+                    .map_err(|error| format!("{name}: {error}")),
                 Err(_) => Ok(default),
             }
         }
         config.window_ms = integer("QOIN_STATE_PACED_WINDOW_MS", config.window_ms)?;
-        config.ring_capacity = integer("QOIN_STATE_PACED_RING_CAPACITY", config.ring_capacity as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_RING_CAPACITY must be positive".to_owned())?;
-        config.min_observations = integer("QOIN_STATE_PACED_MIN_OBSERVATIONS", config.min_observations as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_MIN_OBSERVATIONS must be positive".to_owned())?;
-        config.min_valid_windows = integer("QOIN_STATE_PACED_MIN_VALID_WINDOWS", config.min_valid_windows as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_MIN_VALID_WINDOWS must be positive".to_owned())?;
-        config.max_feed_gap_ms = integer("QOIN_STATE_PACED_MAX_FEED_GAP_MS", config.max_feed_gap_ms)?;
-        config.decay_half_life_windows = float("QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS", config.decay_half_life_windows)?;
-        config.learning_only_ms = integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
+        config.ring_capacity = integer(
+            "QOIN_STATE_PACED_RING_CAPACITY",
+            config.ring_capacity as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_RING_CAPACITY must be positive".to_owned())?;
+        config.min_observations = integer(
+            "QOIN_STATE_PACED_MIN_OBSERVATIONS",
+            config.min_observations as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_MIN_OBSERVATIONS must be positive".to_owned())?;
+        config.min_valid_windows = integer(
+            "QOIN_STATE_PACED_MIN_VALID_WINDOWS",
+            config.min_valid_windows as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_MIN_VALID_WINDOWS must be positive".to_owned())?;
+        config.max_feed_gap_ms =
+            integer("QOIN_STATE_PACED_MAX_FEED_GAP_MS", config.max_feed_gap_ms)?;
+        config.decay_half_life_windows = float(
+            "QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS",
+            config.decay_half_life_windows,
+        )?;
+        config.learning_only_ms =
+            integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
         let adaptive_learned_weight = float("QOIN_ADAPTIVE_LEARNED_WEIGHT", config.learned_weight)?;
         let adaptive_live_weight = float("QOIN_ADAPTIVE_LIVE_WEIGHT", config.live_weight)?;
         config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", adaptive_learned_weight)?;
         config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", adaptive_live_weight)?;
-        config.checkpoint_ttl_seconds = integer("QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS", config.checkpoint_ttl_seconds as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
-        config.backtest_retention = integer("QOIN_STATE_PACED_BACKTEST_RETENTION", config.backtest_retention as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_BACKTEST_RETENTION must be positive".to_owned())?;
-        config.max_active_sessions = integer("QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS", config.max_active_sessions as i64)?
-            .try_into().map_err(|_| "QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS must be positive".to_owned())?;
+        config.checkpoint_ttl_seconds = integer(
+            "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS",
+            config.checkpoint_ttl_seconds as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
+        config.backtest_retention = integer(
+            "QOIN_STATE_PACED_BACKTEST_RETENTION",
+            config.backtest_retention as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_BACKTEST_RETENTION must be positive".to_owned())?;
+        config.max_active_sessions = integer(
+            "QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS",
+            config.max_active_sessions as i64,
+        )?
+        .try_into()
+        .map_err(|_| "QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS must be positive".to_owned())?;
         if !config.validate() {
             return Err("state-paced configuration contains an invalid value".to_owned());
         }
@@ -160,21 +290,34 @@ impl StatePacedConfig {
     }
 
     pub fn validate(&self) -> bool {
-        self.window_ms > 0 && self.ring_capacity > 0 && self.ring_capacity <= DEFAULT_RING_CAPACITY && self.min_observations > 0
-            && self.min_valid_windows > 0 && self.min_valid_windows <= self.ring_capacity
-            && self.max_feed_gap_ms >= 0 && self.decay_half_life_windows.is_finite()
-            && self.decay_half_life_windows > 0.0 && self.learning_only_ms >= 0
-            && self.learned_weight.is_finite() && self.live_weight.is_finite()
-            && self.learned_weight >= 0.0 && self.live_weight >= 0.0
+        self.window_ms > 0
+            && self.ring_capacity > 0
+            && self.ring_capacity <= DEFAULT_RING_CAPACITY
+            && self.min_observations > 0
+            && self.min_valid_windows > 0
+            && self.min_valid_windows <= self.ring_capacity
+            && self.max_feed_gap_ms >= 0
+            && self.decay_half_life_windows.is_finite()
+            && self.decay_half_life_windows > 0.0
+            && self.learning_only_ms >= 0
+            && self.learned_weight.is_finite()
+            && self.live_weight.is_finite()
+            && self.learned_weight >= 0.0
+            && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
-            && self.checkpoint_ttl_seconds > 0 && self.backtest_retention > 0
-            && self.max_active_sessions > 0 && self.max_active_sessions <= 10_000
+            && self.checkpoint_ttl_seconds > 0
+            && self.backtest_retention > 0
+            && self.max_active_sessions > 0
+            && self.max_active_sessions <= 10_000
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FlowSide { Buy, Sell, Neutral }
+pub enum FlowSide {
+    Buy,
+    Sell,
+    Neutral,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MomentAccumulator<const D: usize> {
@@ -192,13 +335,29 @@ pub struct MomentAccumulator<const D: usize> {
 
 impl<const D: usize> MomentAccumulator<D> {
     pub fn new(window_start_ms: i64, window_end_ms: i64) -> Result<Self, &'static str> {
-        if D == 0 || window_end_ms <= window_start_ms { return Err("invalid accumulator dimensions or window bounds"); }
-        Ok(Self { n: 0, mean: vec![0.0; D], co_moment: vec![0.0; D * D],
-            buy_pressure: 0, sell_pressure: 0, window_start_ms, window_end_ms,
-            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0 })
+        if D == 0 || window_end_ms <= window_start_ms {
+            return Err("invalid accumulator dimensions or window bounds");
+        }
+        Ok(Self {
+            n: 0,
+            mean: vec![0.0; D],
+            co_moment: vec![0.0; D * D],
+            buy_pressure: 0,
+            sell_pressure: 0,
+            window_start_ms,
+            window_end_ms,
+            first_observation_ms: None,
+            last_observation_ms: None,
+            max_feed_gap_ms: 0,
+        })
     }
 
-    pub fn update(&mut self, timestamp_ms: i64, values: &[f64], side: FlowSide) -> Result<(), &'static str> {
+    pub fn update(
+        &mut self,
+        timestamp_ms: i64,
+        values: &[f64],
+        side: FlowSide,
+    ) -> Result<(), &'static str> {
         if values.len() != D || values.iter().any(|value| !value.is_finite()) {
             return Err("observation has invalid dimensions or non-finite values");
         }
@@ -206,8 +365,12 @@ impl<const D: usize> MomentAccumulator<D> {
             return Err("observation is outside the accumulator window");
         }
         if let Some(previous) = self.last_observation_ms {
-            if timestamp_ms < previous { return Err("observations must be timestamp ordered"); }
-            self.max_feed_gap_ms = self.max_feed_gap_ms.max(timestamp_ms.saturating_sub(previous));
+            if timestamp_ms < previous {
+                return Err("observations must be timestamp ordered");
+            }
+            self.max_feed_gap_ms = self
+                .max_feed_gap_ms
+                .max(timestamp_ms.saturating_sub(previous));
         } else {
             self.first_observation_ms = Some(timestamp_ms);
         }
@@ -224,25 +387,36 @@ impl<const D: usize> MomentAccumulator<D> {
             }
         }
         self.n = next_n;
-        match side { FlowSide::Buy => self.buy_pressure += 1, FlowSide::Sell => self.sell_pressure += 1, FlowSide::Neutral => {} }
+        match side {
+            FlowSide::Buy => self.buy_pressure += 1,
+            FlowSide::Sell => self.sell_pressure += 1,
+            FlowSide::Neutral => {}
+        }
         self.last_observation_ms = Some(timestamp_ms);
         Ok(())
     }
 
     /// Chan merge of two chronologically adjacent partitions of the same window.
     pub fn merge(&mut self, other: &Self) -> Result<(), &'static str> {
-        if self.window_start_ms != other.window_start_ms || self.window_end_ms != other.window_end_ms {
+        if self.window_start_ms != other.window_start_ms
+            || self.window_end_ms != other.window_end_ms
+        {
             return Err("cannot merge accumulators from different windows");
         }
         if self.n == 0 {
             *self = other.clone();
             return Ok(());
         }
-        if other.n == 0 { return Ok(()); }
+        if other.n == 0 {
+            return Ok(());
+        }
         if other.first_observation_ms < self.last_observation_ms {
             return Err("accumulator partitions overlap or are out of order");
         }
-        let total = self.n.checked_add(other.n).ok_or("observation count overflow")?;
+        let total = self
+            .n
+            .checked_add(other.n)
+            .ok_or("observation count overflow")?;
         let n_a = self.n as f64;
         let n_b = other.n as f64;
         let n_total = total as f64;
@@ -268,124 +442,233 @@ impl<const D: usize> MomentAccumulator<D> {
 
     pub fn summary(&self, min_observations: u64, max_feed_gap_ms: i64) -> WindowSummary<D> {
         WindowSummary {
-            schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: self.n,
-            mean: self.mean.clone(), co_moment: self.co_moment.clone(),
-            buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure,
-            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
-            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
+            schema_version: WINDOW_SCHEMA_VERSION,
+            dimension_count: D,
+            n: self.n,
+            mean: self.mean.clone(),
+            co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure,
+            window_start_ms: self.window_start_ms,
+            window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms,
+            last_observation_ms: self.last_observation_ms,
             max_feed_gap_ms: self.max_feed_gap_ms,
             valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms,
         }
     }
 
     pub fn checkpoint(&self) -> AccumulatorCheckpoint<D> {
-        AccumulatorCheckpoint { dimension_count: D, n: self.n, mean: self.mean.clone(),
-            co_moment: self.co_moment.clone(), buy_pressure: self.buy_pressure,
-            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
-            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
-            max_feed_gap_ms: self.max_feed_gap_ms }
+        AccumulatorCheckpoint {
+            dimension_count: D,
+            n: self.n,
+            mean: self.mean.clone(),
+            co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure,
+            window_start_ms: self.window_start_ms,
+            window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms,
+            last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms,
+        }
     }
 
-    pub fn from_checkpoint(checkpoint: &AccumulatorCheckpoint<D>, window_end_ms: i64) -> Result<Self, &'static str> {
-        if checkpoint.dimension_count != D || checkpoint.window_end_ms != window_end_ms
+    pub fn from_checkpoint(
+        checkpoint: &AccumulatorCheckpoint<D>,
+        window_end_ms: i64,
+    ) -> Result<Self, &'static str> {
+        if checkpoint.dimension_count != D
+            || checkpoint.window_end_ms != window_end_ms
             || checkpoint.window_end_ms <= checkpoint.window_start_ms
             || checkpoint.mean.len() != D
             || checkpoint.co_moment.len() != D * D
-            || checkpoint.mean.iter().chain(checkpoint.co_moment.iter()).any(|value| !value.is_finite())
-            || checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some())
-            || checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none())
-            || checkpoint.first_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
-            || checkpoint.last_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
-            || checkpoint.first_observation_ms.zip(checkpoint.last_observation_ms).is_some_and(|(first, last)| last < first) {
+            || checkpoint
+                .mean
+                .iter()
+                .chain(checkpoint.co_moment.iter())
+                .any(|value| !value.is_finite())
+            || checkpoint.n == 0
+                && (checkpoint.first_observation_ms.is_some()
+                    || checkpoint.last_observation_ms.is_some())
+            || checkpoint.n > 0
+                && (checkpoint.first_observation_ms.is_none()
+                    || checkpoint.last_observation_ms.is_none())
+            || checkpoint.first_observation_ms.is_some_and(|timestamp| {
+                timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms
+            })
+            || checkpoint.last_observation_ms.is_some_and(|timestamp| {
+                timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms
+            })
+            || checkpoint
+                .first_observation_ms
+                .zip(checkpoint.last_observation_ms)
+                .is_some_and(|(first, last)| last < first)
+        {
             return Err("invalid accumulator checkpoint");
         }
-        Ok(Self { n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
-            buy_pressure: checkpoint.buy_pressure, sell_pressure: checkpoint.sell_pressure,
-            window_start_ms: checkpoint.window_start_ms, window_end_ms: checkpoint.window_end_ms,
-            first_observation_ms: checkpoint.first_observation_ms, last_observation_ms: checkpoint.last_observation_ms,
-            max_feed_gap_ms: checkpoint.max_feed_gap_ms })
+        Ok(Self {
+            n: checkpoint.n,
+            mean: checkpoint.mean.clone(),
+            co_moment: checkpoint.co_moment.clone(),
+            buy_pressure: checkpoint.buy_pressure,
+            sell_pressure: checkpoint.sell_pressure,
+            window_start_ms: checkpoint.window_start_ms,
+            window_end_ms: checkpoint.window_end_ms,
+            first_observation_ms: checkpoint.first_observation_ms,
+            last_observation_ms: checkpoint.last_observation_ms,
+            max_feed_gap_ms: checkpoint.max_feed_gap_ms,
+        })
     }
 }
 
 impl<const D: usize> WindowSummary<D> {
     /// Chan merge for chronological summaries from adjacent portions of one sample stream.
     pub fn merge(&self, other: &Self) -> Result<Self, &'static str> {
-        if !self.has_expected_dimensions() || !other.has_expected_dimensions()
-            || other.window_start_ms < self.window_end_ms {
+        if !self.has_expected_dimensions()
+            || !other.has_expected_dimensions()
+            || other.window_start_ms < self.window_end_ms
+        {
             return Err("summary dimensions or chronological window bounds do not match");
         }
-        if self.n == 0 { return Ok(other.clone()); }
-        if other.n == 0 { return Ok(self.clone()); }
-        let left_last = self.last_observation_ms.ok_or("left summary missing last timestamp")?;
-        let right_first = other.first_observation_ms.ok_or("right summary missing first timestamp")?;
-        if right_first < left_last { return Err("summaries overlap or are out of order"); }
-        let total = self.n.checked_add(other.n).ok_or("observation count overflow")?;
-        let na = self.n as f64; let nb = other.n as f64; let nt = total as f64;
-        let mut mean = vec![0.0; D]; let mut co_moment = vec![0.0; D * D];
-        for i in 0..D { mean[i] = self.mean[i] + (other.mean[i] - self.mean[i]) * nb / nt; }
-        for i in 0..D { for j in 0..D {
-            let index = i * D + j;
-            let delta_i = other.mean[i] - self.mean[i];
-            let delta_j = other.mean[j] - self.mean[j];
-            co_moment[index] = self.co_moment[index] + other.co_moment[index] + delta_i * delta_j * na * nb / nt;
-        }}
-        Ok(Self { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: total, mean, co_moment,
+        if self.n == 0 {
+            return Ok(other.clone());
+        }
+        if other.n == 0 {
+            return Ok(self.clone());
+        }
+        let left_last = self
+            .last_observation_ms
+            .ok_or("left summary missing last timestamp")?;
+        let right_first = other
+            .first_observation_ms
+            .ok_or("right summary missing first timestamp")?;
+        if right_first < left_last {
+            return Err("summaries overlap or are out of order");
+        }
+        let total = self
+            .n
+            .checked_add(other.n)
+            .ok_or("observation count overflow")?;
+        let na = self.n as f64;
+        let nb = other.n as f64;
+        let nt = total as f64;
+        let mut mean = vec![0.0; D];
+        let mut co_moment = vec![0.0; D * D];
+        for i in 0..D {
+            mean[i] = self.mean[i] + (other.mean[i] - self.mean[i]) * nb / nt;
+        }
+        for i in 0..D {
+            for j in 0..D {
+                let index = i * D + j;
+                let delta_i = other.mean[i] - self.mean[i];
+                let delta_j = other.mean[j] - self.mean[j];
+                co_moment[index] = self.co_moment[index]
+                    + other.co_moment[index]
+                    + delta_i * delta_j * na * nb / nt;
+            }
+        }
+        Ok(Self {
+            schema_version: WINDOW_SCHEMA_VERSION,
+            dimension_count: D,
+            n: total,
+            mean,
+            co_moment,
             buy_pressure: self.buy_pressure.saturating_add(other.buy_pressure),
             sell_pressure: self.sell_pressure.saturating_add(other.sell_pressure),
-            window_start_ms: self.window_start_ms, window_end_ms: other.window_end_ms,
-            first_observation_ms: self.first_observation_ms, last_observation_ms: other.last_observation_ms,
-            max_feed_gap_ms: self.max_feed_gap_ms.max(other.max_feed_gap_ms).max(right_first.saturating_sub(left_last)),
-            valid: self.valid && other.valid })
+            window_start_ms: self.window_start_ms,
+            window_end_ms: other.window_end_ms,
+            first_observation_ms: self.first_observation_ms,
+            last_observation_ms: other.last_observation_ms,
+            max_feed_gap_ms: self
+                .max_feed_gap_ms
+                .max(other.max_feed_gap_ms)
+                .max(right_first.saturating_sub(left_last)),
+            valid: self.valid && other.valid,
+        })
     }
 }
 
 impl<const D: usize> WindowRing<D> {
-
     pub fn combined_mean(&self, half_life_windows: f64) -> Option<Vec<f64>> {
         let decay = self.decay_weights(half_life_windows)?;
         let mut weighted = vec![0.0; D];
         let mut total_weight = 0.0;
         for (window, decay_weight) in self.windows.iter().zip(decay) {
-            if !window.valid || !window.has_expected_dimensions() || window.n == 0 { continue; }
+            if !window.valid || !window.has_expected_dimensions() || window.n == 0 {
+                continue;
+            }
             let weight = decay_weight * window.n as f64;
-            if !weight.is_finite() || weight <= 0.0 { continue; }
-            for (sum, value) in weighted.iter_mut().zip(&window.mean) { *sum += *value * weight; }
+            if !weight.is_finite() || weight <= 0.0 {
+                continue;
+            }
+            for (sum, value) in weighted.iter_mut().zip(&window.mean) {
+                *sum += *value * weight;
+            }
             total_weight += weight;
         }
-        if total_weight <= 0.0 { return None; }
-        for value in &mut weighted { *value /= total_weight; }
+        if total_weight <= 0.0 {
+            return None;
+        }
+        for value in &mut weighted {
+            *value /= total_weight;
+        }
         Some(weighted)
     }
 
     /// Relative exponential weights in chronological order; newest always has weight 1.
     pub fn decay_weights(&self, half_life_windows: f64) -> Option<Vec<f64>> {
-        if !half_life_windows.is_finite() || half_life_windows <= 0.0 { return None; }
+        if !half_life_windows.is_finite() || half_life_windows <= 0.0 {
+            return None;
+        }
         let newest = self.windows.len().saturating_sub(1);
-        Some((0..self.windows.len()).map(|index| {
-            2.0_f64.powf(-((newest - index) as f64) / half_life_windows)
-        }).collect())
+        Some(
+            (0..self.windows.len())
+                .map(|index| 2.0_f64.powf(-((newest - index) as f64) / half_life_windows))
+                .collect(),
+        )
     }
 }
 
-
-
 impl<const D: usize> SessionState<D> {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.session_id.trim().is_empty() || self.venue.trim().is_empty() || self.symbol.trim().is_empty()
-            || self.rolling_state.venue != self.venue || self.rolling_state.symbol != self.symbol
-            || self.ring.capacity == 0 || self.ring.capacity > DEFAULT_RING_CAPACITY
-            || self.ring.windows.len() > self.ring.capacity {
+        if self.session_id.trim().is_empty()
+            || self.venue.trim().is_empty()
+            || self.symbol.trim().is_empty()
+            || self.rolling_state.venue != self.venue
+            || self.rolling_state.symbol != self.symbol
+            || self.ring.capacity == 0
+            || self.ring.capacity > DEFAULT_RING_CAPACITY
+            || self.ring.windows.len() > self.ring.capacity
+        {
             return Err("invalid session identity or ring bounds");
         }
         let mut previous_end = None;
         for window in &self.ring.windows {
-            if !window.has_expected_dimensions() || window.window_end_ms <= window.window_start_ms
-                || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite())
-                || (window.n == 0 && (window.first_observation_ms.is_some() || window.last_observation_ms.is_some()))
-                || (window.n > 0 && (window.first_observation_ms.is_none() || window.last_observation_ms.is_none()))
-                || window.first_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
-                || window.last_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
-                || window.first_observation_ms.zip(window.last_observation_ms).is_some_and(|(first, last)| last < first) {
+            if !window.has_expected_dimensions()
+                || window.window_end_ms <= window.window_start_ms
+                || window
+                    .mean
+                    .iter()
+                    .chain(window.co_moment.iter())
+                    .any(|value| !value.is_finite())
+                || (window.n == 0
+                    && (window.first_observation_ms.is_some()
+                        || window.last_observation_ms.is_some()))
+                || (window.n > 0
+                    && (window.first_observation_ms.is_none()
+                        || window.last_observation_ms.is_none()))
+                || window.first_observation_ms.is_some_and(|timestamp| {
+                    timestamp < window.window_start_ms || timestamp >= window.window_end_ms
+                })
+                || window.last_observation_ms.is_some_and(|timestamp| {
+                    timestamp < window.window_start_ms || timestamp >= window.window_end_ms
+                })
+                || window
+                    .first_observation_ms
+                    .zip(window.last_observation_ms)
+                    .is_some_and(|(first, last)| last < first)
+            {
                 return Err("invalid completed window summary");
             }
             if previous_end.is_some_and(|end| window.window_start_ms < end) {
@@ -403,17 +686,23 @@ impl<const D: usize> SessionState<D> {
             return Err("rolling state and in-progress accumulator cursors disagree");
         }
         if let Some(last_event_ms) = self.rolling_state.last_event_ts_ms {
-            if last_event_ms < self.in_progress.window_start_ms || last_event_ms >= self.in_progress.window_end_ms {
+            if last_event_ms < self.in_progress.window_start_ms
+                || last_event_ms >= self.in_progress.window_end_ms
+            {
                 return Err("rolling state timestamp is outside the in-progress window");
             }
         }
-        if let (Some(end), Some(last_window)) = (self.last_committed_window_end_ms, self.ring.windows.back()) {
+        if let (Some(end), Some(last_window)) =
+            (self.last_committed_window_end_ms, self.ring.windows.back())
+        {
             if last_window.window_end_ms != end {
                 return Err("ring tail and committed-window cursor disagree");
             }
         }
         if let Some(pending) = &self.pending_decision {
-            if pending.session_id != self.session_id || self.last_decision_id.as_deref() != Some(pending.decision_id.as_str()) {
+            if pending.session_id != self.session_id
+                || self.last_decision_id.as_deref() != Some(pending.decision_id.as_str())
+            {
                 return Err("pending decision identity does not match session checkpoint");
             }
         }
@@ -423,9 +712,18 @@ impl<const D: usize> SessionState<D> {
 
 /// Deterministic identity for one evaluation boundary. Replays of the same
 /// session/window/model produce the same key and cannot create duplicate rows.
-pub fn deterministic_decision_id(session_id: &str, symbol: &str, window_end_ms: i64, model_version: &str) -> String {
+pub fn deterministic_decision_id(
+    session_id: &str,
+    symbol: &str,
+    window_end_ms: i64,
+    model_version: &str,
+) -> String {
     let mut digest = Sha256::new();
-    for part in [session_id.as_bytes(), symbol.as_bytes(), model_version.as_bytes()] {
+    for part in [
+        session_id.as_bytes(),
+        symbol.as_bytes(),
+        model_version.as_bytes(),
+    ] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
@@ -441,11 +739,14 @@ pub async fn save_session_checkpoint(
 ) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(checkpoint).map_err(|error| error.to_string())?;
     document.remove("_id");
-    collection.update_one(
-        doc! { "session_id": &checkpoint.session_id },
-        doc! { "$set": document },
-        UpdateOptions::builder().upsert(true).build(),
-    ).await.map_err(|error| format!("session checkpoint upsert failed: {error}"))?;
+    collection
+        .update_one(
+            doc! { "session_id": &checkpoint.session_id },
+            doc! { "$set": document },
+            UpdateOptions::builder().upsert(true).build(),
+        )
+        .await
+        .map_err(|error| format!("session checkpoint upsert failed: {error}"))?;
     Ok(())
 }
 
@@ -453,12 +754,16 @@ pub async fn load_session_checkpoint(
     collection: &Collection<Document>,
     session_id: &str,
 ) -> Result<Option<SessionCheckpoint<7>>, String> {
-    let Some(mut document) = collection.find_one(doc! { "session_id": session_id }, None)
-        .await.map_err(|error| format!("session checkpoint read failed: {error}"))? else {
+    let Some(mut document) = collection
+        .find_one(doc! { "session_id": session_id }, None)
+        .await
+        .map_err(|error| format!("session checkpoint read failed: {error}"))?
+    else {
         return Ok(None);
     };
     document.remove("_id");
-    mongodb::bson::from_document(document).map(Some)
+    mongodb::bson::from_document(document)
+        .map(Some)
         .map_err(|error| format!("stored session checkpoint is invalid: {error}"))
 }
 
@@ -467,7 +772,9 @@ pub async fn delete_session_checkpoint(
     collection: &Collection<Document>,
     session_id: &str,
 ) -> Result<(), String> {
-    collection.delete_one(doc! { "session_id": session_id }, None).await
+    collection
+        .delete_one(doc! { "session_id": session_id }, None)
+        .await
         .map_err(|error| format!("session checkpoint cleanup failed: {error}"))?;
     Ok(())
 }
@@ -480,14 +787,16 @@ pub async fn persist_decision_once(
 ) -> Result<bool, String> {
     let mut document = mongodb::bson::to_document(decision).map_err(|error| error.to_string())?;
     document.remove("_id");
-    let result = collection.update_one(
-        doc! { "decision_id": &decision.decision_id },
-        doc! { "$setOnInsert": document },
-        UpdateOptions::builder().upsert(true).build(),
-    ).await.map_err(|error| format!("decision persistence failed: {error}"))?;
+    let result = collection
+        .update_one(
+            doc! { "decision_id": &decision.decision_id },
+            doc! { "$setOnInsert": document },
+            UpdateOptions::builder().upsert(true).build(),
+        )
+        .await
+        .map_err(|error| format!("decision persistence failed: {error}"))?;
     Ok(result.upserted_id.is_some())
 }
-
 
 /// Load and validate every unexpired active-session checkpoint before the
 /// server begins accepting new events. Corrupt checkpoints fail closed rather
@@ -497,11 +806,16 @@ pub async fn load_active_session_checkpoints(
     decisions: &Collection<Document>,
 ) -> Result<std::collections::HashMap<String, V1SessionState>, String> {
     use futures_util::TryStreamExt;
-    let mut cursor = collection.find(doc! {}, None).await
+    let mut cursor = collection
+        .find(doc! {}, None)
+        .await
         .map_err(|error| format!("open session checkpoint recovery cursor failed: {error}"))?;
     let mut sessions = std::collections::HashMap::new();
-    while let Some(mut document) = cursor.try_next().await
-        .map_err(|error| format!("read session checkpoint failed: {error}"))? {
+    while let Some(mut document) = cursor
+        .try_next()
+        .await
+        .map_err(|error| format!("read session checkpoint failed: {error}"))?
+    {
         document.remove("_id");
         let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
@@ -511,13 +825,19 @@ pub async fn load_active_session_checkpoints(
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
         }
-        checkpoint.state.validate().map_err(|error| format!("invalid session checkpoint: {error}"))?;
+        checkpoint
+            .state
+            .validate()
+            .map_err(|error| format!("invalid session checkpoint: {error}"))?;
         if let Some(pending) = checkpoint.state.pending_decision.clone() {
             persist_decision_once(decisions, &pending).await?;
             checkpoint.state.pending_decision = None;
             save_session_checkpoint(collection, &checkpoint).await?;
         }
-        if sessions.insert(checkpoint.session_id.clone(), checkpoint.state).is_some() {
+        if sessions
+            .insert(checkpoint.session_id.clone(), checkpoint.state)
+            .is_some()
+        {
             return Err("duplicate active session checkpoint identity".to_owned());
         }
     }
@@ -528,27 +848,45 @@ pub async fn load_active_session_checkpoints(
 mod tests {
     use super::*;
     fn summary(start: i64, valid: bool) -> V1WindowSummary {
-        WindowSummary { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: 7, n: 30, mean: vec![0.0; 7],
-            co_moment: vec![0.0; 49], buy_pressure: 15, sell_pressure: 15,
-            window_start_ms: start, window_end_ms: start + DEFAULT_WINDOW_MS,
-            first_observation_ms: Some(start + 1), last_observation_ms: Some(start + 2), max_feed_gap_ms: 0, valid }
+        WindowSummary {
+            schema_version: WINDOW_SCHEMA_VERSION,
+            dimension_count: 7,
+            n: 30,
+            mean: vec![0.0; 7],
+            co_moment: vec![0.0; 49],
+            buy_pressure: 15,
+            sell_pressure: 15,
+            window_start_ms: start,
+            window_end_ms: start + DEFAULT_WINDOW_MS,
+            first_observation_ms: Some(start + 1),
+            last_observation_ms: Some(start + 2),
+            max_feed_gap_ms: 0,
+            valid,
+        }
     }
     #[test]
     fn ring_is_bounded_and_counts_only_valid_dimensionally_correct_windows() {
-        let mut ring = WindowRing::<7> { capacity: 2, windows: VecDeque::new() };
-        ring.push(summary(0, true)); ring.push(summary(DEFAULT_WINDOW_MS, false));
+        let mut ring = WindowRing::<7> {
+            capacity: 2,
+            windows: VecDeque::new(),
+        };
+        ring.push(summary(0, true));
+        ring.push(summary(DEFAULT_WINDOW_MS, false));
         ring.push(summary(2 * DEFAULT_WINDOW_MS, true));
-        assert_eq!(ring.windows.len(), 2); assert_eq!(ring.valid_window_count(), 1);
+        assert_eq!(ring.windows.len(), 2);
+        assert_eq!(ring.valid_window_count(), 1);
         assert!(ring.windows.back().unwrap().has_expected_dimensions());
     }
     #[test]
     fn default_config_is_valid_and_weights_sum_to_one() {
-        let config = StatePacedConfig::default(); assert!(config.validate());
+        let config = StatePacedConfig::default();
+        assert!(config.validate());
         assert!((config.learned_weight + config.live_weight - 1.0).abs() < 1e-12);
     }
     #[test]
     fn invalid_configuration_is_rejected() {
-        let mut config = StatePacedConfig::default(); config.min_valid_windows = config.ring_capacity + 1;
+        let mut config = StatePacedConfig::default();
+        config.min_valid_windows = config.ring_capacity + 1;
         assert!(!config.validate());
     }
 
@@ -558,7 +896,11 @@ mod tests {
 
     fn observation(index: usize) -> [f64; 3] {
         let x = index as f64;
-        [(x * 0.17).sin(), (x * 0.071).cos() * 2.0, ((index % 11) as f64 - 5.0) / 7.0]
+        [
+            (x * 0.17).sin(),
+            (x * 0.071).cos() * 2.0,
+            ((index % 11) as f64 - 5.0) / 7.0,
+        ]
     }
 
     #[test]
@@ -569,18 +911,30 @@ mod tests {
             pieces.push(MomentAccumulator::<3>::new(0, 10_000).unwrap());
             for index in (part * 10)..((part + 1) * 10) {
                 let values = observation(index);
-                let side = if index % 2 == 0 { FlowSide::Buy } else { FlowSide::Sell };
+                let side = if index % 2 == 0 {
+                    FlowSide::Buy
+                } else {
+                    FlowSide::Sell
+                };
                 whole.update(index as i64 + 1, &values, side).unwrap();
-                pieces[part].update(index as i64 + 1, &values, side).unwrap();
+                pieces[part]
+                    .update(index as i64 + 1, &values, side)
+                    .unwrap();
             }
         }
         let mut merged = pieces.remove(0);
-        for piece in pieces { merged.merge(&piece).unwrap(); }
+        for piece in pieces {
+            merged.merge(&piece).unwrap();
+        }
         assert_eq!(merged.n, whole.n);
         assert_eq!(merged.buy_pressure, whole.buy_pressure);
         assert_eq!(merged.sell_pressure, whole.sell_pressure);
-        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-12); }
-        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-9); }
+        for (left, right) in merged.mean.iter().zip(&whole.mean) {
+            close(*left, *right, 1e-12);
+        }
+        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) {
+            close(*left, *right, 1e-9);
+        }
     }
 
     #[test]
@@ -598,15 +952,24 @@ mod tests {
             let mut part = MomentAccumulator::<3>::new(0, 10_000).unwrap();
             for index in pair[0]..pair[1] {
                 let values = observation(index);
-                whole.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
-                part.update(index as i64 + 1, &values, FlowSide::Neutral).unwrap();
+                whole
+                    .update(index as i64 + 1, &values, FlowSide::Neutral)
+                    .unwrap();
+                part.update(index as i64 + 1, &values, FlowSide::Neutral)
+                    .unwrap();
             }
             parts.push(part);
         }
         let mut merged = parts.remove(0);
-        for part in parts { merged.merge(&part).unwrap(); }
-        for (left, right) in merged.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-11); }
-        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
+        for part in parts {
+            merged.merge(&part).unwrap();
+        }
+        for (left, right) in merged.mean.iter().zip(&whole.mean) {
+            close(*left, *right, 1e-11);
+        }
+        for (left, right) in merged.co_moment.iter().zip(&whole.co_moment) {
+            close(*left, *right, 1e-8);
+        }
     }
 
     #[test]
@@ -614,11 +977,16 @@ mod tests {
         let mut accumulator = MomentAccumulator::<1>::new(0, 10_000).unwrap();
         for index in 0..1_000 {
             let value = 1.0e12 + (index % 17) as f64 * 0.125;
-            accumulator.update(index + 1, &[value], FlowSide::Neutral).unwrap();
+            accumulator
+                .update(index + 1, &[value], FlowSide::Neutral)
+                .unwrap();
         }
         let variance = accumulator.co_moment[0] / (accumulator.n - 1) as f64;
         assert!(variance.is_finite());
-        assert!(variance > 0.25 && variance < 0.40, "unexpected variance {variance}");
+        assert!(
+            variance > 0.25 && variance < 0.40,
+            "unexpected variance {variance}"
+        );
     }
 
     #[test]
@@ -634,7 +1002,11 @@ mod tests {
     #[test]
     fn feed_gap_controls_window_validity() {
         let mut accumulator = MomentAccumulator::<1>::new(0, 100_000).unwrap();
-        for index in 0..30 { accumulator.update(index * 2_000, &[index as f64], FlowSide::Neutral).unwrap(); }
+        for index in 0..30 {
+            accumulator
+                .update(index * 2_000, &[index as f64], FlowSide::Neutral)
+                .unwrap();
+        }
         let summary = accumulator.summary(30, 1_000);
         assert!(!summary.valid);
         assert_eq!(summary.max_feed_gap_ms, 2_000);
@@ -643,14 +1015,15 @@ mod tests {
     #[test]
     fn exponential_decay_weights_oldest_windows_less() {
         let mut ring = WindowRing::<7>::default();
-        for index in 0..12 { ring.push(summary(index * DEFAULT_WINDOW_MS, true)); }
+        for index in 0..12 {
+            ring.push(summary(index * DEFAULT_WINDOW_MS, true));
+        }
         let weights = ring.decay_weights(6.0).unwrap();
         assert_eq!(weights.len(), 12);
         close(*weights.last().unwrap(), 1.0, 1e-12);
         assert!(weights[0] < weights[5] && weights[5] < weights[11]);
         assert!(ring.decay_weights(0.0).is_none());
     }
-
 
     #[test]
     fn twelve_window_summaries_merge_to_the_single_pass_state() {
@@ -664,32 +1037,52 @@ mod tests {
                 let index = window * 10 + offset;
                 let timestamp = start + offset as i64 * 10_000 + 1;
                 let values = observation(index);
-                current.update(timestamp, &values, FlowSide::Neutral).unwrap();
+                current
+                    .update(timestamp, &values, FlowSide::Neutral)
+                    .unwrap();
                 whole.update(timestamp, &values, FlowSide::Neutral).unwrap();
             }
             let summary = current.summary(10, 30_000);
-            merged_summary = Some(match merged_summary { Some(previous) => previous.merge(&summary).unwrap(), None => summary });
+            merged_summary = Some(match merged_summary {
+                Some(previous) => previous.merge(&summary).unwrap(),
+                None => summary,
+            });
         }
         let combined = merged_summary.unwrap();
         assert_eq!(combined.n, whole.n);
-        for (left, right) in combined.mean.iter().zip(&whole.mean) { close(*left, *right, 1e-11); }
-        for (left, right) in combined.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
+        for (left, right) in combined.mean.iter().zip(&whole.mean) {
+            close(*left, *right, 1e-11);
+        }
+        for (left, right) in combined.co_moment.iter().zip(&whole.co_moment) {
+            close(*left, *right, 1e-8);
+        }
     }
-
 
     #[test]
     fn session_checkpoint_round_trips_mid_hour_state_and_completed_windows() {
         let mut ring = WindowRing::<7>::default();
         ring.push(summary(0, true));
-        let mut partial = MomentAccumulator::<7>::new(DEFAULT_WINDOW_MS, 2 * DEFAULT_WINDOW_MS).unwrap();
-        partial.update(DEFAULT_WINDOW_MS + 1, &[1.0; 7], FlowSide::Buy).unwrap();
-        partial.update(DEFAULT_WINDOW_MS + 2, &[2.0; 7], FlowSide::Sell).unwrap();
+        let mut partial =
+            MomentAccumulator::<7>::new(DEFAULT_WINDOW_MS, 2 * DEFAULT_WINDOW_MS).unwrap();
+        partial
+            .update(DEFAULT_WINDOW_MS + 1, &[1.0; 7], FlowSide::Buy)
+            .unwrap();
+        partial
+            .update(DEFAULT_WINDOW_MS + 2, &[2.0; 7], FlowSide::Sell)
+            .unwrap();
         let state = SessionState {
             session_id: "session-1".to_owned(),
             venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
-            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), last_event_ts_ms: Some(DEFAULT_WINDOW_MS + 2), last_event_id: Some("event-2".to_owned()), last_event_venue: Some("binance_usdm".to_owned()), ..Default::default() },
+            rolling_state: crate::SymbolState {
+                venue: "binance_usdm".to_owned(),
+                symbol: "BTCUSDT".to_owned(),
+                last_event_ts_ms: Some(DEFAULT_WINDOW_MS + 2),
+                last_event_id: Some("event-2".to_owned()),
+                last_event_venue: Some("binance_usdm".to_owned()),
+                ..Default::default()
+            },
             adaptive_state: None,
             ring,
             in_progress: partial.checkpoint(),
@@ -708,12 +1101,17 @@ mod tests {
         let restored: SessionCheckpoint<7> = mongodb::bson::from_document(encoded).unwrap();
         assert_eq!(restored.state.ring.windows.len(), 1);
         assert_eq!(restored.state.in_progress.n, 2);
-        assert_eq!(restored.state.last_committed_window_end_ms, Some(DEFAULT_WINDOW_MS));
+        assert_eq!(
+            restored.state.last_committed_window_end_ms,
+            Some(DEFAULT_WINDOW_MS)
+        );
         restored.state.validate().unwrap();
-        let mut resumed = MomentAccumulator::from_checkpoint(
-            &restored.state.in_progress, 2 * DEFAULT_WINDOW_MS,
-        ).unwrap();
-        resumed.update(DEFAULT_WINDOW_MS + 3, &[3.0; 7], FlowSide::Buy).unwrap();
+        let mut resumed =
+            MomentAccumulator::from_checkpoint(&restored.state.in_progress, 2 * DEFAULT_WINDOW_MS)
+                .unwrap();
+        resumed
+            .update(DEFAULT_WINDOW_MS + 3, &[3.0; 7], FlowSide::Buy)
+            .unwrap();
         assert_eq!(resumed.n, 3);
         assert_eq!(resumed.buy_pressure, 2);
         assert_eq!(resumed.sell_pressure, 1);
@@ -721,13 +1119,15 @@ mod tests {
 
     #[test]
     fn decision_id_is_stable_across_restart_and_replay() {
-        let first = deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
-        let replay = deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
-        let next_window = deterministic_decision_id("session-a", "BTCUSDT", 1_200_000, DEFAULT_MODEL_VERSION);
+        let first =
+            deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
+        let replay =
+            deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
+        let next_window =
+            deterministic_decision_id("session-a", "BTCUSDT", 1_200_000, DEFAULT_MODEL_VERSION);
         assert_eq!(first, replay);
         assert_ne!(first, next_window);
     }
-
 
     #[test]
     fn pending_decision_must_match_checkpoint_session_cursor() {
@@ -755,7 +1155,11 @@ mod tests {
             venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
-            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
+            rolling_state: crate::SymbolState {
+                venue: "binance_usdm".to_owned(),
+                symbol: "BTCUSDT".to_owned(),
+                ..Default::default()
+            },
             adaptive_state: None,
             ring: WindowRing::default(),
             in_progress: accumulator.checkpoint(),
@@ -768,5 +1172,4 @@ mod tests {
         state.last_decision_id = Some("different-decision".to_owned());
         assert!(state.validate().is_err());
     }
-
 }
