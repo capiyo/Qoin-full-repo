@@ -33,3 +33,13 @@
 3. Persist `S_entry`, exit reason, exit snapshot, and realized PnL using the pending-position checkpoint/recovery protocol.
 4. Keep the decisions-only handoff and kill switch off by default; add no broker order path.
 5. Run Rust workspace and ephemeral MongoDB integration CI before marking Phase 5 complete.
+
+
+## Additional implementation since the initial note
+
+- The weighted 20/80 entry wrapper is now connected at the live state-paced decision boundary. The persisted decision trace records learned/live component scores, weights, weighted score, and the existing learned-state angular gate.
+- Added a pure `evaluate_position_exit` contract. It evaluates hard risk first (stop loss, maximum hold, then supplied daily-loss cap), then learned-state opposite trigger, then relationship-angle decay. Missing daily realized-loss input fails closed if no earlier hard stop has fired.
+- Added tests proving hard-risk precedence over an opposite learned signal, opposite-trigger precedence over decay, decay behavior, and hold behavior when the learned state remains aligned with `S_entry`.
+- These are pure helper tests only. The per-tick Mongo-backed position lifecycle, entry/exit persistence, checkpoint recovery for positions, and decisions-only handoff are still not wired into `/internal/events`.
+- B-002 remains open, so no new state-paced position entry is enabled. No broker order path or live credential has been used.
+- The new helper code and test coverage are undergoing fresh branch CI verification; do not reuse the earlier Phase 5 green result as verification of these later additions.
