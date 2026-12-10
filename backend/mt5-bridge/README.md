@@ -23,8 +23,9 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
   is stored, the bridge searches active and historical MT5 orders by the
   deterministic comment. An unknown outcome is never automatically resubmitted.
 - Keep the bridge token, MongoDB URI, terminal credentials and TLS private key
-  on the bridge host only. SQLite idempotency is no longer used; existing local
-  SQLite files are left untouched and are not migrated or deleted.
+  on the bridge host only. SQLite is not used for ongoing bridge persistence.
+  The one-time cutover utility opens the legacy journal read-only, imports its
+  idempotency rows into MongoDB, and never modifies or deletes the source file.
 
 ## Install (Windows)
 
