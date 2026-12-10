@@ -44,12 +44,12 @@ The existing adaptive learner is a separate 13-coordinate V2 relationship model.
 
 ## Verification
 
-- Source was re-read for main module registration, AppState collection ownership, adaptive learner dimensions/configuration, and Cargo dependencies.
-- Added contract-level unit tests, but they have not been executed.
-- cargo fmt, cargo clippy, and cargo test remain unrun because this environment exposes repository file operations but no Rust shell/runtime. Phase 1 is not marked build-verified.
+- The original Phase 1 implementation was reviewed at source level; its contract tests were not run at that time.
+- Subsequent verification at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb`: Rust workspace run `48596853299` passed the state-paced module formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
+- Vector-engine quality run `48596853317` passed vector-engine formatting, all-feature tests, and Clippy with warnings denied. Full-repository `cargo fmt --all -- --check` was not run.
+- Axum–Drogon integration run `48596853275` passed against an ephemeral MongoDB container. New collection indexes and checkpoint/decision persistence were exercised without touching a production database.
 
 ## Remaining
 
-- Implement and property-test Welford/Chan accumulators in Phase 2.
-- Add physical Mongo index creation only alongside verified startup/storage code, without dropping or modifying populated indexes.
-- Execute the Rust format, clippy, and test gates in a Rust-capable checkout before considering this phase verified.
+- Phase 1 contracts are implemented and build/test verified. Physical indexes were added in the later startup/storage work; no existing populated collection indexes were dropped or modified.
+- No Phase 1-specific implementation remains outstanding.
