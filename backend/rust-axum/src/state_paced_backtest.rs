@@ -661,12 +661,16 @@ mod tests {
         assert_eq!(result.events_processed, 390);
         assert_eq!(result.windows_processed, 12);
         assert_eq!(result.valid_windows, 12);
-        assert_eq!(result.decisions.len(), 1);
-        assert_eq!(result.decisions[0].decision_at_ms, 3_601_000);
+        assert_eq!(result.decisions.len(), 12);
+        assert!(result.decisions[..11].iter().all(|decision| {
+            decision.reason.as_deref() == Some("learning_only")
+                && decision.entry_trace.is_none()
+        }));
+        assert_eq!(result.decisions[11].decision_at_ms, 3_601_000);
         assert_eq!(result.run.data_mode, BacktestDataMode::Synthetic);
         assert!(result.run.dataset_hash.starts_with("sha256:"));
         assert_eq!(result.run.aggregate_metrics["no_lookahead"], true);
-        assert!(result.decisions[0].entry_trace.is_some());
+        assert!(result.decisions[11].entry_trace.is_some());
     }
 
     #[tokio::test]
@@ -703,7 +707,7 @@ mod tests {
         .unwrap();
 
         assert_ne!(base_result.run.dataset_hash, extended_result.run.dataset_hash);
-        assert_eq!(base_result.decisions[0], extended_result.decisions[0]);
+        assert_eq!(base_result.decisions[11], extended_result.decisions[11]);
     }
 
     #[tokio::test]
