@@ -197,6 +197,75 @@ async fn replay_vectors_after_snapshot(
     Ok(found_anchor && found_current)
 }
 
+
+/// Update the existing V2 learner entirely in memory. The caller stores this
+/// exact AdaptiveModelState inside the active session checkpoint; no append-only
+/// snapshot or vector/event collection is written.
+pub(super) fn update_adaptive_state_memory(
+    cached_state: &mut Option<AdaptiveModelState>,
+    vector: &MarketVector,
+    decision_id: &str,
+    reference_price: Option<f64>,
+    is_trade: bool,
+    live_score: f64,
+) -> Result<AdaptiveDecision, String> {
+    let runtime_config = adaptive_config()?;
+    let (mut state, mut config) = if let Some(existing) = cached_state.take()
+        .filter(|state| state.can_resume(vector.available_at_ms, &runtime_config)) {
+        let mut config = existing.config.clone();
+        config.resume_gap_ms = runtime_config.resume_gap_ms;
+        config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
+        config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
+        config.enable_learned_influence = runtime_config.enable_learned_influence;
+        config.validation_passed = runtime_config.validation_passed;
+        config.risk_checks_passed = runtime_config.risk_checks_passed;
+        (existing, config)
+    } else {
+        (
+            AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
+            runtime_config.clone(),
+        )
+    };
+
+    if state.last_vector_id != vector.vector_id {
+        state.observe(vector, &config).map_err(|error| error.to_string())?;
+    }
+
+    if is_trade {
+        if let Some(price) = reference_price.filter(|value| value.is_finite() && *value > 0.0) {
+            for sample in state.pending_outcomes.clone() {
+                let earliest_label_ms = sample.decision_ts_ms.saturating_add(sample.horizon_ms);
+                if earliest_label_ms > vector.event_time_cutoff_ms { continue; }
+                let realized_return_bps = ((price / sample.reference_price) - 1.0) * 10_000.0;
+                match state.label_outcome(
+                    &sample.decision_id,
+                    vector.event_time_cutoff_ms,
+                    &vector.vector_id,
+                    realized_return_bps,
+                    &config,
+                ) {
+                    Ok(_) => {}
+                    Err(AdaptiveError::InvalidState) => {
+                        state.rollback_last_good().map_err(|error| error.to_string())?;
+                    }
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        }
+    }
+
+    if let Some(price) = reference_price.filter(|value| value.is_finite() && *value > 0.0) {
+        if !decision_id.trim().is_empty() && state.last_vector_id == vector.vector_id {
+            state.record_decision(decision_id, vector.event_time_cutoff_ms, price, &config)
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    state.config = config.clone();
+    let decision = state.decision(live_score, &config).map_err(|error| error.to_string())?;
+    *cached_state = Some(state);
+    Ok(decision)
+}
+
 pub(super) async fn update_adaptive_state(
     cache: &Arc<RwLock<HashMap<String, AdaptiveModelState>>>,
     events: &Collection<Document>,
