@@ -219,9 +219,14 @@ jobs:
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
             position:db.positions.findOne({position_id:"ci-hard-risk-position"}),
             decision:db.state_paced_decisions.findOne({position_id:"ci-hard-risk-position"}),
-            orders:db.orders.countDocuments({position_id:"ci-hard-risk-position"})
+            orders:db.orders.countDocuments({position_id:"ci-hard-risk-position"}),
+            raw_events:db.market_events.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            legacy_decisions:db.trade_decisions.countDocuments({}),
+            relation_ledger:db.set_relation_ledger.countDocuments({})
           }))' >/tmp/hard-risk-persisted.json
-          jq -e '.position.status == "closed" and .position.exit_reason == "hard_risk" and .position.exit_price == 98 and .position.exit_snapshot != null and .decision.decision == "CLOSE_HARD_RISK" and .decision.order_id == null and .decision.risk_results.broker_order_submitted == false and .orders == 0' /tmp/hard-risk-persisted.json
+          jq -e '.position.status == "closed" and .position.exit_reason == "hard_risk" and .position.exit_price == 98 and .position.exit_snapshot != null and .decision.decision == "CLOSE_HARD_RISK" and .decision.order_id == null and .decision.risk_results.broker_order_submitted == false and .orders == 0 and .raw_events == 0 and .market_states == 0 and .market_vectors == 0 and .legacy_decisions == 0 and .relation_ledger == 0' /tmp/hard-risk-persisted.json
           # B-002 remains unresolved: with no daily-loss source and no stop/time
           # breach, the existing position stays open and model exits fail closed.
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
