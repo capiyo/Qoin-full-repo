@@ -216,6 +216,22 @@ jobs:
           mixed_status=$(curl -sS -o /tmp/mixed-venue-backtest.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/backtest?symbol=BTCUSDT&from_ts_ms=1792860000000&to_ts_ms=1792860000100' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
           test "$mixed_status" = "422"
           jq -e '.error | contains("exactly one")' /tmp/mixed-venue-backtest.json
+          # State-paced backtest consumes synthetic events through the shared
+          # window accumulator and persists metadata only in backtest_runs.
+          market_events_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          synthetic_status=$(curl -sS -o /tmp/state-paced-backtest.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}')
+          if [[ "$synthetic_status" != "200" ]]; then
+            echo "Synthetic state-paced backtest returned HTTP $synthetic_status:"
+            cat /tmp/state-paced-backtest.json
+            exit 1
+          fi
+          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and (.decisions | length == 1) and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:")) and .decisions[0].entry_trace != null' /tmp/state-paced-backtest.json
+          state_paced_run_id=$(jq -r '.run.run_id' /tmp/state-paced-backtest.json)
+          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-duplicate.json
+          state_paced_run_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.backtest_runs.countDocuments({run_id:\"$state_paced_run_id\"})")
+          test "$state_paced_run_count" = "1"
+          market_events_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          test "$market_events_before" = "$market_events_after"
           curl -fsS http://127.0.0.1:8080/api/v1/instruments >/tmp/instruments.json
           jq -e '[.items[] | select(.symbol == "BTC/USD")][0].venue_id == "binance_usdm" and [.items[] | select(.symbol == "NVDA")][0].venue_id == "finnhub"' /tmp/instruments.json
           unauthenticated_forex_status=$(curl -sS -o /tmp/forex-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/forex/route-preview?symbol=EURUSD')
