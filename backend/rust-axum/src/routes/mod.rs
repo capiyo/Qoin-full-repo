@@ -620,6 +620,7 @@ pub(crate) async fn run(){
         .route("/internal/vector/history",get(get_vector_history))
                                                                          .route("/internal/market-data/providers/health",get(get_market_provider_health))
                                                                                                                 .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
+                        .route("/internal/backtest/state-paced/mongo",post(run_mongo_state_paced_backtest))
                         .route("/internal/research/portfolio",post(evaluate_portfolio_research))
                 .route("/internal/instruments",get(get_instruments))
         .route("/internal/stocks/instruments",get(get_stock_instruments))
