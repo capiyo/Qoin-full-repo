@@ -465,25 +465,42 @@ pub(crate) async fn run(){
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
-    dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"dataset_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("immutable dataset version index");
-    research_experiments.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"experiment_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None)
-        .await.expect("immutable research experiment idempotency index");
-    research_experiments.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"owner_uid":1,"created_at":-1}).build(),None)
-        .await.expect("owner-scoped research Archive index");
     let historical_backfill_enabled =
         explicitly_enabled(env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED").ok().as_deref())
         || explicitly_enabled(env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
+    let legacy_market_data_enabled = historical_backfill_enabled
+        || explicitly_enabled(env::var("QOIN_LEGACY_BACKTEST_JOBS_ENABLED").ok().as_deref())
+        || explicitly_enabled(env::var("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED").ok().as_deref())
+        || explicitly_enabled(env::var("QOIN_LEGACY_MARKET_DATA_READS_ENABLED").ok().as_deref());
+    if explicitly_enabled(env::var("QOIN_DATASET_MANIFEST_WRITES_ENABLED").ok().as_deref()) {
+        dataset_manifests.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"dataset_version":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await
+            .expect("immutable dataset version index");
+    } else {
+        tracing::info!("market_dataset_manifests indexes are disabled by default");
+    }
+    if explicitly_enabled(env::var("QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED").ok().as_deref()) {
+        research_experiments.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"experiment_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None)
+            .await.expect("immutable research experiment idempotency index");
+        research_experiments.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"created_at":-1}).build(),None)
+            .await.expect("owner-scoped research Archive index");
+    } else {
+        tracing::info!("research_experiments indexes are disabled by default");
+    }
     if historical_backfill_enabled {
         market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
         market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
         events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
-        dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"venue":1,"created_at":-1}).build(),None).await.expect("dataset manifest lookup index");
     } else {
         tracing::info!("market_backfill_jobs and dataset_manifests indexes not created; historical workers are disabled by default");
     }
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1}).build(),None).await.expect("historical replay time index");
+    if legacy_market_data_enabled {
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1}).build(),None).await.expect("historical replay time index");
+    }
     if explicitly_enabled(env::var("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED").ok().as_deref()) {
         events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1}).build(),None).await.expect("V2 ledger backfill keyset index");
         set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"event_time_ms":-1,"record_type":1}).build(),None).await.expect("durable V2 ledger symbol/time index");
@@ -500,16 +517,24 @@ pub(crate) async fn run(){
     } else {
         tracing::info!("relationship_ledger_events indexes not created; legacy V2 writes are disabled by default");
     }
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_id":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("event deduplication index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"received_at_ms":-1})
-        .build(),None).await.expect("provider live-ingestion freshness index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"ts_ms":-1}).build(),None).await.expect("venue-scoped multi-horizon query index");
-    events.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"historical_only":1,"symbol":1,"venue":1,"ts_ms":1,"event_type":1})
-        .build(),None).await.expect("historical provider replay and chart coverage index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("state lookup index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"stored_at":-1}).build(),None).await.expect("latest state recovery index");
+    if legacy_market_data_enabled {
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("event deduplication index");
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"received_at_ms":-1})
+            .build(),None).await.expect("provider live-ingestion freshness index");
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"ts_ms":-1}).build(),None).await.expect("venue-scoped multi-horizon query index");
+        events.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"historical_only":1,"symbol":1,"venue":1,"ts_ms":1,"event_type":1})
+            .build(),None).await.expect("historical provider replay and chart coverage index");
+    } else {
+        tracing::info!("legacy market_events indexes are disabled by default");
+    }
+    if explicitly_enabled(env::var("QOIN_LEGACY_MARKET_STATE_STORE_ENABLED").ok().as_deref()) {
+        states.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("state lookup index");
+        states.create_index(mongodb::IndexModel::builder().keys(doc!{"stored_at":-1}).build(),None).await.expect("latest state recovery index");
+    } else {
+        tracing::info!("legacy market_states indexes are disabled by default");
+    }
     state_paced_decisions.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"decision_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
@@ -542,7 +567,9 @@ pub(crate) async fn run(){
         .expect("state-paced daily realized PnL lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"strategy_key":1,"stored_at":-1}).build(),None).await.expect("venue scoped vector history index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
+    if explicitly_enabled(env::var("QOIN_LEGACY_MARKET_STATE_STORE_ENABLED").ok().as_deref()) {
+        states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
+    }
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"input_event.event_ts_ms":-1}).build(),None).await.expect("historical source-event vector lookup index");
     strategies.create_index(mongodb::IndexModel::builder().keys(doc!{"strategy_key":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("strategy key index");
