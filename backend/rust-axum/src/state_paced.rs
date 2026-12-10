@@ -8,7 +8,7 @@ use mongodb::{
 use qoin_vector_engine::{Decision as EngineDecision, EngineConfig, RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 pub const WINDOW_SCHEMA_VERSION: u16 = 1;
 pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
@@ -19,6 +19,25 @@ pub const DEFAULT_LEARNING_ONLY_MS: i64 = 60 * 60 * 1_000;
 pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
+
+/// Atomically admits a new active session while holding the registry write lock.
+/// Existing keys are already admitted; new keys cannot exceed the configured cap.
+pub fn reserve_session_slot<T>(
+    sessions: &mut HashMap<String, T>,
+    session_id: String,
+    value: T,
+    max_active_sessions: usize,
+) -> bool {
+    if sessions.contains_key(&session_id) {
+        return true;
+    }
+    if sessions.len() >= max_active_sessions {
+        return false;
+    }
+    sessions.insert(session_id, value);
+    true
+}
+
 
 /// Mergeable sufficient statistics; co_moment is a row-major centered DÃD matrix.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -416,7 +435,7 @@ impl StatePacedConfig {
             && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
             && self.checkpoint_ttl_seconds > 0
-            && self.backtest_retention > 0
+            && self.backtest_retention > 0\n            && self.backtest_retention <= 10_000
             && self.max_active_sessions > 0
             && self.max_active_sessions <= 10_000
             && self
@@ -1510,6 +1529,18 @@ mod tests {
         assert_eq!(ring.valid_window_count(), 1);
         assert!(ring.windows.back().unwrap().has_expected_dimensions());
     }
+    #[test]
+    fn active_session_reservation_enforces_capacity_atomically() {
+        let mut sessions = HashMap::new();
+        assert!(reserve_session_slot(&mut sessions, "one".to_owned(), 1, 2));
+        assert!(reserve_session_slot(&mut sessions, "two".to_owned(), 2, 2));
+        assert!(!reserve_session_slot(&mut sessions, "three".to_owned(), 3, 2));
+        assert_eq!(sessions.len(), 2);
+        // A retry for an already-admitted key is not rejected or double-counted.
+        assert!(reserve_session_slot(&mut sessions, "one".to_owned(), 99, 2));
+        assert_eq!(sessions.get("one"), Some(&1));
+    }
+
     #[test]
     fn default_config_is_valid_and_weights_sum_to_one_without_enabling_positions() {
         let config = StatePacedConfig::default();
