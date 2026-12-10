@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinBacktest, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestResult, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -246,7 +246,7 @@ function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null
   </View>;
 }
 
-function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
+function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
   const [capital, setCapital] = useState("10000");
   const [fee, setFee] = useState("10");
   const [slippage, setSlippage] = useState("5");
@@ -259,6 +259,31 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [mechanicsOpen, setMechanicsOpen] = useState(false);
+  const [statePacedProvider,setStatePacedProvider]=useState(provider);
+  const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
+  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(provider.toLowerCase().includes("exness")?"proxy":"trade_level");
+  const [statePacedBusy,setStatePacedBusy]=useState(false);
+  const [statePacedStatus,setStatePacedStatus]=useState("");
+  const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  useEffect(()=>{setStatePacedProvider(provider);setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
+  const runStatePaced=async()=>{
+    const rangeStart=from.trim()?Date.parse(from):NaN;
+    const rangeEnd=to.trim()?Date.parse(to):NaN;
+    if(!Number.isFinite(rangeStart)||!Number.isFinite(rangeEnd)||rangeStart<=0||rangeEnd<=rangeStart){
+      setStatePacedStatus("Enter a bounded start and end date for the Mongo historical replay.");return;
+    }
+    if(!statePacedProvider.trim()){setStatePacedStatus("Enter the exact provider identifier stored with the historical events.");return;}
+    setStatePacedBusy(true);setStatePacedStatus("");setStatePacedResult(null);
+    try{
+      const output=await runQoinStatePacedBacktest({
+        provider:statePacedProvider.trim(),dataset_id:statePacedDatasetId.trim()||undefined,
+        symbol,venue,range_start_ms:rangeStart,range_end_ms:rangeEnd,data_mode:statePacedMode,max_events:250000
+      });
+      setStatePacedResult(output);
+      setStatePacedStatus("Mongo historical replay completed with the shared state-paced engine. Decision-only; no orders were submitted.");
+    }catch(error){setStatePacedStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
+    finally{setStatePacedBusy(false);}
+  };
   const replayDecision = result?.last_decision ? ({
     symbol,
     ...(result.last_decision.engine_mechanics ?? {}),
@@ -311,6 +336,24 @@ function MobileBacktestPanel({ symbol, venue, algorithmId, algorithmVersion, alg
   return <View style={styles.mobileBacktest}>
     <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Historical event replay</Text><Text style={styles.attentionCaption}>{algorithmName} · paper only</Text></View>
     <Text style={styles.disclaimer}>Uses stored events for {venue}. No missing history is downloaded. Empty dates use the stored range. Selected algorithm is replayed; no order is sent.</Text>
+    <View style={styles.tracePanel}>
+      <Text style={styles.attentionTitle}>State-paced engine · Mongo historical replay</Text>
+      <Text style={styles.disclaimer}>Shared seven-force engine · five-minute windows · twelve-window memory ring · configured learning-only period. Read-only and decision-only; no orders are sent.</Text>
+      <View style={styles.backtestInputWrap}><Text style={styles.engineLabel}>Historical provider ID</Text><TextInput value={statePacedProvider} onChangeText={setStatePacedProvider} autoCapitalize="none" style={styles.backtestInput} placeholder="Exact stored provider ID"/></View>
+      <View style={styles.backtestInputWrap}><Text style={styles.engineLabel}>Dataset ID · optional</Text><TextInput value={statePacedDatasetId} onChangeText={setStatePacedDatasetId} autoCapitalize="none" style={styles.backtestInput} placeholder="Exact immutable dataset ID"/></View>
+      <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
+        {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setStatePacedMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:statePacedMode===value?"#2563EB":"#F4F6FA"}}><Text style={{fontSize:9,fontWeight:"800",color:statePacedMode===value?"#FFFFFF":"#2563EB"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
+      </View>
+      <Pressable onPress={()=>void runStatePaced()} disabled={statePacedBusy} style={[styles.backtestRun,statePacedBusy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{statePacedBusy?"Running state-paced replay…":"Run Mongo state-paced replay"}</Text></Pressable>
+      {statePacedStatus?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{statePacedStatus}</Text>:null}
+      {statePacedResult?<>
+        <View style={styles.backtestMetrics}>
+          {[["Events",String(statePacedResult.events_processed)],["Windows",String(statePacedResult.windows_processed)],["Valid windows",String(statePacedResult.valid_windows)],["BUY / SELL / WAIT",String(statePacedResult.run.aggregate_metrics.buy_count??0)+" / "+String(statePacedResult.run.aggregate_metrics.sell_count??0)+" / "+String(statePacedResult.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+        </View>
+        {statePacedResult.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Window {new Date(decision.window_start_ms).toLocaleTimeString()}–{new Date(decision.window_end_ms).toLocaleTimeString()} · {decision.valid_windows} valid · score {decision.score==null?"—":decision.score.toFixed(5)}</Text><Text style={styles.disclaimer}>{decision.reason||"No rejection reason reported."}</Text></View>)}
+        <Text style={styles.disclaimer}>Run {statePacedResult.run.run_id} · {statePacedResult.run.data_mode} · decisions_only.</Text>
+      </>:null}
+    </View>
     <View style={styles.backtestInputs}>
       {fields.map(([label, value, setter, keyboardType]) => (
         <View key={label} style={styles.backtestInputWrap}>
@@ -1193,7 +1236,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
               </>}
               <MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} />
+              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} />
             </View> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
