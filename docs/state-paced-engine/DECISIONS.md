@@ -89,3 +89,11 @@ The available real-source alternatives are:
 3. **Record our own live feed:** use the existing live-feed recorder to write the required trade-level and open-interest observations to local archive files, with event-time ordering, source metadata, gap reporting, and rolling checksums. This establishes forward coverage only; it does not create missing historical data.
 
 The user will choose among these alternatives. No choice is implied by this record, and no provider-specific adapter may be enabled before the corresponding permission and data-coverage requirements are verified.
+
+## Phase 5 — Weighted entry and position-risk configuration
+
+- The state-paced entry score is `entry_score = w_learned * f(S_learned) + w_live * g(S_live)`, with defaults `w_learned = 0.20` and `w_live = 0.80`. The wrappers consume the existing V1 engine `Signal.score` outputs; they do not alter the seven-force engine math.
+- The existing angular trigger and threshold remain unchanged and are evaluated against the learned-state signal (`S_learned`). The live-state signal contributes its existing score to the weighted entry score; it does not replace the learned-state angular gate.
+- State-paced V1 weights are independent of the adaptive V2 learner's environment settings. Only `QOIN_STATE_PACED_LEARNED_WEIGHT` and `QOIN_STATE_PACED_LIVE_WEIGHT` may override them.
+- No position-risk numeric defaults are inferred. Stop-loss bps, maximum hold milliseconds, daily-loss cap bps, relationship-decay angle, and position size must be supplied together through `QOIN_STATE_PACED_STOP_LOSS_BPS`, `QOIN_STATE_PACED_MAX_HOLD_MS`, `QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS`, `QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS`, and `QOIN_STATE_PACED_POSITION_SIZE`. If absent, position management remains disabled.
+- The daily realized-loss bps input still requires a user-defined scope, denominator, aggregation/timezone, and source; see B-002. Do not infer it from position PnL.
