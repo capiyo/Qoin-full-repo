@@ -173,3 +173,11 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Backtest run metadata is retained by count, default 100, bounded to 10,000. Cleanup preserves the newest records by `created_at_ms` descending and `run_id` ascending.
 - Retention applies only to compact `backtest_runs` metadata. Decisions, positions, and financial/execution records are not automatically pruned.
 - CI uses a disposable MongoDB database and a retention limit of two to verify that three distinct synthetic runs leave exactly two metadata records.
+
+
+## Phase 10 — Multi-hour synthetic verification and final audit
+
+- A three-hour deterministic fixture uses 36 five-minute windows with 30 observations each. It must produce 1,080 consumed events, 35 completed-window decisions, 11 learning-only decisions, and eligible learned-state evaluations after the 60-minute warm-up.
+- Synthetic runner verification compares pre/post Mongo counts for decisions, positions, live orders, and raw market events; none may change. Only bounded `backtest_runs` metadata is persisted.
+- The final audit must distinguish retired-but-present source helpers from reachable registered routes/workers. Existing financial/execution idempotency paths are preserved.
+- No destructive database operation or real broker order is permitted. B-001, B-002, and B-003 remain external authorization/operator gates until independently resolved.
