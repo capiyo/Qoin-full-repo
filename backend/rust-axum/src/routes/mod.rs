@@ -399,8 +399,12 @@ pub(crate) async fn run(){
         .expect("state-paced backtest run idempotency index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1}).build(),None).await
         .expect("state-paced backtest run history index");
-    backtest_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("backtest job owner index");
-    backtest_jobs.update_many(doc!{"status":{"$in":["queued","running","paused","stop_requested"]}},doc!{"$set":{"status":"interrupted","error":"server restarted before this replay completed","updated_at":mongodb::bson::DateTime::now()}},None).await.expect("recover interrupted backtest jobs");
+    if explicitly_enabled(env::var("QOIN_LEGACY_BACKTEST_JOBS_ENABLED").ok().as_deref()) {
+        backtest_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("backtest job owner index");
+        backtest_jobs.update_many(doc!{"status":{"$in":["queued","running","paused","stop_requested"]}},doc!{"$set":{"status":"interrupted","error":"server restarted before this replay completed","updated_at":mongodb::bson::DateTime::now()}},None).await.expect("recover interrupted backtest jobs");
+    } else {
+        tracing::info!("legacy backtest_jobs collection is disabled by default; Phase 7 will retire this pipeline");
+    }
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
