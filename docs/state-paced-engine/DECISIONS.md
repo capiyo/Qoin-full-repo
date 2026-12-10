@@ -104,6 +104,7 @@ The user will choose among these alternatives. No choice is implied by this reco
 - The two automatic historical workers remain explicitly opt-in through `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED` and `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED`; missing or unrecognized values are disabled.
 - Manual MT5 and Binance historical imports now use the same respective opt-in flags as their workers. The Exness historical tick importer requires `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true`.
 - Legacy `set_relation_ledger` and V2 `relationship_ledger_events` writes require `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` and `QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true`, respectively. Their indexes are not created on startup unless the matching flag is explicitly enabled.
+- The disposable integration workflow explicitly sets `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` only to exercise the legacy maintenance backfill/correction contract. It verifies the live event path has written zero set-ledger records before invoking those maintenance endpoints. Production and ordinary test environments leave the flag unset.
 - The old replay/backtest job store remains temporarily for the legacy replay path and is scheduled for retirement in Phase 7. It is not used by memory-first live ingestion.
 
 ## Phase 5 — Exit evaluation contract
