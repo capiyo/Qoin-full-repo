@@ -1601,6 +1601,68 @@ mod tests {
     }
 
     #[test]
+    fn weighted_entry_uses_twenty_eighty_scores_and_learned_angular_trigger() {
+        let engine = EngineConfig::default();
+        let mut config = StatePacedConfig::default();
+        config.learned_weight = 0.20;
+        config.live_weight = 0.80;
+        let positive = qoin_vector_engine::decide(
+            qoin_vector_engine::ForceObservation {
+                ofi: 2.0,
+                liquidity: 1.0,
+                volatility: 0.2,
+                funding: 0.5,
+                open_interest_change: 1.0,
+                liquidation_pressure: 0.5,
+                basis: 0.0,
+                spread_bps: Some(2.0),
+                spread_age_ms: Some(0),
+            },
+            &engine,
+            false,
+        ).unwrap();
+        let mut learned = positive.clone();
+        learned.score = 0.10;
+        let mut live = positive.clone();
+        live.score = 0.80;
+
+        let (signal, trace) =
+            weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
+        close(trace.entry_score, 0.66, 1e-12);
+        assert_eq!(signal.decision, EngineDecision::Buy);
+        assert_eq!(trace.learned_weight, 0.20);
+        assert_eq!(trace.live_weight, 0.80);
+        assert!(trace.angular_trigger_passed);
+        assert_eq!(trace.angular_trigger_source, "S_learned");
+
+        // A live score that reverses the weighted sign cannot bypass the
+        // learned-state angular trigger.
+        live.score = -1.0;
+        let (rejected, trace) =
+            weighted_entry_signal(&learned, &live, &engine, &config).unwrap();
+        assert_eq!(rejected.decision, EngineDecision::Wait);
+        assert!(!trace.angular_trigger_passed);
+    }
+
+    #[test]
+    fn position_risk_configuration_has_no_inferred_defaults() {
+        let mut config = StatePacedConfig::default();
+        assert!(config.position_risk.is_none());
+        assert!(config.validate());
+        let risk = PositionRiskConfig {
+            stop_loss_bps: 100.0,
+            max_hold_ms: 60_000,
+            max_daily_loss_bps: 300.0,
+            max_relationship_angle_radians: 0.75,
+            position_size: 1.0,
+        };
+        assert!(risk.validate());
+        let mut invalid = risk;
+        invalid.position_size = 0.0;
+        assert!(!invalid.validate());
+    }
+
+    #[test]
     fn position_pnl_and_relationship_angle_are_directional() {
         close(
             position_pnl_bps(PositionSide::Long, 100.0, 101.0).unwrap(),
