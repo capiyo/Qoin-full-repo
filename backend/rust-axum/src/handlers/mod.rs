@@ -1523,6 +1523,7 @@ pub(crate) async fn ingest(
             window_start_ms,
             window_end_ms,
             model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+            strategy_key: "qoin-vector-baseline".to_owned(),
             windows_used: session.ring.windows.iter().cloned().collect(),
             combined_state: combined_state.clone(),
             decision: decision_label,
