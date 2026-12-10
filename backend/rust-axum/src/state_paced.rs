@@ -1318,4 +1318,64 @@ mod tests {
         state.last_decision_id = Some("different-decision".to_owned());
         assert!(state.validate().is_err());
     }
+
+    fn sample_position() -> PositionRecord<7> {
+        PositionRecord {
+            position_id: "position-1".to_owned(),
+            session_id: "session-1".to_owned(),
+            venue: "binance_usdm".to_owned(),
+            symbol: "BTCUSDT".to_owned(),
+            status: PositionStatus::Open,
+            side: PositionSide::Long,
+            execution_mode: "decision_only".to_owned(),
+            entry_price: 100.0,
+            last_mark_price: 100.0,
+            size: 1.0,
+            entry_score: 0.5,
+            s_entry: vec![1.0; 7],
+            entry_snapshot: Vec::new(),
+            opened_at_ms: 1_000,
+            stop_loss_bps: 100.0,
+            max_hold_ms: 60_000,
+            exit_price: None,
+            exit_snapshot: None,
+            exit_reason: None,
+            realized_pnl: None,
+            closed_at_ms: None,
+        }
+    }
+
+    #[test]
+    fn hard_risk_overrides_model_state_for_stop_time_and_daily_loss() {
+        let config = StatePacedConfig::default();
+        let position = sample_position();
+        assert_eq!(hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &config), Some(ExitReason::HardRisk));
+        assert_eq!(hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &config), Some(ExitReason::HardRisk));
+        assert_eq!(hard_risk_exit_reason(&position, 100.0, 2_000, -config.max_daily_loss_bps, &config), Some(ExitReason::HardRisk));
+        assert_eq!(hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &config), None);
+    }
+
+    #[test]
+    fn position_pnl_and_relationship_angle_are_directional() {
+        close(position_pnl_bps(PositionSide::Long, 100.0, 101.0).unwrap(), 100.0, 1e-9);
+        close(position_pnl_bps(PositionSide::Short, 100.0, 99.0).unwrap(), 100.0, 1e-9);
+        close(realized_position_pnl(PositionSide::Long, 100.0, 101.0, 2.0).unwrap(), 2.0, 1e-12);
+        close(realized_position_pnl(PositionSide::Short, 100.0, 101.0, 2.0).unwrap(), -2.0, 1e-12);
+        close(relationship_angle(&[1.0, 0.0], &[1.0, 0.0]).unwrap(), 0.0, 1e-12);
+        close(relationship_angle(&[1.0, 0.0], &[0.0, 1.0]).unwrap(), std::f64::consts::FRAC_PI_2, 1e-12);
+        assert!(relationship_angle(&[0.0, 0.0], &[1.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn position_ids_are_stable_per_session_boundary() {
+        assert_eq!(
+            deterministic_position_id("session-1", 900_000, DEFAULT_MODEL_VERSION),
+            deterministic_position_id("session-1", 900_000, DEFAULT_MODEL_VERSION),
+        );
+        assert_ne!(
+            deterministic_position_id("session-1", 900_000, DEFAULT_MODEL_VERSION),
+            deterministic_position_id("session-1", 1_200_000, DEFAULT_MODEL_VERSION),
+        );
+    }
+
 }
