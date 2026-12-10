@@ -113,12 +113,13 @@ The user will choose among these alternatives. No choice is implied by this reco
 - The legacy `market_vectors` store has no active write callsites in the Rust backend; its indexes are now created only when `QOIN_LEGACY_MARKET_VECTOR_STORE_ENABLED=true`. The old store is not used by the state-paced runner and is scheduled for Phase 7 retirement.
 - Legacy `market_events` indexes are created only when a legacy backfill, legacy backtest job, set-ledger maintenance, or explicit legacy market-data read flag is enabled. Legacy `market_states` indexes require `QOIN_LEGACY_MARKET_STATE_STORE_ENABLED=true`. These gates avoid creating old market-data collections through startup index creation in the normal state-paced configuration.
 
-## Phase 5 — Exit evaluation contract
+## Phase 5 — Position lifecycle verification
 
-- The pure position exit evaluator checks hard risk before inspecting the learned signal. Stop-loss, maximum-hold, and daily-loss cap exits therefore take precedence over opposite-trigger and relationship-decay exits.
-- Daily realized-loss bps is an optional input to the pure helper only so stop-loss/time exits can still be recognized when that source is unavailable. If neither of those hard exits fires and daily-loss bps is missing or invalid, evaluation returns an error and fails closed; it does not continue to a model exit.
-- Model-derived opposite-trigger and relationship-decay exits use the learned signal and the stored `S_entry` snapshot. Live-state score does not override the learned-state exit rule.
-- This is a tested pure contract, not yet a per-tick handler integration. B-002 remains open.
+- The hard-risk-first contract is integrated into the live `/internal/events` handler and is evaluated on every accepted market event, not only five-minute boundaries.
+- Stop-loss and maximum-hold exits remain available without the unresolved daily-loss source. If those do not trigger and daily realized-loss bps is absent, the handler fails closed for model exits and new entries. B-002 remains open.
+- At completed-window boundaries, learned-state opposite-trigger and relationship-decay exits use the stored `S_entry` snapshot. Entry snapshots capture the full eligible window ring and the learned state.
+- Position and decision transitions are checkpointed and persisted insert-once/conditional-open-to-closed. The path is decisions-only and does not submit broker orders.
+- Rust workspace run `48614634386` and Axum–Drogon integration run `48614634226` passed at the branch head recorded in Phase 5. The integration used disposable MongoDB and verified a per-tick stop-loss close, persisted exit evidence, no live order, and zero writes to the legacy live market-data stores.
 
 ## Phase 6 — Window-source runner and warm-up records
 
@@ -128,3 +129,5 @@ The user will choose among these alternatives. No choice is implied by this reco
 - **Test assertion clarification:** the synthetic integration fixture contains 13 five-minute windows. It therefore produces 12 boundary decisions: the first 11 are learning-only WAIT records and the twelfth is the first eligible evaluation. The runner test and integration assertion were changed from expecting one total decision to asserting all 12 boundary records and the first eligible trace. This preserves the every-five-minute decision audit trail; it does not relax a production assertion.
 - The runner updates the rolling dataset digest as each event is consumed and persists insert-once run metadata in `backtest_runs`, including `dataset_hash` and `data_mode=synthetic`. It does not persist raw fixture events or send broker orders.
 - Current Phase 6 output is decisions and aggregate decision counts only; simulated fills/PnL are not claimed by this runner. No real source is enabled while B-001 remains open.
+- Rust workspace run `48614634386` and Axum–Drogon integration run `48614634226` passed at branch head `74713d96fc9fd75dc77de340548515111379b8db`. The integration verifies the 390-event synthetic fixture, 12 boundary decisions (11 learning-only and one first eligible evaluation), dataset hash/data mode, idempotent `backtest_runs` persistence, and no raw-event writes.
+- The integration assertion for hard-risk persistence was corrected to query the canonical `decisions` and `live_orders` collections. The nested API response assertion was also corrected. These were fixture/schema-path corrections; no behavioral assertion was relaxed.
