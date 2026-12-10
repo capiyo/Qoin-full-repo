@@ -25,7 +25,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct WindowSourceMetadata {
+pub(crate) struct WindowSourceMetadata {
     pub symbol: String,
     pub venue: String,
     pub data_mode: BacktestDataMode,
@@ -34,25 +34,25 @@ pub struct WindowSourceMetadata {
 }
 
 #[async_trait]
-pub trait WindowSource: Send {
+pub(crate) trait WindowSource: Send {
     fn metadata(&self) -> &WindowSourceMetadata;
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
 }
 
 #[async_trait]
-pub trait LiveStream: Send {
+pub(crate) trait LiveStream: Send {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
 }
 
 /// Adapts a live event stream to the same source interface used by history.
-pub struct LiveWindowSource<S: LiveStream> {
+pub(crate) struct LiveWindowSource<S: LiveStream> {
     metadata: WindowSourceMetadata,
     stream: S,
     last_order_key: Option<(i64, String)>,
 }
 
 impl<S: LiveStream> LiveWindowSource<S> {
-    pub fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
+    pub(crate) fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
         if metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
             return Err("live window source requires a symbol and venue".to_owned());
         }
@@ -90,13 +90,13 @@ impl<S: LiveStream> WindowSource for LiveWindowSource<S> {
 
 /// In-memory historical source used by deterministic synthetic fixtures.
 /// It is also the adapter boundary for a future licensed trade-level source.
-pub struct HistoricalWindowSource {
+pub(crate) struct HistoricalWindowSource {
     metadata: WindowSourceMetadata,
     events: VecDeque<MarketEvent>,
 }
 
 impl HistoricalWindowSource {
-    pub fn new(
+    pub(crate) fn new(
         mut events: Vec<MarketEvent>,
         data_mode: BacktestDataMode,
     ) -> Result<Self, String> {
@@ -188,7 +188,7 @@ fn validate_source_event(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct StatePacedBacktestDecision {
+pub(crate) struct StatePacedBacktestDecision {
     pub decision_at_ms: i64,
     pub window_start_ms: i64,
     pub window_end_ms: i64,
@@ -200,7 +200,7 @@ pub struct StatePacedBacktestDecision {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct StatePacedBacktestResult {
+pub(crate) struct StatePacedBacktestResult {
     pub run: BacktestRun,
     pub events_processed: usize,
     pub windows_processed: usize,
@@ -303,7 +303,7 @@ fn decision_from_boundary(
 /// current boundary event is the decision-time live observation; it is not
 /// added to the completed window's accumulator. It is added to the new window
 /// only after the prior window decision has been committed to the result.
-pub async fn run_state_paced_backtest<S: WindowSource>(
+pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     source: &mut S,
     config: &StatePacedConfig,
     engine: &EngineConfig,
@@ -319,8 +319,8 @@ pub async fn run_state_paced_backtest<S: WindowSource>(
 
     let scope = serde_json::json!({
         "schema_version": 1,
-        "symbol": metadata.symbol,
-        "venue": metadata.venue,
+        "symbol": &metadata.symbol,
+        "venue": &metadata.venue,
         "data_mode": metadata.data_mode,
         "window_ms": config.window_ms,
         "ring_capacity": config.ring_capacity,
@@ -468,7 +468,7 @@ pub async fn run_state_paced_backtest<S: WindowSource>(
     let run_config = serde_json::json!({
         "state_paced": config,
         "engine": engine,
-        "source": metadata,
+        "source": &metadata,
     });
     let run_id = deterministic_backtest_run_id(&dataset_hash, model_version, &run_config);
     let buy_count = decisions.iter().filter(|decision| decision.action == "buy").count();
@@ -506,7 +506,7 @@ pub async fn run_state_paced_backtest<S: WindowSource>(
     })
 }
 
-pub fn deterministic_backtest_run_id(
+pub(crate) fn deterministic_backtest_run_id(
     dataset_hash: &str,
     model_version: &str,
     config: &serde_json::Value,
@@ -522,7 +522,7 @@ pub fn deterministic_backtest_run_id(
 }
 
 /// Insert-once run metadata. The unique run_id index makes retries idempotent.
-pub async fn persist_backtest_run_once(
+pub(crate) async fn persist_backtest_run_once(
     collection: &Collection<Document>,
     run: &BacktestRun,
 ) -> Result<(), String> {
