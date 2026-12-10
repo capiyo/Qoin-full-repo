@@ -83,3 +83,13 @@ See `docs/state-paced-engine/BLOCKERS.md` — B-001 and the alternatives in
 2. Do not treat synthetic output as trading-performance evidence.
 3. Phase 7 must retire the legacy replay/backfill pipeline without deleting
    existing database records.
+
+## Live and historical 3D visualization integration (2026-12-10)
+
+- The existing live `/internal/events` handler applies accepted provider-normalized events to the state-paced session and publishes `market.update` through the shared WebSocket broadcast. The web and mobile app shells already consume that stream and update the selected instrument's `QoinMarketState` and current decision.
+- Web `MechanicsScreen` and mobile `MobileMechanicsScreen` now feed those changing live market-state values (order-flow imbalance, liquidity imbalance, EWMA volatility, funding, open-interest change, liquidation pressure, and basis) into the authenticated, visualization-only 3D simulation endpoint. This updates geometry between five-minute decision boundaries while leaving seven-force decision math unchanged.
+- Both clients use a trailing throttle with one pending timer and latest-snapshot semantics, preventing continuous market ticks from starving simulation or creating one request per tick. Out-of-order simulation responses are ignored; last valid geometry is retained on request failure.
+- Historical replay continues to use recorded per-event mechanics positions when present; it does not run the live-state simulation over replay frames.
+- The renderer is provider-neutral: it consumes canonical market state and decisions, not vendor-specific payloads. The upstream event's venue/provider remains provenance.
+- This is live market-state/decision visualization, **not live broker execution**. The state-paced live handler still persists `execution_mode=decision_only` and `broker_order_submitted=false`; unresolved B-002 and execution readiness controls remain authoritative. Do not route real orders from the visualization endpoint.
+- Commits: `5c778ff`, `b9e2b12`, `5921d83`, `e530cf1`, `fda4bc6`, `eddf1bd`. GitHub Actions runs for the current head are queued at the time of this note; web/mobile/Rust/integration success is not yet established.
