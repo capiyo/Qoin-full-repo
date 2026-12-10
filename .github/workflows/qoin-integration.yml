@@ -56,6 +56,9 @@ jobs:
           export QOIN_DROGON_PORT=8080
           export QOIN_EXECUTION_TOKEN=ci-backfill-token
           export QOIN_LEDGER_MAINTENANCE_TOKEN=ci-ledger-maintenance-token-for-tests
+          # Explicitly enable only the legacy set-ledger maintenance fixtures;
+          # production defaults remain disabled.
+          export QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true
           export QOIN_AUTH_SECRET=ci-qoin-auth-secret-for-integration-tests-2026
           echo "::add-mask::$QOIN_AUTH_SECRET"
           echo "::add-mask::$QOIN_LEDGER_MAINTENANCE_TOKEN"
