@@ -2,7 +2,7 @@
 //! Compact summaries and financial decisions only; no raw market-data rows.
 use mongodb::{
     bson::{doc, Document},
-    options::UpdateOptions,
+    options::{FindOptions, UpdateOptions},
     Collection,
 };
 use qoin_vector_engine::{Decision as EngineDecision, EngineConfig, RejectReason, Signal};
@@ -1448,10 +1448,22 @@ pub async fn load_active_session_checkpoints(
     collection: &Collection<Document>,
     decisions: &Collection<Document>,
     positions: &Collection<Document>,
+    max_active_sessions: usize,
 ) -> Result<std::collections::HashMap<String, V1SessionState>, String> {
     use futures_util::TryStreamExt;
+    if max_active_sessions == 0 {
+        return Err("max_active_sessions must be positive".to_owned());
+    }
+    let now = mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis());
+    let limit = i64::try_from(max_active_sessions)
+        .map_err(|_| "max_active_sessions exceeds the supported range".to_owned())?
+        .saturating_add(1);
+    let options = FindOptions::builder()
+        .sort(doc! { "updated_at_ms": -1 })
+        .limit(limit)
+        .build();
     let mut cursor = collection
-        .find(doc! {}, None)
+        .find(doc! { "expires_at": { "$gt": now } }, options)
         .await
         .map_err(|error| format!("open session checkpoint recovery cursor failed: {error}"))?;
     let mut sessions = std::collections::HashMap::new();
@@ -1463,9 +1475,6 @@ pub async fn load_active_session_checkpoints(
         document.remove("_id");
         let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
-        if checkpoint.expires_at.timestamp_millis() <= chrono::Utc::now().timestamp_millis() {
-            continue;
-        }
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
         }
@@ -1486,6 +1495,11 @@ pub async fn load_active_session_checkpoints(
         }
         if checkpoint_changed {
             save_session_checkpoint(collection, &checkpoint).await?;
+        }
+        if sessions.len() >= max_active_sessions {
+            return Err(format!(
+                "active session checkpoints exceed configured max_active_sessions ({max_active_sessions});                  increase the bounded limit or resolve stale checkpoints before startup"
+            ));
         }
         if sessions
             .insert(checkpoint.session_id.clone(), checkpoint.state)
