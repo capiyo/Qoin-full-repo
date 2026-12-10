@@ -603,10 +603,8 @@ mod tests {
         let state = SessionState {
             session_id: "session-1".to_owned(),
             venue: "binance_usdm".to_owned(),
-            venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
-            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
             rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
             ring,
             in_progress: partial.checkpoint(),
@@ -667,8 +665,10 @@ mod tests {
         };
         let mut state = SessionState {
             session_id: "session-pending".to_owned(),
+            venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
+            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
             ring: WindowRing::default(),
             in_progress: accumulator.checkpoint(),
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
