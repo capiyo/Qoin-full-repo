@@ -435,12 +435,16 @@ pub(crate) async fn run(){
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("algorithm selection owner index");
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await.expect("user notification history index");
-    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("market vector idempotency index");
-    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("venue scoped market vector history index");
-    market_vectors.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":1,"available_at_ms":1,"vector_id":1})
-        .build(),None).await.expect("deterministic adaptive vector replay order index");
+    if explicitly_enabled(env::var("QOIN_LEGACY_MARKET_VECTOR_STORE_ENABLED").ok().as_deref()) {
+        market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("market vector idempotency index");
+        market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("venue scoped market vector history index");
+        market_vectors.create_index(mongodb::IndexModel::builder()
+            .keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":1,"available_at_ms":1,"vector_id":1})
+            .build(),None).await.expect("deterministic adaptive vector replay order index");
+    } else {
+        tracing::info!("legacy market_vectors store indexes are disabled by default");
+    }
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).partial_filter_expression(doc!{"event_id":{"$type":"string"}}).build()).build(),None)
         .await.expect("per-user notification event idempotency index");
