@@ -1,0 +1,30 @@
+name: Qoin MT5 bridge tests
+
+on:
+  push:
+    branches: [state-paced-engine]
+    paths:
+      - "backend/mt5-bridge/**"
+      - "backend/tests/test_mt5_bridge.py"
+      - ".github/workflows/qoin-mt5-bridge.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/mt5-bridge/**"
+      - "backend/tests/test_mt5_bridge.py"
+      - ".github/workflows/qoin-mt5-bridge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mock-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run MT5 bridge mock tests
+        run: python -m unittest discover -s backend/tests -p "test_mt5_bridge.py" -v
