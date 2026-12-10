@@ -918,6 +918,38 @@ export type QoinBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number; latency_ms?: number; max_participation_rate?: number;
   market_impact_bps?: number; historical_only?: boolean;
 };
+export type QoinStatePacedBacktestRequest = {
+  provider: string; dataset_id?: string; symbol: string; venue: string;
+  range_start_ms: number; range_end_ms: number;
+  data_mode: "trade_level" | "proxy"; max_events?: number;
+};
+export type QoinStatePacedBacktestDecision = {
+  decision_at_ms: number; window_start_ms: number; window_end_ms: number;
+  valid_windows: number; action: string; score: number | null;
+  reason: string | null; entry_trace: {
+    entry_score: number; learned_score: number; live_score: number;
+    learned_weight: number; live_weight: number;
+    angular_trigger_radians: number; angular_trigger_threshold_radians: number;
+    angular_trigger_passed: boolean; angular_trigger_source: string;
+  } | null;
+};
+export type QoinStatePacedBacktestResult = {
+  run: {
+    run_id: string; config: Record<string, unknown>; model_version: string;
+    symbol: string; range_start_ms: number; range_end_ms: number;
+    dataset_hash: string; data_mode: "TradeLevel" | "Proxy" | "Synthetic";
+    aggregate_metrics: Record<string, unknown>; created_at_ms: number;
+  };
+  events_processed: number; windows_processed: number; valid_windows: number;
+  decisions: QoinStatePacedBacktestDecision[];
+};
+/** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
+export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 export type QoinBacktestJob = {
   job_id: string;
   status: "queued" | "running" | "paused" | "stop_requested" | "stopped" | "completed" | "failed" | "interrupted";
