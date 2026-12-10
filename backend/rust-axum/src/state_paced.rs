@@ -837,10 +837,10 @@ impl<const D: usize> SessionState<D> {
                 || !position.stop_loss_bps.is_finite()
                 || position.stop_loss_bps <= 0.0
                 || position.max_hold_ms <= 0
-                || position
-                    .entry_snapshot
-                    .iter()
-                    .any(|window| !window.valid || !window.has_expected_dimensions())
+                || position.entry_snapshot.iter().any(|window| {
+                    !window.has_expected_dimensions()
+                        || window.mean.iter().chain(window.co_moment.iter()).any(|value| !value.is_finite())
+                })
                 || position.exit_snapshot.as_ref().is_some_and(|windows| {
                     windows.iter().any(|window| {
                         !window.has_expected_dimensions()
