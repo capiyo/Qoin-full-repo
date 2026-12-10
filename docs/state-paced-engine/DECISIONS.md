@@ -143,3 +143,14 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Integration coverage for retired endpoints must assert they are unavailable and that the retired collections remain empty in a fresh disposable database. This replaces tests that previously opted into legacy writes solely to exercise those retired APIs. The reason is architectural retirement, not a CI workaround. Preserve all state-paced, financial, execution, wallet, M-Pesa, live-order, and broker-fanout tests and idempotency behavior.
 - The Phase 4 write-path audit confirmed the old raw-event, market-state/vector, trade-decision, set-ledger, relationship-ledger, dataset-manifest, research-experiment, and asynchronous backtest-job writers were either default-disabled or behind explicit flags. Phase 7 removes their reachable routes and automatic workers rather than relying on operators to remember those flags.
 - Phase 7 implementation is recorded in `PHASE_7.md`. The Rust workspace, Axum–Drogon integration, Drogon gateway, vector-engine quality, engine checks, and React Native workflows passed at commit `0cb95b30fbdb45a8a3627a804d5cc3899ee3dfd6`. The production live-workspace workflow still reports HTTP 404 from the external Render gateway health route; the web check returns HTTP 200.
+
+
+## Phase 8 — MT5 MongoDB idempotency journal
+
+- The MT5 bridge uses MongoDB, not SQLite, for the execution idempotency journal.
+- A majority-acknowledged unique insert on `client_order_id` is the reservation and must complete before `order_check`/`order_send`.
+- Broker/account/comment and broker/account/ticket unique indexes prevent identity collisions. The request fingerprint prevents reusing a client ID for a different payload.
+- The deterministic broker comment and magic value carry the client-order identity into MT5. Duplicate requests return the stored receipt or reconcile by comment; unknown outcomes remain reserved and are never automatically resent.
+- If MongoDB is unavailable, the reservation cannot be inserted, or the submission outcome is ambiguous, the bridge fails closed and retains the reservation for reconciliation.
+- This migration changes only the MT5 bridge's idempotency journal. Wallet, M-Pesa, `live_orders`, and `broker_fanout` idempotency implementations are not changed.
+- Mock-bridge tests verify reservation-before-send, duplicate request no-resend, changed-payload conflict, reconciliation after a lost response, failure before broker send, and Mongo unique-index/majority-write configuration. They use fake dependencies and do not place real orders.
