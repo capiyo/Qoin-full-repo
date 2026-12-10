@@ -39,7 +39,11 @@ fn log_legacy_backfill_startup_policy() {
 /// The existing Rust replay endpoint consumes these exact normalized events;
 /// historical rows never enter the live rolling state or trigger live orders.
 fn spawn_binance_historical_backfill_worker(internal_addr: String) {
-    let enabled = explicitly_enabled(env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
+    let enabled = explicitly_enabled(
+        env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
+            .ok()
+            .as_deref(),
+    );
     if !enabled {
         tracing::info!("automatic Binance historical backfill disabled by configuration");
         return;
@@ -251,7 +255,11 @@ async fn import_mt5_backfill_range(
 /// Overfull ranges are recursively bisected by millisecond so the bridge's
 /// bounded tick response can be imported without silently truncating history.
 fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
-    let enabled = explicitly_enabled(env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
+    let enabled = explicitly_enabled(
+        env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
+            .ok()
+            .as_deref(),
+    );
     if !enabled {
         tracing::info!("automatic MT5 historical backfill disabled by configuration");
         return;
@@ -746,7 +754,14 @@ mod historical_backfill_gate_tests {
 
     #[test]
     fn historical_backfill_requires_an_explicit_truthy_value() {
-        for value in [None, Some(""), Some("0"), Some("false"), Some("off"), Some("enabled")] {
+        for value in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("false"),
+            Some("off"),
+            Some("enabled"),
+        ] {
             assert!(!explicitly_enabled(value), "unexpectedly enabled for {value:?}");
         }
     }
