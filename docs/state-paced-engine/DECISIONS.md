@@ -52,3 +52,25 @@
 - The live handler persists a boundary decision with a pending marker before the insert-once decision write, then clears the marker. This is the chosen crash protocol in lieu of a cross-collection transaction.
 - The 5-minute engine evaluation uses only completed summaries; the event that crosses a boundary is accumulated into the next window and cannot leak into the previous window's decision.
 - Paper session detailed outputs are no longer stored by live ingestion. Current paper session state remains upserted; local research archive implementation is deferred to Phase 6.
+
+## Binance USD-M historical data source verification
+
+Checked 2026-12-10 against Binance's public documentation and public-data repository:
+
+- **Individual market trades:** Binance Vision publishes USD-M Futures `trades` files in daily/monthly archives. The official repository documents the columns as trade ID, price, quantity, quote quantity, time, and `isBuyerMaker`. This is the preferred trade-level source; preserve each raw trade row and derive taker side as sell when the buyer was maker, buy otherwise. Do not collapse these into candles.
+- **Aggregate trades:** Binance Vision also publishes `aggTrades` daily/monthly archives. These group market fills by same price and taking side over 100 ms; retain them only when that aggregation is explicitly acceptable. They are not equivalent to individual fills.
+- **REST history limits are not a reliable substitute for the archive:** the current USD-M `/fapi/v1/aggTrades` reference says queryable history is limited to the past 48 hours, while Binance's 2024 API update announcement says the endpoint would support history up to one year. The current docs and historical announcement conflict. The `/fapi/v1/historicalTrades` reference requires an API key, and Binance announced in 2025 that pre-2025-03-01 market history would no longer be available through that endpoint; use the public Vision archive instead.
+- **Open interest REST history:** `/futures/data/openInterestHist` supports 5m and larger periods, max 500 rows per request, but only the latest 1 month is available. The API omits periods with no trades rather than backfilling them.
+- **Open interest archive:** Binance Vision exposes USD-M daily `metrics/<SYMBOL>/<SYMBOL>-metrics-YYYY-MM-DD.zip` files. The schema includes `create_time`, `sum_open_interest`, and `sum_open_interest_value` at five-minute cadence (288 expected slots/day), plus positioning/flow ratios. This is the viable historical OI path beyond the REST endpoint's one-month window. Coverage is not guaranteed gap-free: Binance's public-data issue tracker contains reports of missing and duplicate metrics timestamps. The official public-data README does not publish a guaranteed first/last date for every symbol, so Phase 6 must inventory each symbol's actual archive objects and checksums before accepting a backtest range; never forward-fill missing OI as if observed.
+- **Coverage policy:** do not claim a universal archive history depth. Determine it per symbol by enumerating/probing daily or monthly objects and validating checksums. Require complete trade coverage and explicit OI missingness/gap validation for the selected range. If a required V1 input cannot be supported, the range is not eligible for a trade-level performance run.
+- **Licensing:** Binance Vision publishes dataset terms separately; verify permitted use before redistributing or publishing derived datasets/results.
+
+Primary references:
+- Binance USD-M REST market-data docs: https://developers.binance.info/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data
+- Binance public-data README and futures trade schemas: https://github.com/binance/binance-public-data/blob/master/README.md
+- Binance public-data metrics archive issue/schema discussion: https://github.com/binance/binance-public-data/issues/211
+- Binance metrics continuity reports: https://github.com/binance/binance-public-data/issues/484 and https://github.com/binance/binance-public-data/issues/546
+- Binance API update notice (aggTrades history): https://www.binance.com/en/support/announcement/detail/95fb333ab1594094b07dbcd88fa7397b
+- Binance historical market data API change (historicalTrades): https://www.binance.com/en/support/announcement/detail/f04e986e02464015b3e85d5ef76cbb2a
+- Binance Vision dataset terms: https://github.com/binance/binance-public-data/blob/master/TERMS_AND_CONDITIONS.md
+
