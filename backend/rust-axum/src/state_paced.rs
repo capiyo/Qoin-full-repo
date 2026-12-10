@@ -519,4 +519,51 @@ mod tests {
         for (left, right) in combined.co_moment.iter().zip(&whole.co_moment) { close(*left, *right, 1e-8); }
     }
 
+
+    #[test]
+    fn session_checkpoint_round_trips_mid_hour_state_and_completed_windows() {
+        let mut ring = WindowRing::<7>::default();
+        ring.push(summary(0, true));
+        let mut partial = MomentAccumulator::<7>::new(DEFAULT_WINDOW_MS, 2 * DEFAULT_WINDOW_MS).unwrap();
+        partial.update(DEFAULT_WINDOW_MS + 1, &[1.0; 7], FlowSide::Buy).unwrap();
+        partial.update(DEFAULT_WINDOW_MS + 2, &[2.0; 7], FlowSide::Sell).unwrap();
+        let state = SessionState {
+            session_id: "session-1".to_owned(),
+            symbol: "BTCUSDT".to_owned(),
+            started_at_ms: 0,
+            ring,
+            in_progress: partial.checkpoint(),
+            learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
+            last_committed_window_end_ms: Some(DEFAULT_WINDOW_MS),
+            last_decision_id: Some("decision-1".to_owned()),
+        };
+        let checkpoint = SessionCheckpoint {
+            session_id: "session-1".to_owned(),
+            state,
+            updated_at_ms: DEFAULT_WINDOW_MS + 2,
+            expires_at: mongodb::bson::DateTime::from_millis(86_400_000),
+        };
+        let encoded = mongodb::bson::to_document(&checkpoint).unwrap();
+        let restored: SessionCheckpoint<7> = mongodb::bson::from_document(encoded).unwrap();
+        assert_eq!(restored.state.ring.windows.len(), 1);
+        assert_eq!(restored.state.in_progress.n, 2);
+        assert_eq!(restored.state.last_committed_window_end_ms, Some(DEFAULT_WINDOW_MS));
+        let mut resumed = MomentAccumulator::from_checkpoint(
+            &restored.state.in_progress, 2 * DEFAULT_WINDOW_MS,
+        ).unwrap();
+        resumed.update(DEFAULT_WINDOW_MS + 3, &[3.0; 7], FlowSide::Buy).unwrap();
+        assert_eq!(resumed.n, 3);
+        assert_eq!(resumed.buy_pressure, 2);
+        assert_eq!(resumed.sell_pressure, 1);
+    }
+
+    #[test]
+    fn decision_id_is_stable_across_restart_and_replay() {
+        let first = deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
+        let replay = deterministic_decision_id("session-a", "BTCUSDT", 900_000, DEFAULT_MODEL_VERSION);
+        let next_window = deterministic_decision_id("session-a", "BTCUSDT", 1_200_000, DEFAULT_MODEL_VERSION);
+        assert_eq!(first, replay);
+        assert_ne!(first, next_window);
+    }
+
 }
