@@ -215,7 +215,7 @@ jobs:
             exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
           })'
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-hard-risk-exit","venue":"ci","symbol":"ETHUSDT","event_type":"trade","ts_ms":1792860000200,"price":98,"size":1,"side":"sell"}' >/tmp/hard-risk-exit.json
-          jq -e '.decision == "CLOSE" and .reason == "hard_risk_exit" and .broker_order_submitted == false and .position_id == "ci-hard-risk-position"' /tmp/hard-risk-exit.json
+          jq -e '.decision.decision == "CLOSE" and .decision.reason == "hard_risk_exit" and .decision.broker_order_submitted == false and .decision.position_id == "ci-hard-risk-position"' /tmp/hard-risk-exit.json
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
             position:db.positions.findOne({position_id:"ci-hard-risk-position"}),
             decision:db.state_paced_decisions.findOne({position_id:"ci-hard-risk-position"}),
