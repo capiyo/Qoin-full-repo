@@ -1239,10 +1239,23 @@ pub(crate) async fn ingest(
 
     let config = &s.state_paced_config;
     let session_id = format!("live:{}:{}", event.venue, event.symbol);
-    let mut session = match s.state_paced_sessions.read() {
+    let existing_session = match s.state_paced_sessions.read() {
         Ok(sessions) => sessions.get(&session_id).cloned(),
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
-    }.unwrap_or_else(|| {
+    };
+    if existing_session.is_none() {
+        let active_count = match s.state_paced_sessions.read() {
+            Ok(sessions) => sessions.len(),
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+        };
+        if active_count >= config.max_active_sessions {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"active state-paced session capacity reached",
+                "max_active_sessions":config.max_active_sessions
+            })));
+        }
+    }
+    let mut session = existing_session.unwrap_or_else(|| {
         let window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
         let window_end_ms = window_start_ms.saturating_add(config.window_ms);
         let accumulator = crate::state_paced::MomentAccumulator::<7>::new(window_start_ms, window_end_ms)
