@@ -838,7 +838,7 @@ pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -
     }
     Some(match side {
         PositionSide::Long => (mark_price / entry_price - 1.0) * 10_000.0,
-        PositionSide::Short => (entry_price / mark_price - 1.0) * 10_000.0,
+        PositionSide::Short => ((entry_price - mark_price) / entry_price) * 10_000.0,
     })
 }
 
