@@ -821,12 +821,123 @@ pub async fn persist_decision_once(
     Ok(result.upserted_id.is_some())
 }
 
+
+pub fn deterministic_position_id(session_id: &str, window_end_ms: i64, model_version: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update((session_id.len() as u64).to_be_bytes());
+    digest.update(session_id.as_bytes());
+    digest.update(window_end_ms.to_be_bytes());
+    digest.update((model_version.len() as u64).to_be_bytes());
+    digest.update(model_version.as_bytes());
+    format!("qoin-position-{}", hex::encode(digest.finalize()))
+}
+
+pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
+    if !entry_price.is_finite() || !mark_price.is_finite() || entry_price <= 0.0 || mark_price <= 0.0 {
+        return None;
+    }
+    Some(match side {
+        PositionSide::Long => (mark_price / entry_price - 1.0) * 10_000.0,
+        PositionSide::Short => (entry_price / mark_price - 1.0) * 10_000.0,
+    })
+}
+
+pub fn realized_position_pnl(side: PositionSide, entry_price: f64, exit_price: f64, size: f64) -> Option<f64> {
+    if !entry_price.is_finite() || !exit_price.is_finite() || !size.is_finite()
+        || entry_price <= 0.0 || exit_price <= 0.0 || size < 0.0 {
+        return None;
+    }
+    Some(match side {
+        PositionSide::Long => (exit_price - entry_price) * size,
+        PositionSide::Short => (entry_price - exit_price) * size,
+    })
+}
+
+/// Hard risk is deliberately independent of model state and takes precedence
+/// over every model-derived exit.
+pub fn hard_risk_exit_reason<const D: usize>(
+    position: &PositionRecord<D>,
+    mark_price: f64,
+    now_ms: i64,
+    daily_realized_loss_bps: f64,
+    config: &StatePacedConfig,
+) -> Option<ExitReason> {
+    if daily_realized_loss_bps <= -config.max_daily_loss_bps {
+        return Some(ExitReason::HardRisk);
+    }
+    if position_pnl_bps(position.side, position.entry_price, mark_price)
+        .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps) {
+        return Some(ExitReason::HardRisk);
+    }
+    if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
+        return Some(ExitReason::HardRisk);
+    }
+    None
+}
+
+pub fn relationship_angle(left: &[f64], right: &[f64]) -> Option<f64> {
+    if left.is_empty() || left.len() != right.len()
+        || left.iter().chain(right.iter()).any(|value| !value.is_finite()) {
+        return None;
+    }
+    let dot = left.iter().zip(right).map(|(a, b)| a * b).sum::<f64>();
+    let left_norm = left.iter().map(|value| value * value).sum::<f64>().sqrt();
+    let right_norm = right.iter().map(|value| value * value).sum::<f64>().sqrt();
+    if left_norm <= f64::EPSILON || right_norm <= f64::EPSILON { return None; }
+    Some((dot / (left_norm * right_norm)).clamp(-1.0, 1.0).acos())
+}
+
+pub async fn load_open_position(
+    collection: &Collection<Document>,
+    session_id: &str,
+) -> Result<Option<PositionRecord<7>>, String> {
+    let Some(mut document) = collection.find_one(
+        doc! { "session_id": session_id, "status": "open" }, None,
+    ).await.map_err(|error| format!("open position lookup failed: {error}"))? else {
+        return Ok(None);
+    };
+    document.remove("_id");
+    mongodb::bson::from_document(document).map(Some)
+        .map_err(|error| format!("stored open position is invalid: {error}"))
+}
+
+/// Open positions are insert-once; closing is a conditional open→closed update.
+/// Replays cannot reopen a closed position or overwrite its exit evidence.
+pub async fn persist_position_state(
+    collection: &Collection<Document>,
+    position: &PositionRecord<7>,
+) -> Result<bool, String> {
+    let mut document = mongodb::bson::to_document(position).map_err(|error| error.to_string())?;
+    document.remove("_id");
+    if position.status == PositionStatus::Open {
+        let result = collection.update_one(
+            doc! { "position_id": &position.position_id },
+            doc! { "$setOnInsert": document },
+            UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(|error| format!("position insert-once persistence failed: {error}"))?;
+        return Ok(result.upserted_id.is_some());
+    }
+    let result = collection.update_one(
+        doc! { "position_id": &position.position_id, "status": "open" },
+        doc! { "$set": document },
+        None,
+    ).await.map_err(|error| format!("position close update failed: {error}"))?;
+    if result.modified_count > 0 { return Ok(true); }
+    let existing = collection.find_one(doc! { "position_id": &position.position_id }, None)
+        .await.map_err(|error| format!("position idempotency lookup failed: {error}"))?;
+    match existing {
+        Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
+        _ => Err("position close found no matching open position".to_owned()),
+    }
+}
+
 /// Load and validate every unexpired active-session checkpoint before the
 /// server begins accepting new events. Corrupt checkpoints fail closed rather
 /// than silently discarding resumable state.
 pub async fn load_active_session_checkpoints(
     collection: &Collection<Document>,
     decisions: &Collection<Document>,
+    positions: &Collection<Document>,
 ) -> Result<std::collections::HashMap<String, V1SessionState>, String> {
     use futures_util::TryStreamExt;
     let mut cursor = collection
@@ -852,9 +963,18 @@ pub async fn load_active_session_checkpoints(
             .state
             .validate()
             .map_err(|error| format!("invalid session checkpoint: {error}"))?;
+        let mut checkpoint_changed = false;
+        if let Some(position) = checkpoint.state.pending_position.clone() {
+            persist_position_state(positions, &position).await?;
+            checkpoint.state.pending_position = None;
+            checkpoint_changed = true;
+        }
         if let Some(pending) = checkpoint.state.pending_decision.clone() {
             persist_decision_once(decisions, &pending).await?;
             checkpoint.state.pending_decision = None;
+            checkpoint_changed = true;
+        }
+        if checkpoint_changed {
             save_session_checkpoint(collection, &checkpoint).await?;
         }
         if sessions
