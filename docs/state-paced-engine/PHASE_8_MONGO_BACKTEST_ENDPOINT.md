@@ -12,7 +12,7 @@ The Drogon gateway forwards the request to Axum:
 
 `POST /internal/backtest/state-paced/mongo`
 
-The handler requires a valid Qoin user session. It selects the immutable historical source by provider, venue, symbol, inclusive timestamp range, and optional exact dataset ID. The Mongo query always requires `historical_only: true`, orders by `ts_ms` then `event_id`, and reads from the existing `market_events` collection.
+The handler requires a valid Qoin user session. It selects the immutable historical source by provider, venue, symbol, inclusive timestamp range, and optional exact dataset ID. The Mongo query always requires `historical_only: true`, orders by `ts_ms` then `event_id`, and reads from the existing `market_events` collection. A partial compound index covers provider/venue/symbol/time ordering for historical-only rows. The Binance USDM aggregate-trade and MT5 tick import writers now persist their canonical provider IDs; the Exness quote importer also persists its source-file SHA-256 as `dataset_id`.
 
 Request fields:
 
@@ -27,7 +27,7 @@ Request fields:
 
 The endpoint invokes the same `run_state_paced_backtest` runner used by the synthetic fixture route, but the production route constructs `MongoHistoricalWindowSource` directly over MongoDB. It therefore uses the configured five-minute window cadence, twelve-window ring capacity, minimum observation/window quality gates, exponential half-life decay, and learning-only interval. It does not invoke a separate copy of the seven-force vector engine.
 
-Trade-level mode fails closed if a trade event lacks an observed size or explicit buy/sell aggressor side, and the selected range must contain at least one trade. Proxy mode accepts observed price or bid/ask quote observations; it does not invent trade side, traded size, open interest, fills, or liquidity.
+Trade-level mode is appropriate for verified trade feeds such as Binance USDM aggregate trades. It fails closed if a trade event lacks positive observed size or explicit buy/sell aggressor side, and the selected range must contain at least one trade. Quote feeds such as Exness and MT5 tick histories should use proxy mode; it accepts observed price or bid/ask quote observations and does not invent trade side, traded size, open interest, fills, or liquidity.
 
 The source is read-only. It fetches one row beyond the requested event ceiling and fails rather than returning a silently truncated replay. Events must be historical-only, match the selected provider/symbol/venue/range, and be strictly ordered by timestamp and event ID. Optional dataset IDs are applied as exact filters.
 
