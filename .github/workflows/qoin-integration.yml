@@ -218,8 +218,8 @@ jobs:
           jq -e '.decision.decision == "CLOSE" and .decision.reason == "hard_risk_exit" and .decision.broker_order_submitted == false and .decision.position_id == "ci-hard-risk-position"' /tmp/hard-risk-exit.json
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
             position:db.positions.findOne({position_id:"ci-hard-risk-position"}),
-            decision:db.state_paced_decisions.findOne({position_id:"ci-hard-risk-position"}),
-            orders:db.orders.countDocuments({position_id:"ci-hard-risk-position"}),
+            decision:db.decisions.findOne({position_id:"ci-hard-risk-position"}),
+            orders:db.live_orders.countDocuments({position_id:"ci-hard-risk-position"}),
             raw_events:db.market_events.countDocuments({}),
             market_states:db.market_states.countDocuments({}),
             market_vectors:db.market_vectors.countDocuments({}),
