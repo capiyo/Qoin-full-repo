@@ -33,6 +33,9 @@ Use the same Python architecture as the installed MT5 terminal:
 ```powershell
 py -m pip install --upgrade pip
 py -m pip install -r requirements.txt
+$env:QOIN_MONGODB_URI = "<restricted-MongoDB-connection-URI>"
+$env:QOIN_MONGODB_DATABASE = "qoin"
+$env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
