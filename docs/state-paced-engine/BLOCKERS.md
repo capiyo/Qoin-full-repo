@@ -21,3 +21,15 @@
 **Impact:** Do not infer a daily realized-loss bps formula or compare unlike units. The hard-risk helper can accept an explicit daily-loss bps input, but the live handler must not fabricate one. Keep new state-paced position entries disabled until this input is defined and supplied. Existing broker risk checks and idempotency remain unchanged; no order submission is introduced.
 
 **Required resolution:** The user must specify the loss scope, denominator, aggregation/timezone, and authoritative source (or an existing risk snapshot that already supplies the required bps value). Stop-loss bps, maximum hold duration, relationship-decay threshold, and position size also have no inferred defaults; the code accepts them only as an explicit complete configuration.
+
+## B-003 — MT5 SQLite idempotency journal cutover
+
+**Status:** Open — blocks enabling MT5 bridge order submission against the new MongoDB journal.
+
+**Missing evidence:** The previous bridge stored `broker_order_keys` in a local SQLite file on the Windows MT5 host. That file is not available in this repository session, and its contents have not been inspected or migrated. Switching directly to an empty MongoDB collection could forget previously accepted client order IDs and permit a duplicate broker submission if an old request is retried.
+
+**Safety behavior:** The new bridge requires a MongoDB migration marker before it reports ready or sends any order. Without the marker, health is not ready and order submission fails closed. No SQLite file is deleted or modified. No broker order is sent during migration or tests.
+
+**Required resolution:** On the actual bridge host, run the read-only SQLite-to-Mongo migration utility against the existing journal and verify the imported row count and conflicts. If there was never a SQLite journal or it is confirmed empty, the operator must explicitly run the utility with `--confirm-empty`. The utility writes a completion marker only after the import/count verification succeeds. Any duplicate client IDs across broker accounts or mismatched records must be resolved before cutover; do not bypass the marker.
+
+**Impact:** Phase 8 code and mock tests can be completed without broker credentials, but real bridge readiness and order routing remain blocked until B-003 is resolved on the bridge host.
