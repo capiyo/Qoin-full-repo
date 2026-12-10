@@ -143,12 +143,13 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
+function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketState, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
   resolving: boolean;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
+  marketState?: QoinMarketState | null;
   replayPositions?: QoinReplayFrame["mechanics_3d"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -163,15 +164,29 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     let active = true;
     setSimulatedPoints(null);
     if (replayPositions !== undefined || !decision || !scene.nodes.length) return () => { active = false; };
+    const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+    const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
+    // The seven-force decision is evaluated at completed windows; live market
+    // observations still move the scene between decisions without changing the signal.
+    const flow = clamp(finite(marketState?.order_flow_imbalance));
+    const liquidity = clamp(finite(marketState?.liquidity_imbalance));
+    const volatility = clamp(finite(marketState?.ewma_abs_return) * 100);
+    const funding = clamp(finite(marketState?.funding_rate) * 100);
+    const openInterest = clamp(finite(marketState?.open_interest_change));
+    const liquidation = clamp(finite(marketState?.liquidation_pressure));
+    const basis = clamp(finite(marketState?.basis_bps) / 100);
+    const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
     const particles = scene.nodes.map((node, index) => ({
-      id: index + 1, x: node.point[0], y: node.point[1], z: node.point[2],
-      weight: node.kind === "center" || node.kind === "main" ? 1.2 : 1,
+      id: index + 1,
+      x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
+      y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
+      z: node.point[2] + (volatility + liquidation) * 0.018,
+      weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
     }));
     const vector = decision.decision_vector;
-    const finite = (value: number | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
     simulateQoinMechanics3D(particles, {
       bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
-      structural: finite(decision.interaction_contribution),
+      structural: clamp(structural + finite(decision.interaction_contribution)),
       iterations: 24, repulsion: 0.012, damping: 0.88,
     }).then(result => {
       if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
@@ -183,7 +198,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       // simulation endpoint is unavailable; never fabricate a result.
     });
     return () => { active = false; };
-  }, [decision, scene, replayPositions]);
+  }, [decision, marketState, scene, replayPositions]);
 
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
@@ -512,7 +527,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} marketState={historicalReplay ? replayFrame?.state as QoinMarketState | undefined : marketState} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? (replayFrame?.mechanics_3d.length ? "Timestamped replay geometry · server-computed per event" : "Mechanics unavailable for this event · no synthetic weights") : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
@@ -535,7 +550,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} marketState={marketState} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
