@@ -3465,3 +3465,14 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
  .backtest-mechanics-dialog{height:75dvh!important;min-height:75dvh!important;max-height:75dvh!important;border-radius:18px 18px 0 0!important}
 }
 @media(prefers-reduced-motion:reduce){.backtest-mechanics-overlay,.backtest-mechanics-dialog{animation:none!important}}
+
+/* Per-instrument Live / Backtest selector on Archive cards. */
+.archive-card-mode-switch{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;background:rgba(20,35,58,.82)}
+.archive-card-mode-switch button{border:0;border-radius:999px;padding:7px 11px;background:transparent;color:#8ea6c6;font-size:9px;font-weight:800;letter-spacing:.04em;cursor:pointer}
+.archive-card-mode-switch button.active{background:#1d4ed8;color:#f4f8ff}
+.archive-card-mode-switch button:focus-visible{outline:2px solid #65b7ff;outline-offset:2px}
+.archive-card-topline{align-items:center}
+.qoin-vector-header-actions .instrument-mode-switch{background:rgba(14,29,52,.78);border-color:rgba(104,169,255,.22)}
+.qoin-vector-header-actions .instrument-mode-switch button{color:#9ab1cf}
+.qoin-vector-header-actions .instrument-mode-switch button.active{background:#1d4ed8;color:#f4f8ff}
+@media(max-width:650px){.archive-card-mode-switch button{padding:7px 9px;font-size:8px}.archive-card-algorithm-label{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
