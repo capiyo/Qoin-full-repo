@@ -2569,7 +2569,6 @@ pub(crate) async fn backfill_mt5_ticks(
             let mut document=match mongodb::bson::to_document(&event){Ok(value)=>value,Err(_)=>{invalid+=1;continue;}};
             document.insert("historical_only",true);
             document.insert("provider",format!("mt5_{broker_id}"));
-            document.insert("dataset_id",&job_id);
             document.insert("backfill_job_id",&job_id);
             let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
             let update=doc!{"$setOnInsert":document};
@@ -2854,7 +2853,6 @@ pub(crate) async fn backfill_binance_usdm_aggregate_trades(
             // but are excluded from live V1 rolling-state recovery.
             event_document.insert("historical_only",true);
             event_document.insert("provider","binance_usdm");
-            event_document.insert("dataset_id",&job_id);
             event_document.insert("backfill_job_id",&job_id);
             let filter = doc!{
                 "venue":"binance_usdm",
