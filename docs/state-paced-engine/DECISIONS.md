@@ -181,3 +181,14 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Synthetic runner verification compares pre/post Mongo counts for decisions, positions, live orders, and raw market events; none may change. Only bounded `backtest_runs` metadata is persisted.
 - The final audit must distinguish retired-but-present source helpers from reachable registered routes/workers. Existing financial/execution idempotency paths are preserved.
 - No destructive database operation or real broker order is permitted. B-001, B-002, and B-003 remain external authorization/operator gates until independently resolved.
+
+
+## Multi-asset platform scope — user confirmed 2026-12-10
+
+- Qoin supports crypto, forex, equities, futures, indices, and commodities from the outset. Provider adapters and data coverage may be delivered incrementally; the platform contract must not be designed around one exchange or asset class.
+- Binance is an optional crypto venue adapter only. It is not the canonical source, the platform identity, or a required dependency.
+- Market-data source selection is per asset class, venue, instrument, and observation type. A single vendor's coverage claim does not imply entitlement or suitability for every dataset.
+- Normalize observations through a versioned provider-neutral contract, retaining provider/venue provenance, native symbol and normalized instrument identity, event and receive timestamps, units, event identifiers, and quality/gap metadata.
+- Keep provider/venue series isolated by default. Cross-source consolidation requires explicit semantic compatibility and tests; indicative quotes, executable quotes, broker tick volume, centralized trades, futures contracts, and index values are not interchangeable.
+- Historical and live acquisition are independent capabilities. Every research run must pin its source and immutable dataset identity. Missing fields remain missing; no synthetic market observations may be used as real performance evidence.
+- B-001 remains open only for provider selection, data coverage, and commercial-use authorization. No historical source is authorized merely by confirming the multi-asset scope.
