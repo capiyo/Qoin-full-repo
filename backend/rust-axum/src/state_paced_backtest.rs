@@ -58,7 +58,10 @@ pub(crate) struct LiveWindowSource<S: LiveStream> {
 
 impl<S: LiveStream> LiveWindowSource<S> {
     pub(crate) fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
-        if metadata.provider.trim().is_empty() || metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
+        if metadata.provider.trim().is_empty()
+            || metadata.symbol.trim().is_empty()
+            || metadata.venue.trim().is_empty()
+        {
             return Err("live window source requires a provider, symbol and venue".to_owned());
         }
         Ok(Self {
@@ -120,7 +123,11 @@ impl HistoricalWindowSource {
         let mut previous_key: Option<(i64, String)> = None;
         for event in &events {
             let metadata = WindowSourceMetadata {
-                provider: if data_mode == BacktestDataMode::Synthetic { "synthetic_fixture".to_owned() } else { "in_memory".to_owned() },
+                provider: if data_mode == BacktestDataMode::Synthetic {
+                    "synthetic_fixture".to_owned()
+                } else {
+                    "in_memory".to_owned()
+                },
                 dataset_id: None,
                 symbol: symbol.clone(),
                 venue: venue.clone(),
@@ -193,9 +200,15 @@ impl MongoHistoricalWindowSource {
             .sort(doc! { "ts_ms": 1, "event_id": 1 })
             .limit(max_events)
             .build();
-        let cursor = events.find(filter, Some(options)).await
+        let cursor = events
+            .find(filter, Some(options))
+            .await
             .map_err(|error| format!("historical event query failed: {error}"))?;
-        Ok(Self { metadata, cursor, last_order_key: None })
+        Ok(Self {
+            metadata,
+            cursor,
+            last_order_key: None,
+        })
     }
 }
 
@@ -206,27 +219,46 @@ impl WindowSource for MongoHistoricalWindowSource {
     }
 
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
-        let Some(mut document) = self.cursor.try_next().await
-            .map_err(|error| format!("historical event cursor failed: {error}"))? else {
+        let Some(mut document) = self
+            .cursor
+            .try_next()
+            .await
+            .map_err(|error| format!("historical event cursor failed: {error}"))?
+        else {
             return Ok(None);
         };
         if document.get_bool("historical_only").ok() != Some(true)
             || document.get_str("provider").ok() != Some(self.metadata.provider.as_str())
         {
-            return Err("Mongo historical source returned a non-historical or mismatched-provider event".to_owned());
+            return Err(
+                "Mongo historical source returned a non-historical or mismatched-provider event"
+                    .to_owned(),
+            );
         }
         document.remove("_id");
         let event: MarketEvent = mongodb::bson::from_document(document)
             .map_err(|error| format!("historical event document is invalid: {error}"))?;
         validate_source_event(&event, &self.metadata)?;
-        if self.metadata.range_start_ms.is_some_and(|start| event.ts_ms < start)
-            || self.metadata.range_end_ms.is_some_and(|end| event.ts_ms > end)
+        if self
+            .metadata
+            .range_start_ms
+            .is_some_and(|start| event.ts_ms < start)
+            || self
+                .metadata
+                .range_end_ms
+                .is_some_and(|end| event.ts_ms > end)
         {
             return Err("historical source event is outside the requested time range".to_owned());
         }
         let key = (event.ts_ms, event.event_id.clone());
-        if self.last_order_key.as_ref().is_some_and(|previous| key <= *previous) {
-            return Err("Mongo historical events are duplicated or not strictly ordered".to_owned());
+        if self
+            .last_order_key
+            .as_ref()
+            .is_some_and(|previous| key <= *previous)
+        {
+            return Err(
+                "Mongo historical events are duplicated or not strictly ordered".to_owned(),
+            );
         }
         self.last_order_key = Some(key);
         Ok(Some(event))
@@ -417,7 +449,10 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         return Err("invalid state-paced backtest configuration".to_owned());
     }
     let metadata = source.metadata().clone();
-    if metadata.provider.trim().is_empty() || metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
+    if metadata.provider.trim().is_empty()
+        || metadata.symbol.trim().is_empty()
+        || metadata.venue.trim().is_empty()
+    {
         return Err("backtest source requires a provider, symbol and venue".to_owned());
     }
 
