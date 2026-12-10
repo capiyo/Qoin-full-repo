@@ -2568,8 +2568,9 @@ pub(crate) async fn backfill_mt5_ticks(
             if validate_event(&event).is_err(){invalid+=1;continue;}
             let mut document=match mongodb::bson::to_document(&event){Ok(value)=>value,Err(_)=>{invalid+=1;continue;}};
             document.insert("historical_only",true);
-            document.insert("backfill_job_id",&job_id);
             document.insert("provider",format!("mt5_{broker_id}"));
+            document.insert("dataset_id",&job_id);
+            document.insert("backfill_job_id",&job_id);
             let filter=doc!{"venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id};
             let update=doc!{"$setOnInsert":document};
             match s.events.update_one(filter,update,Some(UpdateOptions::builder().upsert(true).build())).await {
@@ -2852,6 +2853,8 @@ pub(crate) async fn backfill_binance_usdm_aggregate_trades(
             // Historical-only rows are available to dataset snapshots and replay,
             // but are excluded from live V1 rolling-state recovery.
             event_document.insert("historical_only",true);
+            event_document.insert("provider","binance_usdm");
+            event_document.insert("dataset_id",&job_id);
             event_document.insert("backfill_job_id",&job_id);
             let filter = doc!{
                 "venue":"binance_usdm",
@@ -3693,6 +3696,7 @@ pub(crate) async fn import_exness_historical_ticks(
         };
         document.insert("historical_only", true);
         document.insert("provider", "exness_public_tick_history");
+        document.insert("dataset_id", file_hash.clone());
         document.insert("source_file_sha256", file_hash.clone());
         document.insert("source_row_index", i64::try_from(tick.row_index).unwrap_or(i64::MAX));
         document.insert("historical_granularity", "tick_quote");
