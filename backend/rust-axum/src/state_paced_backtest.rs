@@ -27,6 +27,10 @@ use crate::{
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct WindowSourceMetadata {
+    /// Provider identity is provenance, not an engine or venue selector.
+    pub provider: String,
+    /// Optional immutable provider dataset/manifest identity.
+    pub dataset_id: Option<String>,
     pub symbol: String,
     pub venue: String,
     pub data_mode: BacktestDataMode,
@@ -54,8 +58,8 @@ pub(crate) struct LiveWindowSource<S: LiveStream> {
 
 impl<S: LiveStream> LiveWindowSource<S> {
     pub(crate) fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
-        if metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
-            return Err("live window source requires a symbol and venue".to_owned());
+        if metadata.provider.trim().is_empty() || metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
+            return Err("live window source requires a provider, symbol and venue".to_owned());
         }
         Ok(Self {
             metadata,
@@ -116,6 +120,8 @@ impl HistoricalWindowSource {
         let mut previous_key: Option<(i64, String)> = None;
         for event in &events {
             let metadata = WindowSourceMetadata {
+                provider: if data_mode == BacktestDataMode::Synthetic { "synthetic_fixture".to_owned() } else { "in_memory".to_owned() },
+                dataset_id: None,
                 symbol: symbol.clone(),
                 venue: venue.clone(),
                 data_mode,
@@ -136,6 +142,8 @@ impl HistoricalWindowSource {
         let range_end_ms = events.last().map(|event| event.ts_ms);
         Ok(Self {
             metadata: WindowSourceMetadata {
+                provider: if data_mode == BacktestDataMode::Synthetic { "synthetic_fixture".to_owned() } else { "in_memory".to_owned() },
+                dataset_id: None,
                 symbol,
                 venue,
                 data_mode,
@@ -144,6 +152,84 @@ impl HistoricalWindowSource {
             },
             events: events.into(),
         })
+    }
+}
+
+/// Read-only, provider-neutral MongoDB source for immutable historical events.
+/// The caller chooses the provider/dataset; this adapter only enforces the
+/// common event contract and never calls a provider API or writes to MongoDB.
+pub(crate) struct MongoHistoricalWindowSource {
+    metadata: WindowSourceMetadata,
+    cursor: mongodb::Cursor<Document>,
+    last_order_key: Option<(i64, String)>,
+}
+
+impl MongoHistoricalWindowSource {
+    pub(crate) async fn new(
+        events: Collection<Document>,
+        metadata: WindowSourceMetadata,
+        max_events: i64,
+    ) -> Result<Self, String> {
+        let (Some(from_ms), Some(to_ms)) = (metadata.range_start_ms, metadata.range_end_ms) else {
+            return Err("Mongo historical source requires a bounded time range".to_owned());
+        };
+        if metadata.provider.trim().is_empty()
+            || metadata.symbol.trim().is_empty()
+            || metadata.venue.trim().is_empty()
+            || from_ms <= 0
+            || to_ms < from_ms
+            || !(1..=1_000_000).contains(&max_events)
+        {
+            return Err("Mongo historical source metadata or event limit is invalid".to_owned());
+        }
+        let filter = doc! {
+            "provider": &metadata.provider,
+            "venue": &metadata.venue,
+            "symbol": &metadata.symbol,
+            "historical_only": true,
+            "ts_ms": { "$gte": from_ms, "$lte": to_ms },
+        };
+        let options = FindOptions::builder()
+            .sort(doc! { "ts_ms": 1, "event_id": 1 })
+            .limit(max_events)
+            .build();
+        let cursor = events.find(filter, Some(options)).await
+            .map_err(|error| format!("historical event query failed: {error}"))?;
+        Ok(Self { metadata, cursor, last_order_key: None })
+    }
+}
+
+#[async_trait]
+impl WindowSource for MongoHistoricalWindowSource {
+    fn metadata(&self) -> &WindowSourceMetadata {
+        &self.metadata
+    }
+
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        let Some(mut document) = self.cursor.try_next().await
+            .map_err(|error| format!("historical event cursor failed: {error}"))? else {
+            return Ok(None);
+        };
+        if document.get_bool("historical_only").ok() != Some(true)
+            || document.get_str("provider").ok() != Some(self.metadata.provider.as_str())
+        {
+            return Err("Mongo historical source returned a non-historical or mismatched-provider event".to_owned());
+        }
+        document.remove("_id");
+        let event: MarketEvent = mongodb::bson::from_document(document)
+            .map_err(|error| format!("historical event document is invalid: {error}"))?;
+        validate_source_event(&event, &self.metadata)?;
+        if self.metadata.range_start_ms.is_some_and(|start| event.ts_ms < start)
+            || self.metadata.range_end_ms.is_some_and(|end| event.ts_ms > end)
+        {
+            return Err("historical source event is outside the requested time range".to_owned());
+        }
+        let key = (event.ts_ms, event.event_id.clone());
+        if self.last_order_key.as_ref().is_some_and(|previous| key <= *previous) {
+            return Err("Mongo historical events are duplicated or not strictly ordered".to_owned());
+        }
+        self.last_order_key = Some(key);
+        Ok(Some(event))
     }
 }
 
@@ -331,12 +417,14 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         return Err("invalid state-paced backtest configuration".to_owned());
     }
     let metadata = source.metadata().clone();
-    if metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
-        return Err("backtest source requires a symbol and venue".to_owned());
+    if metadata.provider.trim().is_empty() || metadata.symbol.trim().is_empty() || metadata.venue.trim().is_empty() {
+        return Err("backtest source requires a provider, symbol and venue".to_owned());
     }
 
     let scope = serde_json::json!({
         "schema_version": 1,
+        "provider": &metadata.provider,
+        "dataset_id": &metadata.dataset_id,
         "symbol": &metadata.symbol,
         "venue": &metadata.venue,
         "data_mode": metadata.data_mode,
@@ -706,6 +794,8 @@ mod tests {
             .map(|event| event.event_id.clone())
             .collect::<Vec<_>>();
         let metadata = WindowSourceMetadata {
+            provider: "synthetic_fixture".to_owned(),
+            dataset_id: None,
             symbol: "BTCUSDT".to_owned(),
             venue: "live_fixture".to_owned(),
             data_mode: BacktestDataMode::Synthetic,
