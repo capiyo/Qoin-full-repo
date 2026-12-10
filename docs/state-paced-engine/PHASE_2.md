@@ -10,11 +10,11 @@
 
 ## Verification
 
-- Source-level review confirms updates retain only count, mean, co-moment, pressure counts, and timestamps; no observations are buffered.
-- Test cases are present but have not been executed locally. The branch CI workflow was observed queued for an earlier commit; the final Phase 2 commit still requires its own completed CI result.
-- cargo fmt, cargo clippy, and cargo test remain unrun in this environment because no Rust shell/runtime is exposed. Phase 2 is not marked build-verified.
+- Source review confirms updates retain only count, mean, co-moment, pressure counts, and timestamps; no observations are buffered.
+- Subsequent verification at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb`: Rust workspace run `48596853299` passed the state-paced module formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
+- The test suite includes randomized partition-split coverage, merge equivalence, large-offset stability, checkpoint round-trip, feed-gap validity, and decay behavior; the workspace test run passed.
+- Full-repository `cargo fmt --all -- --check` was not run. The vector-engine-only formatter/test workflow passed separately as run `48596853317`.
 
 ## Remaining
 
-- Run the Rust workspace format, clippy, and test gates in CI/local Rust environment and resolve any compiler/test failures before relying on these contracts.
-- Phase 3 must persist and recover these checkpoints before Phase 4 removes any existing event writer.
+- Phase 2 is implemented and build/test verified. Phase 3 checkpoint persistence/recovery and Phase 4 live integration are also complete; no Phase 2-specific implementation remains outstanding.
