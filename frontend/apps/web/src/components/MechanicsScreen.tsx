@@ -160,39 +160,51 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
   const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
   const [simulatedPoints, setSimulatedPoints] = useState<Record<number, Vec3> | null>(null);
 
+  const latestSimulationInput = useRef<{ decision: QoinVectorDecision; marketState?: QoinMarketState | null; scene: typeof scene } | null>(null);
+  const simulationTimer = useRef<number | null>(null);
+  const simulationGeneration = useRef(0);
   useEffect(() => {
-    let active = true;
     if (replayPositions !== undefined || !decision || !scene.nodes.length) {
+      latestSimulationInput.current = null;
+      simulationGeneration.current += 1;
+      if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
+      simulationTimer.current = null;
       setSimulatedPoints(null);
-      return () => { active = false; };
+      return;
     }
-    // Coalesce bursty exchange ticks; render the newest market snapshot at most
-    // about ten times per second instead of flooding the authenticated simulator.
-    const timer = window.setTimeout(() => {
+    latestSimulationInput.current = { decision, marketState, scene };
+    // True trailing throttle: keep one timer alive while ticks arrive, and
+    // consume the newest snapshot at ~10 Hz without starving on busy feeds.
+    if (simulationTimer.current !== null) return;
+    simulationTimer.current = window.setTimeout(() => {
+      simulationTimer.current = null;
+      const input = latestSimulationInput.current;
+      if (!input) return;
+      const generation = ++simulationGeneration.current;
       const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
       const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
-      const flow = clamp(finite(marketState?.order_flow_imbalance));
-      const liquidity = clamp(finite(marketState?.liquidity_imbalance));
-      const volatility = clamp(finite(marketState?.ewma_abs_return) * 100);
-      const funding = clamp(finite(marketState?.funding_rate) * 100);
-      const openInterest = clamp(finite(marketState?.open_interest_change));
-      const liquidation = clamp(finite(marketState?.liquidation_pressure));
-      const basis = clamp(finite(marketState?.basis_bps) / 100);
+      const flow = clamp(finite(input.marketState?.order_flow_imbalance));
+      const liquidity = clamp(finite(input.marketState?.liquidity_imbalance));
+      const volatility = clamp(finite(input.marketState?.ewma_abs_return) * 100);
+      const funding = clamp(finite(input.marketState?.funding_rate) * 100);
+      const openInterest = clamp(finite(input.marketState?.open_interest_change));
+      const liquidation = clamp(finite(input.marketState?.liquidation_pressure));
+      const basis = clamp(finite(input.marketState?.basis_bps) / 100);
       const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
-      const particles = scene.nodes.map((node, index) => ({
+      const particles = input.scene.nodes.map((node, index) => ({
         id: index + 1,
         x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
         y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
         z: node.point[2] + (volatility + liquidation) * 0.018,
         weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
       }));
-      const vector = decision.decision_vector;
+      const vector = input.decision.decision_vector;
       simulateQoinMechanics3D(particles, {
         bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
-        structural: clamp(structural + finite(decision.interaction_contribution)),
+        structural: clamp(structural + finite(input.decision.interaction_contribution)),
         iterations: 24, repulsion: 0.012, damping: 0.88,
       }).then(result => {
-        if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
+        if (generation !== simulationGeneration.current || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
         const next: Record<number, Vec3> = {};
         for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
         setSimulatedPoints(next);
@@ -200,8 +212,12 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
         // Preserve the last valid geometry; never fabricate a simulation result.
       });
     }, 100);
-    return () => { active = false; window.clearTimeout(timer); };
   }, [decision, marketState, scene, replayPositions]);
+  useEffect(() => () => {
+    latestSimulationInput.current = null;
+    simulationGeneration.current += 1;
+    if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
+  }, []);
 
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
