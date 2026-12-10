@@ -15,6 +15,7 @@
 - Active live ingestion is authenticated `POST /internal/events`; it checkpoints compact in-memory state and writes only allowlisted decisions/positions/checkpoints as required by the decisions-only lifecycle.
 - The public Drogon event proxy, legacy replay/backtest APIs, historical import/backfill APIs, legacy market-data/ledger/research routes, and corresponding automatic historical workers remain retired.
 - The synthetic runner persists only `backtest_runs` metadata. Raw synthetic events are not persisted.
+- The live ingestion handler also preserves the pre-existing compact current-state upserts to `operating_cycles` and `paper_sessions` when those features are active. Detailed per-event paper decisions/trades are not persisted. This is documented in Phase 4; see B-004 because the latest handoff's narrow collection allowlist does not explicitly name these two app-state collections.
 - The MT5 bridge's Mongo idempotency journal and migration marker are execution-safety metadata. The read-only SQLite import utility is a one-time cutover tool; SQLite is not used for ongoing bridge persistence.
 - Financial/execution records, decisions, positions, checkpoints, and bounded backtest metadata are retained according to their separate lifecycle rules. No cleanup is applied to financial decisions, positions, wallet, M-Pesa, live orders, or broker-fanout records.
 - Legacy handler/helper code remains in source but has no registered route or automatic worker path. Phase 7's route and fresh-database assertions remain the evidence for operational retirement.
