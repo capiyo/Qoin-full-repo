@@ -10,11 +10,11 @@
 
 ## Verification
 
-- Source inspection confirms both worker flags default to disabled (`env::var(...).ok()` produces `None`, and `None` is false).
-- The gate is checked inside each worker as well as logged at service startup.
-- The seven-force engine files were not changed.
-- No database, collection, index, document, credential, or broker order was accessed or modified.
-- `cargo fmt`, `cargo clippy`, and `cargo test` have **not** been run in this environment. The GitHub repository connector can read and commit source files but does not provide a Rust shell/runtime. This phase is not marked build-verified until those commands run in CI or a local checkout.
+- The legacy Binance and MT5 backfill workers both remain disabled unless their explicit opt-in environment flags are set. No such flags were enabled as part of this migration.
+- The branch's authoritative seven-force engine files remain unchanged.
+- No production MongoDB database, collection, index, or document was accessed or modified; no broker account, live credential, or order was used.
+- On branch head `9bf93824000585364eb3b11100d3bc4e4d437bf5`, GitHub Actions passed the state-paced formatter, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`. The vector-engine quality workflow also passed workspace formatting and vector-engine checks.
+- The integration workflow is tracked separately; its result does not replace the Rust workspace verification above.
 
 ## Remaining
 
