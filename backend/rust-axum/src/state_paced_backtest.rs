@@ -609,6 +609,43 @@ mod tests {
         HistoricalWindowSource::new(events, BacktestDataMode::Synthetic).unwrap()
     }
 
+    struct FixtureLiveStream {
+        events: VecDeque<MarketEvent>,
+    }
+
+    #[async_trait]
+    impl LiveStream for FixtureLiveStream {
+        async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+            Ok(self.events.pop_front())
+        }
+    }
+
+    #[tokio::test]
+    async fn live_stream_adapter_preserves_event_time_order() {
+        let events = synthetic_fixture_events("BTCUSDT", "live_fixture", 300_000, 1, 2);
+        let expected_ids = events.iter().map(|event| event.event_id.clone()).collect::<Vec<_>>();
+        let metadata = WindowSourceMetadata {
+            symbol: "BTCUSDT".to_owned(),
+            venue: "live_fixture".to_owned(),
+            data_mode: BacktestDataMode::TradeLevel,
+            range_start_ms: None,
+            range_end_ms: None,
+        };
+        let stream = FixtureLiveStream {
+            events: events.into(),
+        };
+        let mut source = LiveWindowSource::new(metadata, stream).unwrap();
+        assert_eq!(
+            source.next_event().await.unwrap().unwrap().event_id,
+            expected_ids[0]
+        );
+        assert_eq!(
+            source.next_event().await.unwrap().unwrap().event_id,
+            expected_ids[1]
+        );
+        assert!(source.next_event().await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn synthetic_runner_uses_shared_windows_and_waits_for_warmup() {
         let mut source = historical_source(synthetic_events(13));
