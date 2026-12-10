@@ -51,7 +51,8 @@ pub struct AccumulatorCheckpoint<const D: usize> {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionState<const D: usize> {
-    pub session_id: String, pub symbol: String, pub started_at_ms: i64,
+    pub session_id: String, pub venue: String, pub symbol: String, pub started_at_ms: i64,
+    pub rolling_state: crate::SymbolState,
     pub ring: WindowRing<D>, pub in_progress: AccumulatorCheckpoint<D>,
     pub learning_only_until_ms: i64, pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
@@ -305,7 +306,8 @@ impl<const D: usize> WindowRing<D> {
 
 impl<const D: usize> SessionState<D> {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.session_id.trim().is_empty() || self.symbol.trim().is_empty()
+        if self.session_id.trim().is_empty() || self.venue.trim().is_empty() || self.symbol.trim().is_empty()
+            || self.rolling_state.venue != self.venue || self.rolling_state.symbol != self.symbol
             || self.ring.capacity == 0 || self.ring.capacity > DEFAULT_RING_CAPACITY
             || self.ring.windows.len() > self.ring.capacity {
             return Err("invalid session identity or ring bounds");
@@ -600,8 +602,12 @@ mod tests {
         partial.update(DEFAULT_WINDOW_MS + 2, &[2.0; 7], FlowSide::Sell).unwrap();
         let state = SessionState {
             session_id: "session-1".to_owned(),
+            venue: "binance_usdm".to_owned(),
+            venue: "binance_usdm".to_owned(),
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
+            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
+            rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
             ring,
             in_progress: partial.checkpoint(),
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
