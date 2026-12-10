@@ -1329,26 +1329,34 @@ pub(crate) async fn ingest(
             session.ring.windows.clear();
             session.last_committed_window_end_ms = Some(target_window_start);
             let next_end = target_window_start.saturating_add(config.window_ms);
-            session.in_progress = crate::state_paced::MomentAccumulator::<7>::new(
+            let next_accumulator = match crate::state_paced::MomentAccumulator::<7>::new(
                 target_window_start, next_end,
-            ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error":error}))))?.checkpoint();
+            ) {
+                Ok(value) => value,
+                Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+            };
+            session.in_progress = next_accumulator.checkpoint();
             boundary_closed = true;
         } else {
             while session.in_progress.window_start_ms < target_window_start {
-                let accumulator = crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+                let accumulator = match crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
                     &session.in_progress, session.in_progress.window_end_ms,
-                ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({"error":error}))))?;
+                ) {
+                    Ok(value) => value,
+                    Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+                };
                 let summary = accumulator.summary(config.min_observations, config.max_feed_gap_ms);
                 let next_start = session.in_progress.window_end_ms;
                 session.ring.push(summary);
                 session.last_committed_window_end_ms = Some(next_start);
                 let next_end = next_start.saturating_add(config.window_ms);
-                session.in_progress = crate::state_paced::MomentAccumulator::<7>::new(
+                let next_accumulator = match crate::state_paced::MomentAccumulator::<7>::new(
                     next_start, next_end,
-                ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({"error":error}))))?.checkpoint();
+                ) {
+                    Ok(value) => value,
+                    Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+                };
+                session.in_progress = next_accumulator.checkpoint();
                 boundary_closed = true;
             }
         }
@@ -1363,12 +1371,15 @@ pub(crate) async fn ingest(
     } else {
         crate::state_paced::FlowSide::Neutral
     };
-    let mut accumulator = crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+    let mut accumulator = match crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
         &session.in_progress, session.in_progress.window_end_ms,
-    ).map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error":error}))))?;
-    accumulator.update(event.ts_ms, &observation.values(), side)
-        .map_err(|error| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))))?;
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+    };
+    if let Err(error) = accumulator.update(event.ts_ms, &observation.values(), side) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
     session.in_progress = accumulator.checkpoint();
 
     let received_at_ms = chrono::Utc::now().timestamp_millis();
@@ -1530,8 +1541,9 @@ pub(crate) async fn ingest(
         decision_record = Some(record);
     }
 
-    session.validate().map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error":error}))))?;
+    if let Err(error) = session.validate() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error})));
+    }
 
     // Commit the checkpoint before the insert-once decision. Startup recovery
     // finishes any pending decision left by a crash between these two writes.
