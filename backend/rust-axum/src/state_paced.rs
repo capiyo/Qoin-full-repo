@@ -53,6 +53,7 @@ pub struct AccumulatorCheckpoint<const D: usize> {
 pub struct SessionState<const D: usize> {
     pub session_id: String, pub venue: String, pub symbol: String, pub started_at_ms: i64,
     pub rolling_state: crate::SymbolState,
+    pub adaptive_state: Option<qoin_set_theoretic_attention::AdaptiveModelState>,
     pub ring: WindowRing<D>, pub in_progress: AccumulatorCheckpoint<D>,
     pub learning_only_until_ms: i64, pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
@@ -329,6 +330,23 @@ impl<const D: usize> WindowSummary<D> {
 }
 
 impl<const D: usize> WindowRing<D> {
+
+    pub fn combined_mean(&self, half_life_windows: f64) -> Option<Vec<f64>> {
+        let decay = self.decay_weights(half_life_windows)?;
+        let mut weighted = vec![0.0; D];
+        let mut total_weight = 0.0;
+        for (window, decay_weight) in self.windows.iter().zip(decay) {
+            if !window.valid || !window.has_expected_dimensions() || window.n == 0 { continue; }
+            let weight = decay_weight * window.n as f64;
+            if !weight.is_finite() || weight <= 0.0 { continue; }
+            for (sum, value) in weighted.iter_mut().zip(&window.mean) { *sum += *value * weight; }
+            total_weight += weight;
+        }
+        if total_weight <= 0.0 { return None; }
+        for value in &mut weighted { *value /= total_weight; }
+        Some(weighted)
+    }
+
     /// Relative exponential weights in chronological order; newest always has weight 1.
     pub fn decay_weights(&self, half_life_windows: f64) -> Option<Vec<f64>> {
         if !half_life_windows.is_finite() || half_life_windows <= 0.0 { return None; }
@@ -643,6 +661,7 @@ mod tests {
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
             rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
+            adaptive_state: None,
             ring,
             in_progress: partial.checkpoint(),
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
@@ -706,6 +725,7 @@ mod tests {
             symbol: "BTCUSDT".to_owned(),
             started_at_ms: 0,
             rolling_state: crate::SymbolState { venue: "binance_usdm".to_owned(), symbol: "BTCUSDT".to_owned(), ..Default::default() },
+            adaptive_state: None,
             ring: WindowRing::default(),
             in_progress: accumulator.checkpoint(),
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
