@@ -234,7 +234,8 @@ fn observation_from_state(state: &SymbolState) -> ForceObservation {
         state.liquidation_pressure,
         state.basis_bps,
         state.spread_bps,
-        state.last_book_ts_ms
+        state
+            .last_book_ts_ms
             .zip(state.last_event_ts_ms)
             .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
     )
