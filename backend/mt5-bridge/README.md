@@ -39,11 +39,19 @@ $env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
+
+# One-time migration: reads the existing SQLite journal without modifying it.
+py migrate_sqlite_idempotency.py --sqlite-path "C:\QoinData\mt5-bridge\orders.sqlite3"
+# For a verified new/empty bridge only, explicitly confirm no prior journal:
+# py migrate_sqlite_idempotency.py --sqlite-path "C:\QoinData\mt5-bridge\orders.sqlite3" --confirm-empty
+
 py mt5_bridge.py
 ```
 
 The MT5 terminal must already be installed, open, logged in, and connected.
 The bridge does not log in to the terminal or receive broker passwords.
+
+The bridge requires a completed Mongo migration marker before reporting ready or accepting an order. If the legacy SQLite file cannot be inspected or migrated, the bridge stays unready and will not submit orders. Do not bypass this requirement.
 
 ## Qoin backend configuration
 
