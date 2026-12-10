@@ -18,7 +18,7 @@ pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 pub struct WindowSummary<const D: usize> {
     pub schema_version: u16, pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>,
     pub buy_pressure: u64, pub sell_pressure: u64, pub window_start_ms: i64,
-    pub window_end_ms: i64, pub max_feed_gap_ms: i64, pub valid: bool,
+    pub window_end_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>, pub max_feed_gap_ms: i64, pub valid: bool,
 }
 impl<const D: usize> WindowSummary<D> {
     pub fn has_expected_dimensions(&self) -> bool { self.dimension_count == D && self.mean.len() == D && self.co_moment.len() == D.saturating_mul(D) }
@@ -44,7 +44,7 @@ impl<const D: usize> WindowRing<D> {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AccumulatorCheckpoint<const D: usize> {
     pub dimension_count: usize, pub n: u64, pub mean: Vec<f64>, pub co_moment: Vec<f64>, pub buy_pressure: u64,
-    pub sell_pressure: u64, pub window_start_ms: i64, pub last_observation_ms: Option<i64>,
+    pub sell_pressure: u64, pub window_start_ms: i64, pub first_observation_ms: Option<i64>, pub last_observation_ms: Option<i64>,
     pub max_feed_gap_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -121,6 +121,179 @@ impl StatePacedConfig {
             && self.learned_weight >= 0.0 && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
             && self.checkpoint_ttl_seconds > 0 && self.backtest_retention > 0
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowSide { Buy, Sell, Neutral }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MomentAccumulator<const D: usize> {
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
+    pub max_feed_gap_ms: i64,
+}
+
+impl<const D: usize> MomentAccumulator<D> {
+    pub fn new(window_start_ms: i64, window_end_ms: i64) -> Result<Self, &'static str> {
+        if D == 0 || window_end_ms <= window_start_ms { return Err("invalid accumulator dimensions or window bounds"); }
+        Ok(Self { n: 0, mean: vec![0.0; D], co_moment: vec![0.0; D * D],
+            buy_pressure: 0, sell_pressure: 0, window_start_ms, window_end_ms,
+            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0 })
+    }
+
+    pub fn update(&mut self, timestamp_ms: i64, values: &[f64], side: FlowSide) -> Result<(), &'static str> {
+        if values.len() != D || values.iter().any(|value| !value.is_finite()) {
+            return Err("observation has invalid dimensions or non-finite values");
+        }
+        if timestamp_ms < self.window_start_ms || timestamp_ms >= self.window_end_ms {
+            return Err("observation is outside the accumulator window");
+        }
+        if let Some(previous) = self.last_observation_ms {
+            if timestamp_ms < previous { return Err("observations must be timestamp ordered"); }
+            self.max_feed_gap_ms = self.max_feed_gap_ms.max(timestamp_ms.saturating_sub(previous));
+        } else {
+            self.first_observation_ms = Some(timestamp_ms);
+        }
+
+        let next_n = self.n.checked_add(1).ok_or("observation count overflow")?;
+        let mut delta = vec![0.0; D];
+        for i in 0..D {
+            delta[i] = values[i] - self.mean[i];
+            self.mean[i] += delta[i] / next_n as f64;
+        }
+        for i in 0..D {
+            for j in 0..D {
+                self.co_moment[i * D + j] += delta[i] * (values[j] - self.mean[j]);
+            }
+        }
+        self.n = next_n;
+        match side { FlowSide::Buy => self.buy_pressure += 1, FlowSide::Sell => self.sell_pressure += 1, FlowSide::Neutral => {} }
+        self.last_observation_ms = Some(timestamp_ms);
+        Ok(())
+    }
+
+    /// Chan merge of two chronologically adjacent partitions of the same window.
+    pub fn merge(&mut self, other: &Self) -> Result<(), &'static str> {
+        if self.window_start_ms != other.window_start_ms || self.window_end_ms != other.window_end_ms {
+            return Err("cannot merge accumulators from different windows");
+        }
+        if self.n == 0 {
+            *self = other.clone();
+            return Ok(());
+        }
+        if other.n == 0 { return Ok(()); }
+        if other.first_observation_ms < self.last_observation_ms {
+            return Err("accumulator partitions overlap or are out of order");
+        }
+        let total = self.n.checked_add(other.n).ok_or("observation count overflow")?;
+        let n_a = self.n as f64;
+        let n_b = other.n as f64;
+        let n_total = total as f64;
+        let cross_scale = n_a * n_b / n_total;
+        let delta: Vec<f64> = (0..D).map(|i| other.mean[i] - self.mean[i]).collect();
+        for i in 0..D {
+            for j in 0..D {
+                let index = i * D + j;
+                self.co_moment[index] += other.co_moment[index] + delta[i] * delta[j] * cross_scale;
+            }
+            self.mean[i] += delta[i] * (n_b / n_total);
+        }
+        if let (Some(left), Some(right)) = (self.last_observation_ms, other.first_observation_ms) {
+            self.max_feed_gap_ms = self.max_feed_gap_ms.max(right.saturating_sub(left));
+        }
+        self.max_feed_gap_ms = self.max_feed_gap_ms.max(other.max_feed_gap_ms);
+        self.last_observation_ms = other.last_observation_ms.or(self.last_observation_ms);
+        self.buy_pressure = self.buy_pressure.saturating_add(other.buy_pressure);
+        self.sell_pressure = self.sell_pressure.saturating_add(other.sell_pressure);
+        self.n = total;
+        Ok(())
+    }
+
+    pub fn summary(&self, min_observations: u64, max_feed_gap_ms: i64) -> WindowSummary<D> {
+        WindowSummary {
+            schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: self.n,
+            mean: self.mean.clone(), co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure,
+            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms,
+            valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms,
+        }
+    }
+
+    pub fn checkpoint(&self) -> AccumulatorCheckpoint<D> {
+        AccumulatorCheckpoint { dimension_count: D, n: self.n, mean: self.mean.clone(),
+            co_moment: self.co_moment.clone(), buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms,
+            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms }
+    }
+
+    pub fn from_checkpoint(checkpoint: &AccumulatorCheckpoint<D>, window_end_ms: i64) -> Result<Self, &'static str> {
+        if checkpoint.dimension_count != D || checkpoint.mean.len() != D
+            || checkpoint.co_moment.len() != D * D
+            || checkpoint.mean.iter().chain(checkpoint.co_moment.iter()).any(|value| !value.is_finite())
+            || checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some())
+            || checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none()) {
+            return Err("invalid accumulator checkpoint");
+        }
+        Ok(Self { n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
+            buy_pressure: checkpoint.buy_pressure, sell_pressure: checkpoint.sell_pressure,
+            window_start_ms: checkpoint.window_start_ms, window_end_ms,
+            first_observation_ms: checkpoint.first_observation_ms, last_observation_ms: checkpoint.last_observation_ms,
+            max_feed_gap_ms: checkpoint.max_feed_gap_ms })
+    }
+}
+
+impl<const D: usize> WindowSummary<D> {
+    /// Chan merge for chronological summaries from adjacent portions of one sample stream.
+    pub fn merge(&self, other: &Self) -> Result<Self, &'static str> {
+        if !self.has_expected_dimensions() || !other.has_expected_dimensions()
+            || self.window_start_ms != other.window_start_ms || self.window_end_ms != other.window_end_ms {
+            return Err("summary dimensions or window bounds do not match");
+        }
+        if self.n == 0 { return Ok(other.clone()); }
+        if other.n == 0 { return Ok(self.clone()); }
+        let left_last = self.last_observation_ms.ok_or("left summary missing last timestamp")?;
+        let right_first = other.first_observation_ms.ok_or("right summary missing first timestamp")?;
+        if right_first < left_last { return Err("summaries overlap or are out of order"); }
+        let total = self.n.checked_add(other.n).ok_or("observation count overflow")?;
+        let na = self.n as f64; let nb = other.n as f64; let nt = total as f64;
+        let mut mean = vec![0.0; D]; let mut co_moment = vec![0.0; D * D];
+        for i in 0..D { mean[i] = self.mean[i] + (other.mean[i] - self.mean[i]) * nb / nt; }
+        for i in 0..D { for j in 0..D {
+            let index = i * D + j;
+            let delta_i = other.mean[i] - self.mean[i];
+            let delta_j = other.mean[j] - self.mean[j];
+            co_moment[index] = self.co_moment[index] + other.co_moment[index] + delta_i * delta_j * na * nb / nt;
+        }}
+        Ok(Self { schema_version: WINDOW_SCHEMA_VERSION, dimension_count: D, n: total, mean, co_moment,
+            buy_pressure: self.buy_pressure.saturating_add(other.buy_pressure),
+            sell_pressure: self.sell_pressure.saturating_add(other.sell_pressure),
+            window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms, last_observation_ms: other.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms.max(other.max_feed_gap_ms).max(right_first.saturating_sub(left_last)),
+            valid: self.valid && other.valid })
+    }
+}
+
+impl<const D: usize> WindowRing<D> {
+    /// Relative exponential weights in chronological order; newest always has weight 1.
+    pub fn decay_weights(&self, half_life_windows: f64) -> Option<Vec<f64>> {
+        if !half_life_windows.is_finite() || half_life_windows <= 0.0 { return None; }
+        let newest = self.windows.len().saturating_sub(1);
+        Some((0..self.windows.len()).map(|index| {
+            2.0_f64.powf(-((newest - index) as f64) / half_life_windows)
+        }).collect())
     }
 }
 
