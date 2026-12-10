@@ -5,7 +5,7 @@
 Repository: `capiyo/Qoin-full-repo`  
 Work branch: `state-paced-engine`  
 Pull request: #37 (open, draft, base `master`)  
-Report branch head at creation: `722828e80c6c5e919387947b72b4431217f2ed1c`  
+Report source revision reviewed: `bb5d923f7d1c257c2c0709e17128210e51bee753` (latest code revision); report/documentation branch head at refresh: `799b11096097a0211e098da11ac2ced6cc79a54b`  
 Branch comparison: 257 commits ahead of `master`, zero commits behind. No `crates/qoin-vector-engine` files changed.
 
 ## Executive result
@@ -68,7 +68,7 @@ The live event handler still performs compact current-state upserts to `operatin
 
 The current branch's new workflows were queued, not completed. In particular, the current-head Rust workspace, Axum–Mongo integration, MT5 mock/migration tests, vector quality, gateway, engine, container and live-workspace checks must complete before this report can be upgraded to fully CI-verified.
 
-Latest observed queued runs for code head `bb5d923f7d1c257c2c0709e17128210e51bee753`:
+Latest observed queued runs for code head `bb5d923f7d1c257c2c0709e17128210e51bee753` (the subsequent commits only refresh migration/phase/final-report documentation):
 - Rust workspace: `48624733750`
 - Axum–Drogon MongoDB integration: `48624733916`
 - MT5 mock/migration tests: `48624733822`
