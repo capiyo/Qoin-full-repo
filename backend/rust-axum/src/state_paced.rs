@@ -820,6 +820,56 @@ impl<const D: usize> SessionState<D> {
                 return Err("pending decision identity does not match session checkpoint");
             }
         }
+        if let Some(position) = &self.pending_position {
+            if position.session_id != self.session_id
+                || position.venue != self.venue
+                || position.symbol != self.symbol
+                || position.position_id.trim().is_empty()
+                || position.s_entry.len() != D
+                || position
+                    .s_entry
+                    .iter()
+                    .any(|value| !value.is_finite())
+                || !position.entry_price.is_finite()
+                || position.entry_price <= 0.0
+                || !position.last_mark_price.is_finite()
+                || position.last_mark_price <= 0.0
+                || !position.size.is_finite()
+                || position.size <= 0.0
+                || !position.entry_score.is_finite()
+                || !position.stop_loss_bps.is_finite()
+                || position.stop_loss_bps <= 0.0
+                || position.max_hold_ms <= 0
+                || position.entry_snapshot.iter().any(|window| {
+                    !window.valid || !window.has_expected_dimensions()
+                })
+                || position.exit_snapshot.as_ref().is_some_and(|windows| {
+                    windows.iter().any(|window| !window.valid || !window.has_expected_dimensions())
+                })
+                || position.exit_price.is_some_and(|price| !price.is_finite() || price <= 0.0)
+                || position.realized_pnl.is_some_and(|pnl| !pnl.is_finite())
+            {
+                return Err("pending position identity or snapshot is invalid");
+            }
+            match position.status {
+                PositionStatus::Open
+                    if position.exit_price.is_some()
+                        || position.exit_reason.is_some()
+                        || position.closed_at_ms.is_some() =>
+                {
+                    return Err("open pending position contains exit fields");
+                }
+                PositionStatus::Closed
+                    if position.exit_price.is_none()
+                        || position.exit_reason.is_none()
+                        || position.closed_at_ms.is_none()
+                        || position.closed_at_ms.is_some_and(|closed| closed < position.opened_at_ms) =>
+                {
+                    return Err("closed pending position is missing valid exit evidence");
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 }
@@ -1845,6 +1895,41 @@ mod tests {
         assert_eq!(position.size, risk.position_size);
         assert!(position.exit_price.is_none());
         assert!(position.exit_reason.is_none());
+    }
+
+    #[test]
+    fn session_checkpoint_validates_pending_position_identity_and_exit_evidence() {
+        let accumulator = MomentAccumulator::<7>::new(0, DEFAULT_WINDOW_MS).unwrap();
+        let mut state = SessionState {
+            session_id: "session-1".to_owned(),
+            venue: "binance_usdm".to_owned(),
+            symbol: "BTCUSDT".to_owned(),
+            started_at_ms: 0,
+            rolling_state: crate::SymbolState {
+                venue: "binance_usdm".to_owned(),
+                symbol: "BTCUSDT".to_owned(),
+                ..Default::default()
+            },
+            adaptive_state: None,
+            ring: WindowRing::default(),
+            in_progress: accumulator.checkpoint(),
+            learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
+            last_committed_window_end_ms: None,
+            last_decision_id: None,
+            pending_decision: None,
+            pending_position: Some(sample_position()),
+        };
+        assert!(state.validate().is_ok());
+
+        let mut invalid = sample_position();
+        invalid.session_id = "another-session".to_owned();
+        state.pending_position = Some(invalid);
+        assert!(state.validate().is_err());
+
+        let mut invalid_exit = sample_position();
+        invalid_exit.status = PositionStatus::Closed;
+        state.pending_position = Some(invalid_exit);
+        assert!(state.validate().is_err());
     }
 
     #[test]
