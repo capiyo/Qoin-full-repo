@@ -72,8 +72,10 @@ class FakeMongoDatabase:
 
 
 class FakeMongoClient:
+    database = FakeMongoDatabase()
+
     def __init__(self, _uri, **_kwargs):
-        self.database = FakeMongoDatabase()
+        self.database = type(self).database
 
     def __getitem__(self, _name):
         return self.database
@@ -95,6 +97,9 @@ def install_fake_pymongo():
 
 
 class Mt5MigrationTests(unittest.TestCase):
+    def setUp(self):
+        FakeMongoClient.database = FakeMongoDatabase()
+
     def _create_sqlite_journal(self, path: Path, rows):
         connection = sqlite3.connect(path)
         connection.execute("""
