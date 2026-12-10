@@ -42,3 +42,13 @@
 - The legacy event-log startup replay remains active until Phase 4 has moved ingestion to checkpoint-backed state. This avoids creating a recovery gap during the transition.
 
 - Checkpoints may carry one pending compact decision. Recovery uses insert-once persistence and clears the marker only after the decision write succeeds, closing the crash interval between checkpoint and decision persistence.
+
+
+## Phase 4 — Live state ownership
+
+- A live session is keyed by venue and symbol and has one checkpoint document. The checkpoint is refreshed per accepted event so an in-progress five-minute window survives process restart; raw event payloads are not retained.
+- The checkpoint includes compact SymbolState fields needed to resume feature calculation, but the recent-return sample deque remains excluded. The adaptive 13D state is a separate typed field and is never merged into the seven V1 coordinates.
+- The active session cache is capped at 256 by default. Expired entries are pruned from process memory and Mongo TTL removes stale checkpoint documents.
+- The live handler persists a boundary decision with a pending marker before the insert-once decision write, then clears the marker. This is the chosen crash protocol in lieu of a cross-collection transaction.
+- The 5-minute engine evaluation uses only completed summaries; the event that crosses a boundary is accumulated into the next window and cannot leak into the previous window's decision.
+- Paper session detailed outputs are no longer stored by live ingestion. Current paper session state remains upserted; local research archive implementation is deferred to Phase 6.
