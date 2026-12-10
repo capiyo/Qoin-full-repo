@@ -152,7 +152,10 @@ pub struct PositionRecord<const D: usize> {
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum PositionSide { Long, Short }
+pub enum PositionSide {
+    Long,
+    Short,
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -821,8 +824,11 @@ pub async fn persist_decision_once(
     Ok(result.upserted_id.is_some())
 }
 
-
-pub fn deterministic_position_id(session_id: &str, window_end_ms: i64, model_version: &str) -> String {
+pub fn deterministic_position_id(
+    session_id: &str,
+    window_end_ms: i64,
+    model_version: &str,
+) -> String {
     let mut digest = Sha256::new();
     digest.update((session_id.len() as u64).to_be_bytes());
     digest.update(session_id.as_bytes());
@@ -833,7 +839,11 @@ pub fn deterministic_position_id(session_id: &str, window_end_ms: i64, model_ver
 }
 
 pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
-    if !entry_price.is_finite() || !mark_price.is_finite() || entry_price <= 0.0 || mark_price <= 0.0 {
+    if !entry_price.is_finite()
+        || !mark_price.is_finite()
+        || entry_price <= 0.0
+        || mark_price <= 0.0
+    {
         return None;
     }
     Some(match side {
@@ -842,9 +852,19 @@ pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -
     })
 }
 
-pub fn realized_position_pnl(side: PositionSide, entry_price: f64, exit_price: f64, size: f64) -> Option<f64> {
-    if !entry_price.is_finite() || !exit_price.is_finite() || !size.is_finite()
-        || entry_price <= 0.0 || exit_price <= 0.0 || size < 0.0 {
+pub fn realized_position_pnl(
+    side: PositionSide,
+    entry_price: f64,
+    exit_price: f64,
+    size: f64,
+) -> Option<f64> {
+    if !entry_price.is_finite()
+        || !exit_price.is_finite()
+        || !size.is_finite()
+        || entry_price <= 0.0
+        || exit_price <= 0.0
+        || size < 0.0
+    {
         return None;
     }
     Some(match side {
@@ -866,7 +886,8 @@ pub fn hard_risk_exit_reason<const D: usize>(
         return Some(ExitReason::HardRisk);
     }
     if position_pnl_bps(position.side, position.entry_price, mark_price)
-        .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps) {
+        .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps)
+    {
         return Some(ExitReason::HardRisk);
     }
     if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
@@ -876,14 +897,21 @@ pub fn hard_risk_exit_reason<const D: usize>(
 }
 
 pub fn relationship_angle(left: &[f64], right: &[f64]) -> Option<f64> {
-    if left.is_empty() || left.len() != right.len()
-        || left.iter().chain(right.iter()).any(|value| !value.is_finite()) {
+    if left.is_empty()
+        || left.len() != right.len()
+        || left
+            .iter()
+            .chain(right.iter())
+            .any(|value| !value.is_finite())
+    {
         return None;
     }
     let dot = left.iter().zip(right).map(|(a, b)| a * b).sum::<f64>();
     let left_norm = left.iter().map(|value| value * value).sum::<f64>().sqrt();
     let right_norm = right.iter().map(|value| value * value).sum::<f64>().sqrt();
-    if left_norm <= f64::EPSILON || right_norm <= f64::EPSILON { return None; }
+    if left_norm <= f64::EPSILON || right_norm <= f64::EPSILON {
+        return None;
+    }
     Some((dot / (left_norm * right_norm)).clamp(-1.0, 1.0).acos())
 }
 
@@ -891,13 +919,16 @@ pub async fn load_open_position(
     collection: &Collection<Document>,
     session_id: &str,
 ) -> Result<Option<PositionRecord<7>>, String> {
-    let Some(mut document) = collection.find_one(
-        doc! { "session_id": session_id, "status": "open" }, None,
-    ).await.map_err(|error| format!("open position lookup failed: {error}"))? else {
+    let Some(mut document) = collection
+        .find_one(doc! { "session_id": session_id, "status": "open" }, None)
+        .await
+        .map_err(|error| format!("open position lookup failed: {error}"))?
+    else {
         return Ok(None);
     };
     document.remove("_id");
-    mongodb::bson::from_document(document).map(Some)
+    mongodb::bson::from_document(document)
+        .map(Some)
         .map_err(|error| format!("stored open position is invalid: {error}"))
 }
 
@@ -910,21 +941,31 @@ pub async fn persist_position_state(
     let mut document = mongodb::bson::to_document(position).map_err(|error| error.to_string())?;
     document.remove("_id");
     if position.status == PositionStatus::Open {
-        let result = collection.update_one(
-            doc! { "position_id": &position.position_id },
-            doc! { "$setOnInsert": document },
-            UpdateOptions::builder().upsert(true).build(),
-        ).await.map_err(|error| format!("position insert-once persistence failed: {error}"))?;
+        let result = collection
+            .update_one(
+                doc! { "position_id": &position.position_id },
+                doc! { "$setOnInsert": document },
+                UpdateOptions::builder().upsert(true).build(),
+            )
+            .await
+            .map_err(|error| format!("position insert-once persistence failed: {error}"))?;
         return Ok(result.upserted_id.is_some());
     }
-    let result = collection.update_one(
-        doc! { "position_id": &position.position_id, "status": "open" },
-        doc! { "$set": document },
-        None,
-    ).await.map_err(|error| format!("position close update failed: {error}"))?;
-    if result.modified_count > 0 { return Ok(true); }
-    let existing = collection.find_one(doc! { "position_id": &position.position_id }, None)
-        .await.map_err(|error| format!("position idempotency lookup failed: {error}"))?;
+    let result = collection
+        .update_one(
+            doc! { "position_id": &position.position_id, "status": "open" },
+            doc! { "$set": document },
+            None,
+        )
+        .await
+        .map_err(|error| format!("position close update failed: {error}"))?;
+    if result.modified_count > 0 {
+        return Ok(true);
+    }
+    let existing = collection
+        .find_one(doc! { "position_id": &position.position_id }, None)
+        .await
+        .map_err(|error| format!("position idempotency lookup failed: {error}"))?;
     match existing {
         Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
         _ => Err("position close found no matching open position".to_owned()),
@@ -1349,20 +1390,56 @@ mod tests {
     fn hard_risk_overrides_model_state_for_stop_time_and_daily_loss() {
         let config = StatePacedConfig::default();
         let position = sample_position();
-        assert_eq!(hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &config), Some(ExitReason::HardRisk));
-        assert_eq!(hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &config), Some(ExitReason::HardRisk));
-        assert_eq!(hard_risk_exit_reason(&position, 100.0, 2_000, -config.max_daily_loss_bps, &config), Some(ExitReason::HardRisk));
-        assert_eq!(hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &config), None);
+        assert_eq!(
+            hard_risk_exit_reason(&position, 98.0, 2_000, 0.0, &config),
+            Some(ExitReason::HardRisk)
+        );
+        assert_eq!(
+            hard_risk_exit_reason(&position, 100.0, 62_000, 0.0, &config),
+            Some(ExitReason::HardRisk)
+        );
+        assert_eq!(
+            hard_risk_exit_reason(&position, 100.0, 2_000, -config.max_daily_loss_bps, &config),
+            Some(ExitReason::HardRisk)
+        );
+        assert_eq!(
+            hard_risk_exit_reason(&position, 100.0, 2_000, 0.0, &config),
+            None
+        );
     }
 
     #[test]
     fn position_pnl_and_relationship_angle_are_directional() {
-        close(position_pnl_bps(PositionSide::Long, 100.0, 101.0).unwrap(), 100.0, 1e-9);
-        close(position_pnl_bps(PositionSide::Short, 100.0, 99.0).unwrap(), 100.0, 1e-9);
-        close(realized_position_pnl(PositionSide::Long, 100.0, 101.0, 2.0).unwrap(), 2.0, 1e-12);
-        close(realized_position_pnl(PositionSide::Short, 100.0, 101.0, 2.0).unwrap(), -2.0, 1e-12);
-        close(relationship_angle(&[1.0, 0.0], &[1.0, 0.0]).unwrap(), 0.0, 1e-12);
-        close(relationship_angle(&[1.0, 0.0], &[0.0, 1.0]).unwrap(), std::f64::consts::FRAC_PI_2, 1e-12);
+        close(
+            position_pnl_bps(PositionSide::Long, 100.0, 101.0).unwrap(),
+            100.0,
+            1e-9,
+        );
+        close(
+            position_pnl_bps(PositionSide::Short, 100.0, 99.0).unwrap(),
+            100.0,
+            1e-9,
+        );
+        close(
+            realized_position_pnl(PositionSide::Long, 100.0, 101.0, 2.0).unwrap(),
+            2.0,
+            1e-12,
+        );
+        close(
+            realized_position_pnl(PositionSide::Short, 100.0, 101.0, 2.0).unwrap(),
+            -2.0,
+            1e-12,
+        );
+        close(
+            relationship_angle(&[1.0, 0.0], &[1.0, 0.0]).unwrap(),
+            0.0,
+            1e-12,
+        );
+        close(
+            relationship_angle(&[1.0, 0.0], &[0.0, 1.0]).unwrap(),
+            std::f64::consts::FRAC_PI_2,
+            1e-12,
+        );
         assert!(relationship_angle(&[0.0, 0.0], &[1.0, 0.0]).is_none());
     }
 
@@ -1377,5 +1454,4 @@ mod tests {
             deterministic_position_id("session-1", 1_200_000, DEFAULT_MODEL_VERSION),
         );
     }
-
 }
