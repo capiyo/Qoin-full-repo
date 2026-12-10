@@ -504,8 +504,13 @@ pub(crate) async fn run(){
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("state-paced position idempotency index");
     positions.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"session_id":1,"status":1}).build(),None).await
-        .expect("state-paced open position lookup index");
+        .keys(doc!{"session_id":1})
+        .options(IndexOptions::builder().unique(true)
+            .partial_filter_expression(doc!{"status":"open"}).build()).build(),None).await
+        .expect("one open state-paced position per session");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1,"status":1,"closed_at_ms":-1}).build(),None).await
+        .expect("state-paced daily realized PnL lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
     decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"strategy_key":1,"stored_at":-1}).build(),None).await.expect("venue scoped vector history index");
     states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
