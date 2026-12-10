@@ -154,3 +154,13 @@ The user will choose among these alternatives. No choice is implied by this reco
 - If MongoDB is unavailable, the reservation cannot be inserted, or the submission outcome is ambiguous, the bridge fails closed and retains the reservation for reconciliation.
 - This migration changes only the MT5 bridge's idempotency journal. Wallet, M-Pesa, `live_orders`, and `broker_fanout` idempotency implementations are not changed.
 - Mock-bridge tests verify reservation-before-send, duplicate request no-resend, changed-payload conflict, reconciliation after a lost response, failure before broker send, and Mongo unique-index/majority-write configuration. They use fake dependencies and do not place real orders.
+
+## Phase 8 — MT5 bridge idempotency moves to MongoDB
+
+- The bridge runtime no longer imports or uses SQLite. It reserves a globally unique `client_order_id` in the MongoDB `mt5_order_idempotency` collection before calling `order_send`, using majority+journaled write concern.
+- MongoDB enforces a unique index on `client_order_id`, a per-broker/account unique broker-comment index, and a per-broker/account ticket index. The client ID deterministically derives the broker comment and MT5 magic value.
+- Duplicate requests with the same ID and same request fingerprint return the stored receipt or reconcile by broker comment. Reuse with a different request/account is a conflict. An unknown send outcome is never automatically resubmitted.
+- The bridge health check includes Mongo idempotency readiness. If MongoDB or the migration marker is unavailable, the bridge is unready and order submission fails closed.
+- The one-time `migrate_sqlite_idempotency.py` utility opens the old SQLite journal read-only, imports its existing reservation records, verifies the row count, and writes the Mongo migration marker. It never modifies or deletes the SQLite file. A missing/empty journal requires explicit `--confirm-empty`.
+- B-003 is open because this session cannot inspect the actual Windows bridge host's SQLite file or Mongo secret. The bridge must not be activated for real orders until that file is migrated or its emptiness is explicitly verified. Conflicting client IDs across accounts must be resolved; the marker must not be bypassed.
+- Existing Rust `live_orders`, wallet, M-Pesa, and broker-fanout idempotency implementations are not changed. Tests use a fake Mongo collection and mock MT5 terminal; no broker account or order is used.
