@@ -32,3 +32,11 @@
 - Welford co-moments are stored as a row-major centered D×D matrix; sample covariance is derived only when needed by dividing by n−1. Raw observations are never retained.
 - Chan merging is allowed only for chronologically adjacent partitions/windows with matching dimensions. Cross-boundary feed gaps are included in the merged validity statistics.
 - Exponential decay is represented as relative weights with newest window weight 1.0 and older weights halved per configured half-life; this does not mutate the underlying sufficient statistics.
+
+
+## Phase 3 — Recovery and idempotency
+
+- A checkpoint is replaced atomically with one upsert keyed by session_id; TTL is a crash-safety fallback, while normal session completion explicitly deletes the checkpoint.
+- Active checkpoints are validated and loaded before the server begins accepting new events. A malformed checkpoint fails startup closed rather than silently restarting a session from empty state.
+- Decision IDs are deterministic over session ID, symbol, window boundary, and model version; persistence uses a unique key and insert-only upsert semantics to tolerate retries.
+- The legacy event-log startup replay remains active until Phase 4 has moved ingestion to checkpoint-backed state. This avoids creating a recovery gap during the transition.
