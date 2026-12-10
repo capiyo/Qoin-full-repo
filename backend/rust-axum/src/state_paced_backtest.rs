@@ -173,6 +173,10 @@ pub(crate) struct MongoHistoricalWindowSource {
     metadata: WindowSourceMetadata,
     cursor: mongodb::Cursor<Document>,
     last_order_key: Option<(i64, String)>,
+    max_events: i64,
+    events_returned: i64,
+    usable_events_seen: bool,
+    trade_events_seen: bool,
 }
 
 impl MongoHistoricalWindowSource {
@@ -193,16 +197,21 @@ impl MongoHistoricalWindowSource {
         {
             return Err("Mongo historical source metadata or event limit is invalid".to_owned());
         }
-        let filter = doc! {
+        let mut filter = doc! {
             "provider": &metadata.provider,
             "venue": &metadata.venue,
             "symbol": &metadata.symbol,
             "historical_only": true,
             "ts_ms": { "$gte": from_ms, "$lte": to_ms },
         };
+        if let Some(dataset_id) = metadata.dataset_id.as_deref() {
+            filter.insert("dataset_id", dataset_id);
+        }
+        // Fetch one extra row so hitting the configured ceiling is never
+        // mistaken for a complete replay.
         let options = FindOptions::builder()
             .sort(doc! { "ts_ms": 1, "event_id": 1 })
-            .limit(max_events)
+            .limit(max_events.saturating_add(1))
             .build();
         let cursor = events
             .find(filter, Some(options))
@@ -212,6 +221,10 @@ impl MongoHistoricalWindowSource {
             metadata,
             cursor,
             last_order_key: None,
+            max_events,
+            events_returned: 0,
+            usable_events_seen: false,
+            trade_events_seen: false,
         })
     }
 }
@@ -229,8 +242,17 @@ impl WindowSource for MongoHistoricalWindowSource {
             .await
             .map_err(|error| format!("historical event cursor failed: {error}"))?
         else {
+            if self.metadata.data_mode == BacktestDataMode::TradeLevel && !self.trade_events_seen {
+                return Err("selected dataset contains no verified trade-level observations".to_owned());
+            }
+            if !self.usable_events_seen {
+                return Err("selected dataset contains no usable price or quote observations".to_owned());
+            }
             return Ok(None);
         };
+        if self.events_returned >= self.max_events {
+            return Err("historical dataset exceeds max_events; narrow the range or raise the bounded limit".to_owned());
+        }
         if document.get_bool("historical_only").ok() != Some(true)
             || document.get_str("provider").ok() != Some(self.metadata.provider.as_str())
         {
@@ -243,6 +265,30 @@ impl WindowSource for MongoHistoricalWindowSource {
         let event: MarketEvent = mongodb::bson::from_document(document)
             .map_err(|error| format!("historical event document is invalid: {error}"))?;
         validate_source_event(&event, &self.metadata)?;
+        match self.metadata.data_mode {
+            BacktestDataMode::TradeLevel if event.event_type == "trade" => {
+                if event.size.is_none()
+                    || !matches!(event.side.as_deref(), Some("buy" | "sell"))
+                {
+                    return Err("trade-level dataset contains a trade without observed size and aggressor side".to_owned());
+                }
+                self.trade_events_seen = true;
+                self.usable_events_seen = true;
+            }
+            BacktestDataMode::TradeLevel => {
+                // Auxiliary book/funding/open-interest observations are allowed,
+                // but they do not substitute for at least one actual trade.
+                self.usable_events_seen |= event.price.is_some()
+                    || (event.bid.is_some() && event.ask.is_some());
+            }
+            BacktestDataMode::Proxy => {
+                self.usable_events_seen |= event.price.is_some()
+                    || (event.bid.is_some() && event.ask.is_some());
+            }
+            BacktestDataMode::Synthetic => {
+                return Err("Mongo historical source cannot be used for synthetic data".to_owned());
+            }
+        }
         if self
             .metadata
             .range_start_ms
@@ -265,6 +311,7 @@ impl WindowSource for MongoHistoricalWindowSource {
             );
         }
         self.last_order_key = Some(key);
+        self.events_returned += 1;
         Ok(Some(event))
     }
 }
