@@ -55,6 +55,10 @@
 
 ## Current branch revalidation
 
-- The original Phase 4 implementation remains verified at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb` as recorded above.
-- The expanded branch has additional safety gates and the synthetic state-paced runner. At the latest code commit `7a2325fa928bf0dabc7470ad5add179debede3cc7`, Axum–Drogon integration run `48605261744` is in progress and Rust workspace run `48605261983` is queued. The documentation-only follow-up is `a2e8ed0b2cc2c77381d9b53a13ab3befea13aeeb`.
-- Do not treat the expanded Phase 4 revalidation as green until those branch CI runs complete successfully. No assertions have been weakened or deleted.
+- The original Phase 4 implementation was verified at code commit `91ea059755e40d983569e95fbb31cc3e8b0097bb` as recorded above.
+- The expanded branch, including the synthetic runner and legacy writer/index gates, was reverified at code commit `5087a70677e2b2f1129d9aee1d7a190114b50288` (PR head `b7dbf0a5064bd083a0cb57adfbade369abd0f220`, documentation-only follow-ups included).
+- Axum–Drogon integration run `48607229678` passed, including the memory-first zero-write assertions, the legacy replay result assertion, the synthetic state-paced runner, 12 boundary decisions with 11 learning-only WAITs, idempotent `backtest_runs` persistence, and no synthetic writes to `market_events`.
+- Rust workspace run `48607229931` passed state-paced formatting, Clippy, and all workspace tests. Vector-engine quality run `48607229960` passed. The seven-force crate remains unchanged.
+- The write-path audit found no enabled normal-path writer to raw market events, market states/vectors, per-event trade decisions, dataset manifests, research payloads, paper-session run archives, or legacy backtest jobs. Those compatibility writers/indexes are disabled by default or explicitly gated; remaining compatibility routes are read-only. Financial/execution records, compact decisions, bounded current session state, checkpoints, and backtest-run metadata remain within the storage contract.
+- No assertions were weakened or deleted. The only assertion correction was to the newly added synthetic test: it now verifies all 12 five-minute boundary records and the 60-minute first eligible evaluation, as explained in `DECISIONS.md`.
+- The production live-workspace check separately returned HTTP 404 from the already-deployed external Render gateway health URL. That is not the Axum–Drogon integration workflow and does not invalidate the passing branch integration test; it remains an external deployment issue.
