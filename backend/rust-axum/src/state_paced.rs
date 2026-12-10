@@ -38,7 +38,6 @@ pub fn reserve_session_slot<T>(
     true
 }
 
-
 /// Mergeable sufficient statistics; co_moment is a row-major centered DÃD matrix.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WindowSummary<const D: usize> {
@@ -1554,7 +1553,12 @@ mod tests {
         let mut sessions = HashMap::new();
         assert!(reserve_session_slot(&mut sessions, "one".to_owned(), 1, 2));
         assert!(reserve_session_slot(&mut sessions, "two".to_owned(), 2, 2));
-        assert!(!reserve_session_slot(&mut sessions, "three".to_owned(), 3, 2));
+        assert!(!reserve_session_slot(
+            &mut sessions,
+            "three".to_owned(),
+            3,
+            2
+        ));
         assert_eq!(sessions.len(), 2);
         // A retry for an already-admitted key is not rejected or double-counted.
         assert!(reserve_session_slot(&mut sessions, "one".to_owned(), 99, 2));
