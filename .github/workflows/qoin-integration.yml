@@ -268,6 +268,19 @@ jobs:
           positions_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
           live_orders_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
           market_events_before_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
+          session_checkpoints_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.session_checkpoints.countDocuments({})')
+          retired_store_counts_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            trade_decisions:db.trade_decisions.countDocuments({}),
+            set_relation_ledger:db.set_relation_ledger.countDocuments({}),
+            relationship_ledger_events:db.relationship_ledger_events.countDocuments({}),
+            market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
+            research_experiments:db.research_experiments.countDocuments({}),
+            backtest_jobs:db.backtest_jobs.countDocuments({}),
+            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
+            paper_session_runs:db.paper_session_runs.countDocuments({})
+          }))')
           multi_hour_status=$(curl -sS -o /tmp/state-paced-multi-hour.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"MULTIHR","venue":"synthetic_ci","window_count":36,"observations_per_window":30}')
           if [[ "$multi_hour_status" != "200" ]]; then
             echo "Three-hour synthetic state-paced run returned HTTP $multi_hour_status:"
@@ -279,10 +292,27 @@ jobs:
           positions_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
           live_orders_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
           market_events_after_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
+          session_checkpoints_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.session_checkpoints.countDocuments({})')
+          retired_store_counts_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            trade_decisions:db.trade_decisions.countDocuments({}),
+            set_relation_ledger:db.set_relation_ledger.countDocuments({}),
+            relationship_ledger_events:db.relationship_ledger_events.countDocuments({}),
+            market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
+            research_experiments:db.research_experiments.countDocuments({}),
+            backtest_jobs:db.backtest_jobs.countDocuments({}),
+            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
+            paper_session_runs:db.paper_session_runs.countDocuments({})
+          }))')
+          retained_backtest_runs_after_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
           test "$decisions_before" = "$decisions_after"
           test "$positions_before" = "$positions_after"
           test "$live_orders_before" = "$live_orders_after"
           test "$market_events_before_multi" = "$market_events_after_multi"
+          test "$session_checkpoints_before" = "$session_checkpoints_after"
+          test "$retired_store_counts_before" = "$retired_store_counts_after"
+          test "$retained_backtest_runs_after_multi" = "2"
           market_events_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
           test "$market_events_before" = "$market_events_after"
           # Phase 7 retires legacy market-data/replay persistence entry points.
