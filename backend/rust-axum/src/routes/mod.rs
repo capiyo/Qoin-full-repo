@@ -464,19 +464,34 @@ pub(crate) async fn run(){
     research_experiments.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"created_at":-1}).build(),None)
         .await.expect("owner-scoped research Archive index");
-    market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
-    market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
+    let historical_backfill_enabled =
+        explicitly_enabled(env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED").ok().as_deref())
+        || explicitly_enabled(env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED").ok().as_deref());
+    if historical_backfill_enabled {
+        market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
+        market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
+    } else {
+        tracing::info!("market_backfill_jobs indexes not created; historical workers are disabled by default");
+    }
     dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"venue":1,"created_at":-1}).build(),None).await.expect("dataset manifest lookup index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1}).build(),None).await.expect("historical replay time index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1}).build(),None).await.expect("V2 ledger backfill keyset index");
-    set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"event_time_ms":-1,"record_type":1}).build(),None).await.expect("durable V2 ledger symbol/time index");
-    set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"record_type":1,"relation_id":1}).build(),None).await.expect("durable V2 relation lookup index");
-    relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await
-        .expect("V2 relationship ledger event idempotency index");
-    relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"recorded_at_ms":-1,"event_id":1}).build(),None).await
-        .expect("V2 relationship ledger chronological lookup index");
+    if explicitly_enabled(env::var("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED").ok().as_deref()) {
+        events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1}).build(),None).await.expect("V2 ledger backfill keyset index");
+        set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"event_time_ms":-1,"record_type":1}).build(),None).await.expect("durable V2 ledger symbol/time index");
+        set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"record_type":1,"relation_id":1}).build(),None).await.expect("durable V2 relation lookup index");
+    } else {
+        tracing::info!("set_relation_ledger indexes not created; legacy writes are disabled by default");
+    }
+    if explicitly_enabled(env::var("QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED").ok().as_deref()) {
+        relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
+            .options(IndexOptions::builder().unique(true).build()).build(),None).await
+            .expect("V2 relationship ledger event idempotency index");
+        relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"recorded_at_ms":-1,"event_id":1}).build(),None).await
+            .expect("V2 relationship ledger chronological lookup index");
+    } else {
+        tracing::info!("relationship_ledger_events indexes not created; legacy V2 writes are disabled by default");
+    }
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("event deduplication index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"received_at_ms":-1})
