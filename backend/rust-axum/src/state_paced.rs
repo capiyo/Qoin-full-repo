@@ -505,6 +505,9 @@ pub async fn load_active_session_checkpoints(
         document.remove("_id");
         let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
+        if checkpoint.expires_at.timestamp_millis() <= chrono::Utc::now().timestamp_millis() {
+            continue;
+        }
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
         }
