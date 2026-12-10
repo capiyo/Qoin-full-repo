@@ -91,6 +91,7 @@ jobs:
           export QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS=300
           export QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS=0.75
           export QOIN_STATE_PACED_POSITION_SIZE=1
+          export QOIN_STATE_PACED_BACKTEST_RETENTION=2
           ./target/debug/qoin-flow-engine >/tmp/qoin-axum.log 2>&1 &
           AXUM_PID=$!
           cleanup() { kill "${DROGON_PID:-}" "$AXUM_PID" 2>/dev/null || true; }
@@ -254,6 +255,12 @@ jobs:
           curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-duplicate.json
           state_paced_run_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.backtest_runs.countDocuments({run_id:\"$state_paced_run_id\"})")
           test "$state_paced_run_count" = "1"
+          # Add two distinct runs; retention=2 must keep only the two newest
+          # metadata records while leaving decisions/positions untouched.
+          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-eth.json
+          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"SOLUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-sol.json
+          retained_backtest_runs=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          test "$retained_backtest_runs" = "2"
           market_events_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
           test "$market_events_before" = "$market_events_after"
           # Phase 7 retires legacy market-data/replay persistence entry points.
