@@ -994,7 +994,8 @@ pub fn deterministic_position_exit_decision_id(position_id: &str, reason: ExitRe
     format!("qoin-position-exit-{}", hex::encode(digest.finalize()))
 }
 
-/// Construct a decision-only position snapshot. This does not submit an order
+/// Construct a decision-only position snapshot after the state-paced entry
+/// decision has passed its learned-state trigger. This does not submit an order
 /// or imply a fill; the caller must also have a configured daily-loss source
 /// before persisting an open position.
 pub fn position_from_entry(
@@ -1864,11 +1865,15 @@ mod tests {
         signal.decision = EngineDecision::Buy;
         signal.action = "buy".to_owned();
         signal.score = 0.75;
-        let windows = (0..DEFAULT_MIN_VALID_WINDOWS)
+        let windows = (0..DEFAULT_RING_CAPACITY)
             .map(|index| WindowSummary {
                 schema_version: WINDOW_SCHEMA_VERSION,
                 dimension_count: 7,
-                n: DEFAULT_MIN_OBSERVATIONS,
+                n: if index < DEFAULT_MIN_VALID_WINDOWS {
+                    DEFAULT_MIN_OBSERVATIONS
+                } else {
+                    DEFAULT_MIN_OBSERVATIONS - 1
+                },
                 mean: vec![index as f64; 7],
                 co_moment: vec![0.0; 49],
                 buy_pressure: 20,
@@ -1878,7 +1883,7 @@ mod tests {
                 first_observation_ms: Some(index as i64 * DEFAULT_WINDOW_MS + 1),
                 last_observation_ms: Some((index as i64 + 1) * DEFAULT_WINDOW_MS - 1),
                 max_feed_gap_ms: 1_000,
-                valid: true,
+                valid: index < DEFAULT_MIN_VALID_WINDOWS,
             })
             .collect::<Vec<_>>();
         let learned_state = vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7];
