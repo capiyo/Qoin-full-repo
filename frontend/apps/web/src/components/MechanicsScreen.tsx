@@ -227,6 +227,9 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     nodes: scene.nodes.map((node, index) => ({ ...node, point: activePoints[index + 1] ?? node.point })),
     edges: scene.edges,
   }) : scene, [scene, activePoints]);
+  const renderSceneRef = useRef(renderScene);
+  renderSceneRef.current = renderScene;
+  const drawRef = useRef<((time: number) => void) | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -350,6 +353,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
       if (!width || !height) return;
       updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const currentScene = renderSceneRef.current;
       const lines: number[] = [];
       for (let plane = 0; plane < 3; plane++) {
         const guide: Vec3[] = [];
@@ -364,8 +368,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
         }
       }
       const pulses: Vec3[] = [];
-      renderScene.edges.forEach((edge, index) => {
-        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point, control = controlPoint(a, b, index);
+      currentScene.edges.forEach((edge, index) => {
+        const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
         const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
         const tint: [number, number, number, number] = mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha];
@@ -375,19 +379,20 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
         if (resolving && mode === "main") pulses.push(bezier(a, control, b, (time * 0.00034 + index * 0.071) % 1));
       });
       drawLines(lines);
-      renderScene.nodes.forEach(node => {
+      currentScene.nodes.forEach(node => {
         const main = node.kind !== "feeder", color: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.98] : [0.96, 0.72, 0.29, 0.98];
         const radius = nodeRadius(node); drawSphere(node.point, radius, color);
         gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
       pulses.forEach(point => drawSphere(point, 0.055, [0.68, 0.86, 1, 0.98]));
-      renderScene.nodes.forEach((node, index) => {
+      currentScene.nodes.forEach((node, index) => {
         const label = labelRefs.current[index]; if (!label) return;
         const point = project3(node.point, viewProjection, width, height);
         label.style.transform = `translate3d(${point.x}px,${point.y + node.radius + 8}px,0) translate(-50%,-50%)`;
         label.style.opacity = String(Math.max(0.35, Math.min(1, 1.05 - Math.max(0, point.z) * 0.35)));
       });
     };
+    drawRef.current = draw;
     const resize = () => {
       const rect = host.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
@@ -396,7 +401,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 38;
-      renderScene.nodes.forEach((node, index) => {
+      renderSceneRef.current.nodes.forEach((node, index) => {
         const point = project3(node.point, viewProjection, width, height), candidate = Math.hypot(point.x - x, point.y - y);
         if (candidate < distance) { distance = candidate; best = index; }
       });
@@ -430,6 +435,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
     if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
     return () => {
+      drawRef.current = null;
       observer.disconnect(); if (raf) window.cancelAnimationFrame(raf);
       canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp);
@@ -437,7 +443,10 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
       gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
-  }, [renderScene, mode, resolving]);
+  }, [mode, resolving]);
+  useEffect(() => {
+    drawRef.current?.(performance.now());
+  }, [renderScene]);
 
   return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "WebGL three-dimensional field of seven interconnected vectors. Select a node to inspect its feeders." : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
