@@ -639,4 +639,40 @@ mod tests {
         assert_ne!(first, next_window);
     }
 
+
+    #[test]
+    fn pending_decision_must_match_checkpoint_session_cursor() {
+        let accumulator = MomentAccumulator::<7>::new(0, DEFAULT_WINDOW_MS).unwrap();
+        let decision = DecisionRecord {
+            decision_id: "decision-pending".to_owned(),
+            session_id: "session-pending".to_owned(),
+            symbol: "BTCUSDT".to_owned(),
+            window_start_ms: 0,
+            window_end_ms: DEFAULT_WINDOW_MS,
+            model_version: DEFAULT_MODEL_VERSION.to_owned(),
+            windows_used: Vec::new(),
+            combined_state: vec![0.0; 7],
+            decision: "WAIT".to_owned(),
+            size: 0.0,
+            trigger_angle: None,
+            risk_results: serde_json::json!({"passed": false}),
+            order_id: None,
+            created_at_ms: DEFAULT_WINDOW_MS,
+        };
+        let mut state = SessionState {
+            session_id: "session-pending".to_owned(),
+            symbol: "BTCUSDT".to_owned(),
+            started_at_ms: 0,
+            ring: WindowRing::default(),
+            in_progress: accumulator.checkpoint(),
+            learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
+            last_committed_window_end_ms: None,
+            last_decision_id: Some(decision.decision_id.clone()),
+            pending_decision: Some(decision),
+        };
+        assert!(state.validate().is_ok());
+        state.last_decision_id = Some("different-decision".to_owned());
+        assert!(state.validate().is_err());
+    }
+
 }
