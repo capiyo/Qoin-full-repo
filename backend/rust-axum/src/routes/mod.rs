@@ -680,6 +680,7 @@ pub(crate) async fn run(){
         .route("/internal/backtest/jobs/:job_id/stop",post(backtest_jobs::stop))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
+        .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
         .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment)
             .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)))
         .route("/internal/research/experiments/user",post(persist_user_research_experiment)
