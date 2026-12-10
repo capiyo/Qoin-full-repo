@@ -76,7 +76,7 @@ Primary references:
 
 ## License gate for Binance Vision
 
-Binance Vision Dataset Terms v1.0 (last updated 2026-08-26) grant a CC BY-NC-SA 4.0 non-commercial license. Sections 4.1–4.4 restrict use to personal/non-production or other non-commercial research and prohibit integration into commercial financial products or trading-bot platforms without a separate written enterprise data license. Therefore the Binance USD-M archive adapter must remain disabled for Qoin commercial/production use until written authorization is recorded. Phase 6 can proceed with the generic source contract and synthetic/mock fixtures only. See `docs/state-paced-engine/BLOCKERS.md` (B-001).
+The prior review interpreted Binance Vision Dataset Terms v1.0 (last updated 2026-08-26) as granting a CC BY-NC-SA 4.0 non-commercial license, with sections 4.1–4.4 restricting commercial financial-product/trading-bot use absent a separate written enterprise data license. This interpretation is provisional: the project owner has not independently verified or accepted it, and it is not a legal determination. Therefore B-001 remains open and the Binance USD-M archive adapter must remain disabled; do not download, cache, ingest, or use these archives until the user decides after independent review. Phase 6 can proceed with the generic source contract and synthetic/mock fixtures only. See `docs/state-paced-engine/BLOCKERS.md` (B-001).
 
 ## Phase 6 — Real trade-level source alternatives (B-001 remains open)
 
