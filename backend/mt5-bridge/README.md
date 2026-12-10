@@ -41,10 +41,11 @@ $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
 
-# One-time migration: reads the existing SQLite journal without modifying it.
-py migrate_sqlite_idempotency.py --sqlite-path "C:\QoinData\mt5-bridge\orders.sqlite3"
-# For a verified new/empty bridge only, explicitly confirm no prior journal:
-# py migrate_sqlite_idempotency.py --sqlite-path "C:\QoinData\mt5-bridge\orders.sqlite3" --confirm-empty
+# Locate the old bridge journal first. The previous bridge used
+# QOIN_MT5_IDEMPOTENCY_DB, defaulting to qoin_mt5_bridge.sqlite3 in its
+# working directory. Pass the actual existing file path; the importer is read-only.
+$env:QOIN_MT5_IDEMPOTENCY_DB = "C:\actual\path\qoin_mt5_bridge.sqlite3"
+py migrate_sqlite_idempotency.py --sqlite-path $env:QOIN_MT5_IDEMPOTENCY_DB
 
 py mt5_bridge.py
 ```
