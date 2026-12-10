@@ -826,10 +826,7 @@ impl<const D: usize> SessionState<D> {
                 || position.symbol != self.symbol
                 || position.position_id.trim().is_empty()
                 || position.s_entry.len() != D
-                || position
-                    .s_entry
-                    .iter()
-                    .any(|value| !value.is_finite())
+                || position.s_entry.iter().any(|value| !value.is_finite())
                 || !position.entry_price.is_finite()
                 || position.entry_price <= 0.0
                 || !position.last_mark_price.is_finite()
@@ -840,13 +837,18 @@ impl<const D: usize> SessionState<D> {
                 || !position.stop_loss_bps.is_finite()
                 || position.stop_loss_bps <= 0.0
                 || position.max_hold_ms <= 0
-                || position.entry_snapshot.iter().any(|window| {
-                    !window.valid || !window.has_expected_dimensions()
-                })
+                || position
+                    .entry_snapshot
+                    .iter()
+                    .any(|window| !window.valid || !window.has_expected_dimensions())
                 || position.exit_snapshot.as_ref().is_some_and(|windows| {
-                    windows.iter().any(|window| !window.valid || !window.has_expected_dimensions())
+                    windows
+                        .iter()
+                        .any(|window| !window.valid || !window.has_expected_dimensions())
                 })
-                || position.exit_price.is_some_and(|price| !price.is_finite() || price <= 0.0)
+                || position
+                    .exit_price
+                    .is_some_and(|price| !price.is_finite() || price <= 0.0)
                 || position.realized_pnl.is_some_and(|pnl| !pnl.is_finite())
             {
                 return Err("pending position identity or snapshot is invalid");
@@ -863,7 +865,9 @@ impl<const D: usize> SessionState<D> {
                     if position.exit_price.is_none()
                         || position.exit_reason.is_none()
                         || position.closed_at_ms.is_none()
-                        || position.closed_at_ms.is_some_and(|closed| closed < position.opened_at_ms) =>
+                        || position
+                            .closed_at_ms
+                            .is_some_and(|closed| closed < position.opened_at_ms) =>
                 {
                     return Err("closed pending position is missing valid exit evidence");
                 }
