@@ -16,6 +16,7 @@ type Props = {
   historicalReplay?: boolean;
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
+  onSwitchMode?: (mode: "live" | "backtest") => void;
 };
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
@@ -464,7 +465,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -527,6 +528,10 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}{lastPrice != null ? " · " + lastPrice.toFixed(2) : ""}</span></div>
       <div className="qoin-vector-header-actions">
+        <div className="instrument-mode-switch" role="group" aria-label="Research mode">
+          <button type="button" className="active" aria-pressed={true}>Live</button>
+          <button type="button" aria-pressed={false} onClick={() => onSwitchMode?.("backtest")}>Backtest</button>
+        </div>
         <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
         <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 3D</button>
       </div>
