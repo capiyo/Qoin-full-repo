@@ -1497,17 +1497,18 @@ pub async fn load_active_session_checkpoints(
 
     let mut sessions = std::collections::HashMap::with_capacity(checkpoints.len());
     for mut checkpoint in checkpoints {
+        let mut checkpoint_changed = false;
         if let Some(position) = checkpoint.state.pending_position.clone() {
             persist_position_state(positions, &position).await?;
             checkpoint.state.pending_position = None;
+            checkpoint_changed = true;
         }
         if let Some(pending) = checkpoint.state.pending_decision.clone() {
             persist_decision_once(decisions, &pending).await?;
             checkpoint.state.pending_decision = None;
+            checkpoint_changed = true;
         }
-        if checkpoint.state.pending_position.is_none()
-            && checkpoint.state.pending_decision.is_none()
-        {
+        if checkpoint_changed {
             save_session_checkpoint(collection, &checkpoint).await?;
         }
         sessions.insert(checkpoint.session_id.clone(), checkpoint.state);
