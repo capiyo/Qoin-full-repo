@@ -149,7 +149,11 @@ impl HistoricalWindowSource {
         let range_end_ms = events.last().map(|event| event.ts_ms);
         Ok(Self {
             metadata: WindowSourceMetadata {
-                provider: if data_mode == BacktestDataMode::Synthetic { "synthetic_fixture".to_owned() } else { "in_memory".to_owned() },
+                provider: if data_mode == BacktestDataMode::Synthetic {
+                    "synthetic_fixture".to_owned()
+                } else {
+                    "in_memory".to_owned()
+                },
                 dataset_id: None,
                 symbol,
                 venue,
