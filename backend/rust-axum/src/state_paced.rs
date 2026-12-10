@@ -1030,6 +1030,7 @@ pub fn weighted_entry_signal(
     };
     let reject_reason = match decision {
         EngineDecision::Buy | EngineDecision::Sell => None,
+        EngineDecision::Close => Some(RejectReason::Misaligned),
         EngineDecision::Wait if !spread_present || !spread_within_limit => {
             Some(RejectReason::SpreadMissingOrWide)
         }
