@@ -304,6 +304,41 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(client_index["name"], "uq_mt5_client_order_id")
         self.assertEqual(collection.write_concern, {"w": "majority", "j": True})
 
+    def test_missing_migration_marker_blocks_mongo_order_store(self):
+        collection = FakeCollection()
+        metadata = FakeCollection()
+
+        class FakeDatabase:
+            def __getitem__(self, name):
+                return metadata if name == "mt5_order_idempotency_meta" else collection
+
+        class FakeMongoClient:
+            def __init__(self, _uri, **_kwargs):
+                pass
+
+            def __getitem__(self, _name):
+                return FakeDatabase()
+
+            def close(self):
+                self.closed = True
+
+        pymongo_module = types.ModuleType("pymongo")
+        pymongo_module.ASCENDING = 1
+        pymongo_module.MongoClient = FakeMongoClient
+        write_concern_module = types.ModuleType("pymongo.write_concern")
+        write_concern_module.WriteConcern = lambda **kwargs: kwargs
+
+        with patch.dict(sys.modules, {
+            "pymongo": pymongo_module,
+            "pymongo.write_concern": write_concern_module,
+        }), patch.dict(os.environ, {
+            "QOIN_MONGODB_URI": "mongodb://mock-host:27017",
+            "QOIN_MONGODB_DATABASE": "qoin_test",
+            "QOIN_MT5_IDEMPOTENCY_COLLECTION": "mt5_order_idempotency",
+        }), patch.object(BRIDGE, "_ORDER_KEYS", None), patch.object(BRIDGE, "_MONGO_CLIENT", None):
+            with self.assertRaisesRegex(RuntimeError, "cutover is blocked"):
+                BRIDGE.order_keys()
+
 
 if __name__ == "__main__":
     unittest.main()
