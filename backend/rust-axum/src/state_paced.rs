@@ -1458,10 +1458,9 @@ pub async fn load_active_session_checkpoints(
     let limit = i64::try_from(max_active_sessions)
         .map_err(|_| "max_active_sessions exceeds the supported range".to_owned())?
         .saturating_add(1);
-    let options = FindOptions::builder()
-        .sort(doc! { "updated_at_ms": -1 })
-        .limit(limit)
-        .build();
+    // The expiry predicate uses the checkpoint TTL index; the cursor itself
+    // is capped at max_active_sessions + 1 before materializing any state.
+    let options = FindOptions::builder().limit(limit).build();
     let mut cursor = collection
         .find(doc! { "expires_at": { "$gt": now } }, options)
         .await
