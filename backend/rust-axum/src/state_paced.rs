@@ -199,6 +199,7 @@ pub struct SessionCheckpoint<const D: usize> {
 pub enum BacktestDataMode {
     TradeLevel,
     Proxy,
+    Synthetic,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BacktestRun {
