@@ -97,3 +97,27 @@ The user will choose among these alternatives. No choice is implied by this reco
 - State-paced V1 weights are independent of the adaptive V2 learner's environment settings. Only `QOIN_STATE_PACED_LEARNED_WEIGHT` and `QOIN_STATE_PACED_LIVE_WEIGHT` may override them.
 - No position-risk numeric defaults are inferred. Stop-loss bps, maximum hold milliseconds, daily-loss cap bps, relationship-decay angle, and position size must be supplied together through `QOIN_STATE_PACED_STOP_LOSS_BPS`, `QOIN_STATE_PACED_MAX_HOLD_MS`, `QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS`, `QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS`, and `QOIN_STATE_PACED_POSITION_SIZE`. If absent, position management remains disabled.
 - The daily realized-loss bps input still requires a user-defined scope, denominator, aggregation/timezone, and source; see B-002. Do not infer it from position PnL.
+
+## Phase 4 — Legacy write-path containment
+
+- The live `/internal/events` path remains memory-first and writes only the compact session checkpoint and allowlisted decision records; it does not append raw market events, legacy market states/vectors, legacy trade decisions, or set-relation ledger records.
+- The two automatic historical workers remain explicitly opt-in through `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED` and `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED`; missing or unrecognized values are disabled.
+- Manual MT5 and Binance historical imports now use the same respective opt-in flags as their workers. The Exness historical tick importer requires `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true`.
+- Legacy `set_relation_ledger` and V2 `relationship_ledger_events` writes require `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` and `QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true`, respectively. Their indexes are not created on startup unless the matching flag is explicitly enabled.
+- The old replay/backtest job store remains temporarily for the legacy replay path and is scheduled for retirement in Phase 7. It is not used by memory-first live ingestion.
+
+## Phase 5 — Exit evaluation contract
+
+- The pure position exit evaluator checks hard risk before inspecting the learned signal. Stop-loss, maximum-hold, and daily-loss cap exits therefore take precedence over opposite-trigger and relationship-decay exits.
+- Daily realized-loss bps is an optional input to the pure helper only so stop-loss/time exits can still be recognized when that source is unavailable. If neither of those hard exits fires and daily-loss bps is missing or invalid, evaluation returns an error and fails closed; it does not continue to a model exit.
+- Model-derived opposite-trigger and relationship-decay exits use the learned signal and the stored `S_entry` snapshot. Live-state score does not override the learned-state exit rule.
+- This is a tested pure contract, not yet a per-tick handler integration. B-002 remains open.
+
+## Phase 6 — Window-source runner and warm-up records
+
+- `WindowSource` yields events sequentially; `HistoricalWindowSource` supplies ordered synthetic/history events, while `LiveStream` and `LiveWindowSource` provide the live adapter boundary.
+- The runner closes each completed five-minute window with the shared `MomentAccumulator` and `WindowRing`; it does not create a second `ReplayState` accumulator. The boundary event is the decision-time live observation and is added to the new window only after the completed-window decision is recorded.
+- The first 60 minutes remain learning-only. A WAIT decision with reason `learning_only` is recorded at each five-minute boundary during warm-up; the first eligible learned/live evaluation occurs at the first event at or after the 60-minute boundary, once the ring has sufficient valid windows.
+- **Test assertion clarification:** the synthetic integration fixture contains 13 five-minute windows. It therefore produces 12 boundary decisions: the first 11 are learning-only WAIT records and the twelfth is the first eligible evaluation. The runner test and integration assertion were changed from expecting one total decision to asserting all 12 boundary records and the first eligible trace. This preserves the every-five-minute decision audit trail; it does not relax a production assertion.
+- The runner updates the rolling dataset digest as each event is consumed and persists insert-once run metadata in `backtest_runs`, including `dataset_hash` and `data_mode=synthetic`. It does not persist raw fixture events or send broker orders.
+- Current Phase 6 output is decisions and aggregate decision counts only; simulated fills/PnL are not claimed by this runner. No real source is enabled while B-001 remains open.
