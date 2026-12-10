@@ -251,6 +251,11 @@ jobs:
             {event_id:"ci-z-other-venue",venue:"finnhub",symbol:"BTCUSDT",event_type:"trade",ts_ms:NumberLong("1792860000100"),price:100.02,size:1,side:"buy"},
             {event_id:"ci-liquidation-1",venue:"ci",symbol:"BTCUSDT",event_type:"liquidation",ts_ms:NumberLong("1792860000200"),price:100.02,size:1,liquidation_side:"long"}
           ])'
+          # Live ingestion must not append to set_relation_ledger. Seed the
+          # legacy reader's deterministic fixture records through its explicit
+          # authenticated backfill path in this disposable CI database.
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/set-ledger/backfill?symbol=BTCUSDT&batch_size=10' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' >/tmp/set-ledger-fixture-backfill.json
+          jq -e '.symbol == "BTCUSDT" and .processed_valid_events == 4 and .durable_observation_count == 4 and .has_more == false' /tmp/set-ledger-fixture-backfill.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/set-ledger?symbol=BTCUSDT&limit=100' >/tmp/set-ledger.json
           jq '{schema_version, status, universe_count, requested_limit, universe_truncated, sets: [.sets[] | {set_id, counting_measure: .measure.counting_measure}], relations: [.relations[] | {relation_id, edge_count}], durable_record_count, durable_relation_count, durable_records_returned: (.durable_records | length), durable_records: [.durable_records[] | {record_type, source_event_id, venue, source_event_price: .source_event.price, relation_id, source_event_key, target_event_key}], persistence}' /tmp/set-ledger.json
           jq -e '.schema_version == "qoin-set-ledger-v2-alpha1" and .status == "derived_projection_with_append_only_records" and .universe_count == 4 and .requested_limit == 100 and .universe_truncated == false and (.sets | length == 12) and (.relations | length == 3) and ([.sets[] | select(.set_id == "trades")][0].measure.counting_measure == 2) and ([.sets[] | select(.set_id == "buy_trades")][0].measure.counting_measure == 2) and .durable_record_count == 6 and .durable_relation_count == 2 and (.durable_records | length == 6) and (.durable_records | map(select(.record_type == "observation" and .source_event_id == "ci-trade-1" and .venue == "ci"))[0].source_event.price == 100.01) and (.persistence | contains("append_only"))' /tmp/set-ledger.json
