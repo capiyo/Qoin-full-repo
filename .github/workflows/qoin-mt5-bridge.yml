@@ -6,6 +6,8 @@ on:
     paths:
       - "backend/mt5-bridge/**"
       - "backend/tests/test_mt5_bridge.py"
+      - "backend/tests/test_mt5_bridge_migration.py"
+      - "backend/mt5-bridge/migrate_sqlite_idempotency.py"
       - ".github/workflows/qoin-mt5-bridge.yml"
   pull_request:
     branches: [master]
@@ -27,4 +29,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run MT5 bridge mock tests
-        run: python -m unittest discover -s backend/tests -p "test_mt5_bridge.py" -v
+        run: python -m unittest discover -s backend/tests -p "test_mt5_bridge*.py" -v
