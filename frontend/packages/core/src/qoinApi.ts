@@ -200,6 +200,7 @@ export type QoinMarketDataCoverage = {
   historical_only: boolean;
   historical_event_count: number;
   live_event_count: number;
+  live_event_archive_enabled: false;
   live_first_event_ts_ms?: number | null;
   live_last_event_ts_ms?: number | null;
   first_event_ts_ms?: number | null;
