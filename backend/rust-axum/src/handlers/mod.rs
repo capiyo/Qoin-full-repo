@@ -2123,17 +2123,16 @@ pub(crate) async fn ingest(
 }
 pub(crate) async fn get_state(State(s):State<AppState>,Query(q):Query<SymbolQuery>)->impl IntoResponse{
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
-    let mut filter=doc!{"symbol":&symbol};
-    if let Some(venue)=q.venue.as_deref(){filter.insert("last_event_venue",venue);}
-    if let Ok(g)=s.memory.read(){
-        let state=if let Some(venue)=q.venue.as_deref(){g.get(&venue_state_key(venue,&symbol))}
-            else{g.values().filter(|value|value.symbol==symbol).max_by_key(|value|value.last_event_ts_ms.unwrap_or(0))};
-        if let Some(value)=state{return(StatusCode::OK,Json(serde_json::to_value(value).unwrap_or_default()));}
-    }
-    match s.states.find_one(filter,FindOneOptions::builder().sort(doc!{"stored_at":-1}).build()).await{
-        Ok(Some(mut d))=>{d.remove("_id");d.remove("stored_at");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default()))},
-        Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"event_count":0,"order_flow_imbalance":0.0,"state_quality":0.0}))),
-        Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"state storage unavailable"})))
+    match s.memory.read() {
+        Ok(memory) => {
+            let state=if let Some(venue)=q.venue.as_deref(){memory.get(&venue_state_key(venue,&symbol))}
+                else{memory.values().filter(|value|value.symbol==symbol).max_by_key(|value|value.last_event_ts_ms.unwrap_or(0))};
+            match state {
+                Some(value)=>(StatusCode::OK,Json(serde_json::to_value(value).unwrap_or_default())),
+                None=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"event_count":0,"order_flow_imbalance":0.0,"state_quality":0.0,"source":"state_paced_memory"}))),
+            }
+        }
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state memory unavailable"}))),
     }
 }
 pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQuery>)->impl IntoResponse{
