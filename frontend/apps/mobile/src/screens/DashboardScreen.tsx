@@ -8,6 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { OrderTicket } from "../components/OrderTicket";
+import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -50,6 +51,7 @@ export function DashboardScreen() {
       </ScrollView>
 
       <ScrollView showsVerticalScrollIndicator={false}>
+        <MarketCoveragePanel />
         <View style={styles.card}>
           <Text style={styles.symbol}>{active}</Text>
           <Text style={styles.price}>{q.price > 0 ? "$" + fmt(q.price) : "—"}</Text>
