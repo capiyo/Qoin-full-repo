@@ -67,14 +67,19 @@ socket.addEventListener("message", (message) => {
   try {
     assert(update.symbol === "WS_SMOKE", "Stream symbol did not match the subscribed instrument");
     assert(update.state?.symbol === "WS_SMOKE", "Stream omitted the persisted market state");
-    assert(update.decision && typeof update.decision === "object", "Stream omitted the V1 decision mechanics");
-    assert(Object.prototype.hasOwnProperty.call(update, "market_vector"), "Stream omitted the shared V1 market-vector result");
+    assert(update.decision && typeof update.decision === "object", "Stream omitted the state-paced decision mechanics");
+    assert(update.decision.state_paced_authoritative === true, "Stream decision was not marked state-paced authoritative");
+    assert(update.decision.model_version === "qoin-state-paced-v1", "Stream decision reported the wrong authoritative model version");
+    assert(update.decision.research_only === false, "The live state-paced decision was incorrectly marked research-only");
+    assert(update.decision.execution_authorized === false && update.decision.orders_authorized === false, "A streamed decision must never authorize execution or orders");
+    assert(Object.prototype.hasOwnProperty.call(update, "market_vector"), "Stream omitted the shared input market-vector result");
     assert(update.v2_relationship_discovery?.status === "explicit_request_required", "Stream omitted the explicit V2 discovery boundary");
-    assert(update.v2_relationship_discovery?.decision_authority === "version-1-vector-engine", "V2 stream telemetry must preserve V1 decision authority");
+    assert(update.v2_relationship_discovery?.decision_authority === "state_paced_live", "V2 stream telemetry must preserve state-paced live decision authority");
+    assert(update.v2_relationship_discovery?.v1_signal_role === "input_component_only", "The V1 signal must remain an input component, not an independent decision authority");
     assert(update.v2_relationship_discovery?.orders_authorized === false, "V2 discovery telemetry must never authorize orders");
     clearTimeout(timeout);
     socket.close();
-    console.log("WebSocket smoke passed: gateway proxy delivered the source event, state, V1 decision, shared vector and V2 discovery telemetry.");
+    console.log("WebSocket smoke passed: gateway proxy delivered the source event, state-paced authoritative decision, input vector and non-executable V2 discovery telemetry.");
   } catch (error) {
     clearTimeout(timeout);
     socket.close();
