@@ -4548,10 +4548,11 @@ pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbo
                         let price = stream_number(row.get("p"));
                         let size = stream_number(row.get("v"));
                         let event_type = finnhub_event_type(symbol);
-                        let event_id = format!("{}:{}:{}:{}:{}",event_type,ts_ms,price.unwrap_or_default(),size.unwrap_or_default(),row_index);
+                        let observed_size = if event_type == "trade" { size } else { None };
+                        let event_id = format!("{}:{}:{}:{}:{}",event_type,ts_ms,price.unwrap_or_default(),observed_size.unwrap_or_default(),row_index);
                         let event = MarketEvent {
                             event_id, venue:"finnhub".into(), symbol:symbol.into(), event_type:event_type.into(), ts_ms,
-                            price, size, side:None, bid:None, ask:None, bid_size:None, ask_size:None,
+                            price, size:observed_size, side:None, bid:None, ask:None, bid_size:None, ask_size:None,
                             funding_rate:None, open_interest:None, liquidation_side:None,
                         };
                         submit_market_event(&client,&endpoint,&event,"finnhub").await;
