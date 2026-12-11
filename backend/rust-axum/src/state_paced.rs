@@ -1421,25 +1421,6 @@ pub async fn persist_position_state(
     }
 }
 
-pub async fn update_open_position_mark(
-    collection: &Collection<Document>,
-    position_id: &str,
-    mark_price: f64,
-) -> Result<bool, String> {
-    if !mark_price.is_finite() || mark_price <= 0.0 {
-        return Err("position mark price must be finite and positive".to_owned());
-    }
-    let result = collection
-        .update_one(
-            doc! { "position_id": position_id, "status": "open" },
-            doc! { "$set": { "last_mark_price": mark_price } },
-            None,
-        )
-        .await
-        .map_err(|error| format!("open position mark update failed: {error}"))?;
-    Ok(result.modified_count > 0)
-}
-
 /// Load and validate every unexpired active-session checkpoint before the
 /// server begins accepting new events. Corrupt checkpoints fail closed rather
 /// than silently discarding resumable state.
