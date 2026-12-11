@@ -92,6 +92,36 @@ if ! grep -Eqi 'id="root"|Qoin' "$TMP_DIR/body"; then
   exit 1
 fi
 
+# Verify the deployed SPA bundle was built with the same gateway URL that the
+# smoke test is checking. A healthy but misconfigured Netlify site is not ready.
+mapfile -t js_assets < <(grep -oE '(src|href)="[^"]+\\.js[^"]*"' "$TMP_DIR/body" \
+  | sed -E 's/^[^"]*"([^"]+)".*/\\1/' | sort -u)
+if [[ "${#js_assets[@]}" -eq 0 ]]; then
+  echo "FAIL web application: no compiled JavaScript assets were found"
+  exit 1
+fi
+web_api_base_found=false
+for asset in "${js_assets[@]}"; do
+  if [[ "$asset" =~ ^https?:// ]]; then
+    asset_url="$asset"
+  elif [[ "$asset" == /* ]]; then
+    asset_url="$WEB_URL$asset"
+  else
+    asset_url="$WEB_URL/$asset"
+  fi
+  if curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/asset.js" "$asset_url"; then
+    if grep -Fq "$API_URL" "$TMP_DIR/asset.js"; then
+      web_api_base_found=true
+      break
+    fi
+  fi
+done
+if [[ "$web_api_base_found" != "true" ]]; then
+  echo "FAIL web application: compiled JavaScript does not reference the configured gateway $API_URL"
+  exit 1
+fi
+echo "PASS web API base points to $API_URL"
+
 echo "==> Checking Qoin production gateway: $API_URL"
 expect_status "gateway health" "$API_URL/health" GET "" 200 true
 verify_deployed_sha "$API_URL/health"
