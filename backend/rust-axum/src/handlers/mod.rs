@@ -1343,12 +1343,12 @@ async fn persist_state_paced_checkpoint(
     state: &AppState,
     session: &mut crate::state_paced::V1SessionState,
 ) -> Result<(), String> {
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    let previous_checkpoint_at_ms = session.last_checkpoint_at_ms;
-    session.last_checkpoint_at_ms = now_ms;
     let ttl_ms = i64::try_from(state.state_paced_config.checkpoint_ttl_seconds)
         .map_err(|_| "checkpoint TTL exceeds supported range".to_owned())?
         .saturating_mul(1_000);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let previous_checkpoint_at_ms = session.last_checkpoint_at_ms;
+    session.last_checkpoint_at_ms = now_ms;
     let checkpoint = crate::state_paced::SessionCheckpoint {
         session_id: session.session_id.clone(),
         state: session.clone(),
