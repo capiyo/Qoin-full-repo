@@ -230,6 +230,9 @@ impl InstrumentDefinition {
         execution: &crate::broker_contract::InstrumentSpec,
     ) -> Result<(), InstrumentDefinitionError> {
         self.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("market_definition"))?;
+        if self.market_class.is_derivative() {
+            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"));
+        }
         // The caller validates the execution spec before invoking this mapping
         // check. Calling execution.validate() here would recurse when the
         // canonical contract is used by InstrumentSpec::validate().
