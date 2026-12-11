@@ -513,6 +513,14 @@ pub(crate) fn constant_time_token_match(expected: &[u8], supplied: &[u8]) -> boo
     expected.iter().zip(supplied).fold(0u8, |difference, (a, b)| difference | (a ^ b)) == 0
 }
 
+fn market_ingestion_token_is_valid(value: Option<&str>) -> bool {
+    value.is_some_and(|token| token.len() >= 32 && !token.trim().is_empty())
+}
+
+pub(crate) fn market_ingestion_token_configured() -> bool {
+    market_ingestion_token_is_valid(env::var("QOIN_LEDGER_MAINTENANCE_TOKEN").ok().as_deref())
+}
+
 pub(crate) fn execution_token_authorized(headers: &HeaderMap) -> bool {
     let expected = match env::var("QOIN_EXECUTION_TOKEN") {
         Ok(token) if !token.trim().is_empty() => token,
@@ -1116,6 +1124,8 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     (if healthy {StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE},
      Json(serde_json::json!({"service":"qoin-axum-flow-engine","status":if healthy{"ok"}else{"degraded"},
        "mongodb":database_ok,
+       "market_event_ingestion":{"ready":market_ingestion_token_configured(),
+         "required_secret":"QOIN_LEDGER_MAINTENANCE_TOKEN","minimum_length":32},
        "market_recovery":{"status":if recovery_ok{"ok"}else{"degraded"},
          "replayed_events":s.recovery_replayed_events,"skipped_events":s.recovery_skipped_events},
        "strategy_version":strategy_version,
