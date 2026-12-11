@@ -48,6 +48,31 @@ expect_status() {
   return 1
 }
 
+verify_deployed_sha() {
+  local url="$1" expected="${GITHUB_SHA:-}" actual
+  if [[ -z "$expected" ]]; then
+    echo "SKIP deployed SHA verification: GITHUB_SHA is not set"
+    return 0
+  fi
+  for attempt in $(seq 1 60); do
+    if curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/health.json" "$url"; then
+      if grep -Fq "\"git_commit\":\"$expected\"" "$TMP_DIR/health.json" &&
+         grep -Fq "\"git_branch\":\"master\"" "$TMP_DIR/health.json"; then
+        echo "PASS Render deployed master SHA $expected"
+        return 0
+      fi
+      actual="$(sed -n 's/.*"git_commit":"\([^"]*\)".*/\1/p' "$TMP_DIR/health.json" | head -n 1)"
+      echo "Waiting for Render master SHA: expected $expected, got ${actual:-missing} (attempt $attempt/60)"
+    else
+      echo "Waiting for Render master SHA: health endpoint not reachable (attempt $attempt/60)"
+    fi
+    if [[ "$attempt" -lt 60 ]]; then sleep 10; fi
+  done
+  echo "FAIL Render deployment did not reach master SHA $expected"
+  cat "$TMP_DIR/health.json" 2>/dev/null || true
+  return 1
+}
+
 echo "==> Checking Qoin production web: $WEB_URL"
 expect_status "web application" "$WEB_URL/" GET "" 200
 if ! grep -Eqi 'id="root"|Qoin' "$TMP_DIR/body"; then
@@ -57,6 +82,7 @@ fi
 
 echo "==> Checking Qoin production gateway: $API_URL"
 expect_status "gateway health" "$API_URL/health" GET "" 200 true
+verify_deployed_sha "$API_URL/health"
 
 echo "==> Checking protected research routes without credentials"
 expect_status "derivatives route authentication" "$API_URL/api/v1/derivatives/price" POST '{"instrument_type":"forward","spot":100,"risk_free_rate":0.05,"dividend_yield":0,"time_years":1}' 401
