@@ -37,7 +37,6 @@ pub(crate) async fn run(){
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
-    let decisions:Collection<Document>=db.collection("trade_decisions");
     let state_paced_decisions:Collection<Document>=db.collection("decisions");
     let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
     let positions:Collection<Document>=db.collection("positions");
@@ -191,7 +190,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
