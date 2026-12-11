@@ -88,10 +88,21 @@ async fn health() -> Json<Health> {
     Json(Health { status: "ok", mode: "research", live_trading: false })
 }
 
+fn mark_research_only(mut payload: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("mode".into(), serde_json::json!("research_only"));
+        object.insert("research_only".into(), serde_json::json!(true));
+        object.insert("live_decision_authority".into(), serde_json::json!(false));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
+    }
+    payload
+}
+
 async fn signal(
     State(state): State<Arc<AppState>>,
     Json(request): Json<SignalRequest>,
-) -> Result<Json<Signal>, (StatusCode, String)> {
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let mut result = decide(
         request.observation,
         &state.config,
@@ -100,6 +111,22 @@ async fn signal(
     .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     result.strategy_version = state.strategy_version.clone();
 
-    // A signal is not an order. No exchange adapter is called here.
-    Ok(Json(result))
+    // This separate legacy API is research-only. It has no execution adapter
+    // and cannot authorize or dispatch a live order.
+    let payload = serde_json::to_value(result)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok(Json(mark_research_only(payload)))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn legacy_signal_response_is_explicitly_research_only_and_non_executable() {
+        let payload = super::mark_research_only(serde_json::json!({"action":"buy"}));
+        assert_eq!(payload["mode"], "research_only");
+        assert_eq!(payload["research_only"], true);
+        assert_eq!(payload["live_decision_authority"], false);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["orders_authorized"], false);
+    }
 }
