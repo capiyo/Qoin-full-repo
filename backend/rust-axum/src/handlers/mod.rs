@@ -743,6 +743,69 @@ pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: 
     }
     (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"algorithm_id":manifest.algorithm_id,"version":manifest.version,"selected_at_ms":now,"persisted":true})))
 }
+fn state_paced_decision_payload(
+    mut document: Document,
+    selected_algorithm_id: &str,
+    selected_algorithm_version: &str,
+) -> Result<serde_json::Value, String> {
+    document.remove("_id");
+    let mut payload = mongodb::bson::from_document::<serde_json::Value>(document)
+        .map_err(|error| format!("state-paced decision decoding failed: {error}"))?;
+    let object = payload.as_object_mut()
+        .ok_or_else(|| "state-paced decision payload is not an object".to_owned())?;
+
+    let decision_label = object.get("decision")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("WAIT")
+        .to_ascii_uppercase();
+    let normalized_decision = if decision_label.starts_with("CLOSE") {
+        "CLOSE"
+    } else if matches!(decision_label.as_str(), "BUY" | "SELL" | "WAIT") {
+        decision_label.as_str()
+    } else {
+        "WAIT"
+    };
+    let risk_results = object.get("risk_results").cloned().unwrap_or(serde_json::Value::Null);
+    let daily_loss_source_missing = risk_results.get("daily_realized_loss_bps_available")
+        .and_then(serde_json::Value::as_bool) == Some(false);
+    let reason = if daily_loss_source_missing && normalized_decision == "WAIT" {
+        "Entry is blocked because the authoritative daily realized-loss source is unavailable; no broker order was submitted."
+    } else if decision_label.starts_with("CLOSE_HARD_RISK") {
+        "The state-paced position was closed by its hard-risk gate; no broker order was submitted."
+    } else if decision_label.starts_with("CLOSE") {
+        "The state-paced position exit was recorded; no broker order was submitted."
+    } else if normalized_decision == "WAIT" {
+        "The completed state-paced window did not produce an executable entry."
+    } else {
+        "Authoritative state-paced window decision. Execution remains separately gated; no broker order was submitted."
+    };
+
+    object.insert("decision_label".into(), serde_json::json!(decision_label));
+    object.insert("decision".into(), serde_json::json!(normalized_decision));
+    object.insert("action".into(), serde_json::json!(normalized_decision.to_ascii_lowercase()));
+    object.insert("reason".into(), serde_json::json!(reason));
+    object.insert("score".into(), risk_results.get("entry_trace")
+        .and_then(|value| value.get("entry_score")).cloned()
+        .or_else(|| object.get("entry_trace").and_then(|value| value.get("entry_score")).cloned())
+        .unwrap_or(serde_json::Value::Null));
+    if let Some(angle) = object.get("trigger_angle").and_then(serde_json::Value::as_f64) {
+        object.insert("angle_radians".into(), serde_json::json!(angle));
+        object.insert("angle_degrees".into(), serde_json::json!(angle.to_degrees()));
+    }
+    let model_version = object.get("model_version").cloned()
+        .unwrap_or_else(|| serde_json::json!("qoin-state-paced-v1"));
+    object.insert("strategy_version".into(), model_version);
+    object.insert("selected_algorithm_id".into(), serde_json::json!(selected_algorithm_id));
+    object.insert("selected_algorithm_version".into(), serde_json::json!(selected_algorithm_version));
+    object.insert("state_paced_authoritative".into(), serde_json::json!(true));
+    object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+    object.insert("research_only".into(), serde_json::json!(false));
+    object.insert("live_decision_authority".into(), serde_json::json!(true));
+    object.insert("execution_authorized".into(), serde_json::json!(false));
+    object.insert("orders_authorized".into(), serde_json::json!(false));
+    Ok(payload)
+}
+
 pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
     let owner_uid=match qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
         Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
@@ -760,12 +823,29 @@ pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: H
         if selection.version!="edge-map-v1" {
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"the pinned V1 vector algorithm version is no longer active","current_version":"edge-map-v1"})));
         }
-        return match s.decisions.find_one({let mut filter=venue_filter.clone();filter.insert("strategy_key","qoin-vector-baseline");filter},FindOneOptions::builder().sort(doc!{"stored_at":-1}).build()).await {
-            Ok(Some(mut d))=>{d.remove("_id");d.remove("stored_at");let mut value=mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default();
-                if let Some(o)=value.as_object_mut(){o.insert("selected_algorithm_id".into(),serde_json::json!(selection.algorithm_id));o.insert("selected_algorithm_version".into(),serde_json::json!(selection.version));}
-                (StatusCode::OK,Json(value))},
-            Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":query.venue,"strategy_key":"qoin-vector-baseline","selected_algorithm_id":selection.algorithm_id,"selected_algorithm_version":selection.version,"action":"wait","reason":"No vector decision is available yet."}))),
-            Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision storage unavailable"})))
+        return match s.state_paced_decisions.find_one(
+            {let mut filter=venue_filter.clone();filter.insert("strategy_key","qoin-vector-baseline");filter},
+            FindOneOptions::builder().sort(doc!{"window_end_ms":-1,"created_at_ms":-1}).build()
+        ).await {
+            Ok(Some(document)) => match state_paced_decision_payload(
+                document, &selection.algorithm_id, &selection.version
+            ) {
+                Ok(value) => (StatusCode::OK, Json(value)),
+                Err(error) => {
+                    tracing::error!(error=%error,symbol=%symbol,"state-paced decision response conversion failed");
+                    (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state-paced decision could not be decoded"})))
+                }
+            },
+            Ok(None)=>(StatusCode::OK,Json(serde_json::json!({
+                "symbol":symbol,"venue":query.venue,"strategy_key":"qoin-vector-baseline",
+                "model_version":"qoin-state-paced-v1","selected_algorithm_id":selection.algorithm_id,
+                "selected_algorithm_version":selection.version,"decision":"WAIT","action":"wait",
+                "reason":"No state-paced window decision is available yet.",
+                "state_paced_authoritative":true,"decision_authority":"state_paced_live",
+                "research_only":false,"live_decision_authority":true,
+                "execution_authorized":false,"orders_authorized":false
+            }))),
+            Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
         };
     }
     if selection.algorithm_id=="qoin-measure-ledger-v2" && selection.version=="measure-ledger-v2" {
@@ -6293,6 +6373,56 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
  ensure_user_record(&s.users,&uid).await?;
  s.users.update_one(doc!{"_id":&uid},doc!{"$set":changes},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"success":true})))
+}
+
+#[cfg(test)]
+mod state_paced_decision_view_tests {
+    use super::*;
+
+    #[test]
+    fn algorithm_decision_view_uses_state_paced_record_and_never_authorizes_orders() {
+        let document = doc! {
+            "decision_id":"decision-1",
+            "session_id":"live:binance_usdm:BTCUSDT",
+            "venue":"binance_usdm",
+            "symbol":"BTCUSDT",
+            "window_start_ms":1_i64,
+            "window_end_ms":2_i64,
+            "model_version":"qoin-state-paced-v1",
+            "strategy_key":"qoin-vector-baseline",
+            "decision":"BUY",
+            "size":0.0,
+            "trigger_angle":0.25,
+            "entry_trace":{"entry_score":0.42},
+            "risk_results":{"daily_realized_loss_bps_available":false,"execution_authorized":false,"broker_order_submitted":false}
+        };
+        let payload = state_paced_decision_payload(document, "qoin-vector-baseline", "edge-map-v1").unwrap();
+        assert_eq!(payload["decision"], "BUY");
+        assert_eq!(payload["action"], "buy");
+        assert_eq!(payload["decision_id"], "decision-1");
+        assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["state_paced_authoritative"], true);
+        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["orders_authorized"], false);
+        assert_eq!(payload["research_only"], false);
+        assert_eq!(payload["score"], 0.42);
+        assert_eq!(payload["angle_radians"], 0.25);
+    }
+
+    #[test]
+    fn state_paced_exit_labels_are_normalized_without_losing_the_original_reason() {
+        let document = doc! {
+            "decision_id":"decision-close",
+            "decision":"CLOSE_HARD_RISK",
+            "risk_results":{"execution_authorized":false,"broker_order_submitted":false}
+        };
+        let payload = state_paced_decision_payload(document, "qoin-vector-baseline", "edge-map-v1").unwrap();
+        assert_eq!(payload["decision"], "CLOSE");
+        assert_eq!(payload["action"], "close");
+        assert_eq!(payload["decision_label"], "CLOSE_HARD_RISK");
+        assert_eq!(payload["orders_authorized"], false);
+    }
 }
 
 #[cfg(test)]
