@@ -230,7 +230,9 @@ impl InstrumentDefinition {
         execution: &crate::broker_contract::InstrumentSpec,
     ) -> Result<(), InstrumentDefinitionError> {
         self.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("market_definition"))?;
-        execution.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("execution_definition"))?;
+        // The caller validates the execution spec before invoking this mapping
+        // check. Calling execution.validate() here would recurse when the
+        // canonical contract is used by InstrumentSpec::validate().
 
         let expected_asset_class = match self.market_class {
             MarketClass::Forex => crate::broker_contract::AssetClass::Forex,
