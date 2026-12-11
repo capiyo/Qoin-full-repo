@@ -14,12 +14,18 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
   MT5 login IDs, e.g. `{"hfm":["123456"],"xm":["234567"]}`.
 - The active terminal login must match the requested account ID on every request.
 - Run one bridge process/terminal per account. Set `QOIN_MT5_TERMINAL_PATH` when more than one terminal is installed. MT5's Python API uses the active terminal session; it cannot safely multiplex unrelated terminal logins.
-- Keep the SQLite idempotency database on persistent local storage; losing it destroys the bridge's client-order reconciliation journal.
-- The bridge stores an idempotency journal in SQLite. If a process crashes after
-  order submission but before recording the broker response, it reconciles by a
-  deterministic broker comment and refuses to submit the same client ID again.
-- Keep the bridge token, terminal credentials, TLS private key and SQLite database
-  private. Never commit them.
+- Configure `QOIN_MONGODB_URI` and `QOIN_MONGODB_DATABASE` on the bridge host.
+  Use a restricted MongoDB user for the Qoin execution journal collection.
+- The bridge reserves each `client_order_id` in MongoDB with a unique index and
+  majority write concern before calling MT5 `order_send`. A deterministic
+  comment and magic value derived from that ID are attached to the broker order.
+- If a process crashes after the broker accepts an order but before the receipt
+  is stored, the bridge searches active and historical MT5 orders by the
+  deterministic comment. An unknown outcome is never automatically resubmitted.
+- Keep the bridge token, MongoDB URI, terminal credentials and TLS private key
+  on the bridge host only. SQLite is not used for ongoing bridge persistence.
+  The one-time cutover utility opens the legacy journal read-only, imports its
+  idempotency rows into MongoDB, and never modifies or deletes the source file.
 
 ## Install (Windows)
 
@@ -28,14 +34,26 @@ Use the same Python architecture as the installed MT5 terminal:
 ```powershell
 py -m pip install --upgrade pip
 py -m pip install -r requirements.txt
+$env:QOIN_MONGODB_URI = "<restricted-MongoDB-connection-URI>"
+$env:QOIN_MONGODB_DATABASE = "qoin"
+$env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
+
+# Locate the old bridge journal first. The previous bridge used
+# QOIN_MT5_IDEMPOTENCY_DB, defaulting to qoin_mt5_bridge.sqlite3 in its
+# working directory. Pass the actual existing file path; the importer is read-only.
+$env:QOIN_MT5_IDEMPOTENCY_DB = "C:\actual\path\qoin_mt5_bridge.sqlite3"
+py migrate_sqlite_idempotency.py --sqlite-path $env:QOIN_MT5_IDEMPOTENCY_DB
+
 py mt5_bridge.py
 ```
 
 The MT5 terminal must already be installed, open, logged in, and connected.
 The bridge does not log in to the terminal or receive broker passwords.
+
+The bridge requires a completed Mongo migration marker before reporting ready or accepting an order. If the legacy SQLite file cannot be inspected or migrated, the bridge stays unready and will not submit orders. Do not bypass this requirement.
 
 ## Qoin backend configuration
 
@@ -88,4 +106,4 @@ Repeat with `XM`, `FXPESA`, or `FXTM` and their corresponding `QOIN_BROKER_<ID>_
 
 ## Market data and backtesting
 
-The bridge exposes top-20 market depth when the connected broker/instrument supports MT5 MarketBook. A broker may return `supported=false`; Qoin then keeps the actual bid/ask quote and leaves depth metrics unavailable. Historical tick reads are bounded to seven days and 5,000 rows per call. Use the Qoin operator endpoint `POST /api/v1/market-data/backfill/mt5-ticks` with the Qoin ledger maintenance token to import the selected broker/account/symbol range into the isolated historical event collection. Larger ranges must be split. The returned provider volume is not guaranteed to be centralized traded volume.
+The bridge exposes top-20 market depth when the connected broker/instrument supports MT5 MarketBook. A broker may return `supported=false`; Qoin then keeps the actual bid/ask quote and leaves depth metrics unavailable. Historical tick reads are bounded to seven days and 5,000 rows per call. The legacy Qoin `/api/v1/market-data/backfill/mt5-ticks` import route has been retired; tick history is not automatically imported into the old raw-event store or used by state-paced backtests. Do not enable a real historical source until B-001 is resolved. The returned provider volume is not guaranteed to be centralized traded volume.
