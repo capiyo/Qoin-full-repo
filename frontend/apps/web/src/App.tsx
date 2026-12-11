@@ -12,6 +12,26 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStocksInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, runQoinStatePacedBacktest, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
+const EXNESS_CURRENCY_CODES = new Set([
+  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
+  "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "CNH",
+  "CNY", "THB", "ILS", "AED", "SAR",
+]);
+
+function classifyExnessInstrument(rawSymbol: string): QoinInstrument["asset_class"] | null {
+  const symbol = rawSymbol.trim().toUpperCase();
+  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol)) return "Crypto";
+  if (/^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD|NATGAS|WTI|BRENT)/.test(symbol)) return "Commodities";
+  if (/^(US30|US500|SPX500|NAS100|USTEC|DE30|GER40|UK100|JP225|AUS200|EU50|FR40|HK50|CH20|ES35)/.test(symbol)) return "Indices";
+  if (/^[A-Z]{6}$/.test(symbol) &&
+      EXNESS_CURRENCY_CODES.has(symbol.slice(0, 3)) &&
+      EXNESS_CURRENCY_CODES.has(symbol.slice(3, 6))) return "FX";
+  // A short alphabetic ticker can be a single-stock CFD. Do not treat every
+  // unrecognized Exness instrument as FX: that mislabels indices and shares.
+  if (/^[A-Z]{1,5}$/.test(symbol)) return "Equities";
+  return null;
+}
+
 type Instrument = {
   symbol: string;
   name: string;
@@ -1645,9 +1665,8 @@ export default function App() {
         const colors = ["#82b7ff", "#6da8f2", "#4b82bd", "#91a2b9", "#cbd8eb"];
         const mapped = [...new Set(connection.instruments)].slice(0, 120).map((instrument, index) => {
           const normalized = instrument.toUpperCase();
-          const market: QoinInstrument["asset_class"] =
-            /^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE)/.test(normalized) ? "Crypto" :
-            /^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD)/.test(normalized) ? "Commodities" : "FX";
+          const market = classifyExnessInstrument(normalized);
+          if (!market) return null;
           const engineSymbol = normalized + "_EXNESS";
           return {
             symbol: engineSymbol,
@@ -1667,7 +1686,7 @@ export default function App() {
         });
         setInstruments((current) => [
           ...current.filter((item) => item.engineVenue !== "exness"),
-          ...mapped,
+          ...mapped.filter((item): item is NonNullable<typeof item> => item !== null),
         ]);
       } catch {
         // Keep canonical instruments available if the Exness account API is unavailable.
