@@ -295,6 +295,13 @@ pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: Header
 }
 pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED") {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "decisions":[],
+            "trades":[],
+            "archive_reads_enabled":false
+        })));
+    }
     let mut filter = doc! {"owner_uid":&owner_uid};
     if let Some(cycle_id) = query.cycle_id { filter.insert("cycle_id", cycle_id); }
     if let Some(symbol) = query.symbol { filter.insert("symbol", symbol); }
@@ -323,6 +330,12 @@ pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQu
 }
 pub(crate) async fn get_paper_session_runs(Query(query): Query<PaperRunsQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED") {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "runs":[],
+            "archive_reads_enabled":false
+        })));
+    }
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let mut cursor = match s.paper_session_runs.find(doc! {"owner_uid":&owner_uid}, Some(FindOptions::builder().sort(doc! {"archived_at":-1}).limit(limit).build())).await {
         Ok(cursor) => cursor,
