@@ -12,12 +12,12 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 expect_status() {
   local name="$1" url="$2" method="${3:-GET}" body="${4:-}"
   local expected="$5" retry_404="${6:-false}" actual
-  local args=(--silent --show-error --location --max-time 25 --output "$TMP_DIR/body" --write-out "%{http_code}" --request "$method")
+  local args=(--silent --show-error --location --connect-timeout 5 --max-time 10 --output "$TMP_DIR/body" --write-out "%{http_code}" --request "$method")
   if [[ -n "$body" ]]; then
     args+=(--header "content-type: application/json" --data "$body")
   fi
   actual=""
-  for attempt in $(seq 1 60); do
+  for attempt in $(seq 1 30); do
     actual="$(curl "${args[@]}" "$url" || true)"
     if [[ "$actual" == "$expected" ]]; then
       echo "PASS $name (HTTP $actual)"
@@ -29,7 +29,7 @@ expect_status() {
     # bounded 10-minute window. All other unexpected 4xx responses fail fast.
     if [[ "$actual" =~ ^4[0-9]{2}$ && "$actual" != "429" ]]; then
       if [[ "$actual" == "404" && "$retry_404" == "true" ]]; then
-        echo "Waiting for $name: HTTP 404 may be the previous Render revision (attempt $attempt/60)"
+        echo "Waiting for $name: HTTP 404 may be the previous Render revision (attempt $attempt/30)"
       else
         echo "FAIL $name: gateway/web returned HTTP $actual from $url"
         head -c 500 "$TMP_DIR/body" || true
@@ -37,8 +37,8 @@ expect_status() {
         return 1
       fi
     fi
-    if [[ "$attempt" -lt 60 ]]; then
-      echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/60)"
+    if [[ "$attempt" -lt 30 ]]; then
+      echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/30)"
       sleep 10
     fi
   done
@@ -60,8 +60,8 @@ verify_deployed_sha() {
     echo "SKIP deployed SHA verification: GITHUB_SHA is not set"
     return 0
   fi
-  for attempt in $(seq 1 60); do
-    if curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/health.json" "$url"; then
+  for attempt in $(seq 1 30); do
+    if curl --silent --show-error --location --connect-timeout 5 --max-time 10 --output "$TMP_DIR/health.json" "$url"; then
       if grep -Fq "\"git_commit\":\"$expected\"" "$TMP_DIR/health.json" &&
          grep -Fq "\"git_branch\":\"master\"" "$TMP_DIR/health.json"; then
         if ! grep -Fq '"live_execution_approved":false' "$TMP_DIR/health.json" ||
@@ -79,11 +79,11 @@ verify_deployed_sha() {
         return 0
       fi
       actual="$(sed -n 's/.*"git_commit":"\([^"]*\)".*/\1/p' "$TMP_DIR/health.json" | head -n 1)"
-      echo "Waiting for Render master SHA: expected $expected, got ${actual:-missing} (attempt $attempt/60)"
+      echo "Waiting for Render master SHA: expected $expected, got ${actual:-missing} (attempt $attempt/30)"
     else
-      echo "Waiting for Render master SHA: health endpoint not reachable (attempt $attempt/60)"
+      echo "Waiting for Render master SHA: health endpoint not reachable (attempt $attempt/30)"
     fi
-    if [[ "$attempt" -lt 60 ]]; then sleep 10; fi
+    if [[ "$attempt" -lt 30 ]]; then sleep 10; fi
   done
   echo "FAIL Render deployment did not reach master SHA $expected"
   cat "$TMP_DIR/health.json" 2>/dev/null || true
@@ -103,8 +103,8 @@ fi
 verify_web_api_base() {
   local attempt web_status asset asset_url hosts observed_hosts=""
   local -a js_assets=()
-  for attempt in $(seq 1 60); do
-    web_status="$(curl --silent --show-error --location --max-time 25 \
+  for attempt in $(seq 1 30); do
+    web_status="$(curl --silent --show-error --location --connect-timeout 5 --max-time 10 \
       --header "Cache-Control: no-cache" --output "$TMP_DIR/body" \
       --write-out "%{http_code}" "$WEB_URL/?_qoin_smoke=$attempt" || true)"
     if [[ "$web_status" == "200" ]]; then
@@ -118,7 +118,7 @@ verify_web_api_base() {
         else
           asset_url="$WEB_URL/$asset"
         fi
-        if curl --silent --show-error --location --max-time 25 \
+        if curl --silent --show-error --location --connect-timeout 5 --max-time 10 \
           --header "Cache-Control: no-cache" --output "$TMP_DIR/asset.js" "$asset_url"; then
           if grep -Fq "$API_URL" "$TMP_DIR/asset.js"; then
             echo "PASS web API base points to $API_URL"
@@ -129,8 +129,8 @@ verify_web_api_base() {
         fi
       done
     fi
-    if [[ "$attempt" -lt 60 ]]; then
-      echo "Waiting for Netlify bundle to reference $API_URL (HTTP ${web_status:-no response}, attempt $attempt/60)"
+    if [[ "$attempt" -lt 30 ]]; then
+      echo "Waiting for Netlify bundle to reference $API_URL (HTTP ${web_status:-no response}, attempt $attempt/30)"
       sleep 10
     fi
   done
@@ -149,7 +149,7 @@ expect_status "3D mechanics route authentication" "$API_URL/api/v1/mechanics/3d/
 
 echo "==> Checking CORS preflight from the production web origin"
 origin="$(printf '%s' "$WEB_URL" | sed -E 's#(https?://[^/]+).*#\1#')"
-preflight_status="$(curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/preflight" --dump-header "$TMP_DIR/headers" --write-out '%{http_code}' \
+preflight_status="$(curl --silent --show-error --location --connect-timeout 5 --max-time 10 --output "$TMP_DIR/preflight" --dump-header "$TMP_DIR/headers" --write-out '%{http_code}' \
   --request OPTIONS "$API_URL/api/v1/derivatives/price" \
   --header "Origin: $origin" \
   --header "Access-Control-Request-Method: POST" \
