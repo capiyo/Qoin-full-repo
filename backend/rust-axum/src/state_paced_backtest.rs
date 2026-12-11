@@ -185,7 +185,9 @@ fn validate_mongo_event_mode(
 ) -> Result<(bool, bool), String> {
     match mode {
         BacktestDataMode::TradeLevel if event.event_type == "trade" => {
-            if !event.size.is_some_and(|size| size.is_finite() && size > 0.0)
+            if !event
+                .size
+                .is_some_and(|size| size.is_finite() && size > 0.0)
                 || !matches!(event.side.as_deref(), Some("buy" | "sell"))
             {
                 return Err("trade-level dataset contains a trade without positive observed size and explicit buy/sell aggressor side".to_owned());
@@ -230,7 +232,7 @@ impl MongoHistoricalWindowSource {
         if let Some(dataset_id) = metadata.dataset_id.as_deref() {
             // The retired Exness importer recorded its immutable file identity
             // as source_file_sha256; newer canonical rows may use dataset_id.
-            filter.extend(doc!{"$or":[
+            filter.extend(doc! {"$or":[
                 {"dataset_id":dataset_id},
                 {"source_file_sha256":dataset_id}
             ]});
@@ -271,10 +273,14 @@ impl WindowSource for MongoHistoricalWindowSource {
             .map_err(|error| format!("historical event cursor failed: {error}"))?
         else {
             if self.metadata.data_mode == BacktestDataMode::TradeLevel && !self.trade_events_seen {
-                return Err("selected dataset contains no verified trade-level observations".to_owned());
+                return Err(
+                    "selected dataset contains no verified trade-level observations".to_owned(),
+                );
             }
             if !self.usable_events_seen {
-                return Err("selected dataset contains no usable price or quote observations".to_owned());
+                return Err(
+                    "selected dataset contains no usable price or quote observations".to_owned(),
+                );
             }
             return Ok(None);
         };
@@ -871,8 +877,14 @@ mod tests {
     #[test]
     fn mongo_trade_level_requires_real_size_and_aggressor_side() {
         let events = synthetic_fixture_events("BTCUSDT", "fixture", 300_000, 1, 2);
-        let trade = events.into_iter().find(|event| event.event_type == "trade").unwrap();
-        assert_eq!(validate_mongo_event_mode(&trade, BacktestDataMode::TradeLevel), Ok((true, true)));
+        let trade = events
+            .into_iter()
+            .find(|event| event.event_type == "trade")
+            .unwrap();
+        assert_eq!(
+            validate_mongo_event_mode(&trade, BacktestDataMode::TradeLevel),
+            Ok((true, true))
+        );
 
         let mut missing_side = trade.clone();
         missing_side.side = None;
@@ -886,8 +898,13 @@ mod tests {
     #[test]
     fn mongo_proxy_mode_accepts_observed_quotes_without_fabricating_trade_fields() {
         let quote = synthetic_fixture_events("EURUSD", "exness", 300_000, 1, 2)
-            .into_iter().find(|event| event.event_type == "book").unwrap();
-        assert_eq!(validate_mongo_event_mode(&quote, BacktestDataMode::Proxy), Ok((true, false)));
+            .into_iter()
+            .find(|event| event.event_type == "book")
+            .unwrap();
+        assert_eq!(
+            validate_mongo_event_mode(&quote, BacktestDataMode::Proxy),
+            Ok((true, false))
+        );
         assert!(validate_mongo_event_mode(&quote, BacktestDataMode::Synthetic).is_err());
     }
 
