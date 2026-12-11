@@ -370,11 +370,11 @@ jobs:
           curl -fsS 'http://127.0.0.1:8081/internal/datasets?symbol=EURUSD_EXNESS&venue=exness&limit=5' >/tmp/datasets-internal.json
           jq -e '.items == [] and .count == 0 and .limit == 5' /tmp/datasets-internal.json
           curl -fsS 'http://127.0.0.1:8081/internal/market-data/coverage?symbol=EURUSD_EXNESS&venue=exness' >/tmp/coverage-internal.json
-          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0' /tmp/coverage-internal.json
+          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0 and .live_event_archive_enabled == false' /tmp/coverage-internal.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/datasets?symbol=EURUSD_EXNESS&venue=exness&limit=5' >/tmp/datasets-gateway.json
           jq -e '.items == [] and .count == 0 and .limit == 5' /tmp/datasets-gateway.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/market-data/coverage?symbol=EURUSD_EXNESS&venue=exness' >/tmp/coverage-gateway.json
-          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0' /tmp/coverage-gateway.json
+          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0 and .live_event_archive_enabled == false' /tmp/coverage-gateway.json
           retired_dataset_write_status=$(curl -sS -o /tmp/retired-dataset-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/datasets')
           test "$retired_dataset_write_status" = "405"
           retired_coverage_write_status=$(curl -sS -o /tmp/retired-coverage-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/market-data/coverage')
