@@ -231,6 +231,7 @@ export type QoinHealth = {
   status: "ok" | "degraded" | string;
   mongodb?: boolean;
   strategy_version?: string;
+  market_event_ingestion?: { ready: boolean; required_secret?: string; minimum_length?: number };
   market_streams?: { binance_usdm_enabled?: boolean; coinbase_advanced_trade_enabled?: boolean; kraken_spot_enabled?: boolean; finnhub_key_configured?: boolean };
   live_order_submission?: string;
   live_trading?: boolean | string;
