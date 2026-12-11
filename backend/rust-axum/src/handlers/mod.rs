@@ -1059,14 +1059,23 @@ pub(crate) async fn reconcile_live_order(
     }
 }
 
-pub(crate) async fn evaluate_signal(State(s): State<AppState>, Json(request): Json<SignalRequest>) -> Result<Json<Signal>, (StatusCode, String)> {
+/// Legacy single-frame signal endpoint. It is research-only and is never
+/// consumed by the live state-paced ingestion or order-dispatch pipeline.
+pub(crate) async fn evaluate_signal(State(s): State<AppState>, Json(request): Json<SignalRequest>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let mut result = decide_signal(
         request.observation,
         &s.signal_config,
         request.has_open_position,
     ).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     result.strategy_version = s.signal_strategy_version.clone();
-    Ok(Json(result))
+    let mut payload = serde_json::to_value(result)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("research_only".into(), serde_json::json!(true));
+        object.insert("live_decision_authority".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
+    }
+    Ok(Json(payload))
 }
 
 pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
@@ -1110,7 +1119,7 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
           "sole_adapter":sole_configured_adapter},
        "live_order_submission":live_order_status,
        "new_order_entry_enabled":order_entry_enabled,
-       "research_signal_api":"enabled", "research_signal_strategy_version":s.signal_strategy_version})))
+       "research_signal_api":"enabled_research_only", "research_signal_live_decision_authority":false, "research_signal_orders_authorized":false, "research_signal_strategy_version":s.signal_strategy_version})))
 }
 
 /// Append the immutable V2 observation and temporal-relation records associated
