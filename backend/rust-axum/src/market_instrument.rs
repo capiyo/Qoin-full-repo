@@ -129,6 +129,10 @@ impl InstrumentDefinition {
         if self.base_currency.as_deref().is_some_and(|value| !valid_currency(value)) {
             return Err(InstrumentDefinitionError::InvalidCurrency("base_currency"));
         }
+        if matches!(self.market_class, MarketClass::Forex | MarketClass::CryptoSpot)
+            && self.base_currency.is_none() {
+            return Err(InstrumentDefinitionError::InvalidCurrency("base_currency"));
+        }
 
         for (field, value) in [
             ("contract_multiplier", self.contract_multiplier),
