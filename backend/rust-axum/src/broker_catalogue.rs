@@ -73,13 +73,51 @@ pub fn catalogue() -> Value {
         }
     })).collect();
     json!({
-        "version": 2,
+        "version": 3,
         "count": items.len(),
         "max_selected": 20,
-        "market_balance": {"crypto": 10, "forex": 15},
+        "market_classes": [
+            "forex", "equity", "etf", "index", "commodity", "fixed_income",
+            "futures", "options", "forwards", "perpetual_swaps", "crypto_spot"
+        ],
+        "market_data_coverage": {
+            "forex": {
+                "implemented_sources": ["exness", "mt5_hfm", "mt5_xm", "mt5_fxpesa", "mt5_fxtm", "finnhub"],
+                "limitations": "Broker/account entitlements apply; Finnhub coverage depends on plan and symbol."
+            },
+            "equities": {
+                "implemented_sources": ["finnhub"],
+                "limitations": "Exchange and symbol entitlements depend on the Finnhub plan; no direct exchange feed is implied."
+            },
+            "indices_and_commodities": {
+                "implemented_sources": ["finnhub"],
+                "limitations": "Coverage and whether a value is an index, spot reference or broker CFD depend on the source instrument."
+            },
+            "listed_futures": {
+                "implemented_sources": [],
+                "limitations": "No listed-equity, rates or commodity futures market-data adapter is currently qualified."
+            },
+            "options": {
+                "implemented_sources": [],
+                "limitations": "Options valuation research primitives exist; live options chains, greeks feeds and historical options data are not connected."
+            },
+            "crypto_spot": {
+                "implemented_sources": ["coinbase_advanced_trade", "kraken_spot"],
+                "limitations": "Current adapters ingest trades; full level-2 history is not available."
+            },
+            "crypto_derivatives": {
+                "implemented_sources": ["binance_usdm"],
+                "limitations": "Coverage is Binance USD-M only for the currently implemented funding, open-interest and liquidation feed."
+            }
+        },
+        "derivatives_research": {
+            "implemented_models": ["european_options_black_scholes", "futures_and_forward_fair_value", "interest_rate_swap_npv"],
+            "market_data_connected": false,
+            "execution_authorized": false
+        },
         "execution_enabled": false,
         "items": items,
-        "warning": "Directory entries are selectable connection preferences, not proof of account connectivity or execution readiness. Qoin is research-only."
+        "warning": "Qoin is multi-market, not crypto-centered. Directory entries and market-data coverage are not proof of account connectivity, licensing, execution readiness or complete instrument coverage. Qoin remains research-only."
     })
 }
 
@@ -91,28 +129,28 @@ pub async fn get_brokers() -> impl IntoResponse {
 mod tests {
     use super::*;
     #[test]
-    fn directory_is_balanced_and_has_no_false_readiness() {
+    fn directory_exposes_multi_market_scope_without_false_readiness() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 25);
         let mut ids = std::collections::HashSet::new();
-        let mut crypto = 0;
-        let mut forex = 0;
         for item in items {
             assert!(ids.insert(item["id"].as_str().unwrap()));
             assert_eq!(item["selectable"], true);
             assert_eq!(item["execution_ready"], false);
             assert!(!item["documentation_url"].as_str().unwrap_or("").is_empty());
-            match item["provider_kind"].as_str().unwrap() {
-                "exchange" => crypto += 1,
-                "forex_broker" => forex += 1,
-                other => panic!("unexpected provider category: {other}"),
-            }
         }
-        assert_eq!(crypto, 10);
-        assert_eq!(forex, 15);
-        assert_eq!(value["market_balance"]["crypto"], 10);
-        assert_eq!(value["market_balance"]["forex"], 15);
+        let classes = value["market_classes"].as_array().unwrap();
+        for class in ["forex", "equity", "futures", "options", "crypto_spot", "perpetual_swaps"] {
+            assert!(classes.iter().any(|item| item == class), "missing market class {class}");
+        }
+        assert_eq!(value["market_data_coverage"]["forex"]["implemented_sources"][0], "exness");
+        assert_eq!(value["market_data_coverage"]["equities"]["implemented_sources"][0], "finnhub");
+        assert_eq!(value["market_data_coverage"]["listed_futures"]["implemented_sources"].as_array().unwrap().len(), 0);
+        assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
+        assert_eq!(value["market_data_coverage"]["crypto_derivatives"]["implemented_sources"][0], "binance_usdm");
+        assert_eq!(value["derivatives_research"]["market_data_connected"], false);
+        assert_eq!(value["derivatives_research"]["execution_authorized"], false);
         assert_eq!(value["max_selected"], 20);
         assert_eq!(value["execution_enabled"], false);
         for id in ["hfm", "xm", "exness", "fxpesa", "fxtm"] {
