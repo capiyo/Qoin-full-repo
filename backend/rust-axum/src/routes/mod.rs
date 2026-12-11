@@ -253,6 +253,7 @@ pub(crate) async fn run(){
         .route("/internal/events",post(ingest))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
+        // Read-only historical metadata; manifest creation and import routes stay retired.
         .route("/internal/datasets",get(list_dataset_manifests))
         .route("/internal/market-data/coverage",get(get_market_data_coverage))
                                                                          .route("/internal/market-data/providers/health",get(get_market_provider_health))
