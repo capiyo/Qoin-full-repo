@@ -817,7 +817,7 @@ export default function App() {
     }
   }
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
-  const [researchExperiments, setResearchExperiments] = useState<QoinResearchExperiment[]>([]);
+  const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | null>(null);
