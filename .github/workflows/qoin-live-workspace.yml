@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://funspot.co.ke' }}
+      QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://qoiny.netlify.app' }}
       QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-signal-api3.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
