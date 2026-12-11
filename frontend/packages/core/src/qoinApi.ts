@@ -2,6 +2,7 @@ import type { QoinMarketVector } from "./marketVector";
 import { getQoinSessionTokenAsync, getQoinAuthUserId } from "./qoinAuth";
 import { qoinQueryClient, qoinRequestKey, cachePolicyForPath, invalidateQoinCachesForMutation } from "@qoin/cache";
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string; EXPO_PUBLIC_QOIN_WS_URL?: string } };
+declare const __QOIN_API_URL__: string | undefined;
 
 export type MarketForceObservation = {
   ofi: number;
@@ -266,10 +267,11 @@ function getBaseUrl(): string {
   const env = runtime.process?.env;
   const location = (globalThis as typeof globalThis & { location?: { protocol?: string; host?: string } }).location;
   const expoConfigured = typeof process !== "undefined" ? process.env.EXPO_PUBLIC_QOIN_API_URL : undefined;
-  const configured = expoConfigured || runtime.__QOIN_API_URL || env?.EXPO_PUBLIC_QOIN_API_URL || env?.VITE_QOIN_API_URL || env?.NEXT_PUBLIC_QOIN_API_URL;
+  const viteConfigured = typeof __QOIN_API_URL__ !== "undefined" ? __QOIN_API_URL__ : undefined;
+  const configured = expoConfigured || viteConfigured || runtime.__QOIN_API_URL || env?.EXPO_PUBLIC_QOIN_API_URL || env?.VITE_QOIN_API_URL || env?.NEXT_PUBLIC_QOIN_API_URL;
   if (configured) return configured.replace(/\/$/, "");
   if (location?.host) return (location.protocol === "https:" ? "https://" : "http://") + location.host;
-  return "http://127.0.0.1:8080";
+  return "https://qoin-gateway.onrender.com";
 }
 
 async function performRequest<T>(path: string, init?: RequestInit, authenticated = false): Promise<T> {
