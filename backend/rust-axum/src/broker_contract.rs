@@ -8,6 +8,7 @@
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
+use crate::market_instrument::{InstrumentDefinition, MarketClass};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, fmt, sync::{Arc, RwLock}};
 
@@ -115,6 +116,46 @@ impl InstrumentSpec {
         }
         if self.minimum_notional.is_some_and(|value| value < Decimal::ZERO) {
             return Err(ContractError::InvalidInstrument("minimum_notional must be non-negative".into()));
+        }
+
+        // Validate supported spot/OTC asset classes against the provider-neutral
+        // market contract before a broker spec can be used for risk or routing.
+        // Crypto and generic derivatives stay outside this mapping until their
+        // spot-vs-contract identity and full derivative terms are explicit.
+        let market_class = match self.asset_class {
+            AssetClass::Forex => Some(MarketClass::Forex),
+            AssetClass::Equity => Some(MarketClass::Equity),
+            AssetClass::Etf => Some(MarketClass::Etf),
+            AssetClass::Commodity => Some(MarketClass::Commodity),
+            AssetClass::Index => Some(MarketClass::Index),
+            AssetClass::FixedIncome => Some(MarketClass::FixedIncome),
+            AssetClass::Crypto | AssetClass::Other => None,
+            AssetClass::Derivative => {
+                return Err(ContractError::InvalidInstrument(
+                    "derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them".into()
+                ));
+            }
+        };
+        if let Some(market_class) = market_class {
+            let definition = InstrumentDefinition {
+                instrument_id: self.instrument_id.clone(),
+                market_class,
+                venue_id: self.venue_id.clone(),
+                native_symbol: self.broker_symbol.clone(),
+                underlying_instrument_id: None,
+                base_currency: self.base_currency.clone(),
+                quote_currency: self.quote_currency.clone(),
+                settlement_currency: self.settlement_currency.clone(),
+                contract_multiplier: self.contract_multiplier,
+                tick_size: self.tick_size,
+                quantity_step: self.quantity_step,
+                expiry_ts_ms: None,
+                strike_price: None,
+                option_right: None,
+                settlement_type: None,
+            };
+            definition.validate_execution_mapping(self)
+                .map_err(|error| ContractError::InvalidInstrument(error.to_string()))?;
         }
         Ok(())
     }
@@ -244,15 +285,6 @@ impl NormalizedOrder {
             || self.account_id.trim().is_empty() || self.instrument_id != instrument.instrument_id
         {
             return Err(ContractError::InvalidOrder("order identity does not match selected account and instrument".into()));
-        }
-        // Derivative orders require contract-specific expiry/maturity, payoff,
-        // settlement and (where applicable) strike/right metadata. InstrumentSpec
-        // alone does not carry that complete contract, so never treat a generic
-        // derivative ticker as an executable instrument.
-        if instrument.asset_class == AssetClass::Derivative {
-            return Err(ContractError::Unsupported(
-                "derivative execution is disabled until complete contract terms and settlement metadata are available".into()
-            ));
         }
         instrument.validate_quantity(self.quantity)?;
         match self.order_type {
@@ -844,7 +876,10 @@ mod tests {
             venue_id: "selected-venue".into(),
             broker_symbol: symbol.into(),
             asset_class,
-            base_currency: None,
+            base_currency: match asset_class {
+                AssetClass::Forex => Some(symbol.get(0..3).unwrap_or("EUR").to_owned()),
+                _ => None,
+            },
             quote_currency: "EUR".into(),
             settlement_currency: "EUR".into(),
             quantity_unit: QuantityUnit::Units,
@@ -909,6 +944,20 @@ mod tests {
         quote.ask = d("60001");
         quote.observed_at_ms = 0;
         assert!(quote.execution_price(OrderSide::Sell).is_err());
+    }
+
+    #[test]
+    fn forex_execution_specs_require_a_real_base_currency() {
+        let mut spec = instrument(AssetClass::Forex, "EURUSD", "100000", "0.92");
+        assert!(spec.validate().is_ok());
+        spec.base_currency = None;
+        assert!(spec.validate().is_err());
+    }
+
+    #[test]
+    fn generic_derivative_execution_specs_fail_closed_without_contract_terms() {
+        let spec = instrument(AssetClass::Derivative, "ESZ6", "50", "1");
+        assert!(spec.validate().is_err());
     }
 
     #[test]
@@ -1283,22 +1332,4 @@ mod tests {
         };
         assert!(order.validate(&spec).is_ok());
     }
-    #[test]
-    fn generic_derivative_instrument_cannot_pass_execution_validation() {
-        let spec = instrument(AssetClass::Derivative, "GENERIC-OPTION", "1", "1");
-        let order = NormalizedOrder {
-            client_order_id: "derivative-order-1".into(),
-            account_id: "acct".into(),
-            instrument_id: spec.instrument_id.clone(),
-            side: OrderSide::Buy,
-            order_type: OrderType::Market,
-            quantity: d("1"),
-            limit_price: None,
-            stop_price: None,
-            time_in_force: None,
-            reduce_only: false,
-        };
-        assert!(matches!(order.validate(&spec), Err(ContractError::Unsupported(_))));
-    }
-
 }
