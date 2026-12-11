@@ -745,8 +745,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const bullish = vector?.decision_vector?.[0] ?? 0;
-  const bearish = vector?.decision_vector?.[1] ?? 0;
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
