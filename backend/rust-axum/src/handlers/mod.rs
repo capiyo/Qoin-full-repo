@@ -1248,27 +1248,11 @@ async fn evaluate_open_position_hard_risk_tick(
         Err("daily realized loss input is unavailable; position lifecycle must fail closed") => {
             // Stop-loss and max-hold were checked first. Without the B-002
             // daily-loss source, do not proceed to a model exit or open entries.
-            if mark_price != position.last_mark_price {
-                crate::state_paced::update_open_position_mark(
-                    &state.positions,
-                    &position.position_id,
-                    mark_price,
-                )
-                .await?;
-            }
             return Ok(None);
         }
         Err(error) => return Err(error.to_owned()),
     };
     let Some(reason) = hard_exit else {
-        if mark_price != position.last_mark_price {
-            crate::state_paced::update_open_position_mark(
-                &state.positions,
-                &position.position_id,
-                mark_price,
-            )
-            .await?;
-        }
         return Ok(None);
     };
 
