@@ -422,7 +422,7 @@ mod tests {
 #[cfg(test)]
 mod bson_checkpoint_tests {
     use super::*;
-    use qoin_market_space::MarketVector;
+    use qoin_market_space::{MarketFeature, MarketVector};
     use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
 
     #[test]
@@ -436,6 +436,9 @@ mod bson_checkpoint_tests {
             1_700_000_000_001,
         )
         .expect("valid test vector");
+        vector
+            .set_value(MarketFeature::OrderFlowImbalance, Some(0.4), 1.0)
+            .expect("valid adaptive feature");
         let state = AdaptiveModelState::new(&vector, &AdaptiveConfig::default())
             .expect("valid adaptive state");
         assert!(state.config_fingerprint > i64::MAX as u64);
