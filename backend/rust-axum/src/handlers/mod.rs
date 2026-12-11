@@ -764,6 +764,15 @@ pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: H
     if selection.version!="measure-ledger-v2" {
         return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"the pinned V2 version is no longer active","current_version":"measure-ledger-v2"})));
     }
+    // Phase 7 retired live raw-event persistence. This legacy evaluator would
+    // otherwise return a stale decision from preserved historical rows.
+    return (StatusCode::GONE,Json(serde_json::json!({
+        "error":"qoin-measure-ledger-v2 is disabled until it is connected to a live bounded memory source",
+        "algorithm_id":selection.algorithm_id,
+        "suggested_algorithm_id":"qoin-vector-baseline",
+        "reason":"the legacy raw market-event writer is retired"
+    })));
+    #[allow(unreachable_code)]
     let options=FindOptions::builder().sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1}).limit(251).build();
     let mut cursor=match s.events.find(venue_filter.clone(),Some(options)).await {
         Ok(value)=>value,
