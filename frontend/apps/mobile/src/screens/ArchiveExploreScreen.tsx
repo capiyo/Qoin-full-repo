@@ -517,7 +517,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     if(!qoinUser){setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
     setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});
     getQoinAlgorithmSelections().then(({items})=>{
-      if(active)setSelectedAlgorithmBySymbol(Object.fromEntries(items.map((item)=>[item.symbol,item.algorithm_id==="qoin-flow-momentum"?"qoin-vector-baseline":item.algorithm_id])));
+      if(active)setSelectedAlgorithmBySymbol(Object.fromEntries(items.map((item)=>[item.symbol,item.algorithm_id==="qoin-flow-momentum"||item.algorithm_id==="qoin-measure-ledger-v2"?"qoin-vector-baseline":item.algorithm_id])));
     }).catch((error:unknown)=>{if(active)Alert.alert("Algorithm selections unavailable",error instanceof Error?error.message:"Could not load saved algorithms.");});
     return()=>{active=false;};
   },[qoinUser?.uid]);
