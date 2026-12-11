@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 25
     env:
       QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://funspot.co.ke' }}
-      QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-gateway.onrender.com' }}
+      QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-signal-api3.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify production web, gateway, authentication and CORS
