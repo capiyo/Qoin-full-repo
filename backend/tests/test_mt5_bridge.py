@@ -64,6 +64,9 @@ class FakeCollection:
         return SimpleNamespace(matched_count=0, modified_count=0)
 
 
+_DEFAULT_ORDER_RESULT = object()
+
+
 class FakeTerminal:
     TRADE_ACTION_DEAL = 1
     TRADE_ACTION_PENDING = 5
@@ -88,9 +91,11 @@ class FakeTerminal:
     ORDER_STATE_PARTIAL = 4
     ORDER_STATE_REJECTED = 5
 
-    def __init__(self, result=None):
-        self.result = result if result is not None else SimpleNamespace(
-            retcode=self.TRADE_RETCODE_DONE, order=12345, deal=0
+    def __init__(self, result=_DEFAULT_ORDER_RESULT):
+        self.result = (
+            SimpleNamespace(retcode=self.TRADE_RETCODE_DONE, order=12345, deal=0)
+            if result is _DEFAULT_ORDER_RESULT
+            else result
         )
         self.send_count = 0
         self.request = None
