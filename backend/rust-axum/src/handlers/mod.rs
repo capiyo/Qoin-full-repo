@@ -1334,7 +1334,9 @@ async fn evaluate_open_position_model_exit(
     else {
         return Ok(None);
     };
-    let mark_price = market_event_mark_price(event).unwrap_or(position.last_mark_price);
+    let mark_price = market_event_mark_price(event)
+        .or(session.rolling_state.last_price)
+        .unwrap_or(position.last_mark_price);
     let learned_state = session
         .ring
         .combined_mean(state.state_paced_config.decay_half_life_windows)
