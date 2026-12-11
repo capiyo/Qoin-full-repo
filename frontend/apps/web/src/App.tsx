@@ -1272,7 +1272,7 @@ export default function App() {
           const action = update.decision.action.toUpperCase();
           const previous = previousActionRef.current[symbol];
           if ((action === "BUY" || action === "SELL") && previous !== action) {
-            addNotification({ id: "signal-" + symbol + "-" + action + "-" + (update.server_ts_ms || Date.now()), symbol, title: symbol + " research signal: " + action, body: (update.decision.reason || "The engine decision changed.") + " Magnitude " + (update.decision.magnitude ?? 0).toFixed(3) + ". Research only; no order was placed.", kind: "signal", createdAt: update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.decision, null, 2) });
+            addNotification({ id: "decision-" + symbol + "-" + action + "-" + (update.server_ts_ms || Date.now()), symbol, title: symbol + " state-paced decision: " + action, body: (update.decision.reason || "The state-paced decision changed.") + " Magnitude " + (update.decision.magnitude ?? 0).toFixed(3) + ". No broker order was submitted; execution remains separately gated.", kind: "signal", createdAt: update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.decision, null, 2) });
           }
           previousActionRef.current[symbol] = action;
         }
