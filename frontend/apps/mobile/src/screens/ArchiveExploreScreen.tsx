@@ -936,39 +936,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
 
 
-            {selectedMode === "backtest" ? <View style={{ gap: 14 }}>
-              <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Backtest mechanics</Text><Text style={styles.attentionCaption}>{selectedAlgorithm?.display_name||selectedAlgorithmId} · deterministic event order · no orders</Text></View>
-              <View style={styles.tracePanel}>
-                <Text style={styles.attentionTitle}>How the replay progresses</Text>
-                {[
-                  ["01 · Historical tape", "Load stored observations for this instrument and venue, ordered by event timestamp and event ID."],
-                  ["02 · Evidence reconstruction", "Rebuild the selected algorithm's event state and empirical measures from observations available up to each timestamp."],
-                  ["03 · Decision evaluation", "Apply the pinned algorithm version and its own gates; record BUY, SELL and WAIT decisions."],
-                  ["04 · Simulated execution", "Fill only on a strictly later eligible trade or book event. Buys use ask, sells use bid; latency and liquidity participation constrain fills."],
-                  ["05 · Cost accounting", "Apply fees, slippage, market impact and recorded funding cashflows to equity and realized P/L."],
-                  ["06 · Audit", "Inspect fills, pending orders, event gaps, assumptions and cost-stress scenarios. Nothing is sent to a broker."],
-                ].map(([title, description]) => <View key={title} style={{gap:3}}><Text style={styles.engineValue}>{title}</Text><Text style={styles.attentionCaption}>{description}</Text></View>)}
-                <Text style={styles.disclaimer}>Only persisted observations are replayed. Missing history remains missing; Qoin reports data gaps rather than fabricating candles or prices.</Text>
-              </View>
-              {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MobileMeasureLedgerDecisionPanel decision={vector} /> : <>
-              <View style={styles.mapWrap}>
-                <Svg viewBox="0 0 100 100" width="100%" height={220}>
-                  <Rect x="0" y="0" width="100" height="100" fill="#FFFFFF" />
-                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-v-" + i} x1={i * 12.5} y1="0" x2={i * 12.5} y2="100" stroke="#DCE4EF" strokeWidth=".4" />)}
-                  {Array.from({ length: 9 }, (_, i) => <Line key={"bg-h-" + i} x1="0" y1={i * 12.5} x2="100" y2={i * 12.5} stroke="#DCE4EF" strokeWidth=".4" />)}
-                  <Line x1="10" y1="8" x2="10" y2="90" stroke="#7B8494" strokeWidth=".7" /><Line x1="10" y1="90" x2="94" y2="90" stroke="#7B8494" strokeWidth=".7" />
-                  {vectorPoints.length > 1 ? <Polyline points={trajectoryPoints} fill="none" stroke="#2563EB" strokeWidth="1.2" /> : null}
-                  {vector?.decision_vector ? <><Line x1="10" y1="90" x2={vectorX} y2={vectorY} stroke="#2563EB" strokeWidth="1.8" /><Circle cx={vectorX} cy={vectorY} r="3.8" fill="#2563EB" stroke="#FFFFFF" strokeWidth="1.2" /></> : <SvgText x="50" y="50" fill="#7B8494" fontSize="5" textAnchor="middle">NO VECTOR YET</SvgText>}
-                </Svg>
-              </View>
-              <Text style={styles.mapCopy}>Horizontal · bullish component. Vertical · bearish component. {vectorHistory.length} persisted decisions.</Text>
-              <FeatureSpace decision={vector} />
-              {vector ? <DecisionTracePanel decision={vector} /> : <Text style={styles.disclaimer}>{vectorError || "No persisted vector is available yet; the authoritative seven-force Rust engine has not emitted a decision yet."}</Text>}
-              <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
-              </>}
-              <MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-              <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} />
-            </View> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
+            {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
             <View style={styles.mapWrap}>
