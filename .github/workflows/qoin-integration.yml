@@ -379,6 +379,10 @@ jobs:
           test "$retired_dataset_write_status" = "405"
           retired_coverage_write_status=$(curl -sS -o /tmp/retired-coverage-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/market-data/coverage')
           test "$retired_coverage_write_status" = "405"
+          retired_public_dataset_write_status=$(curl -sS -o /tmp/retired-public-dataset-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/datasets')
+          test "$retired_public_dataset_write_status" = "405"
+          retired_public_coverage_write_status=$(curl -sS -o /tmp/retired-public-coverage-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/market-data/coverage')
+          test "$retired_public_coverage_write_status" = "405"
           # Phase 7 retires legacy market-data/replay persistence write entry points.
           # Their routes must be absent, not merely disabled by environment flags.
           for retired_path in \
@@ -434,7 +438,6 @@ jobs:
             /api/v1/set-ledger \
             /api/v1/market-data/candles \
             /api/v1/market-data/backfill/binance-usdm \
-            /api/v1/datasets \
             /api/v1/research/experiments \
             /api/v1/market-vector \
             /api/v1/events; do
