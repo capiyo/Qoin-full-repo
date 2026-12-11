@@ -129,7 +129,12 @@ impl InstrumentSpec {
             AssetClass::Commodity => Some(MarketClass::Commodity),
             AssetClass::Index => Some(MarketClass::Index),
             AssetClass::FixedIncome => Some(MarketClass::FixedIncome),
-            AssetClass::Crypto | AssetClass::Derivative | AssetClass::Other => None,
+            AssetClass::Crypto | AssetClass::Other => None,
+            AssetClass::Derivative => {
+                return Err(ContractError::InvalidInstrument(
+                    "derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them".into()
+                ));
+            }
         };
         if let Some(market_class) = market_class {
             let definition = InstrumentDefinition {
