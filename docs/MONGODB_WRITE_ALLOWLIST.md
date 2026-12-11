@@ -42,6 +42,7 @@ The following writers are guarded in code by `legacy_write_guards::explicitly_en
 | Legacy data | Required opt-in | Production setting |
 |---|---|---|
 | Set-theoretic relationship/evidence ledger and adaptive snapshots | `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true` | `false` |
+| V2 relationship discovery/event ledger | `QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true` | `false` |
 | Binance historical event/funding/open-interest imports and backfill jobs | `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED=true` | `false` |
 | MT5 historical tick imports | `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED=true` | `false` |
 | Exness historical tick-file imports | `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true` | unset (disabled by code) |
