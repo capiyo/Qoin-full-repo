@@ -1,0 +1,1048 @@
+//! Window-at-a-time state-paced backtesting.
+//! This runner shares the live Welford/Chan accumulators and never buffers a
+//! second ReplayState history. Historical fixtures are synthetic until B-001
+//! is resolved; LiveStream is the common event-source boundary.
+use std::collections::VecDeque;
+
+use async_trait::async_trait;
+use futures_util::TryStreamExt;
+use mongodb::{
+    bson::{doc, Document},
+    options::{FindOptions, UpdateOptions},
+    Collection,
+};
+use qoin_vector_engine::{decide as decide_signal, EngineConfig, ForceObservation};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    handlers::{apply, event_follows_state},
+    market_data_quality::DatasetDigest,
+    state_paced::{
+        weighted_entry_signal, BacktestDataMode, BacktestRun, FlowSide, MomentAccumulator,
+        StatePacedConfig, WeightedEntryTrace, WindowRing,
+    },
+    MarketEvent, SymbolState,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct WindowSourceMetadata {
+    /// Provider identity is provenance, not an engine or venue selector.
+    pub provider: String,
+    /// Optional immutable provider dataset/manifest identity.
+    pub dataset_id: Option<String>,
+    pub symbol: String,
+    pub venue: String,
+    pub data_mode: BacktestDataMode,
+    pub range_start_ms: Option<i64>,
+    pub range_end_ms: Option<i64>,
+}
+
+#[async_trait]
+pub(crate) trait WindowSource: Send {
+    fn metadata(&self) -> &WindowSourceMetadata;
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
+}
+
+#[async_trait]
+pub(crate) trait LiveStream: Send {
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
+}
+
+/// Adapts a live event stream to the same source interface used by history.
+pub(crate) struct LiveWindowSource<S: LiveStream> {
+    metadata: WindowSourceMetadata,
+    stream: S,
+    last_order_key: Option<(i64, String)>,
+}
+
+impl<S: LiveStream> LiveWindowSource<S> {
+    pub(crate) fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
+        if metadata.provider.trim().is_empty()
+            || metadata.symbol.trim().is_empty()
+            || metadata.venue.trim().is_empty()
+        {
+            return Err("live window source requires a provider, symbol and venue".to_owned());
+        }
+        Ok(Self {
+            metadata,
+            stream,
+            last_order_key: None,
+        })
+    }
+}
+
+#[async_trait]
+impl<S: LiveStream> WindowSource for LiveWindowSource<S> {
+    fn metadata(&self) -> &WindowSourceMetadata {
+        &self.metadata
+    }
+
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        let Some(event) = self.stream.next_event().await? else {
+            return Ok(None);
+        };
+        validate_source_event(&event, &self.metadata)?;
+        let key = (event.ts_ms, event.event_id.clone());
+        if self
+            .last_order_key
+            .as_ref()
+            .is_some_and(|previous| key <= *previous)
+        {
+            return Err(
+                "live stream events must be strictly ordered by timestamp and event ID".to_owned(),
+            );
+        }
+        self.last_order_key = Some(key);
+        Ok(Some(event))
+    }
+}
+
+/// In-memory historical source used by deterministic synthetic fixtures.
+/// It is also the adapter boundary for a future licensed trade-level source.
+pub(crate) struct HistoricalWindowSource {
+    metadata: WindowSourceMetadata,
+    events: VecDeque<MarketEvent>,
+}
+
+impl HistoricalWindowSource {
+    pub(crate) fn new(
+        mut events: Vec<MarketEvent>,
+        data_mode: BacktestDataMode,
+    ) -> Result<Self, String> {
+        if events.is_empty() {
+            return Err("historical window source requires at least one event".to_owned());
+        }
+        events.sort_by(|left, right| {
+            left.ts_ms
+                .cmp(&right.ts_ms)
+                .then_with(|| left.event_id.cmp(&right.event_id))
+        });
+        let symbol = events[0].symbol.clone();
+        let venue = events[0].venue.clone();
+        let mut previous_key: Option<(i64, String)> = None;
+        for event in &events {
+            let metadata = WindowSourceMetadata {
+                provider: if data_mode == BacktestDataMode::Synthetic {
+                    "synthetic_fixture".to_owned()
+                } else {
+                    "in_memory".to_owned()
+                },
+                dataset_id: None,
+                symbol: symbol.clone(),
+                venue: venue.clone(),
+                data_mode,
+                range_start_ms: None,
+                range_end_ms: None,
+            };
+            validate_source_event(event, &metadata)?;
+            let key = (event.ts_ms, event.event_id.clone());
+            if previous_key
+                .as_ref()
+                .is_some_and(|previous| key <= *previous)
+            {
+                return Err("historical source contains duplicate event ordering keys".to_owned());
+            }
+            previous_key = Some(key);
+        }
+        let range_start_ms = events.first().map(|event| event.ts_ms);
+        let range_end_ms = events.last().map(|event| event.ts_ms);
+        Ok(Self {
+            metadata: WindowSourceMetadata {
+                provider: if data_mode == BacktestDataMode::Synthetic {
+                    "synthetic_fixture".to_owned()
+                } else {
+                    "in_memory".to_owned()
+                },
+                dataset_id: None,
+                symbol,
+                venue,
+                data_mode,
+                range_start_ms,
+                range_end_ms,
+            },
+            events: events.into(),
+        })
+    }
+}
+
+/// Read-only, provider-neutral MongoDB source for immutable historical events.
+/// The caller chooses the provider/dataset; this adapter only enforces the
+/// common event contract and never calls a provider API or writes to MongoDB.
+pub(crate) struct MongoHistoricalWindowSource {
+    metadata: WindowSourceMetadata,
+    cursor: mongodb::Cursor<Document>,
+    last_order_key: Option<(i64, String)>,
+    max_events: i64,
+    events_returned: i64,
+    usable_events_seen: bool,
+    trade_events_seen: bool,
+}
+
+fn validate_mongo_event_mode(
+    event: &MarketEvent,
+    mode: BacktestDataMode,
+) -> Result<(bool, bool), String> {
+    match mode {
+        BacktestDataMode::TradeLevel if event.event_type == "trade" => {
+            if !event
+                .size
+                .is_some_and(|size| size.is_finite() && size > 0.0)
+                || !matches!(event.side.as_deref(), Some("buy" | "sell"))
+            {
+                return Err("trade-level dataset contains a trade without positive observed size and explicit buy/sell aggressor side".to_owned());
+            }
+            Ok((true, true))
+        }
+        BacktestDataMode::TradeLevel | BacktestDataMode::Proxy => Ok((
+            event.price.is_some() || (event.bid.is_some() && event.ask.is_some()),
+            false,
+        )),
+        BacktestDataMode::Synthetic => {
+            Err("Mongo historical source cannot be used for synthetic data".to_owned())
+        }
+    }
+}
+
+impl MongoHistoricalWindowSource {
+    pub(crate) async fn new(
+        events: Collection<Document>,
+        metadata: WindowSourceMetadata,
+        max_events: i64,
+    ) -> Result<Self, String> {
+        let (Some(from_ms), Some(to_ms)) = (metadata.range_start_ms, metadata.range_end_ms) else {
+            return Err("Mongo historical source requires a bounded time range".to_owned());
+        };
+        if metadata.provider.trim().is_empty()
+            || metadata.symbol.trim().is_empty()
+            || metadata.venue.trim().is_empty()
+            || from_ms <= 0
+            || to_ms < from_ms
+            || !(1..=1_000_000).contains(&max_events)
+        {
+            return Err("Mongo historical source metadata or event limit is invalid".to_owned());
+        }
+        let mut filter = doc! {
+            "provider": &metadata.provider,
+            "venue": &metadata.venue,
+            "symbol": &metadata.symbol,
+            "historical_only": true,
+            "ts_ms": { "$gte": from_ms, "$lte": to_ms },
+        };
+        if let Some(dataset_id) = metadata.dataset_id.as_deref() {
+            // The retired Exness importer recorded its immutable file identity
+            // as source_file_sha256; newer canonical rows may use dataset_id.
+            filter.extend(doc! {"$or":[
+                {"dataset_id":dataset_id},
+                {"source_file_sha256":dataset_id}
+            ]});
+        }
+        // Fetch one extra row so hitting the configured ceiling is never
+        // mistaken for a complete replay.
+        let options = FindOptions::builder()
+            .sort(doc! { "ts_ms": 1, "event_id": 1 })
+            .limit(max_events.saturating_add(1))
+            .build();
+        let cursor = events
+            .find(filter, Some(options))
+            .await
+            .map_err(|error| format!("historical event query failed: {error}"))?;
+        Ok(Self {
+            metadata,
+            cursor,
+            last_order_key: None,
+            max_events,
+            events_returned: 0,
+            usable_events_seen: false,
+            trade_events_seen: false,
+        })
+    }
+}
+
+#[async_trait]
+impl WindowSource for MongoHistoricalWindowSource {
+    fn metadata(&self) -> &WindowSourceMetadata {
+        &self.metadata
+    }
+
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        let Some(mut document) = self
+            .cursor
+            .try_next()
+            .await
+            .map_err(|error| format!("historical event cursor failed: {error}"))?
+        else {
+            if self.metadata.data_mode == BacktestDataMode::TradeLevel && !self.trade_events_seen {
+                return Err(
+                    "selected dataset contains no verified trade-level observations".to_owned(),
+                );
+            }
+            if !self.usable_events_seen {
+                return Err(
+                    "selected dataset contains no usable price or quote observations".to_owned(),
+                );
+            }
+            return Ok(None);
+        };
+        if self.events_returned >= self.max_events {
+            return Err("historical dataset exceeds max_events; narrow the range or raise the bounded limit".to_owned());
+        }
+        if document.get_bool("historical_only").ok() != Some(true)
+            || document.get_str("provider").ok() != Some(self.metadata.provider.as_str())
+        {
+            return Err(
+                "Mongo historical source returned a non-historical or mismatched-provider event"
+                    .to_owned(),
+            );
+        }
+        document.remove("_id");
+        let event: MarketEvent = mongodb::bson::from_document(document)
+            .map_err(|error| format!("historical event document is invalid: {error}"))?;
+        validate_source_event(&event, &self.metadata)?;
+        let (usable, trade) = validate_mongo_event_mode(&event, self.metadata.data_mode)?;
+        self.usable_events_seen |= usable;
+        self.trade_events_seen |= trade;
+        if self
+            .metadata
+            .range_start_ms
+            .is_some_and(|start| event.ts_ms < start)
+            || self
+                .metadata
+                .range_end_ms
+                .is_some_and(|end| event.ts_ms > end)
+        {
+            return Err("historical source event is outside the requested time range".to_owned());
+        }
+        let key = (event.ts_ms, event.event_id.clone());
+        if self
+            .last_order_key
+            .as_ref()
+            .is_some_and(|previous| key <= *previous)
+        {
+            return Err(
+                "Mongo historical events are duplicated or not strictly ordered".to_owned(),
+            );
+        }
+        self.last_order_key = Some(key);
+        self.events_returned += 1;
+        Ok(Some(event))
+    }
+}
+
+#[async_trait]
+impl WindowSource for HistoricalWindowSource {
+    fn metadata(&self) -> &WindowSourceMetadata {
+        &self.metadata
+    }
+
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        Ok(self.events.pop_front())
+    }
+}
+
+fn validate_source_event(
+    event: &MarketEvent,
+    metadata: &WindowSourceMetadata,
+) -> Result<(), String> {
+    if event.symbol != metadata.symbol || event.venue != metadata.venue {
+        return Err("window source cannot mix symbols or venues".to_owned());
+    }
+    if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
+        return Err(
+            "window source event requires a non-empty ID and positive timestamp".to_owned(),
+        );
+    }
+    let numeric = [
+        event.price,
+        event.size,
+        event.bid,
+        event.ask,
+        event.bid_size,
+        event.ask_size,
+        event.funding_rate,
+        event.open_interest,
+    ];
+    if numeric
+        .into_iter()
+        .flatten()
+        .any(|value| !value.is_finite())
+    {
+        return Err("window source contains a non-finite market value".to_owned());
+    }
+    if event.price.is_some_and(|value| value <= 0.0)
+        || [
+            event.size,
+            event.bid_size,
+            event.ask_size,
+            event.open_interest,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|value| value < 0.0)
+        || matches!((event.bid, event.ask), (Some(bid), Some(ask)) if bid <= 0.0 || ask < bid)
+    {
+        return Err("window source contains invalid price, size, or book values".to_owned());
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct StatePacedBacktestDecision {
+    pub decision_at_ms: i64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub valid_windows: usize,
+    pub action: String,
+    pub score: Option<f64>,
+    pub reason: Option<String>,
+    pub entry_trace: Option<WeightedEntryTrace>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct StatePacedBacktestResult {
+    pub run: BacktestRun,
+    pub events_processed: usize,
+    pub windows_processed: usize,
+    pub valid_windows: usize,
+    pub decisions: Vec<StatePacedBacktestDecision>,
+}
+
+fn observation_from_state(state: &SymbolState) -> ForceObservation {
+    ForceObservation::from_rolling_market_state(
+        state.order_flow_imbalance,
+        state.liquidity_imbalance,
+        state.ewma_abs_return,
+        state.funding_rate,
+        state.open_interest_change,
+        state.liquidation_pressure,
+        state.basis_bps,
+        state.spread_bps,
+        state
+            .last_book_ts_ms
+            .zip(state.last_event_ts_ms)
+            .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
+    )
+}
+
+fn event_flow_side(event: &MarketEvent) -> FlowSide {
+    if event.event_type != "trade" {
+        return FlowSide::Neutral;
+    }
+    match event.side.as_deref() {
+        Some("buy") => FlowSide::Buy,
+        Some("sell") => FlowSide::Sell,
+        _ => FlowSide::Neutral,
+    }
+}
+
+fn decision_from_boundary(
+    event: &MarketEvent,
+    observation: ForceObservation,
+    ring: &WindowRing<7>,
+    started_at_ms: i64,
+    window_start_ms: i64,
+    window_end_ms: i64,
+    config: &StatePacedConfig,
+    engine: &EngineConfig,
+) -> Result<StatePacedBacktestDecision, String> {
+    let valid_windows = ring.valid_window_count();
+    let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
+    let combined_state = ring
+        .combined_mean(config.decay_half_life_windows)
+        .unwrap_or_default();
+    let hold_reason = if !warmup_complete {
+        Some("learning_only")
+    } else if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
+        Some("insufficient_state")
+    } else {
+        None
+    };
+    if let Some(reason) = hold_reason {
+        return Ok(StatePacedBacktestDecision {
+            decision_at_ms: event.ts_ms,
+            window_start_ms,
+            window_end_ms,
+            valid_windows,
+            action: "wait".to_owned(),
+            score: None,
+            reason: Some(reason.to_owned()),
+            entry_trace: None,
+        });
+    }
+
+    let learned_observation = ForceObservation {
+        ofi: combined_state[0],
+        liquidity: combined_state[1],
+        volatility: combined_state[2],
+        funding: combined_state[3],
+        open_interest_change: combined_state[4],
+        liquidation_pressure: combined_state[5],
+        basis: combined_state[6],
+        spread_bps: observation.spread_bps,
+        spread_age_ms: observation.spread_age_ms,
+    };
+    let learned_signal = decide_signal(learned_observation, engine, false)
+        .map_err(|error| format!("learned-state vector evaluation failed: {error}"))?;
+    let live_signal = decide_signal(observation, engine, false)
+        .map_err(|error| format!("live-state vector evaluation failed: {error}"))?;
+    let (weighted, trace) = weighted_entry_signal(&learned_signal, &live_signal, engine, config)
+        .map_err(|error| format!("weighted state-paced evaluation failed: {error}"))?;
+    Ok(StatePacedBacktestDecision {
+        decision_at_ms: event.ts_ms,
+        window_start_ms,
+        window_end_ms,
+        valid_windows,
+        action: weighted.action,
+        score: Some(weighted.score),
+        reason: weighted.reject_reason.map(|reason| format!("{reason:?}")),
+        entry_trace: Some(trace),
+    })
+}
+
+/// Processes the source strictly in event-time order. At a boundary, the
+/// current boundary event is the decision-time live observation; it is not
+/// added to the completed window's accumulator. It is added to the new window
+/// only after the prior window decision has been committed to the result.
+pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
+    source: &mut S,
+    config: &StatePacedConfig,
+    engine: &EngineConfig,
+    model_version: &str,
+) -> Result<StatePacedBacktestResult, String> {
+    if !config.validate() {
+        return Err("invalid state-paced backtest configuration".to_owned());
+    }
+    let metadata = source.metadata().clone();
+    if metadata.provider.trim().is_empty()
+        || metadata.symbol.trim().is_empty()
+        || metadata.venue.trim().is_empty()
+    {
+        return Err("backtest source requires a provider, symbol and venue".to_owned());
+    }
+
+    let scope = serde_json::json!({
+        "schema_version": 1,
+        "provider": &metadata.provider,
+        "dataset_id": &metadata.dataset_id,
+        "symbol": &metadata.symbol,
+        "venue": &metadata.venue,
+        "data_mode": metadata.data_mode,
+        "window_ms": config.window_ms,
+        "ring_capacity": config.ring_capacity,
+        "min_observations": config.min_observations,
+        "min_valid_windows": config.min_valid_windows,
+        "max_feed_gap_ms": config.max_feed_gap_ms,
+        "decay_half_life_windows": config.decay_half_life_windows,
+        "learning_only_ms": config.learning_only_ms,
+        "learned_weight": config.learned_weight,
+        "live_weight": config.live_weight,
+        "model_version": model_version,
+        "engine_config": engine,
+    });
+    let mut dataset_digest = DatasetDigest::new(&scope);
+    let mut state = SymbolState::default();
+    state.venue = metadata.venue.clone();
+    state.symbol = metadata.symbol.clone();
+    let mut ring = WindowRing::<7> {
+        capacity: config.ring_capacity,
+        windows: VecDeque::with_capacity(config.ring_capacity),
+    };
+    let mut current_window_start_ms: Option<i64> = None;
+    let mut accumulator: Option<MomentAccumulator<7>> = None;
+    let mut started_at_ms: Option<i64> = None;
+    let mut last_order_key: Option<(i64, String)> = None;
+    let mut last_event_ts_ms = None;
+    let mut events_processed = 0usize;
+    let mut windows_processed = 0usize;
+    let mut decisions = Vec::new();
+
+    while let Some(event) = source.next_event().await? {
+        validate_source_event(&event, &metadata)?;
+        let order_key = (event.ts_ms, event.event_id.clone());
+        if last_order_key
+            .as_ref()
+            .is_some_and(|previous| order_key <= *previous)
+        {
+            return Err("window source emitted an event out of chronological order".to_owned());
+        }
+        if !event_follows_state(&event, &state) {
+            return Err("window source emitted a duplicate or late event".to_owned());
+        }
+
+        if started_at_ms.is_none() {
+            started_at_ms = Some(event.ts_ms);
+        }
+        let encoded = serde_json::to_vec(&event)
+            .map_err(|error| format!("dataset event serialization failed: {error}"))?;
+        let mut identity = Vec::with_capacity(encoded.len() + 1);
+        identity.push(1);
+        identity.extend_from_slice(&encoded);
+        dataset_digest.update(&identity);
+
+        let mut snapshot = state.clone();
+        apply(&mut snapshot, &event);
+        state = snapshot;
+        let observation = observation_from_state(&state);
+        let target_window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
+        let mut boundary_closed = false;
+
+        if current_window_start_ms.is_none() {
+            current_window_start_ms = Some(target_window_start_ms);
+            accumulator = Some(
+                MomentAccumulator::<7>::new(
+                    target_window_start_ms,
+                    target_window_start_ms.saturating_add(config.window_ms),
+                )
+                .map_err(|error| error.to_owned())?,
+            );
+        } else if target_window_start_ms > current_window_start_ms.unwrap_or(target_window_start_ms)
+        {
+            let current_start = current_window_start_ms.unwrap_or(target_window_start_ms);
+            let windows_to_close =
+                target_window_start_ms.saturating_sub(current_start) / config.window_ms;
+            if windows_to_close > config.ring_capacity as i64 {
+                ring.windows.clear();
+                current_window_start_ms = Some(target_window_start_ms);
+                accumulator = Some(
+                    MomentAccumulator::<7>::new(
+                        target_window_start_ms,
+                        target_window_start_ms.saturating_add(config.window_ms),
+                    )
+                    .map_err(|error| error.to_owned())?,
+                );
+                boundary_closed = true;
+            } else {
+                while current_window_start_ms.is_some_and(|start| start < target_window_start_ms) {
+                    let current = accumulator
+                        .take()
+                        .ok_or_else(|| "window accumulator missing at boundary".to_owned())?;
+                    let window_end_ms = current.window_end_ms;
+                    ring.push(current.summary(config.min_observations, config.max_feed_gap_ms));
+                    windows_processed += 1;
+                    current_window_start_ms = Some(window_end_ms);
+                    accumulator = Some(
+                        MomentAccumulator::<7>::new(
+                            window_end_ms,
+                            window_end_ms.saturating_add(config.window_ms),
+                        )
+                        .map_err(|error| error.to_owned())?,
+                    );
+                    boundary_closed = true;
+                    if window_end_ms >= target_window_start_ms {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if boundary_closed {
+            let window_end_ms = current_window_start_ms.unwrap_or(target_window_start_ms);
+            let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
+            let decision = decision_from_boundary(
+                &event,
+                observation,
+                &ring,
+                started_at_ms.unwrap_or(event.ts_ms),
+                window_start_ms,
+                window_end_ms,
+                config,
+                engine,
+            )?;
+            decisions.push(decision);
+        }
+
+        let current = accumulator
+            .as_mut()
+            .ok_or_else(|| "window accumulator was not initialized".to_owned())?;
+        current
+            .update(event.ts_ms, &observation.values(), event_flow_side(&event))
+            .map_err(|error| error.to_owned())?;
+        last_order_key = Some(order_key);
+        last_event_ts_ms = Some(event.ts_ms);
+        events_processed += 1;
+    }
+
+    if events_processed == 0 {
+        return Err("window source contained no events".to_owned());
+    }
+    let first_event_ts_ms = started_at_ms.unwrap_or_default();
+    let final_event_ts_ms = last_event_ts_ms.unwrap_or(first_event_ts_ms);
+    let valid_windows = ring.valid_window_count();
+    let dataset_hash = dataset_digest.finish();
+    let run_config = serde_json::json!({
+        "state_paced": config,
+        "engine": engine,
+        "source": &metadata,
+    });
+    let run_id = deterministic_backtest_run_id(&dataset_hash, model_version, &run_config);
+    let buy_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "buy")
+        .count();
+    let sell_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "sell")
+        .count();
+    let wait_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "wait")
+        .count();
+    let aggregate_metrics = serde_json::json!({
+        "events_processed": events_processed,
+        "windows_processed": windows_processed,
+        "valid_windows": valid_windows,
+        "decision_count": decisions.len(),
+        "buy_count": buy_count,
+        "sell_count": sell_count,
+        "wait_count": wait_count,
+        "no_lookahead": true,
+        "execution_mode": "decisions_only",
+    });
+    let run = BacktestRun {
+        run_id,
+        config: run_config,
+        model_version: model_version.to_owned(),
+        symbol: metadata.symbol,
+        range_start_ms: first_event_ts_ms,
+        range_end_ms: final_event_ts_ms,
+        dataset_hash,
+        data_mode: metadata.data_mode,
+        aggregate_metrics,
+        created_at_ms: chrono::Utc::now().timestamp_millis(),
+    };
+    Ok(StatePacedBacktestResult {
+        run,
+        events_processed,
+        windows_processed,
+        valid_windows,
+        decisions,
+    })
+}
+
+pub(crate) fn deterministic_backtest_run_id(
+    dataset_hash: &str,
+    model_version: &str,
+    config: &serde_json::Value,
+) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"qoin-state-paced-backtest-v1\0");
+    digest.update(dataset_hash.as_bytes());
+    digest.update(model_version.as_bytes());
+    if let Ok(encoded) = serde_json::to_vec(config) {
+        digest.update(encoded);
+    }
+    format!("qoin-backtest-{}", hex::encode(digest.finalize()))
+}
+
+/// Keep only the newest configured number of compact run metadata records.
+/// Financial decisions, positions, and execution records are never pruned here.
+pub(crate) async fn prune_backtest_runs(
+    collection: &Collection<Document>,
+    retention: usize,
+) -> Result<u64, String> {
+    if retention == 0 || retention > 10_000 {
+        return Err("backtest retention must be between 1 and 10000".to_owned());
+    }
+    let options = FindOptions::builder()
+        .sort(doc! { "created_at_ms": -1, "run_id": 1 })
+        .skip(retention as u64)
+        .limit(1)
+        .projection(doc! { "created_at_ms": 1, "run_id": 1 })
+        .build();
+    let mut cursor = collection
+        .find(None, options)
+        .await
+        .map_err(|error| format!("backtest retention boundary query failed: {error}"))?;
+    let Some(boundary) = cursor
+        .try_next()
+        .await
+        .map_err(|error| format!("backtest retention cursor failed: {error}"))?
+    else {
+        return Ok(0);
+    };
+    let cutoff_created_at_ms = boundary
+        .get_i64("created_at_ms")
+        .map_err(|error| format!("backtest retention timestamp invalid: {error}"))?;
+    let cutoff_run_id = boundary
+        .get_str("run_id")
+        .map_err(|error| format!("backtest retention run ID invalid: {error}"))?;
+    let result = collection
+        .delete_many(
+            doc! {
+                "$or": [
+                    { "created_at_ms": { "$lt": cutoff_created_at_ms } },
+                    {
+                        "created_at_ms": cutoff_created_at_ms,
+                        "run_id": { "$gte": cutoff_run_id }
+                    }
+                ]
+            },
+            None,
+        )
+        .await
+        .map_err(|error| format!("backtest retention cleanup failed: {error}"))?;
+    Ok(result.deleted_count)
+}
+
+/// Insert-once run metadata. The unique run_id index makes retries idempotent.
+pub(crate) async fn persist_backtest_run_once(
+    collection: &Collection<Document>,
+    run: &BacktestRun,
+) -> Result<(), String> {
+    let document = mongodb::bson::to_document(run)
+        .map_err(|error| format!("backtest run serialization failed: {error}"))?;
+    collection
+        .update_one(
+            doc! { "run_id": &run.run_id },
+            doc! { "$setOnInsert": document },
+            Some(UpdateOptions::builder().upsert(true).build()),
+        )
+        .await
+        .map_err(|error| format!("backtest run persistence failed: {error}"))?;
+    Ok(())
+}
+
+pub(crate) fn synthetic_fixture_events(
+    symbol: &str,
+    venue: &str,
+    window_ms: i64,
+    window_count: usize,
+    observations_per_window: usize,
+) -> Vec<MarketEvent> {
+    if window_ms <= 0 || window_count == 0 || observations_per_window == 0 {
+        return Vec::new();
+    }
+    let spacing_ms = (window_ms / observations_per_window as i64).max(1);
+    let mut events = Vec::with_capacity(window_count.saturating_mul(observations_per_window));
+    for window in 0..window_count {
+        let window_start = window as i64 * window_ms;
+        for index in 0..observations_per_window {
+            let ts_ms = window_start + 1_000 + index as i64 * spacing_ms;
+            if index % 2 == 0 {
+                let mid = 100.0 + window as f64 * 0.01 + index as f64 * 0.001;
+                events.push(MarketEvent {
+                    event_id: format!("synthetic-book-{window}-{index}"),
+                    venue: venue.to_owned(),
+                    symbol: symbol.to_owned(),
+                    event_type: "book".to_owned(),
+                    ts_ms,
+                    price: None,
+                    size: None,
+                    side: None,
+                    bid: Some(mid - 0.01),
+                    ask: Some(mid + 0.01),
+                    bid_size: Some(3.0),
+                    ask_size: Some(1.0),
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            } else {
+                events.push(MarketEvent {
+                    event_id: format!("synthetic-trade-{window}-{index}"),
+                    venue: venue.to_owned(),
+                    symbol: symbol.to_owned(),
+                    event_type: "trade".to_owned(),
+                    ts_ms,
+                    price: Some(100.0 + window as f64 * 0.01 + index as f64 * 0.001),
+                    size: Some(1.0),
+                    side: Some("buy".to_owned()),
+                    bid: None,
+                    ask: None,
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+        }
+    }
+    events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state_paced::DEFAULT_MODEL_VERSION;
+
+    fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
+        synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
+    }
+
+    fn historical_source(events: Vec<MarketEvent>) -> HistoricalWindowSource {
+        HistoricalWindowSource::new(events, BacktestDataMode::Synthetic).unwrap()
+    }
+
+    #[test]
+    fn mongo_trade_level_requires_real_size_and_aggressor_side() {
+        let events = synthetic_fixture_events("BTCUSDT", "fixture", 300_000, 1, 2);
+        let trade = events
+            .into_iter()
+            .find(|event| event.event_type == "trade")
+            .unwrap();
+        assert_eq!(
+            validate_mongo_event_mode(&trade, BacktestDataMode::TradeLevel),
+            Ok((true, true))
+        );
+
+        let mut missing_side = trade.clone();
+        missing_side.side = None;
+        assert!(validate_mongo_event_mode(&missing_side, BacktestDataMode::TradeLevel).is_err());
+
+        let mut zero_size = trade;
+        zero_size.size = Some(0.0);
+        assert!(validate_mongo_event_mode(&zero_size, BacktestDataMode::TradeLevel).is_err());
+    }
+
+    #[test]
+    fn mongo_proxy_mode_accepts_observed_quotes_without_fabricating_trade_fields() {
+        let quote = synthetic_fixture_events("EURUSD", "exness", 300_000, 1, 2)
+            .into_iter()
+            .find(|event| event.event_type == "book")
+            .unwrap();
+        assert_eq!(
+            validate_mongo_event_mode(&quote, BacktestDataMode::Proxy),
+            Ok((true, false))
+        );
+        assert!(validate_mongo_event_mode(&quote, BacktestDataMode::Synthetic).is_err());
+    }
+
+    struct FixtureLiveStream {
+        events: VecDeque<MarketEvent>,
+    }
+
+    #[async_trait]
+    impl LiveStream for FixtureLiveStream {
+        async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+            Ok(self.events.pop_front())
+        }
+    }
+
+    #[tokio::test]
+    async fn live_stream_adapter_preserves_event_time_order() {
+        let events = synthetic_fixture_events("BTCUSDT", "live_fixture", 300_000, 1, 2);
+        let expected_ids = events
+            .iter()
+            .map(|event| event.event_id.clone())
+            .collect::<Vec<_>>();
+        let metadata = WindowSourceMetadata {
+            provider: "synthetic_fixture".to_owned(),
+            dataset_id: None,
+            symbol: "BTCUSDT".to_owned(),
+            venue: "live_fixture".to_owned(),
+            data_mode: BacktestDataMode::Synthetic,
+            range_start_ms: None,
+            range_end_ms: None,
+        };
+        let stream = FixtureLiveStream {
+            events: events.into(),
+        };
+        let mut source = LiveWindowSource::new(metadata, stream).unwrap();
+        assert_eq!(
+            source.next_event().await.unwrap().unwrap().event_id,
+            expected_ids[0]
+        );
+        assert_eq!(
+            source.next_event().await.unwrap().unwrap().event_id,
+            expected_ids[1]
+        );
+        assert!(source.next_event().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn synthetic_runner_uses_shared_windows_and_waits_for_warmup() {
+        let mut source = historical_source(synthetic_events(13));
+        let result = run_state_paced_backtest(
+            &mut source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result.events_processed, 390);
+        assert_eq!(result.windows_processed, 12);
+        assert_eq!(result.valid_windows, 12);
+        assert_eq!(result.decisions.len(), 12);
+        assert!(result.decisions[..11].iter().all(|decision| {
+            decision.reason.as_deref() == Some("learning_only") && decision.entry_trace.is_none()
+        }));
+        assert_eq!(result.decisions[11].decision_at_ms, 3_601_000);
+        assert_eq!(result.run.data_mode, BacktestDataMode::Synthetic);
+        assert!(result.run.dataset_hash.starts_with("sha256:"));
+        assert!(result.run.aggregate_metrics["no_lookahead"]
+            .as_bool()
+            .unwrap_or(false));
+        assert!(result.decisions[11].entry_trace.is_some());
+    }
+
+    #[tokio::test]
+    async fn future_events_change_dataset_hash_not_prior_committed_decision() {
+        let base = synthetic_events(13);
+        let mut extended = base.clone();
+        let mut future = synthetic_events(14)
+            .into_iter()
+            .skip(base.len())
+            .collect::<Vec<_>>();
+        for event in &mut future {
+            if event.ts_ms > 3_601_000 {
+                if let Some(price) = event.price.as_mut() {
+                    *price *= 1.25;
+                }
+            }
+        }
+        extended.extend(future);
+
+        let mut base_source = historical_source(base);
+        let mut extended_source = historical_source(extended);
+        let base_result = run_state_paced_backtest(
+            &mut base_source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+        let extended_result = run_state_paced_backtest(
+            &mut extended_source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+
+        assert_ne!(
+            base_result.run.dataset_hash,
+            extended_result.run.dataset_hash
+        );
+        assert_eq!(base_result.decisions[11], extended_result.decisions[11]);
+    }
+
+    #[tokio::test]
+    async fn identical_synthetic_inputs_produce_identical_dataset_hash_and_run_id() {
+        let events = synthetic_events(13);
+        let mut first_source = historical_source(events.clone());
+        let mut second_source = historical_source(events);
+        let first = run_state_paced_backtest(
+            &mut first_source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+        let second = run_state_paced_backtest(
+            &mut second_source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.run.dataset_hash, second.run.dataset_hash);
+        assert_eq!(first.run.run_id, second.run.run_id);
+    }
+}
