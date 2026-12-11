@@ -3,7 +3,7 @@ use axum::{response::IntoResponse, Json};
 use serde_json::{json, Value};
 
 pub fn catalogue() -> Value {
-    // Ten crypto venues and fifteen FX/CFD brokers, including Kenya-first connector candidates.
+    // Exchange and FX/CFD connection directory; market coverage is reported separately below.
     let providers = [
         ("binance_usdm","Binance USD-M","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("coinbase_advanced_trade","Coinbase Advanced Trade","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
@@ -90,9 +90,18 @@ pub fn catalogue() -> Value {
                 "candidate_sources": ["massive_polygon", "alpaca", "databento", "exchange_authorized_feeds"],
                 "limitations": "Exchange and symbol entitlements depend on the Finnhub plan; no direct exchange feed is implied."
             },
+            "etfs": {
+                "implemented_sources": ["finnhub"],
+                "limitations": "ETF coverage depends on Finnhub plan and symbol entitlement; corporate-action and fund metadata are not implied."
+            },
             "indices_and_commodities": {
                 "implemented_sources": ["finnhub"],
                 "limitations": "Coverage and whether a value is an index, spot reference or broker CFD depend on the source instrument."
+            },
+            "fixed_income": {
+                "implemented_sources": [],
+                "candidate_sources": ["licensed_bond_market_data", "exchange_authorized_feeds"],
+                "limitations": "No live bond price, yield-curve instrument or fixed-income execution feed is currently connected."
             },
             "futures": {
                 "implemented_sources": ["binance_usdm"],
@@ -103,6 +112,14 @@ pub fn catalogue() -> Value {
                 "implemented_sources": [],
                 "candidate_sources": ["deribit", "databento", "exchange_authorized_feeds"],
                 "limitations": "Options valuation research primitives exist; live options chains, greeks feeds and historical options data are not connected."
+            },
+            "forwards": {
+                "implemented_sources": [],
+                "limitations": "Forward fair-value research calculation exists; no live forward quote or forward execution adapter is connected."
+            },
+            "perpetual_swaps": {
+                "implemented_sources": ["binance_usdm"],
+                "limitations": "The current perpetual-swap feed is crypto-only; no FX, equity or commodity perpetual market is implied."
             },
             "crypto_spot": {
                 "implemented_sources": ["coinbase_advanced_trade", "kraken_spot"],
