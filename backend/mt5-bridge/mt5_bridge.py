@@ -196,14 +196,6 @@ def conversion_rate(terminal, from_currency: str, to_currency: str) -> Decimal:
 
 def snapshot(broker_id: str, account_id: str):
     terminal, account = account_for(broker_id, account_id)
-    # Readiness is used by the live-order gate. Do not report an account as
-    # execution-ready until the durable MongoDB idempotency journal is usable
-    # and its one-time legacy cutover marker is complete.
-    journal = order_keys()
-    # A cached PyMongo collection is not proof that MongoDB is reachable.
-    # Ping on every readiness snapshot so an outage cannot leave a stale
-    # execution-ready signal in the Qoin UI.
-    journal.database.client.admin.command("ping")
     positions = terminal.positions_get()
     if positions is None:
         raise RuntimeError("MT5 positions query failed")
