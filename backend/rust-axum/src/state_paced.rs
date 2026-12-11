@@ -1780,7 +1780,10 @@ mod tests {
         assert_eq!(restored.state.ring.windows.len(), 1);
 
         let mut legacy_encoded = mongodb::bson::to_document(&checkpoint).unwrap();
-        legacy_encoded.get_document_mut("state").unwrap().remove("last_checkpoint_at_ms");
+        legacy_encoded
+            .get_document_mut("state")
+            .unwrap()
+            .remove("last_checkpoint_at_ms");
         let legacy_restored: SessionCheckpoint<7> =
             mongodb::bson::from_document(legacy_encoded).unwrap();
         assert_eq!(legacy_restored.state.last_checkpoint_at_ms, 0);
