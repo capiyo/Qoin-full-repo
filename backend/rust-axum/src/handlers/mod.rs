@@ -756,6 +756,23 @@ pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: 
     }
     (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"algorithm_id":manifest.algorithm_id,"version":manifest.version,"selected_at_ms":now,"persisted":true})))
 }
+fn state_paced_live_decision_payload(mut payload: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = payload.as_object_mut() {
+        object.insert(
+            "model_version".into(),
+            serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
+        );
+        object.insert("state_paced_authoritative".into(), serde_json::json!(true));
+        object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+        object.insert("research_only".into(), serde_json::json!(false));
+        object.insert("live_decision_authority".into(), serde_json::json!(true));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
+        object.insert("broker_order_submitted".into(), serde_json::json!(false));
+    }
+    payload
+}
+
 fn state_paced_decision_payload(
     mut document: Document,
     selected_algorithm_id: &str,
@@ -2193,6 +2210,7 @@ pub(crate) async fn ingest(
         }
     }
 
+    decision_json = state_paced_live_decision_payload(decision_json);
     let update = serde_json::json!({
         "type":"market.update",
         "symbol":snapshot.symbol,
@@ -2203,7 +2221,8 @@ pub(crate) async fn ingest(
         "market_vector_persisted":false,
         "v2_relationship_discovery":{
             "status":"explicit_request_required",
-            "decision_authority":"version-1-vector-engine",
+            "decision_authority":"state_paced_live",
+            "v1_signal_role":"input_component_only",
             "orders_authorized":false
         },
         "decision_generated":boundary_closed,
@@ -6437,6 +6456,23 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["action"], "close");
         assert_eq!(payload["decision_label"], "CLOSE_HARD_RISK");
         assert_eq!(payload["orders_authorized"], false);
+    }
+
+    #[test]
+    fn live_ingestion_payload_is_state_paced_authoritative_but_never_executable() {
+        let payload = state_paced_live_decision_payload(serde_json::json!({
+            "decision":"BUY",
+            "action":"buy",
+            "model_version":"qoin-seven-force-vector-v1"
+        }));
+        assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["state_paced_authoritative"], true);
+        assert_eq!(payload["decision_authority"], "state_paced_live");
+        assert_eq!(payload["research_only"], false);
+        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["orders_authorized"], false);
+        assert_eq!(payload["broker_order_submitted"], false);
     }
 }
 
