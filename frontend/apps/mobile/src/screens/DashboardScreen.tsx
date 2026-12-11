@@ -1,9 +1,8 @@
 import React, { useState } from "react";
 import { View, Text, ScrollView, Pressable, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { WATCHLIST } from "@qoin/core";
 import { colors } from "../theme";
-import { useMarketFeed } from "../useMarketFeed";
+import { DASHBOARD_WATCHLIST, useMarketFeed } from "../useMarketFeed";
 import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
@@ -16,9 +15,14 @@ function fmt(n: number) {
 
 export function DashboardScreen() {
   const { status, candlesBySymbol, quotes } = useMarketFeed();
-  const [active, setActive] = useState<string>(WATCHLIST[0]);
+  const [active, setActive] = useState<string>(DASHBOARD_WATCHLIST[0]);
   const q = quotes[active];
   const up = q.changePct24h >= 0;
+  const market = symbol.includes("/") && !["BTC/USD", "ETH/USD", "SOL/USD"].includes(symbol)
+    ? "FOREX / COMMODITY" : ["AAPL", "MSFT", "NVDA", "AMZN"].includes(symbol)
+      ? "EQUITY" : ["SPX500", "NAS100"].includes(symbol) ? "INDEX" : "CRYPTO";
+  const quoteCurrency = symbol === "USD/JPY" ? "JPY" : "USD";
+  const currencyMark = quoteCurrency === "JPY" ? "¥" : "$";
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -30,7 +34,7 @@ export function DashboardScreen() {
       <FeedBanner status={status} />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.watchlist}>
-        {WATCHLIST.map((symbol) => {
+        {DASHBOARD_WATCHLIST.map((symbol) => {
           const qt = quotes[symbol];
           const itemUp = qt.changePct24h >= 0;
           const isActive = symbol === active;
@@ -53,10 +57,13 @@ export function DashboardScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         <MarketCoveragePanel />
         <View style={styles.card}>
-          <Text style={styles.symbol}>{active}</Text>
-          <Text style={styles.price}>{q.price > 0 ? "$" + fmt(q.price) : "—"}</Text>
+          <View style={styles.instrumentHeading}>
+            <Text style={styles.symbol}>{active}</Text>
+            <Text style={styles.marketTag}>{market}</Text>
+          </View>
+          <Text style={styles.price}>{q.price > 0 ? currencyMark + fmt(q.price) : "—"}</Text>
           <Text style={{ color: up ? colors.bullish : colors.bearish, fontWeight: "600", marginBottom: 8 }}>
-            {q.price > 0 ? (up ? "+" : "") + q.changePct24h.toFixed(2) + "% (24h)" : "Waiting for live trade data"}
+            {q.price > 0 ? (up ? "+" : "") + q.changePct24h.toFixed(2) + "% (observed window)" : "Waiting for live provider data"}
           </Text>
           <CandleChart candles={candlesBySymbol[active]} width={320} height={200} />
         </View>
@@ -76,6 +83,8 @@ const styles = StyleSheet.create({
   chipSymbol: { color: colors.textPrimary, fontSize: 12, fontWeight: "600" },
   chipPct: { fontSize: 12, marginTop: 2, fontWeight: "600" },
   card: { backgroundColor: colors.bgSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 16 },
+  instrumentHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   symbol: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
+  marketTag: { color: colors.textMuted, fontSize: 9, fontWeight: "700", letterSpacing: .6 },
   price: { color: colors.textPrimary, fontSize: 28, fontWeight: "700" },
 });
