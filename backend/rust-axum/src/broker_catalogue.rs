@@ -82,7 +82,7 @@ pub fn catalogue() -> Value {
         ],
         "market_data_coverage": {
             "forex": {
-                "implemented_sources": ["exness", "mt5_hfm", "mt5_xm", "mt5_fxpesa", "mt5_fxtm", "finnhub"],
+                "implemented_sources": ["exness", "hfm", "xm", "fxpesa", "fxtm", "finnhub"],
                 "limitations": "Broker/account entitlements apply; Finnhub coverage depends on plan and symbol."
             },
             "equities": {
