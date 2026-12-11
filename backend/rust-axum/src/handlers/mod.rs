@@ -6092,7 +6092,15 @@ mod market_stream_tests {
 
 #[cfg(test)]
 mod execution_route_auth_tests {
-    use super::constant_time_token_match;
+    use super::{constant_time_token_match, market_ingestion_token_is_valid};
+
+    #[test]
+    fn market_ingestion_requires_a_32_character_secret() {
+        assert!(!market_ingestion_token_is_valid(None));
+        assert!(!market_ingestion_token_is_valid(Some("true")));
+        assert!(!market_ingestion_token_is_valid(Some("1234567890123456789012345678901")));
+        assert!(market_ingestion_token_is_valid(Some("12345678901234567890123456789012")));
+    }
 
     #[test]
     fn accepts_only_exact_execution_tokens() {
