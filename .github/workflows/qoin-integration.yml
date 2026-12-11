@@ -191,6 +191,38 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
           jq -e '.status == "accepted" and .checkpoint_persisted == true' /tmp/book.json
           CHECKPOINT_AFTER_BOOK="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
+          # Restart both processes to prove the compact Mongo checkpoint restores
+          # the last applied event ID and prevents a duplicate from being replayed.
+          kill "$DROGON_PID" 2>/dev/null || true
+          wait "$DROGON_PID" 2>/dev/null || true
+          kill "$AXUM_PID" 2>/dev/null || true
+          wait "$AXUM_PID" 2>/dev/null || true
+          ./target/debug/qoin-flow-engine >>/tmp/qoin-axum.log 2>&1 &
+          AXUM_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/health >/tmp/axum-restart-health.json; then break; fi
+            if ! kill -0 "$AXUM_PID" 2>/dev/null; then
+              echo "Axum exited during checkpoint recovery restart"
+              tail -n 120 /tmp/qoin-axum.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test -s /tmp/axum-restart-health.json
+          ./build/drogon/qoin-gateway >>/tmp/qoin-drogon.log 2>&1 &
+          DROGON_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/tmp/gateway-restart-health.json; then break; fi
+            if ! kill -0 "$DROGON_PID" 2>/dev/null; then
+              echo "Drogon gateway exited during checkpoint recovery restart"
+              tail -n 80 /tmp/qoin-drogon.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test -s /tmp/gateway-restart-health.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/duplicate-after-restart.json
+          jq -e '.status == "duplicate_ignored" and .event_persisted == false and .state_persisted == true' /tmp/duplicate-after-restart.json
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
           jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .checkpoint_persisted == false and .decision_generated == false and .decision.reason == "window_not_complete"' /tmp/trade.json
           # Sustained live ticks update only in-memory rolling state between
