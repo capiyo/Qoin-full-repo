@@ -114,6 +114,8 @@ services:
         value: "1000"
       - key: QOIN_MT5_HISTORICAL_BACKFILL_ENABLED
         value: "false"
+      - key: QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED
+        value: "false"
       - key: QOIN_MT5_BACKFILL_TARGETS
         sync: false
       - key: QOIN_MT5_BACKFILL_DAYS
