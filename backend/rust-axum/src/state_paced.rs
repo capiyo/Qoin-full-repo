@@ -120,6 +120,8 @@ pub struct SessionState<const D: usize> {
     pub learning_only_until_ms: i64,
     pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
+    #[serde(default)]
+    pub last_checkpoint_at_ms: i64,
     pub pending_decision: Option<DecisionRecord<D>>,
     pub pending_position: Option<PositionRecord<D>>,
 }
@@ -1455,8 +1457,11 @@ pub async fn load_active_session_checkpoints(
         .map_err(|error| format!("read session checkpoint failed: {error}"))?
     {
         document.remove("_id");
-        let checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
+        let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
+        // The checkpoint envelope is authoritative for the last durable write,
+        // including checkpoints created before last_checkpoint_at_ms existed.
+        checkpoint.state.last_checkpoint_at_ms = checkpoint.updated_at_ms;
         if checkpoint.session_id != checkpoint.state.session_id {
             return Err("session checkpoint identity mismatch".to_owned());
         }
@@ -1759,6 +1764,7 @@ mod tests {
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
             last_committed_window_end_ms: Some(DEFAULT_WINDOW_MS),
             last_decision_id: Some("decision-1".to_owned()),
+            last_checkpoint_at_ms: DEFAULT_WINDOW_MS + 2,
             pending_decision: None,
             pending_position: None,
         };
@@ -1770,7 +1776,14 @@ mod tests {
         };
         let encoded = mongodb::bson::to_document(&checkpoint).unwrap();
         let restored: SessionCheckpoint<7> = mongodb::bson::from_document(encoded).unwrap();
+        assert_eq!(restored.state.last_checkpoint_at_ms, DEFAULT_WINDOW_MS + 2);
         assert_eq!(restored.state.ring.windows.len(), 1);
+
+        let mut legacy_encoded = mongodb::bson::to_document(&checkpoint).unwrap();
+        legacy_encoded.get_document_mut("state").unwrap().remove("last_checkpoint_at_ms");
+        let legacy_restored: SessionCheckpoint<7> =
+            mongodb::bson::from_document(legacy_encoded).unwrap();
+        assert_eq!(legacy_restored.state.last_checkpoint_at_ms, 0);
         assert_eq!(restored.state.in_progress.n, 2);
         assert_eq!(
             restored.state.last_committed_window_end_ms,
@@ -1839,6 +1852,7 @@ mod tests {
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
             last_committed_window_end_ms: None,
             last_decision_id: Some(decision.decision_id.clone()),
+            last_checkpoint_at_ms: 0,
             pending_decision: Some(decision),
             pending_position: None,
         };
@@ -1975,6 +1989,7 @@ mod tests {
             learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
             last_committed_window_end_ms: None,
             last_decision_id: None,
+            last_checkpoint_at_ms: 0,
             pending_decision: None,
             pending_position: Some(sample_position()),
         };
