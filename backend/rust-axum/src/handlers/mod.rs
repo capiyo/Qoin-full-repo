@@ -1342,14 +1342,9 @@ async fn evaluate_open_position_model_exit(
     )
     .map_err(str::to_owned)?
     else {
-        if mark_price != position.last_mark_price {
-            crate::state_paced::update_open_position_mark(
-                &state.positions,
-                &position.position_id,
-                mark_price,
-            )
-            .await?;
-        }
+        // Keep ordinary per-tick marks in the event/session memory path.
+        // MongoDB is updated only when the position opens or closes; writing
+        // last_mark_price for every market tick creates needless durable I/O.
         return Ok(None);
     };
 
