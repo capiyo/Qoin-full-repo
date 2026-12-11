@@ -847,13 +847,6 @@ export function getQoinStrategy(): Promise<QoinStrategy> {
 }
 
 
-export type QoinReplayOrderStatus = "pending" | "partially_filled" | "filled";
-export type QoinBacktestPendingOrder = {
-  order_id: string; status: QoinReplayOrderStatus; action: string;
-  decision_ts_ms: number; decision_event_id: string; submitted_ts_ms: number;
-  submitted_event_id: string; target_quantity: number | null;
-  filled_quantity: number; remaining_quantity: number | null; reason: string;
-};
 export type QoinStatePacedBacktestRequest = {
   provider: string; dataset_id?: string; symbol: string; venue: string;
   range_start_ms: number; range_end_ms: number;
