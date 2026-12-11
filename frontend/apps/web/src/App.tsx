@@ -358,7 +358,7 @@ function historicalDataMode(provider: string, venue: string): "trade_level"|"pro
 function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
   symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
   assetClass:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
-  onPersistResearch?:(manifest:Record<string,unknown>,result:Record<string,unknown>)=>Promise<void>;
+ 
 }) {
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
@@ -414,7 +414,7 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onPersistResearch, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void>; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
@@ -523,7 +523,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
           <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onPersistResearch={onPersistResearch} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
         </section>
       </div>
     </div>
@@ -891,15 +891,9 @@ export default function App() {
         if (user) setAuthPromptOpen(false);
         archivedSymbolsRef.current = null;
         if (!user) {
-          setResearchExperiments([]);
           setInstruments((items) => items.map((item) => ({ ...item, archived: false })));
           return;
         }
-        void getQoinResearchExperiments(30).then((response) => {
-          if (requestGeneration === generation) setResearchExperiments(response.items);
-        }).catch(() => {
-          if (requestGeneration === generation) setResearchExperiments([]);
-        });
         void getQoinArchivedSymbols().then((symbols) => {
           if (requestGeneration !== generation) return;
           const pendingAction = pendingArchiveActionRef.current;
@@ -1376,28 +1370,6 @@ export default function App() {
     });
   }
 
-  async function persistResearchRun(manifest: Record<string, unknown>, result: Record<string, unknown>) {
-    if (!qoinUser) throw new Error("Sign in to save backtest results to your private Archive.");
-    const experimentId = "ui-" + Date.now().toString(36) + "-" + window.crypto.randomUUID().replace(/-/g, "");
-    const fingerprint = await researchFingerprint({ experiment_id: experimentId, manifest, result });
-    const acknowledgement = await saveQoinResearchExperiment({
-      experiment_id: experimentId,
-      experiment_fingerprint: fingerprint,
-      manifest,
-      result,
-    });
-    if (!acknowledgement.persisted) throw new Error("The research result was not saved.");
-    setResearchExperiments((items) => [{
-      experiment_id: experimentId,
-      experiment_fingerprint: fingerprint,
-      owner_uid: qoinUser.uid,
-      schema_version: 1,
-      manifest,
-      result,
-      created_at_ms: Date.now(),
-    }, ...items.filter((item) => item.experiment_id !== experimentId)]);
-  }
-
   return (
     <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
@@ -1486,7 +1458,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />; })}</div> : null}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
