@@ -18,12 +18,13 @@ mod serde_u64 {
     where
         S: Serializer,
     {
-        // BSON's serializer reports itself as human-readable, but BSON
-        // cannot represent u64 values above i64::MAX. These fingerprints are
-        // persisted in MongoDB checkpoints, so encode them as decimal strings
-        // for every serializer. The deserializer remains backward-compatible
-        // with existing signed and unsigned numeric representations.
-        serializer.serialize_str(&value.to_string())
+        // Preserve the existing BSON Int64 representation whenever possible.
+        // BSON has no UInt64, so only values above i64::MAX use a decimal string.
+        // The deserializer accepts both legacy numeric values and overflow strings.
+        match i64::try_from(*value) {
+            Ok(value) => serializer.serialize_i64(value),
+            Err(_) => serializer.serialize_str(&value.to_string()),
+        }
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<u64, D::Error>
@@ -86,6 +87,7 @@ pub struct AdaptiveConfig {
     pub resume_gap_ms: i64,
     pub snapshot_interval_ms: i64,
     pub warmup_once_per_instrument: bool,
+    #[serde(with = "serde_u64")]
     pub minimum_stable_observations: u64,
     pub stability_tolerance: f64,
     pub enable_interactions: bool,
@@ -201,6 +203,7 @@ pub struct WarmupState {
     pub started_at_ms: i64,
     pub last_observed_at_ms: i64,
     pub phase: WarmupPhase,
+    #[serde(with = "serde_u64")]
     pub stable_observation_count: u64,
     pub trading_enabled: bool,
 }
@@ -254,17 +257,22 @@ pub struct RelationshipSample {
 pub struct RelationshipCell {
     pub source: MarketFeature,
     pub target: MarketFeature,
+    #[serde(with = "serde_u64")]
     pub observations: u64,
     pub contemporaneous_product_mean: f64,
     pub source_leads_target_product_mean: f64,
     pub target_leads_source_product_mean: f64,
     pub low_volatility_product_mean: Option<f64>,
     pub high_volatility_product_mean: Option<f64>,
+    #[serde(with = "serde_u64")]
     pub low_volatility_observations: u64,
+    #[serde(with = "serde_u64")]
     pub high_volatility_observations: u64,
     pub low_volume_product_mean: Option<f64>,
     pub high_volume_product_mean: Option<f64>,
+    #[serde(with = "serde_u64")]
     pub low_volume_observations: u64,
+    #[serde(with = "serde_u64")]
     pub high_volume_observations: u64,
     pub reversed_across_volatility_regimes: bool,
     pub reversed_across_volume_regimes: bool,
@@ -292,6 +300,7 @@ pub struct PendingOutcome {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveSnapshot {
     pub schema_version: u16,
+    #[serde(with = "serde_u64")]
     pub version: u64,
     pub created_at_ms: i64,
     pub shadow_weights: BTreeMap<MarketFeature, f64>,
@@ -320,6 +329,7 @@ pub struct AdaptiveDecision {
     pub live_score: f64,
     pub learned_score: f64,
     pub composition: CompositionBreakdown,
+    #[serde(with = "serde_u64")]
     pub learned_state_version: u64,
     pub warmup: WarmupState,
     pub matrix: Vec<RelationshipCell>,
@@ -333,8 +343,10 @@ pub struct AdaptiveDecision {
 pub struct AdaptiveModelState {
     pub schema_version: u16,
     #[serde(default)]
+    #[serde(with = "serde_u64")]
     pub snapshot_revision: u64,
     pub snapshot_at_ms: i64,
+    #[serde(with = "serde_u64")]
     pub persisted_version: u64,
     pub persisted_warmup_phase: WarmupPhase,
     pub venue: String,
@@ -352,6 +364,7 @@ pub struct AdaptiveModelState {
     #[serde(default)]
     pub consumed_outcome_event_ids: BTreeMap<String, i64>,
     pub snapshots: Vec<AdaptiveSnapshot>,
+    #[serde(with = "serde_u64")]
     pub version: u64,
     pub config: AdaptiveConfig,
     #[serde(with = "serde_u64")]
@@ -361,6 +374,7 @@ pub struct AdaptiveModelState {
     pub last_available_at_ms: i64,
     pub previous_values: BTreeMap<MarketFeature, (i64, f64)>,
     pub previous_volatility: Option<f64>,
+    #[serde(with = "serde_u64")]
     pub stable_frame_count: u64,
 }
 

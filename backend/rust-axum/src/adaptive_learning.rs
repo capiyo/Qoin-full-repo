@@ -449,4 +449,68 @@ mod bson_checkpoint_tests {
             .expect("BSON adaptive checkpoint must deserialize");
         assert_eq!(restored, state);
     }
+
+    #[test]
+    fn bson_round_trips_full_width_adaptive_counters() {
+        let mut vector = MarketVector::new(
+            "vector-bson-counter-test",
+            "kraken_spot",
+            "BTCUSD_KRAKEN",
+            "5m",
+            1_700_000_000_000,
+            1_700_000_000_001,
+        )
+        .expect("valid test vector");
+        vector.set_value(MarketFeature::OrderFlowImbalance, Some(0.4), 1.0)
+            .expect("valid order-flow feature");
+        vector.set_value(MarketFeature::LiquidityConcentration, Some(0.2), 1.0)
+            .expect("valid liquidity feature");
+        let mut state = AdaptiveModelState::new(&vector, &AdaptiveConfig::default())
+            .expect("valid adaptive state");
+
+        state.config.minimum_stable_observations = u64::MAX;
+        state.warmup.stable_observation_count = u64::MAX;
+        state.snapshot_revision = u64::MAX;
+        state.persisted_version = u64::MAX;
+        state.version = u64::MAX;
+        state.stable_frame_count = u64::MAX;
+        state.relationships.push(qoin_set_theoretic_attention::RelationshipCell {
+            source: MarketFeature::OrderFlowImbalance,
+            target: MarketFeature::LiquidityConcentration,
+            observations: u64::MAX,
+            contemporaneous_product_mean: 0.0,
+            source_leads_target_product_mean: 0.0,
+            target_leads_source_product_mean: 0.0,
+            low_volatility_product_mean: None,
+            high_volatility_product_mean: None,
+            low_volatility_observations: u64::MAX,
+            high_volatility_observations: u64::MAX,
+            low_volume_product_mean: None,
+            high_volume_product_mean: None,
+            low_volume_observations: u64::MAX,
+            high_volume_observations: u64::MAX,
+            reversed_across_volatility_regimes: false,
+            reversed_across_volume_regimes: false,
+            last_contemporaneous_product: 0.0,
+            samples: Vec::new(),
+            last_event_time_ms: 0,
+            last_available_at_ms: 0,
+        });
+        state.snapshots.push(qoin_set_theoretic_attention::AdaptiveSnapshot {
+            schema_version: qoin_set_theoretic_attention::ADAPTIVE_SCHEMA_VERSION,
+            version: u64::MAX,
+            created_at_ms: 1,
+            shadow_weights: state.shadow_weights.clone(),
+            relationship_weights: state.relationship_weights.clone(),
+            config: state.config.clone(),
+            config_fingerprint: u64::MAX,
+            checksum: "full-width-counter-test".to_owned(),
+        });
+
+        let document = mongodb::bson::to_document(&state)
+            .expect("all adaptive counters must serialize without unsigned BSON values");
+        let restored: AdaptiveModelState = mongodb::bson::from_document(document)
+            .expect("full-width adaptive counters must deserialize");
+        assert_eq!(restored, state);
+    }
 }
