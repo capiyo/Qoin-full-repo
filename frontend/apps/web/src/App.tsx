@@ -3,6 +3,7 @@ import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
 import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
+import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
@@ -1050,6 +1051,7 @@ export function BrokerCollectionPanel() {
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <section className="broker-collection" aria-label="Broker collection and routing preferences">
     <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and never entered here.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
+    <MarketCoveragePanel />
     <section className="account-page-card qoin-connected-broker-accounts" aria-label="Broker accounts connected to this Qoin user">
       <div className="coverage-heading"><div><p className="eyebrow">YOUR CONNECTED ACCOUNTS</p><h3>Broker accounts</h3><p>Only accounts explicitly mapped to your signed-in Qoin identity appear here.</p></div><span className="coverage-status">{accounts.length} MAPPED</span></div>
       {accountsError?<p className="account-page-status">{accountsError}</p>:accounts.length?<div className="qoin-connected-broker-list">{accounts.map((account)=><article key={account.broker_id+":"+account.account_id}>
