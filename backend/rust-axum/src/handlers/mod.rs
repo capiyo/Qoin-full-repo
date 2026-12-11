@@ -1246,7 +1246,12 @@ async fn evaluate_open_position_hard_risk_tick(
     else {
         return Ok(None);
     };
-    let mark_price = market_event_mark_price(event).unwrap_or(position.last_mark_price);
+    // Use the current event price, then the restored in-memory rolling
+    // state. Never write a mark to MongoDB for every tick just to maintain
+    // stop/time risk checks; the compact session checkpoint already carries it.
+    let mark_price = market_event_mark_price(event)
+        .or(session.rolling_state.last_price)
+        .unwrap_or(position.last_mark_price);
     let hard_exit = match crate::state_paced::hard_risk_exit_reason(
         &position,
         mark_price,
