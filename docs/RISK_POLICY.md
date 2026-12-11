@@ -31,6 +31,9 @@ The order and reconciliation routes are internal Axum routes and must not be exp
 - Reconciliation is required after uncertain adapter outcomes; an ambiguous outcome must never trigger an automatic blind retry.
 - Execution lifecycle primitives model acknowledgements, partial fills, fills, cancellations, rejections, failures, duplicate execution IDs and overfills.
 - Equal-notional allocation primitives are available, but their presence alone does not establish a production multi-account dispatcher.
+- The MT5 bridge reserves each client order ID in MongoDB with a unique index and majority+journal write concern before any broker submission. Its one-time SQLite cutover utility opens the legacy journal read-only; SQLite is not used for ongoing bridge persistence.
+- MT5 account readiness now requires the Mongo idempotency migration marker and a successful MongoDB ping. A connected terminal alone cannot make the provider execution-ready.
+- Mock-only MT5 bridge and migration tests run in GitHub Actions on `master`; these tests do not establish live broker conformance or authorize dispatch.
 
 These are software foundations, not proof of production execution safety.
 
