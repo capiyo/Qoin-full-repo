@@ -4,6 +4,7 @@ on:
     branches: [master]
     paths:
       - "backend/rust-axum/**"
+      - "backend/tests/**"
       - "backend/cpp-drogon/**"
       - "docker-compose.yml"
       - ".github/workflows/qoin-integration.yml"
@@ -11,6 +12,7 @@ on:
     branches: [master]
     paths:
       - "backend/rust-axum/**"
+      - "backend/tests/**"
       - "backend/cpp-drogon/**"
       - "docker-compose.yml"
       - ".github/workflows/qoin-integration.yml"
