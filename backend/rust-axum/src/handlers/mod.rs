@@ -780,14 +780,14 @@ fn state_paced_decision_payload(
         "Authoritative state-paced window decision. Execution remains separately gated; no broker order was submitted."
     };
 
-    object.insert("decision_label".into(), serde_json::json!(decision_label));
+    let score = object.get("entry_trace")
+        .and_then(|value| value.get("entry_score")).cloned()
+        .unwrap_or(serde_json::Value::Null);
+    object.insert("decision_label".into(), serde_json::json!(decision_label.clone()));
     object.insert("decision".into(), serde_json::json!(normalized_decision));
     object.insert("action".into(), serde_json::json!(normalized_decision.to_ascii_lowercase()));
     object.insert("reason".into(), serde_json::json!(reason));
-    object.insert("score".into(), risk_results.get("entry_trace")
-        .and_then(|value| value.get("entry_score")).cloned()
-        .or_else(|| object.get("entry_trace").and_then(|value| value.get("entry_score")).cloned())
-        .unwrap_or(serde_json::Value::Null));
+    object.insert("score".into(), score);
     if let Some(angle) = object.get("trigger_angle").and_then(serde_json::Value::as_f64) {
         object.insert("angle_radians".into(), serde_json::json!(angle));
         object.insert("angle_degrees".into(), serde_json::json!(angle.to_degrees()));
