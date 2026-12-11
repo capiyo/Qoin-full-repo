@@ -2,14 +2,48 @@
 use super::*;
 use crate::handlers::*;
 
+/// Legacy historical backfill is opt-in only. Missing, empty, or unrecognized
+/// values must never start a worker.
+fn explicitly_enabled(value: Option<&str>) -> bool {
+    value
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn log_legacy_backfill_startup_policy() {
+    for variable in [
+        "QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED",
+        "QOIN_MT5_HISTORICAL_BACKFILL_ENABLED",
+    ] {
+        let enabled = explicitly_enabled(env::var(variable).ok().as_deref());
+        if enabled {
+            tracing::warn!(
+                variable,
+                "legacy historical backfill explicitly enabled; this worker can write historical market data to MongoDB"
+            );
+        } else {
+            tracing::info!(
+                variable,
+                "legacy historical backfill refused; worker remains disabled unless explicitly opted in"
+            );
+        }
+    }
+}
 
 /// Continuously backfill completed UTC days into the historical-only event log.
 /// The existing Rust replay endpoint consumes these exact normalized events;
 /// historical rows never enter the live rolling state or trigger live orders.
 fn spawn_binance_historical_backfill_worker(internal_addr: String) {
-    let enabled = env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
+    let enabled = explicitly_enabled(
+        env::var("QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED")
+            .ok()
+            .as_deref(),
+    );
     if !enabled {
         tracing::info!("automatic Binance historical backfill disabled by configuration");
         return;
@@ -221,9 +255,11 @@ async fn import_mt5_backfill_range(
 /// Overfull ranges are recursively bisected by millisecond so the bridge's
 /// bounded tick response can be imported without silently truncating history.
 fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
-    let enabled = env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
+    let enabled = explicitly_enabled(
+        env::var("QOIN_MT5_HISTORICAL_BACKFILL_ENABLED")
+            .ok()
+            .as_deref(),
+    );
     if !enabled {
         tracing::info!("automatic MT5 historical backfill disabled by configuration");
         return;
@@ -333,6 +369,8 @@ fn spawn_mt5_historical_backfill_worker(internal_addr: String) {
 
 pub(crate) async fn run(){
     tracing_subscriber::fmt().with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_|"info".into())).init();
+    let state_paced_config = crate::state_paced::StatePacedConfig::from_env()
+        .expect("Qoin state-paced configuration must be valid");
     let mut signal_config = EngineConfig::default();
     if let Ok(value) = env::var("QOIN_SIGNAL_THRESHOLD") { signal_config.signal_threshold = value.parse().expect("QOIN_SIGNAL_THRESHOLD must be numeric"); }
     if let Ok(value) = env::var("QOIN_INPUT_CLIP") { signal_config.input_clip = value.parse().expect("QOIN_INPUT_CLIP must be numeric"); }
@@ -355,12 +393,19 @@ pub(crate) async fn run(){
     let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
-    backtest_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("backtest job owner index");
-    backtest_jobs.update_many(doc!{"status":{"$in":["queued","running","paused","stop_requested"]}},doc!{"$set":{"status":"interrupted","error":"server restarted before this replay completed","updated_at":mongodb::bson::DateTime::now()}},None).await.expect("recover interrupted backtest jobs");
+    let backtest_runs:Collection<Document>=db.collection("backtest_runs");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("state-paced backtest run idempotency index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1,"run_id":1}).build(),None).await
+        .expect("state-paced backtest run retention index");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
     let states:Collection<Document>=db.collection("market_states");
     let decisions:Collection<Document>=db.collection("trade_decisions");
+    let state_paced_decisions:Collection<Document>=db.collection("decisions");
+    let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
+    let positions:Collection<Document>=db.collection("positions");
     let strategies:Collection<Document>=db.collection("edge_strategy");
     let orders:Collection<Document>=db.collection("live_orders");
     let trading_controls:Collection<Document>=db.collection("trading_controls");
@@ -384,12 +429,6 @@ pub(crate) async fn run(){
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("algorithm selection owner index");
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await.expect("user notification history index");
-    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("market vector idempotency index");
-    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("venue scoped market vector history index");
-    market_vectors.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":1,"available_at_ms":1,"vector_id":1})
-        .build(),None).await.expect("deterministic adaptive vector replay order index");
     notifications.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"event_id":1})
         .options(IndexOptions::builder().unique(true).partial_filter_expression(doc!{"event_id":{"$type":"string"}}).build()).build(),None)
         .await.expect("per-user notification event idempotency index");
@@ -410,40 +449,36 @@ pub(crate) async fn run(){
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
-    dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"dataset_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("immutable dataset version index");
-    research_experiments.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"experiment_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None)
-        .await.expect("immutable research experiment idempotency index");
-    research_experiments.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"owner_uid":1,"created_at":-1}).build(),None)
-        .await.expect("owner-scoped research Archive index");
-    market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
-    market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
-    dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"venue":1,"created_at":-1}).build(),None).await.expect("dataset manifest lookup index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1}).build(),None).await.expect("historical replay time index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1}).build(),None).await.expect("V2 ledger backfill keyset index");
-    set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"event_time_ms":-1,"record_type":1}).build(),None).await.expect("durable V2 ledger symbol/time index");
-    set_ledger_records.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"record_type":1,"relation_id":1}).build(),None).await.expect("durable V2 relation lookup index");
-    relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"decision_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
-        .expect("V2 relationship ledger event idempotency index");
-    relationship_ledger.create_index(mongodb::IndexModel::builder().keys(doc!{"recorded_at_ms":-1,"event_id":1}).build(),None).await
-        .expect("V2 relationship ledger chronological lookup index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_id":1})
-        .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("event deduplication index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"received_at_ms":-1})
-        .build(),None).await.expect("provider live-ingestion freshness index");
-    events.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"ts_ms":-1}).build(),None).await.expect("venue-scoped multi-horizon query index");
-    events.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"historical_only":1,"symbol":1,"venue":1,"ts_ms":1,"event_type":1})
-        .build(),None).await.expect("historical provider replay and chart coverage index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("state lookup index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"stored_at":-1}).build(),None).await.expect("latest state recovery index");
-    decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"stored_at":-1}).build(),None).await.expect("decision lookup index");
-    decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"strategy_key":1,"stored_at":-1}).build(),None).await.expect("venue scoped vector history index");
-    states.create_index(mongodb::IndexModel::builder().keys(doc!{"last_event_venue":1,"symbol":1,"stored_at":-1}).build(),None).await.expect("venue scoped state history index");
-    decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"input_event.event_ts_ms":-1}).build(),None).await.expect("historical source-event vector lookup index");
+        .expect("state-paced decision idempotency index");
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1,"window_end_ms":-1}).build(),None).await
+        .expect("state-paced session decision lookup index");
+    state_paced_decisions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"symbol":1,"venue":1,"window_end_ms":-1}).build(),None).await
+        .expect("state-paced symbol decision history index");
+    session_checkpoints.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("one state-paced checkpoint per active session");
+    session_checkpoints.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"expires_at":1})
+        .options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await
+        .expect("state-paced checkpoint TTL safety net");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"position_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("state-paced position idempotency index");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1})
+        .options(IndexOptions::builder().unique(true)
+            .partial_filter_expression(doc!{"status":"open"}).build()).build(),None).await
+        .expect("one open state-paced position per session");
+    positions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"session_id":1,"status":1,"closed_at_ms":-1}).build(),None).await
+        .expect("state-paced daily realized PnL lookup index");
     strategies.create_index(mongodb::IndexModel::builder().keys(doc!{"strategy_key":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("strategy key index");
     let baseline=EdgeStrategy::baseline();
@@ -457,46 +492,31 @@ pub(crate) async fn run(){
         }
     };
     tracing::info!(strategy_key=%active.strategy_key,version=%active.version,"loaded legacy edge-map compatibility settings; active decisions use qoin-vector-engine");
-    // Rebuild rolling state from the immutable event log on every process start.
-    // Snapshot-only recovery can preserve a stale snapshot when a crash occurs
-    // after event insertion but before snapshot persistence. Replaying the raw
-    // log closes that specific recovery gap and uses deterministic event-time
-    // ordering across providers. Malformed legacy rows are skipped and surfaced.
-    let replay_options = FindOptions::builder()
-        .sort(doc!{"symbol":1,"ts_ms":1,"event_id":1,"venue":1})
-        .build();
-    let mut event_cursor = events.find(doc!{"historical_only":{"$ne":true}}, Some(replay_options)).await
-        .expect("open immutable market event log for recovery");
-    let mut restored_memory: HashMap<String, SymbolState> = HashMap::new();
-    let mut replayed_events: u64 = 0;
-    let mut skipped_events: u64 = 0;
-    while let Some(document) = event_cursor.try_next().await
-        .expect("read immutable market event log during recovery") {
-        match mongodb::bson::from_document::<MarketEvent>(document) {
-            Ok(event) if validate_event(&event).is_ok() => {
-                let state = restored_memory.entry(venue_state_key(&event.venue,&event.symbol)).or_default();
-                apply(state, &event);
-                replayed_events += 1;
-            }
-            Ok(event) => {
-                skipped_events += 1;
-                tracing::warn!(symbol=%event.symbol,event_id=%event.event_id,
-                    "skipping invalid persisted market event during recovery");
-            }
-            Err(error) => {
-                skipped_events += 1;
-                tracing::warn!(error=%error,
-                    "skipping malformed persisted market event during recovery");
-            }
-        }
-    }
-    tracing::info!(restored_symbols=restored_memory.len(),replayed_events,skipped_events,
-        "rebuilt market snapshots from immutable MongoDB event log");
+    let restored_state_paced_sessions = crate::state_paced::load_active_session_checkpoints(
+        &session_checkpoints,
+        &state_paced_decisions,
+        &positions,
+        state_paced_config.max_active_sessions,
+    )
+    .await
+    .expect("recover bounded state-paced session checkpoints before accepting events");
+    tracing::info!(restored_sessions=restored_state_paced_sessions.len(),
+        "recovered active state-paced sessions from compact MongoDB checkpoints");
+    // The compact checkpoint is now the sole source of live rolling state.
+    // Raw market_events are not read to rebuild runtime memory.
+    let restored_memory: HashMap<String, SymbolState> = restored_state_paced_sessions.values()
+        .map(|session| (
+            venue_state_key(&session.venue, &session.symbol),
+            session.rolling_state.clone(),
+        ))
+        .collect();
+    let replayed_events: u64 = 0;
+    let skipped_events: u64 = 0;
+    tracing::info!(restored_symbols=restored_memory.len(),
+        restored_sessions=restored_state_paced_sessions.len(),
+        "restored live market state from compact session checkpoints");
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
-    paper_session_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session archive index");
-    paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"event_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper Mirror event index");
-    paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"venue":1,"symbol":1,"exit_ts_ms":1}).build(),None).await.expect("per-user paper trade history index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
     let email_codes: Collection<Document> = db.collection("email_verification_codes");
     email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await.expect("email verification code expiry index");
@@ -536,7 +556,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,decisions,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
@@ -585,9 +605,7 @@ pub(crate) async fn run(){
         .route("/internal/derivatives/price",post(derivatives_api::price))
         .route("/internal/forex/route-preview",get(forex_routing::preview))
         .route("/internal/mechanics/3d/simulate",post(mechanics_3d_api::simulate))
-        .route("/internal/market-vector",get(market_vector_api::get_latest))
-        .route("/internal/market-vector/history",get(market_vector_api::get_history))
-        .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
+                        .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
         .route("/internal/notifications/record",post(notifications::record_client_event))
         .route("/internal/notifications/mark-read",post(notifications::mark_read))
         .route("/internal/notifications/preferences",get(notifications::get_preferences).post(notifications::update_preferences))
@@ -596,38 +614,15 @@ pub(crate) async fn run(){
         .route("/internal/orders",post(submit_live_order))
         .route("/internal/orders/:client_order_id/reconcile",get(reconcile_live_order))
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
-        .route("/internal/stream",get(stream_ws)).route("/internal/events",get(get_events).post(ingest))
+        .route("/internal/stream",get(stream_ws))
+        .route("/internal/events",post(ingest))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
-        .route("/internal/set-ledger",get(get_set_ledger))
-        .route("/internal/set-ledger/reconstruct",get(reconstruct_set_ledger))
-        .route("/internal/set-ledger/backfill",post(backfill_set_ledger))
-         .route("/internal/set-ledger/corrections",get(list_set_ledger_corrections).post(propose_set_ledger_correction))
-        .route("/internal/set-ledger/integrity",get(audit_set_ledger))
-        .route("/internal/v2/relationships",get(v2_relationships::list_relationship_events).post(v2_relationships::append_relationship_event))
-        .route("/internal/v2/relationships/discover",post(v2_relationships::discover_relationships))
-        .route("/internal/datasets",get(list_dataset_manifests).post(create_dataset_manifest))
-        .route("/internal/market-data/providers/health",get(get_market_provider_health))
-        .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
-        .route("/internal/market-data/backfill/mt5-ticks",post(backfill_mt5_ticks))
-        .route("/internal/market-data/backfill/binance-derivatives",post(backfill_binance_derivatives))
-        .route("/internal/market-data/coverage",get(get_market_data_coverage))
-        .route("/internal/market-data/candles",get(get_market_data_candles))
-        .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
-        .route("/internal/backtest/jobs",post(backtest_jobs::start))
-        .route("/internal/backtest/jobs/:job_id",get(backtest_jobs::get))
-        .route("/internal/backtest/jobs/:job_id/pause",post(backtest_jobs::pause))
-        .route("/internal/backtest/jobs/:job_id/resume",post(backtest_jobs::resume))
-        .route("/internal/backtest/jobs/:job_id/stop",post(backtest_jobs::stop))
-        .route("/internal/backtest",get(run_backtest))
-        .route("/internal/backtest/walk-forward",get(run_walk_forward_backtest))
-        .route("/internal/research/experiments",get(list_research_experiments).post(persist_research_experiment)
-            .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)))
-        .route("/internal/research/experiments/user",post(persist_user_research_experiment)
-            .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)))
-        .route("/internal/research/portfolio",post(evaluate_portfolio_research))
-        .route("/internal/market-data/import/exness-ticks",post(import_exness_historical_ticks))
-        .route("/internal/instruments",get(get_instruments))
+                                                                         .route("/internal/market-data/providers/health",get(get_market_provider_health))
+                                                                                                                .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
+                        .route("/internal/backtest/state-paced/mongo",post(run_mongo_state_paced_backtest))
+                        .route("/internal/research/portfolio",post(evaluate_portfolio_research))
+                .route("/internal/instruments",get(get_instruments))
         .route("/internal/stocks/instruments",get(get_stock_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
         .route("/internal/strategy",get(get_strategy).put(put_strategy))
@@ -646,66 +641,97 @@ pub(crate) async fn run(){
     // Bind address may be 0.0.0.0 inside a container; provider callbacks must
     // connect through a concrete local interface instead of the wildcard address.
     let internal_addr=env::var("QOIN_AXUM_INTERNAL_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
-    spawn_binance_historical_backfill_worker(internal_addr.clone());
-    spawn_mt5_historical_backfill_worker(internal_addr.clone());
-    let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
-    if binance_enabled {
-        let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|v.to_ascii_uppercase()).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        let open_interest_addr=internal_addr.clone();
-        let open_interest_symbols=symbols.clone();
-        tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
-        tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
-    } else { tracing::info!("Binance public market stream disabled by configuration"); }
-    // MT5 bridge quotes are polled only for explicitly configured symbols.
-    if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
-        let adapter_addr = internal_addr.clone();
-        let environment = broker_environment.clone();
-        tokio::spawn(async move { spawn_mt5_stream(adapter_addr, environment).await; });
+    // Legacy historical backfill workers were retired in Phase 7. Live streams
+    // continue through memory-first /internal/events without raw-event storage.
+    if market_ingestion_token_configured() {
+        let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
+        if binance_enabled {
+            let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|v.to_ascii_uppercase()).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            let open_interest_addr=internal_addr.clone();
+            let open_interest_symbols=symbols.clone();
+            tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
+            tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
+        } else { tracing::info!("Binance public market stream disabled by configuration"); }
+        // MT5 bridge quotes are polled only for explicitly configured symbols.
+        if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
+            let adapter_addr = internal_addr.clone();
+            let environment = broker_environment.clone();
+            tokio::spawn(async move { spawn_mt5_stream(adapter_addr, environment).await; });
+        } else {
+            tracing::info!("MT5 bridge market stream disabled by configuration");
+        }
+        // Exness account-specific ticks use the native signed Trader API. Opt in only
+        // after API credentials, account allowlist and gateway DNS host are configured.
+        if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
+            let adapter_addr = internal_addr.clone();
+            let environment = broker_environment.clone();
+            tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
+        } else {
+            tracing::info!("Exness account-scoped market stream disabled by configuration");
+        }
+        // Public read-only market data is enabled by default; set the flag to false to opt out.
+        let kraken_enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
+        if kraken_enabled {
+            let symbols=env::var("QOIN_KRAKEN_STREAM_SYMBOLS").unwrap_or_else(|_|"BTC/USD,ETH/USD,SOL/USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_kraken_stream(adapter_addr,symbols).await; });
+        } else {
+            tracing::info!("Kraken Spot public market stream disabled by configuration");
+        }
+        // Public read-only market data is enabled by default; set the flag to false to opt out.
+        let coinbase_enabled=stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
+        if coinbase_enabled {
+            let products=env::var("QOIN_COINBASE_STREAM_PRODUCTS").unwrap_or_else(|_|"BTC-USD,ETH-USD,SOL-USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_coinbase_stream(adapter_addr,products).await; });
+        } else {
+            tracing::info!("Coinbase public market stream disabled by configuration");
+        }
+        if let Ok(token) = env::var("FINNHUB_API_KEY") {
+          if !token.trim().is_empty() {
+            let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_finnhub_stream(adapter_addr,token,symbols).await; });
+          } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
+        } else {
+            tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
+        }
     } else {
-        tracing::info!("MT5 bridge market stream disabled by configuration");
-    }
-    // Exness account-specific ticks use the native signed Trader API. Opt in only
-    // after API credentials, account allowlist and gateway DNS host are configured.
-    if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
-        let adapter_addr = internal_addr.clone();
-        let environment = broker_environment.clone();
-        tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
-    } else {
-        tracing::info!("Exness account-scoped market stream disabled by configuration");
-    }
-    // Public read-only market data is enabled by default; set the flag to false to opt out.
-    let kraken_enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
-    if kraken_enabled {
-        let symbols=env::var("QOIN_KRAKEN_STREAM_SYMBOLS").unwrap_or_else(|_|"BTC/USD,ETH/USD,SOL/USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_kraken_stream(adapter_addr,symbols).await; });
-    } else {
-        tracing::info!("Kraken Spot public market stream disabled by configuration");
-    }
-    // Public read-only market data is enabled by default; set the flag to false to opt out.
-    let coinbase_enabled=stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
-    if coinbase_enabled {
-        let products=env::var("QOIN_COINBASE_STREAM_PRODUCTS").unwrap_or_else(|_|"BTC-USD,ETH-USD,SOL-USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_coinbase_stream(adapter_addr,products).await; });
-    } else {
-        tracing::info!("Coinbase public market stream disabled by configuration");
-    }
-    if let Ok(token) = env::var("FINNHUB_API_KEY") {
-      if !token.trim().is_empty() {
-        let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_finnhub_stream(adapter_addr,token,symbols).await; });
-      } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
-    } else {
-        tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
+        tracing::error!("live market streams not started: QOIN_LEDGER_MAINTENANCE_TOKEN must be a non-empty secret of at least 32 characters");
     }
     let listener=tokio::net::TcpListener::bind(&addr).await.expect("bind Axum listener");
     tracing::info!("Qoin Axum research engine listening on {addr}; live dispatch remains release-gated");
     axum::serve(listener,app).await.expect("Axum server failed");
+}
+
+
+#[cfg(test)]
+mod historical_backfill_gate_tests {
+    use super::explicitly_enabled;
+
+    #[test]
+    fn historical_backfill_requires_an_explicit_truthy_value() {
+        for value in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("false"),
+            Some("off"),
+            Some("enabled"),
+        ] {
+            assert!(!explicitly_enabled(value), "unexpectedly enabled for {value:?}");
+        }
+    }
+
+    #[test]
+    fn historical_backfill_accepts_only_documented_truthy_values() {
+        for value in [Some("1"), Some("true"), Some("YES"), Some(" On ")] {
+            assert!(explicitly_enabled(value), "did not enable for {value:?}");
+        }
+    }
 }
