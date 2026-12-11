@@ -1,7 +1,7 @@
 name: Qoin React Native
 on:
   push:
-    branches: [master, state-paced-engine]
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
