@@ -6444,7 +6444,7 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["decision_id"], "decision-1");
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
         assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
-        assert_eq!(payload["input_strategy_version"], "qoin-seven-force-vector-v1");
+        assert_eq!(payload["input_strategy_version"], "baseline-v2");
         assert_eq!(payload["state_paced_authoritative"], true);
         assert_eq!(payload["live_decision_authority"], true);
         assert_eq!(payload["execution_authorized"], false);
@@ -6473,7 +6473,8 @@ mod state_paced_decision_view_tests {
         let payload = state_paced_live_decision_payload(serde_json::json!({
             "decision":"BUY",
             "action":"buy",
-            "model_version":"qoin-seven-force-vector-v1"
+            "model_version":"qoin-seven-force-vector-v1",
+            "strategy_version":"baseline-v2"
         }));
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
         assert_eq!(payload["state_paced_authoritative"], true);
