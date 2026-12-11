@@ -6452,9 +6452,7 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["action"], "buy");
         assert_eq!(payload["decision_id"], "decision-1");
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
-        assert_eq!(payload["input_model_version"], "qoin-seven-force-vector-v1");
         assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
-        assert_eq!(payload["input_strategy_version"], "baseline-v2");
         assert_eq!(payload["state_paced_authoritative"], true);
         assert_eq!(payload["live_decision_authority"], true);
         assert_eq!(payload["execution_authorized"], false);
@@ -6487,6 +6485,9 @@ mod state_paced_decision_view_tests {
             "strategy_version":"baseline-v2"
         }));
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["input_model_version"], "qoin-seven-force-vector-v1");
+        assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["input_strategy_version"], "baseline-v2");
         assert_eq!(payload["state_paced_authoritative"], true);
         assert_eq!(payload["decision_authority"], "state_paced_live");
         assert_eq!(payload["research_only"], false);
