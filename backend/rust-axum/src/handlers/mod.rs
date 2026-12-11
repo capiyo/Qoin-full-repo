@@ -3171,7 +3171,9 @@ pub(crate) async fn get_market_data_coverage(
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical market data coverage unavailable"})));
         }
     };
-    let mut live_filter=doc!{"symbol":symbol,"historical_only":{"$ne":true}};
+    // Only explicitly tagged live rows count as captured live history.
+    // Legacy rows without historical_only are not misreported as live data.
+    let mut live_filter=doc!{"symbol":symbol,"historical_only":false};
     if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
         live_filter.insert("venue",venue);
     }
