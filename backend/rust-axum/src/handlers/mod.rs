@@ -1332,11 +1332,20 @@ pub(crate) async fn persist_set_ledger_records(
 }
 
 
+const STATE_PACED_CHECKPOINT_INTERVAL_MS: i64 = 30_000;
+
+fn state_paced_checkpoint_due(last_checkpoint_at_ms: i64, now_ms: i64) -> bool {
+    last_checkpoint_at_ms <= 0
+        || now_ms.saturating_sub(last_checkpoint_at_ms) >= STATE_PACED_CHECKPOINT_INTERVAL_MS
+}
+
 async fn persist_state_paced_checkpoint(
     state: &AppState,
-    session: &crate::state_paced::V1SessionState,
+    session: &mut crate::state_paced::V1SessionState,
 ) -> Result<(), String> {
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let previous_checkpoint_at_ms = session.last_checkpoint_at_ms;
+    session.last_checkpoint_at_ms = now_ms;
     let ttl_ms = i64::try_from(state.state_paced_config.checkpoint_ttl_seconds)
         .map_err(|_| "checkpoint TTL exceeds supported range".to_owned())?
         .saturating_mul(1_000);
@@ -1346,7 +1355,13 @@ async fn persist_state_paced_checkpoint(
         updated_at_ms: now_ms,
         expires_at: mongodb::bson::DateTime::from_millis(now_ms.saturating_add(ttl_ms)),
     };
-    crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
+    if let Err(error) =
+        crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
+    {
+        session.last_checkpoint_at_ms = previous_checkpoint_at_ms;
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn market_event_mark_price(event: &MarketEvent) -> Option<f64> {
@@ -1611,6 +1626,7 @@ pub(crate) async fn ingest(
             learning_only_until_ms: event.ts_ms.saturating_add(config.learning_only_ms),
             last_committed_window_end_ms: None,
             last_decision_id: None,
+            last_checkpoint_at_ms: 0,
             pending_decision: None,
             pending_position: None,
         }
@@ -1655,6 +1671,8 @@ pub(crate) async fn ingest(
 
     // Complete a checkpointed position transition before advancing the
     // session. Position persistence precedes its decision record on recovery.
+    let mut checkpoint_persisted =
+        session.pending_position.is_some() || session.pending_decision.is_some();
     if let Some(pending_position) = session.pending_position.clone() {
         if let Err(error) =
             crate::state_paced::persist_position_state(&s.positions, &pending_position).await
@@ -1666,7 +1684,7 @@ pub(crate) async fn ingest(
             })));
         }
         session.pending_position = None;
-        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
             tracing::error!(error=%error,session_id=%session_id,
                 "pending state-paced position checkpoint cleanup failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -2114,6 +2132,7 @@ pub(crate) async fn ingest(
                 "state-paced pending checkpoint persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
         }
+        checkpoint_persisted = true;
         if let Some(pending_position) = session.pending_position.clone() {
             if let Err(error) =
                 crate::state_paced::persist_position_state(&s.positions, &pending_position).await
@@ -2149,9 +2168,15 @@ pub(crate) async fn ingest(
                 "state-paced checkpoint finalization failed; pending marker retained");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint finalization failed","decision_persisted":true})));
         }
-    } else if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
-        tracing::error!(error=%error,session_id=%session_id,"state-paced checkpoint persistence failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
+    } else if state_paced_checkpoint_due(
+        session.last_checkpoint_at_ms,
+        chrono::Utc::now().timestamp_millis(),
+    ) {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,"state-paced checkpoint persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
+        }
+        checkpoint_persisted = true;
     }
 
     if let Ok(mut sessions) = s.state_paced_sessions.write() {
@@ -2253,6 +2278,7 @@ pub(crate) async fn ingest(
         "market_vector_persisted":false,
         "event_persisted":false,
         "state_persisted":true,
+        "checkpoint_persisted":checkpoint_persisted,
         "decision_generated":boundary_closed,
         "window_end_ms":session.last_committed_window_end_ms
     })))
