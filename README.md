@@ -56,6 +56,20 @@ Qoin-full-repo/
 
 The Qoin engine remains the reusable algorithmic core beneath the Funspot product. The separate `backend/rust-axum-api` remains a compatibility/research reference; the deployed Compose stack uses the primary Axum service for both event-flow APIs and the shared vector-engine signal endpoint.
 
+## Financial-market coverage
+
+Qoin's finance application is multi-asset, not crypto-centered. Its instrument model and research direction cover:
+
+- **Foreign exchange:** currency pairs and broker-quoted FX.
+- **Equities and ETFs:** listed shares and exchange-traded funds, subject to provider and exchange entitlements.
+- **Indices:** cash-index and index-CFD observations where a provider supplies them.
+- **Commodities:** precious metals, energy and other commodity instruments.
+- **Fixed income and rates:** government and corporate debt, yield curves and interest-rate products.
+- **Derivatives:** futures, forwards, options and swaps, with instrument-specific contract and settlement metadata.
+- **Digital assets:** crypto spot and derivatives as one supported market category, not the platform's defining market.
+
+Coverage is deliberately reported by instrument, venue, data type and entitlement. A theoretical pricing model is not a live market feed; an indicative quote is not an execution price; and a broker catalogue entry is not proof that an account can trade the instrument. Current provider coverage, missing history and execution limitations are documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md). Live order submission remains disabled.
+
 ## Domain expansion
 
 The generic contracts can support finance, agriculture, logistics, energy, manufacturing, healthcare operations, cybersecurity and robotics. Those are architectural target verticals, not claims that complete products already exist. Each requires its own licensed data adapters, algorithms, evaluation and safety policies. See [docs/DOMAIN_NEUTRAL_CORE.md](docs/DOMAIN_NEUTRAL_CORE.md).
