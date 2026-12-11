@@ -150,3 +150,21 @@ For source head `03c1e540dec2ed3618b2461f719acd9419c5443e`:
 8. **Production gateway:** The configured Render health URL returns 404; correct production gateway URL and health route require operator/deployment verification.
 
 **Readiness conclusion:** the state-paced decision pipeline and read-only Mongo replay plumbing are implemented, but Qoin is not yet production-data backtest ready. Paper processing is connected but its durable trade archive and simulator parity are incomplete. Live trading is not demo-ready: the Exness position lifecycle is incomplete and B-002/B-003 remain open. Real-money execution remains disabled.
+
+
+## Paper event idempotency hardening — 2026-12-10
+
+**Implementation commit:** `fa38bb6fff828ea40af93776cc5109c3a3744c54`
+
+The paper account now persists its last accepted source event key (`ts_ms`, `event_id`) with the account snapshot. `PaperSession::process_event` rejects empty/invalid event identities and treats duplicate or out-of-order event deliveries as no-ops before they can change counters, pending actions, positions, cash or PnL.
+
+This closes a concrete at-least-once delivery gap: if the live event handler persists a paper snapshot and the upstream feed retries the same event, the restored paper account no longer executes that event a second time. The watermark fields use serde defaults so older serialized paper sessions remain deserializable.
+
+Added regression coverage for:
+- Re-delivery of an already-processed buy event.
+- An older event arriving after a newer event.
+- Preserving the event watermark across serialize/deserialize recovery.
+
+**Verification on implementation commit:** GitHub Actions Rust workspace run `48694125861` — state-paced formatting passed, Clippy passed, and the full Rust test step passed. The job's post-checkout cleanup was still completing at report refresh; no broader CI suite is claimed from this run.
+
+**Scope:** This change only hardens in-memory paper-session event idempotency and its serialized recovery state. It does not resolve B-004, add detailed per-event Mongo paper-trade persistence, or establish backtest/paper execution parity. No broker integration, real order submission, production database access, or live-money activation was performed.
