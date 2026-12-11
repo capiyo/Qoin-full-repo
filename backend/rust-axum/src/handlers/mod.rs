@@ -1702,7 +1702,7 @@ pub(crate) async fn ingest(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"pending decision recovery unavailable"})));
         }
         session.pending_decision = None;
-        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
             tracing::error!(error=%error,session_id=%session_id,
                 "pending state-paced decision checkpoint cleanup failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint recovery cleanup failed"})));
@@ -2127,7 +2127,7 @@ pub(crate) async fn ingest(
     // Commit the checkpoint before the insert-once decision. Startup recovery
     // finishes any pending decision left by a crash between these two writes.
     if let Some(record) = decision_record.as_ref() {
-        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
             tracing::error!(error=%error,session_id=%session_id,
                 "state-paced pending checkpoint persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
@@ -2158,7 +2158,7 @@ pub(crate) async fn ingest(
         let pending_position = session.pending_position.clone();
         session.pending_position = None;
         session.pending_decision = None;
-        if let Err(error) = persist_state_paced_checkpoint(&s, &session).await {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
             session.pending_position = pending_position;
             session.pending_decision = Some(record.clone());
             if let Ok(mut sessions) = s.state_paced_sessions.write() {
@@ -2229,7 +2229,7 @@ pub(crate) async fn ingest(
                 tracing::error!(error=%error,owner_uid=%owner_uid,
                     "operating cycle state persistence failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"operating cycle state persistence failed","checkpoint_persisted":true
+                    "error":"operating cycle state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
             }
         }
@@ -2246,7 +2246,7 @@ pub(crate) async fn ingest(
                 tracing::error!(error=%error,owner_uid=%owner_uid,
                     "paper session state upsert failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"paper session state persistence failed","checkpoint_persisted":true
+                    "error":"paper session state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
             }
         }
