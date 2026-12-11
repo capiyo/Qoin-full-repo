@@ -3,13 +3,34 @@ import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
 import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
+import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStocksInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, runQoinPortfolioResearch, getInstrumentVector, getInstrumentVectorHistory, getQoinEvents, getQoinSetLedger, getQoinInstruments, getQoinStocksInstruments, getQoinStrategy, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestJob, getQoinBacktestJob, runQoinStatePacedBacktest, pauseQoinBacktestJob, resumeQoinBacktestJob, stopQoinBacktestJob, runQoinWalkForwardBacktest, getQoinResearchExperiments, saveQoinResearchExperiment, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinPortfolioResearchReport, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinSetLedger, type QoinStrategy, type QoinBacktestResult, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinWalkForwardResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+
+const EXNESS_CURRENCY_CODES = new Set([
+  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
+  "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "CNH",
+  "CNY", "THB", "ILS", "AED", "SAR",
+]);
+
+function classifyExnessInstrument(rawSymbol: string): QoinInstrument["asset_class"] | null {
+  const symbol = rawSymbol.trim().toUpperCase();
+  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol)) return "Crypto";
+  if (/^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD|NATGAS|WTI|BRENT)/.test(symbol)) return "Commodities";
+  if (/^(US30|US500|SPX500|NAS100|USTEC|DE30|GER40|UK100|JP225|AUS200|EU50|FR40|HK50|CH20|ES35)/.test(symbol)) return "Indices";
+  if (/^[A-Z]{6}$/.test(symbol) &&
+      EXNESS_CURRENCY_CODES.has(symbol.slice(0, 3)) &&
+      EXNESS_CURRENCY_CODES.has(symbol.slice(3, 6))) return "FX";
+  // A short alphabetic ticker can be a single-stock CFD. Do not treat every
+  // unrecognized Exness instrument as FX: that mislabels indices and shares.
+  if (/^[A-Z]{1,5}$/.test(symbol)) return "Equities";
+  return null;
+}
 
 type Instrument = {
   symbol: string;
@@ -458,7 +479,21 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
  return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
-function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, authenticated, onRequireAuth, onPersistResearch }: { symbol: string; venue: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; authenticated: boolean; onRequireAuth: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
+function historicalProviderId(provider: string, venue: string): string {
+  const id=provider.trim().toLowerCase();
+  const venueId=venue.trim().toLowerCase();
+  if(id.startsWith("mt5_")) return id;
+  if(id.includes("exness")) return "exness_public_tick_history";
+  if(id.includes("binance")) return "binance_usdm";
+  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
+  return id;
+}
+function historicalDataMode(provider: string, venue: string): "trade_level"|"proxy" {
+  const id=historicalProviderId(provider,venue);
+  return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
+}
+
+function BacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, authenticated, onRequireAuth, onPersistResearch }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; authenticated: boolean; onRequireAuth: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
   const [capital,setCapital]=useState("10000");
   const [fee,setFee]=useState("10");
   const [slippage,setSlippage]=useState("5");
@@ -484,6 +519,30 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   const [portfolioBusy,setPortfolioBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [mechanicsOpen,setMechanicsOpen]=useState(false);
+  const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
+  const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
+  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
+  const [statePacedBusy,setStatePacedBusy]=useState(false);
+  const [statePacedStatus,setStatePacedStatus]=useState("");
+  const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  useEffect(()=>{setStatePacedProvider(historicalProviderId(provider,venue));setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
+  const runStatePaced=async()=>{
+    if(!authenticated){onRequireAuth();return;}
+    setStatePacedBusy(true);setStatePacedStatus("");setStatePacedResult(null);
+    try{
+      const fromMs=from?Date.parse(from):coverage?.first_event_ts_ms;
+      const toMs=to?Date.parse(to):coverage?.last_event_ts_ms;
+      if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||!fromMs||!toMs||fromMs<=0||toMs<=fromMs)throw new Error("Choose a valid bounded historical range with stored events.");
+      if(!statePacedProvider.trim())throw new Error("Enter the exact provider identifier stored with the historical events.");
+      const output=await runQoinStatePacedBacktest({
+        provider:statePacedProvider.trim(),dataset_id:statePacedDatasetId.trim()||undefined,
+        symbol,venue,range_start_ms:fromMs,range_end_ms:toMs,data_mode:statePacedMode,max_events:250000
+      });
+      setStatePacedResult(output);
+      setStatePacedStatus("Mongo historical replay completed with the shared state-paced engine. Decision-only; no orders were submitted.");
+    }catch(error){setStatePacedStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
+    finally{setStatePacedBusy(false);}
+  };
   useEffect(()=>{
     let active=true;
     setCoverage(null);setCoverageError("");
@@ -666,6 +725,31 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
       </span>) : <span>{manifestError || "No immutable dataset manifest exists for this symbol and venue yet."}</span>}
       <span>Coverage describes observed source events only; it does not certify that a provider supplied every market event.</span>
     </div>
+    <section className="backtest-state-paced">
+      <div className="attention-heading"><strong>State-paced engine · Mongo historical replay</strong><span>Shared 7-force engine · decision-only</span></div>
+      <p className="disclaimer">Runs the production state-paced engine directly over the selected provider's historical MongoDB events: five-minute windows, a bounded twelve-window memory ring, exponential decay and the configured learning-only period. This is not a synthetic fixture or a broker execution simulation.</p>
+      <div className="backtest-controls">
+        <label>Historical provider <input value={statePacedProvider} onChange={event=>setStatePacedProvider(event.target.value)} placeholder="Exact stored provider ID" /></label>
+        <label>Dataset ID (optional) <input value={statePacedDatasetId} onChange={event=>setStatePacedDatasetId(event.target.value)} placeholder="Exact immutable dataset ID" /></label>
+        <label>Observation mode <select value={statePacedMode} onChange={event=>setStatePacedMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level (observed size + aggressor side)</option><option value="proxy">Quote / proxy observations</option></select></label>
+        <button className="primary-button" onClick={()=>void runStatePaced()} disabled={statePacedBusy||!authenticated||!coverage||coverage.historical_event_count===0}>{statePacedBusy?"Running state-paced replay…":"Run state-paced Mongo replay"}</button>
+      </div>
+      {statePacedStatus?<p className="disclaimer" role="status">{statePacedStatus}</p>:null}
+      {statePacedResult?<>
+        <div className="backtest-metrics">
+          <div><span>Historical events</span><strong>{statePacedResult.events_processed.toLocaleString()}</strong></div>
+          <div><span>Windows processed</span><strong>{statePacedResult.windows_processed.toLocaleString()}</strong></div>
+          <div><span>Valid memory windows</span><strong>{statePacedResult.valid_windows.toLocaleString()}</strong></div>
+          <div><span>BUY / SELL / WAIT</span><strong>{String(statePacedResult.run.aggregate_metrics.buy_count??0)} / {String(statePacedResult.run.aggregate_metrics.sell_count??0)} / {String(statePacedResult.run.aggregate_metrics.wait_count??0)}</strong></div>
+          <div><span>Model</span><strong>{statePacedResult.run.model_version}</strong></div>
+          <div><span>Dataset fingerprint</span><strong>{statePacedResult.run.dataset_hash.slice(0,16)}…</strong></div>
+        </div>
+        <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Decision time</th><th>Window</th><th>Valid windows</th><th>Action</th><th>Score</th><th>Reason</th></tr></thead><tbody>
+          {statePacedResult.decisions.slice(-100).map((decision,index)=><tr key={decision.decision_at_ms+"-"+index}><td>{new Date(decision.decision_at_ms).toLocaleString()}</td><td>{new Date(decision.window_start_ms).toLocaleTimeString()} – {new Date(decision.window_end_ms).toLocaleTimeString()}</td><td>{decision.valid_windows}</td><td>{decision.action.toUpperCase()}</td><td>{decision.score==null?"—":decision.score.toFixed(5)}</td><td>{decision.reason||"—"}</td></tr>)}
+        </tbody></table></div>
+        <p className="disclaimer">Run {statePacedResult.run.run_id} · {statePacedResult.run.data_mode} · {new Date(statePacedResult.run.range_start_ms).toLocaleString()} → {new Date(statePacedResult.run.range_end_ms).toLocaleString()} · execution_mode: decisions_only.</p>
+      </>:null}
+    </section>
     <div className="backtest-controls">
       <label>Data source <select value={dataSource} onChange={event=>setDataSource(event.target.value as "historical"|"live")}><option value="historical">Imported historical data</option><option value="live">Captured live stream</option></select></label>
       <label>From <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} /></label>
@@ -810,7 +894,7 @@ function BacktestPanel({ symbol, venue, algorithmId, algorithmVersion, algorithm
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onPersistResearch }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onPersistResearch, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void>; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price;
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
@@ -873,7 +957,10 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
           <header className="archive-card-topline">
-            <span className="archive-live-indicator"><i /> LIVE RESEARCH</span>
+            <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
+              <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
+              <button type="button" className={mode === "backtest" ? "active" : ""} aria-pressed={mode === "backtest"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("backtest"); }}>Backtest</button>
+            </div>
             <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
           </header>
           <div className="archive-instrument-header">
@@ -916,7 +1003,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
           <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onPersistResearch={onPersistResearch} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onPersistResearch={onPersistResearch} />
         </section>
       </div>
     </div>
@@ -984,6 +1071,7 @@ export function BrokerCollectionPanel() {
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <section className="broker-collection" aria-label="Broker collection and routing preferences">
     <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and never entered here.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
+    <MarketCoveragePanel />
     <section className="account-page-card qoin-connected-broker-accounts" aria-label="Broker accounts connected to this Qoin user">
       <div className="coverage-heading"><div><p className="eyebrow">YOUR CONNECTED ACCOUNTS</p><h3>Broker accounts</h3><p>Only accounts explicitly mapped to your signed-in Qoin identity appear here.</p></div><span className="coverage-status">{accounts.length} MAPPED</span></div>
       {accountsError?<p className="account-page-status">{accountsError}</p>:accounts.length?<div className="qoin-connected-broker-list">{accounts.map((account)=><article key={account.broker_id+":"+account.account_id}>
@@ -1577,9 +1665,8 @@ export default function App() {
         const colors = ["#82b7ff", "#6da8f2", "#4b82bd", "#91a2b9", "#cbd8eb"];
         const mapped = [...new Set(connection.instruments)].slice(0, 120).map((instrument, index) => {
           const normalized = instrument.toUpperCase();
-          const market: QoinInstrument["asset_class"] =
-            /^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE)/.test(normalized) ? "Crypto" :
-            /^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD)/.test(normalized) ? "Commodities" : "FX";
+          const market = classifyExnessInstrument(normalized);
+          if (!market) return null;
           const engineSymbol = normalized + "_EXNESS";
           return {
             symbol: engineSymbol,
@@ -1599,7 +1686,7 @@ export default function App() {
         });
         setInstruments((current) => [
           ...current.filter((item) => item.engineVenue !== "exness"),
-          ...mapped,
+          ...mapped.filter((item): item is NonNullable<typeof item> => item !== null),
         ]);
       } catch {
         // Keep canonical instruments available if the Exness account API is unavailable.
@@ -1908,7 +1995,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
-              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
+              {archived.length ? <div className="instrument-list">{archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onPersistResearch={qoinUser ? persistResearchRun : undefined} />; })}</div> : null}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
@@ -1972,7 +2059,7 @@ export default function App() {
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-list">
-            {archived.length ? archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; }) : <p className="qoin-list-empty">Your Archive is empty.</p>}
+            {archived.length ? archived.map((item) => { const id = "archive:" + item.symbol.toUpperCase(); return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; }) : <p className="qoin-list-empty">Your Archive is empty.</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
@@ -2014,7 +2101,7 @@ export default function App() {
 
 
 
-      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} onBack={closeInstrument} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
+      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} onBack={closeInstrument} onSwitchMode={(mode) => switchInstrumentMode(selected, mode)} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
         <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button type="button" className="instrument-save-button" onClick={() => document.getElementById("qoin-derivatives-research")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Derivatives research</button><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
         <div className="instrument-page-body">
           <TradingChart symbol={selected.engineSymbol} venue={selected.engineVenue} market={selected.market} name={selected.name} mode="backtest" />
@@ -2061,7 +2148,7 @@ export default function App() {
             </section>
             {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
             <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
             <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
