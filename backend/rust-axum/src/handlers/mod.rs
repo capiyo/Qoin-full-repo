@@ -6310,7 +6310,8 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
 
 #[cfg(test)]
 mod finnhub_market_semantics_tests {
-    use super::finnhub_event_type;
+    use super::{finnhub_event_type, validate_event};
+    use crate::models::MarketEvent;
 
     #[test]
     fn oanda_fx_and_cfd_ticks_are_not_misclassified_as_executed_trades() {
