@@ -336,10 +336,10 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
 
 
 function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecision;algorithmId:string}){
- const ledger=algorithmId==="qoin-measure-ledger-v2";
- const values=ledger?Object.entries(decision?.measure_components||{}).map(([name,item])=>({name,value:item.weighted_value})):(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
+ void algorithmId;
+ const values=(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
- return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{ledger?"Measure contributions":"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
+ return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
@@ -851,12 +851,11 @@ export default function App() {
   const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
-  const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
-  const selectedAlgorithmId = selected ? (algorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
+  const selectedAlgorithmId = selected ? (algorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : algorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
   const [vectorLoading, setVectorLoading] = useState(false);
@@ -990,7 +989,7 @@ export default function App() {
     window.history.pushState({ qoinInstrument: item.symbol, mode }, "", path);
     setRoutePath(path);
     setSelected(item);
-    setMechanicsTab((algorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
+    setMechanicsTab("vector");
     rememberCardMode(item.symbol, mode);
   }
   function closeInstrument() {
@@ -1010,7 +1009,7 @@ export default function App() {
       await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
       const decision=await getQoinAlgorithmDecision(item.engineSymbol);
       setAlgorithmDecisions((current)=>({...current,[item.engineSymbol.toUpperCase()]:decision}));
-      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab(algorithmId==="qoin-measure-ledger-v2"?"sets":"vector");}
+      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab("vector");}
     }catch(error){
       setAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
       setAuthError(error instanceof Error?error.message:"Algorithm selection could not be saved.");
@@ -1116,7 +1115,6 @@ export default function App() {
     }
   }
 
-  useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
   useEffect(() => {
     let active=true;
@@ -1214,7 +1212,7 @@ export default function App() {
   }, [qoinUser?.uid]);
 
   useEffect(() => {
-    if(selected) setMechanicsTab(selectedAlgorithmId==="qoin-measure-ledger-v2"?"sets":"vector");
+    if(selected) setMechanicsTab("vector");
   },[selected?.engineSymbol,selectedAlgorithmId]);
 
   useEffect(() => {
@@ -1342,11 +1340,10 @@ export default function App() {
     if (!desktop || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
     const first = archived[0];
     setSelected(first);
-    setMechanicsTab((algorithmBySymbol[first.engineSymbol] || "qoin-vector-baseline") === "qoin-measure-ledger-v2" ? "history" : "vector");
+    setMechanicsTab("vector");
   }, [archived, selected, accountPage, routePath, algorithmBySymbol]);
 
   void CardContributionGraph;
-  const decisionStrategy = strategy;
 
   function openExploreComments(id:string,symbol:string,name:string){setCommentsTarget({id,symbol,name});setCommentDraft("")}
   function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:qoinUser?.displayName||qoinUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
@@ -1642,7 +1639,7 @@ export default function App() {
             </section>
             <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>
             
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
             <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : mechanicsTab === "history" ? <div className="mechanics-set-view"><ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></div> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
@@ -1730,25 +1727,7 @@ export default function App() {
                   ))}
                 </div>
               </section>
-              <section className="strategy-map-panel">
-            <div className="attention-heading"><strong>Legacy edge map · not used by active vector engine</strong><span>{decisionStrategy?.version || "Strategy unavailable"} · {decisionStrategy?.status || "unknown status"}</span></div>
-            {decisionStrategy ? <>
-              <div className="strategy-gates">
-                <div><span>Angular threshold</span><strong>{decisionStrategy.angular_threshold_degrees.toFixed(2)}°</strong></div>
-                <div><span>Magnitude threshold</span><strong>{decisionStrategy.magnitude_threshold.toFixed(3)}</strong></div>
-                <div><span>Maximum spread</span><strong>{decisionStrategy.max_spread_bps.toFixed(2)} bps</strong></div>
-                <div><span>Attention scale</span><strong>{decisionStrategy.attention_scale.toFixed(3)}</strong></div>
-              </div>
-              <div className="strategy-weights">{QOIN_FEATURE_NAMES.map((name) => <div className="strategy-weight-row" key={name}>
-                <strong>{name.replaceAll("_", " ")}</strong>
-                <span>Bullish <b>{decisionStrategy.bullish_weights[name]?.toFixed(3) ?? "—"}</b></span>
-                <span>Bearish <b>{decisionStrategy.bearish_weights[name]?.toFixed(3) ?? "—"}</b></span>
-                <span>Scale <b>{decisionStrategy.feature_scales[name]?.toFixed(3) ?? "—"}</b></span>
-              </div>)}</div>
-              <p className="disclaimer">Legacy MongoDB-backed edge-map parameters; the seven-force engine uses its own versioned configuration. Last update: {new Date(decisionStrategy.updated_at_ms).toLocaleString()}.</p>
-            </> : <p className="provider-empty">The active strategy map could not be loaded.</p>}
-          </section>
-          <section className="raw-tape">
+              <section className="raw-tape">
             <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Raw event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
             {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
           </section>
