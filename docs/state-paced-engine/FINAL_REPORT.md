@@ -98,3 +98,55 @@ After the Phase 10 report was drafted, the provider-neutral Mongo source was con
 ## Safety statement
 
 No production MongoDB database was queried, modified, dropped, truncated or migrated. No real broker credentials were used. No broker order was submitted. No Binance Vision archive was downloaded or used. The branch remains isolated from `master`; PR #37 remains open and draft.
+
+
+## Fresh integration audit — 2026-12-10
+
+**Audited source head:** `03c1e540dec2ed3618b2461f719acd9419c5443e`  
+**Earlier source head:** `778e6057b0c5f95a2fa44390aa0bd02bfece3574`  
+**New commits on this branch:** Rust formatting correction in the Mongo state-paced runner; MT5 mock correction so an explicit `None` broker result remains an ambiguous submission rather than being replaced with a fake successful result.
+
+### Code-backed integration matrix
+
+| Connection | Current finding | Status |
+|---|---|---|
+| Provider-normalized live events → state-paced session | Authenticated internal event handler updates the shared state, checkpoints and decision records. | Implemented; latest Rust and Mongo integration checks passed. |
+| Seven-force engine → state-paced decision | Existing seven-force crate remains unchanged; state-paced path calls the shared engine. | Implemented; vector-quality and seven-force research checks passed. |
+| Preserved Mongo history → state-paced runner | Read-only Mongo source queries only bounded `historical_only=true` rows with exact provider/venue/symbol and optional dataset identity. | Implemented; real authorized dataset availability remains unverified. |
+| State-paced backtest → execution fills/PnL | Current state-paced Mongo endpoint returns decision traces and aggregate event/window metadata; it does not run fills, trade accounting or PnL. | Missing integration. |
+| Existing execution-cost / walk-forward backtest → state-paced runner | Existing execution-cost and walk-forward workflows remain separate from the state-paced decision runner. No verified shared runner-to-simulator connection was found in this audit. | Not integrated / not verified. |
+| Live event stream → paper session | Active event handler feeds the current signal to each active paper session and upserts compact current session state. | Connected; full parity with historical execution simulator is not established. |
+| Paper trades → durable archive/history | Active migration deliberately does not persist detailed per-event paper decisions/trades; history handlers read separate collections, while the current active event path only upserts session state. | Incomplete; archive/history write path needs a deliberate storage design consistent with the no-backend-SQLite policy. |
+| Broker-neutral preflight → broker submission | Shared contract validates account, instrument, quote, margin, capabilities and risk before calling adapter submission. | Implemented; live end-to-end execution remains unverified. |
+| Exness adapter → complete position lifecycle | Adapter supports opening market positions with attached native stop and operation-status lookup. It explicitly rejects reduce-only closes; pending orders are unsupported; amend/cancel capabilities are false and cancel returns Unsupported. | Incomplete. |
+| Broker contract → full position lifecycle | Current trait includes account/spec/quote/margin, submit, client-ID lookup, order status and cancel. It does not define position listing/closing, order amendment or streaming execution-report operations. | Missing contract surface. |
+| Frontend → state-paced historical endpoint | Shared API client and web/mobile Backtest panels call the authenticated Mongo state-paced endpoint. | Connected; web and mobile checks passed. |
+| Desktop trading UI / cross-platform parity | Desktop build was still running at this audit refresh; end-to-end parity is not established. | Pending verification. |
+
+### Current-head CI results
+
+For source head `03c1e540dec2ed3618b2461f719acd9419c5443e`:
+
+- Rust workspace: **passed** — run `48693133679`.
+- MT5 bridge mock/migration tests: **passed** — run `48693133616`.
+- Engine checks, including Python reference tests: **passed** — run `48693133760`.
+- Seven-force and legacy research ablation: **passed** — run `48693133542`.
+- Drogon gateway: **passed** — run `48693133755`.
+- Axum–Drogon Mongo integration: **passed** — run `48693133623`.
+- Vector engine quality: **passed** — run `48693133821`.
+- React web and React Native checks: **passed** as jobs in live-workspace run `48693133615`.
+- Production smoke: **failed** — web returned HTTP 200, but configured Render gateway `https://qoin-gateway.onrender.com/health` returned HTTP 404. The deployment URL/path must be confirmed; no unverified host substitution was made.
+- Desktop and container builds: **in progress** at report refresh; do not count them as passed.
+
+### Remaining acceptance blockers
+
+1. **B-001:** No confirmed authorized historical dataset. The current runner can only read compatible historical rows already preserved in MongoDB. No real-data performance backtest is established.
+2. **Execution parity:** The state-paced backtest remains decision-only and is not yet connected to the execution simulator.
+3. **Paper archive:** Detailed paper trade history is not connected to a durable archive writer. Resolve storage design without introducing backend SQLite or reviving retired market-event stores.
+4. **Exness lifecycle:** No verified close-position path; pending orders, amendment and cancellation are not available through the current adapter capability contract.
+5. **B-002:** Daily realized-loss scope, denominator, day boundary/timezone and authoritative source remain undefined; state-paced entries stay disabled.
+6. **B-003:** Actual MT5 bridge-host SQLite journal migration/empty confirmation has not occurred; Mongo migration marker remains mandatory.
+7. **B-004:** User confirmation is still required for whether `operating_cycles` and `paper_sessions` are permitted Mongo operational-state collections.
+8. **Production gateway:** The configured Render health URL returns 404; correct production gateway URL and health route require operator/deployment verification.
+
+**Readiness conclusion:** the state-paced decision pipeline and read-only Mongo replay plumbing are implemented, but Qoin is not yet production-data backtest ready. Paper processing is connected but its durable trade archive and simulator parity are incomplete. Live trading is not demo-ready: the Exness position lifecycle is incomplete and B-002/B-003 remain open. Real-money execution remains disabled.
