@@ -123,129 +123,6 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 }
 
 
-function MobileMeasureLedgerDecisionPanel({decision}:{decision:QoinVectorDecision|null}) {
-  const components=Object.entries(decision?.measure_components||{});
-  return <View style={styles.tracePanel}>
-    <Text style={styles.attentionTitle}>V2 · Measure Theory + Ledger</Text>
-    <Text style={styles.attentionCaption}>Independent empirical-measure engine. Counting and trade-size measures are distinct. Missing sizes are not imputed; temporal precedence is not a causal claim.</Text>
-    <View style={styles.liveGrid}>
-      {[["Decision",decision?.action?.toUpperCase()||"WAIT"],["Measure score",decision?.score?.toFixed(4)??"—"],["Observed weight",decision?.measure_weight_total?.toFixed(2)??"—"],["Event universe",String(decision?.diagnostics?.universe_count??"—")]].map(([label,value])=><View key={label} style={styles.liveMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
-    </View>
-    {components.map(([name,item])=><View key={name} style={styles.strategyWeightRow}><Text style={styles.metricLabel}>{name.replaceAll("_"," ")}</Text><View style={styles.strategyWeightValues}><Text style={styles.attentionCaption}>Measure {item.value.toFixed(4)}</Text><Text style={styles.attentionCaption}>Weight {item.weight.toFixed(2)} · contribution {item.weighted_value.toFixed(4)}</Text></View></View>)}
-    <Text style={styles.disclaimer}>{decision?.reason||"Waiting for sufficient valid event evidence."}</Text>
-    {decision?.diagnostics?<Text selectable style={styles.traceJson}>{JSON.stringify(decision.diagnostics,null,2)}</Text>:null}
-  </View>;
-}
-
-function MobileSetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; status: string }) {
-  const firstSet = ledger?.sets[0];
-  const secondSet = ledger?.sets[1];
-  const firstMembers = new Set(firstSet?.member_event_ids ?? []);
-  const secondMembers = new Set(secondSet?.member_event_ids ?? []);
-  const intersectionCount = [...firstMembers].filter((id) => secondMembers.has(id)).length;
-  const unionCount = new Set([...firstMembers, ...secondMembers]).size;
-  const overlapMatrix = (ledger?.sets ?? []).map((set) => (ledger?.sets ?? []).map((other) => {
-    const otherMembers = new Set(other.member_event_ids);
-    const count = set.member_event_ids.filter((id) => otherMembers.has(id)).length;
-    const denominator = Math.min(set.measure.counting_measure, other.measure.counting_measure);
-    return { count, intensity: denominator > 0 ? count / denominator : 0 };
-  }));
-  return <View style={styles.tracePanel}>
-    <Text style={styles.attentionTitle}>Version 2 · Set &amp; relation ledger</Text>
-    <Text style={styles.attentionCaption}>Derived from persisted events · read-only · separate from V1 decisions</Text>
-    <Text accessibilityLiveRegion="polite" style={styles.attentionCaption}>{status}</Text>
-    {!ledger ? <Text style={styles.disclaimer}>{status}</Text> : <>
-      {firstSet && secondSet ? <View style={styles.setVenn}>
-        <Svg viewBox="0 0 320 150" width="100%" height={150}>
-          <Circle cx="119" cy="72" r="54" fill="#2563EB" fillOpacity=".24" stroke="#2563EB" strokeWidth="1.5"/>
-          <Circle cx="201" cy="72" r="54" fill="#2563EB" fillOpacity=".24" stroke="#2563EB" strokeWidth="1.5"/>
-          <SvgText x="88" y="17" fill="#2563EB" fontSize="9" fontWeight="700" textAnchor="middle">{firstSet.label.slice(0,20)}</SvgText>
-          <SvgText x="232" y="17" fill="#2563EB" fontSize="9" fontWeight="700" textAnchor="middle">{secondSet.label.slice(0,20)}</SvgText>
-          <SvgText x="91" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,firstSet.measure.counting_measure-intersectionCount)}</SvgText>
-          <SvgText x="160" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{intersectionCount}</SvgText>
-          <SvgText x="229" y="76" fill="#1D4ED8" fontSize="14" fontWeight="700" textAnchor="middle">{Math.max(0,secondSet.measure.counting_measure-intersectionCount)}</SvgText>
-          <SvgText x="160" y="139" fill="#8794A7" fontSize="8" textAnchor="middle">Exclusive · shared · exclusive</SvgText>
-        </Svg>
-        <View style={styles.setVennUnion}><Text style={styles.attentionCaption}>Union cardinality</Text><Text style={styles.setOverlapCount}>{unionCount}</Text></View>
-        <Text style={styles.attentionCaption}>Observed event-ID membership overlap. Circle areas are illustrative, not scaled to set size.</Text>
-      </View> : null}
-      <View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>
-        <Text style={styles.engineValue}>Universe {ledger.universe_count}</Text>
-        {ledger.source_event_count != null ? <Text style={styles.engineValue}>Source events {ledger.source_event_count}</Text> : null}
-        {ledger.durable_observation_count != null ? <Text style={styles.engineValue}>Stored observations {ledger.durable_observation_count}</Text> : null}
-        {ledger.durable_relation_count != null ? <Text style={styles.engineValue}>Stored relations {ledger.durable_relation_count}</Text> : null}
-        {ledger.durable_history_complete != null ? <Text style={[styles.engineValue,{color:ledger.durable_history_complete ? "#2563EB" : "#7B8494"}]}>History {ledger.durable_history_complete ? "complete" : "incomplete"}</Text> : null}
-        {ledger.relation_coverage_complete != null ? <Text style={[styles.engineValue,{color:ledger.relation_coverage_complete ? "#2563EB" : "#7B8494"}]}>Relation coverage {ledger.relation_coverage_complete ? "complete" : "bounded"}</Text> : null}
-        <Text style={styles.engineValue}>Sets {ledger.sets.length}</Text>
-        <Text style={styles.engineValue}>Relations {ledger.relations.length}</Text>
-        <Text style={styles.engineValue}>Skipped {ledger.skipped_invalid_events}</Text>
-        <Text style={styles.engineValue}>Limit {ledger.requested_limit}</Text>
-      </View>
-      {ledger.universe_truncated ? <Text style={[styles.disclaimer,{color:"#7B8494"}]}>Universe capped at {ledger.requested_limit} source documents. Measures below apply only to this returned sample.</Text> : null}
-      <Text style={styles.engineLabel}>SET CARDINALITY MAP · COUNTING MEASURE</Text>
-      <View style={{gap:8,padding:10,borderRadius:11,backgroundColor:"#F4F6FA"}}>
-        {ledger.sets.map((item) => <View key={"measure-"+item.set_id} style={{flexDirection:"row",alignItems:"center",gap:8}}>
-          <Text numberOfLines={1} style={{width:112,color:"#7B8494",fontSize:9}}>{item.label}</Text>
-          <View style={{height:9,flex:1,borderRadius:8,backgroundColor:"#DCE4EF",overflow:"hidden"}}>
-            <View style={{height:9,width:percentageWidth(item.measure.counting_measure,ledger.universe_count),borderRadius:8,backgroundColor:"#2563EB"}} />
-          </View>
-          <Text style={{width:24,textAlign:"right",color:"#1D4ED8",fontSize:10,fontWeight:"800"}}>{item.measure.counting_measure}</Text>
-        </View>)}
-        <Text style={styles.attentionCaption}>Each bar is the exact number of observed event IDs in that set, relative to the returned universe.</Text>
-      </View>
-      <Text style={styles.engineLabel}>SET INTERSECTION MATRIX · |A ∩ B|</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View style={{gap:3,padding:4}}>
-          <View style={{flexDirection:"row",alignItems:"center",gap:3}}>
-            <View style={{width:106}} />
-            {ledger.sets.map((item) => <Text key={"matrix-head-"+item.set_id} style={{width:24,textAlign:"center",color:"#7B8494",fontSize:7,fontWeight:"800"}}>{item.set_id.split("_").map((part)=>part[0]).join("").toUpperCase()}</Text>)}
-          </View>
-          {ledger.sets.map((item,rowIndex) => <View key={"matrix-row-"+item.set_id} style={{flexDirection:"row",alignItems:"center",gap:3}}>
-            <Text numberOfLines={1} style={{width:106,color:"#7B8494",fontSize:8}}>{item.label}</Text>
-            {ledger.sets.map((other,columnIndex) => {
-              const cell=overlapMatrix[rowIndex][columnIndex];
-              return <View key={other.set_id} style={{width:24,height:22,borderRadius:4,alignItems:"center",justifyContent:"center",backgroundColor:"rgba(40,103,220,"+(0.06+cell.intensity*0.42)+")"}}>
-                <Text style={{color:"#1D4ED8",fontSize:8,fontWeight:"700"}}>{cell.count}</Text>
-              </View>;
-            })}
-          </View>)}
-        </View>
-      </ScrollView>
-      <Text style={styles.attentionCaption}>Cells show exact shared event-ID counts. Darker cells mean greater overlap relative to the smaller set.</Text>
-      <Text style={styles.engineLabel}>SET MEMBERSHIP & MEASURE</Text>
-      {ledger.sets.map((item) => <View key={item.set_id} style={{padding:9,borderRadius:9,backgroundColor:"#F4F6FA",gap:4}}>
-        <View style={{flexDirection:"row",justifyContent:"space-between",gap:8}}>
-          <Text style={styles.traceValue}>{item.label}</Text><Text style={[styles.traceValue,{color:"#2563EB"}]}>{item.measure.counting_measure}</Text>
-        </View>
-        <Text style={styles.attentionCaption}>Counting measure · trade-size {item.measure.trade_size_measure.toFixed(6)} {item.measure.trade_size_unit} · observed {item.measure.trade_size_observed_count} / missing {item.measure.trade_size_missing_count}</Text>
-        <Text style={styles.attentionCaption} numberOfLines={2}>Members: {item.member_event_ids.slice(0,5).join(", ") || "∅"}{item.member_event_ids.length>5 ? " … +" + (item.member_event_ids.length-5) : ""}</Text>
-      </View>)}
-      <Text style={styles.engineLabel}>RELATION FLOW · 60 SECOND WINDOW</Text>
-      {ledger.relations.map((item) => <View key={"flow-"+item.relation_id} style={{padding:9,borderRadius:9,backgroundColor:"#F4F6FA",gap:4}}>
-        <View style={{flexDirection:"row",alignItems:"center",gap:6}}>
-          <Text numberOfLines={2} style={{flex:1,color:"#2563EB",fontSize:8,fontWeight:"700"}}>{item.source_set.replaceAll("_"," ")}</Text>
-          <Svg viewBox="0 0 100 24" width={92} height={24}>
-            <Circle cx="7" cy="12" r="4" fill="#2563EB"/>
-            <Line x1="12" y1="12" x2="87" y2="12" stroke="#2563EB" strokeWidth={item.edge_count ? 1.8 : .7} strokeDasharray={item.edge_count ? undefined : "2 2"}/>
-            <SvgText x="85" y="16" fill="#2563EB" fontSize="10" fontWeight="700">›</SvgText>
-            <Circle cx="93" cy="12" r="4" fill="#2563EB"/>
-            <SvgText x="50" y="8" fill="#7B8494" fontSize="5" textAnchor="middle">{item.edge_count} edges</SvgText>
-          </Svg>
-          <Text numberOfLines={2} style={{flex:1,textAlign:"right",color:"#2563EB",fontSize:8,fontWeight:"700"}}>{item.target_set.replaceAll("_"," ")}</Text>
-        </View>
-        <View style={{flexDirection:"row",justifyContent:"space-between",gap:8}}>
-          <Text style={styles.traceValue}>{item.label}</Text><Text style={[styles.traceValue,{color:"#2563EB"}]}>{item.edge_count} edges</Text>
-        </View>
-        <Text style={styles.attentionCaption}>Mean lag {item.mean_lag_ms == null ? "—" : item.mean_lag_ms.toFixed(1) + " ms"} · {item.interpretation}</Text>
-        {item.edges.slice(0,4).map((edge,index) => <Text key={item.relation_id+index} style={styles.attentionCaption}>{edge.from_event_id} → {edge.to_event_id} · {edge.lag_ms} ms</Text>)}
-        {item.edge_count > 4 ? <Text style={styles.attentionCaption}>Showing 4 of {item.edge_count} relation edges{item.edges_truncated ? " (sample capped at 100)" : ""}</Text> : null}
-      </View>)}
-      {ledger.limitations.map((item) => <Text key={item} style={styles.disclaimer}>• {item}</Text>)}
-      <Text style={styles.attentionCaption}>Schema {ledger.schema_version} · {ledger.persistence}</Text>
-    </>}
-  </View>;
-}
-
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
   const venueId=venue.trim().toLowerCase();
@@ -260,156 +137,45 @@ function historicalDataMode(provider: string, venue: string): "trade_level"|"pro
   return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
 }
 
-function MobileBacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
-  const [capital, setCapital] = useState("10000");
-  const [fee, setFee] = useState("10");
-  const [slippage, setSlippage] = useState("5");
-  const [latency, setLatency] = useState("0");
-  const [participation, setParticipation] = useState("0.1");
-  const [impact, setImpact] = useState("5");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [result, setResult] = useState<QoinBacktestResult | null>(null);
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [mechanicsOpen, setMechanicsOpen] = useState(false);
-  const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
-  const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
-  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
-  const [statePacedBusy,setStatePacedBusy]=useState(false);
-  const [statePacedStatus,setStatePacedStatus]=useState("");
-  const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setStatePacedProvider(historicalProviderId(provider,venue));setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
-  const runStatePaced=async()=>{
-    const rangeStart=from.trim()?Date.parse(from):NaN;
-    const rangeEnd=to.trim()?Date.parse(to):NaN;
-    if(!Number.isFinite(rangeStart)||!Number.isFinite(rangeEnd)||rangeStart<=0||rangeEnd<=rangeStart){
-      setStatePacedStatus("Enter a bounded start and end date for the Mongo historical replay.");return;
-    }
-    if(!statePacedProvider.trim()){setStatePacedStatus("Enter the exact provider identifier stored with the historical events.");return;}
-    setStatePacedBusy(true);setStatePacedStatus("");setStatePacedResult(null);
+function MobileBacktestPanel({ symbol, venue, provider, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
+  const [from,setFrom]=useState("");
+  const [to,setTo]=useState("");
+  const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
+  const [datasetId,setDatasetId]=useState("");
+  const [dataMode,setDataMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  const run=async()=>{
+    const start=Date.parse(from),end=Date.parse(to);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid bounded start and end date.");return;}
+    if(!sourceProvider.trim()){setStatus("Enter the exact historical provider ID.");return;}
+    setBusy(true);setStatus("");setResult(null);
     try{
-      const output=await runQoinStatePacedBacktest({
-        provider:statePacedProvider.trim(),dataset_id:statePacedDatasetId.trim()||undefined,
-        symbol,venue,range_start_ms:rangeStart,range_end_ms:rangeEnd,data_mode:statePacedMode,max_events:250000
-      });
-      setStatePacedResult(output);
-      setStatePacedStatus("Mongo historical replay completed with the shared state-paced engine. Decision-only; no orders were submitted.");
-    }catch(error){setStatePacedStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
-    finally{setStatePacedBusy(false);}
+      const output=await runQoinStatePacedBacktest({provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:dataMode,max_events:250000});
+      setResult(output);setStatus("Completed with the shared state-paced engine. Decision-only; no orders were submitted.");
+    }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
+    finally{setBusy(false);}
   };
-  const replayDecision = result?.last_decision ? ({
-    symbol,
-    ...(result.last_decision.engine_mechanics ?? {}),
-    action: result.last_decision.action,
-    decision: result.last_decision.action as QoinVectorDecision["decision"],
-    score: result.last_decision.score ?? undefined,
-    alignment: result.last_decision.alignment ?? undefined,
-    angle_radians: result.last_decision.angle_radians ?? undefined,
-    feature_trace: result.last_decision.feature_trace ?? [],
-  } as QoinVectorDecision) : null;
-  const run = async () => {
-    const initialCapital = Number(capital), feeBps = Number(fee), slippageBps = Number(slippage);
-    const latencyMs = Number(latency), participationRate = Number(participation), impactBps = Number(impact);
-    const fromMs = from.trim() ? Date.parse(from) : undefined;
-    const toMs = to.trim() ? Date.parse(to) : undefined;
-    if ((from.trim() && !Number.isFinite(fromMs)) || (to.trim() && !Number.isFinite(toMs)) ||
-        (fromMs !== undefined && toMs !== undefined && fromMs > toMs)) {
-      setStatus("Enter a valid date range; the start must not be after the end.");
-      return;
-    }
-    if (!Number.isFinite(initialCapital) || initialCapital <= 0 || !Number.isFinite(feeBps) || feeBps < 0 ||
-        !Number.isFinite(slippageBps) || slippageBps < 0 || !Number.isInteger(latencyMs) || latencyMs < 0 || latencyMs > 60000 ||
-        !Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1 ||
-        !Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) {
-      setStatus("Check capital, non-negative costs, latency (0–60000 ms), participation (0–1] and impact (0–1000 bps).");
-      return;
-    }
-    setBusy(true); setStatus(""); setResult(null);
-    try {
-      const replay = await runQoinBacktest({
-        symbol, venue, algorithm_id: algorithmId, algorithm_version: algorithmVersion, from_ts_ms: fromMs, to_ts_ms: toMs, initial_capital: initialCapital,
-        fee_bps: feeBps, slippage_bps: slippageBps, latency_ms: latencyMs,
-        max_participation_rate: participationRate, market_impact_bps: impactBps, limit: 10000,
-      });
-      setResult(replay); setStatus("Replay completed from persisted events only.");
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Historical replay unavailable.");
-    } finally { setBusy(false); }
-  };
-  const fields: Array<[string, string, (value: string) => void, "decimal-pad" | "default"]> = [
-    ["Starting capital", capital, setCapital, "decimal-pad"],
-    ["Fee (bps)", fee, setFee, "decimal-pad"],
-    ["Slippage (bps)", slippage, setSlippage, "decimal-pad"],
-    ["Latency (ms)", latency, setLatency, "decimal-pad"],
-    ["Max participation (0–1)", participation, setParticipation, "decimal-pad"],
-    ["Market impact (bps)", impact, setImpact, "decimal-pad"],
-    ["From (YYYY-MM-DDTHH:mm)", from, setFrom, "default"],
-    ["To (YYYY-MM-DDTHH:mm)", to, setTo, "default"],
-  ];
   return <View style={styles.mobileBacktest}>
-    <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Historical event replay</Text><Text style={styles.attentionCaption}>{algorithmName} · paper only</Text></View>
-    <Text style={styles.disclaimer}>Uses stored events for {venue}. No missing history is downloaded. Empty dates use the stored range. Selected algorithm is replayed; no order is sent.</Text>
-    <View style={styles.tracePanel}>
-      <Text style={styles.attentionTitle}>State-paced engine · Mongo historical replay</Text>
-      <Text style={styles.disclaimer}>Shared seven-force engine · five-minute windows · twelve-window memory ring · configured learning-only period. Read-only and decision-only; no orders are sent.</Text>
-      <View style={styles.backtestInputWrap}><Text style={styles.engineLabel}>Historical provider ID</Text><TextInput value={statePacedProvider} onChangeText={setStatePacedProvider} autoCapitalize="none" style={styles.backtestInput} placeholder="Exact stored provider ID"/></View>
-      <View style={styles.backtestInputWrap}><Text style={styles.engineLabel}>Dataset ID · optional</Text><TextInput value={statePacedDatasetId} onChangeText={setStatePacedDatasetId} autoCapitalize="none" style={styles.backtestInput} placeholder="Exact immutable dataset ID"/></View>
-      <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
-        {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setStatePacedMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:statePacedMode===value?"#2563EB":"#F4F6FA"}}><Text style={{fontSize:9,fontWeight:"800",color:statePacedMode===value?"#FFFFFF":"#2563EB"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
-      </View>
-      <Pressable onPress={()=>void runStatePaced()} disabled={statePacedBusy} style={[styles.backtestRun,statePacedBusy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{statePacedBusy?"Running state-paced replay…":"Run Mongo state-paced replay"}</Text></Pressable>
-      {statePacedStatus?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{statePacedStatus}</Text>:null}
-      {statePacedResult?<>
-        <View style={styles.backtestMetrics}>
-          {[["Events",String(statePacedResult.events_processed)],["Windows",String(statePacedResult.windows_processed)],["Valid windows",String(statePacedResult.valid_windows)],["BUY / SELL / WAIT",String(statePacedResult.run.aggregate_metrics.buy_count??0)+" / "+String(statePacedResult.run.aggregate_metrics.sell_count??0)+" / "+String(statePacedResult.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
-        </View>
-        {statePacedResult.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Window {new Date(decision.window_start_ms).toLocaleTimeString()}–{new Date(decision.window_end_ms).toLocaleTimeString()} · {decision.valid_windows} valid · score {decision.score==null?"—":decision.score.toFixed(5)}</Text><Text style={styles.disclaimer}>{decision.reason||"No rejection reason reported."}</Text></View>)}
-        <Text style={styles.disclaimer}>Run {statePacedResult.run.run_id} · {statePacedResult.run.data_mode} · decisions_only.</Text>
-      </>:null}
-    </View>
+    <View style={styles.liveHeading}><Text style={styles.attentionTitle}>State-paced historical replay</Text><Text style={styles.attentionCaption}>{symbol} · {mode} · decision only</Text></View>
+    <Text style={styles.disclaimer}>Same rolling-window engine as live ingestion. Historical source is read-only; MongoDB retains compact run metadata only. No fills or broker orders are simulated.</Text>
     <View style={styles.backtestInputs}>
-      {fields.map(([label, value, setter, keyboardType]) => (
-        <View key={label} style={styles.backtestInputWrap}>
-          <Text style={styles.engineLabel}>{label}</Text>
-          <TextInput accessibilityLabel={label} value={value} onChangeText={setter} keyboardType={keyboardType} autoCapitalize="none" style={styles.backtestInput} placeholder={label.startsWith("From") || label.startsWith("To") ? "Optional" : undefined} />
-        </View>
-      ))}
+      {[["Start · YYYY-MM-DDTHH:mm",from,setFrom],["End · YYYY-MM-DDTHH:mm",to,setTo],["Historical provider ID",sourceProvider,setSourceProvider],["Dataset ID · optional",datasetId,setDatasetId]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput}/></View>)}
     </View>
-    <Pressable onPress={run} disabled={busy} style={[styles.backtestRun, busy && styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy ? "Replaying…" : "Run historical replay"}</Text></Pressable>
-    {status ? <Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text> : null}
-    {result ? <>
+    <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
+      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#2563EB":"#F4F6FA"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#FFFFFF":"#2563EB"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
+    </View>
+    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running state-paced replay…":"Run state-paced replay"}</Text></Pressable>
+    {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
+    {result?<>
       <View style={styles.backtestMetrics}>
-        {[
-          ["Net P/L", result.net_pnl.toFixed(4)], ["Return", result.net_return_pct.toFixed(3) + "%"],
-          ["Max drawdown", result.max_drawdown_pct.toFixed(3) + "%"], ["Final equity", result.final_equity.toFixed(4)],
-          ["Events", String(result.events_replayed)], ["Largest raw-event gap", (result.max_event_gap_ms / 1000).toFixed(1) + "s"],
-          ["Gaps over 5 minutes", String(result.event_gaps_over_5m)], ["BUY / SELL / WAIT", result.buy_decisions + " / " + result.sell_decisions + " / " + result.wait_decisions],
-          ["Fees", result.fees_paid.toFixed(4)], ["Slippage", result.slippage_paid.toFixed(4)],
-          ["Net funding · received +", result.net_funding_cashflow.toFixed(4)], ["Funding settlements", String(result.funding_settlements)],
-          ["Market impact", result.market_impact_paid.toFixed(4)], ["Latency", result.latency_ms + " ms"],
-        ].map(([label, value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+        {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid windows",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
       </View>
-      <Text style={styles.disclaimer}>Strategy {result.strategy_key}@{result.strategy_version} · {result.venue} · {result.events_replayed} observations.</Text>
-      {result.execution_stress_scenarios.map((scenario) => <View key={scenario.name} style={styles.backtestFill}>
-        <Text style={styles.newsMeta}>{scenario.name} · {scenario.cost_multiplier.toFixed(1)}× execution costs</Text>
-        <Text style={styles.engineValue}>Estimated net P/L {scenario.estimated_net_pnl.toFixed(4)} · Return {scenario.estimated_return_pct.toFixed(3)}%</Text>
-        <Text style={styles.disclaimer}>Costs are repriced without recomputing fills or liquidity.</Text>
-      </View>)}
-      {result.unfilled_pending_order ? <Text style={styles.disclaimer}>Unfilled pending {result.unfilled_pending_order.action.toUpperCase()} order · {result.unfilled_pending_order.filled_quantity.toPrecision(6)} filled; {result.unfilled_pending_order.remaining_quantity?.toPrecision(6) ?? "unknown"} remaining.</Text> : null}
-      {result.fills.map((fill, index) => <View key={fill.order_id + ":" + index} style={styles.backtestFill}>
-        <Text style={styles.newsMeta}>{fill.action} · {new Date(fill.ts_ms).toLocaleString()}</Text>
-        <Text style={styles.engineValue}>Price {fill.price.toPrecision(8)} · Qty {fill.quantity.toPrecision(6)}</Text>
-        <Text style={styles.disclaimer}>Fee {fill.fee.toFixed(4)} · Slippage {fill.slippage_cost.toFixed(4)} · Impact {fill.market_impact_cost.toFixed(4)} · Realized {fill.realized_pnl.toFixed(4)}</Text>
-      </View>)}
-      <Text style={styles.traceJson}>{result.assumptions.join("\n")}</Text>
-      {result.last_decision ? <Pressable onPress={() => setMechanicsOpen(true)} style={styles.backtestRun}><Text style={styles.backtestRunText}>Inspect replay mechanics</Text></Pressable> : <Text style={styles.disclaimer}>No engine decision was emitted in this replay; mechanics are unavailable rather than inferred.</Text>}
-      <Modal visible={mechanicsOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setMechanicsOpen(false)}>
-        <SafeAreaView style={{flex:1,backgroundColor:"#FFFFFF"}}>
-          <MobileMechanicsScreen decision={replayDecision} marketState={null} streamStatus="historical replay" mode={mode} symbol={symbol} historicalReplay replayFrames={result.frames} onBack={() => setMechanicsOpen(false)} onNavigateTab={() => setMechanicsOpen(false)} />
-        </SafeAreaView>
-      </Modal>
-    </> : null}
+      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Window {new Date(decision.window_start_ms).toLocaleTimeString()}–{new Date(decision.window_end_ms).toLocaleTimeString()} · {decision.valid_windows} valid · score {decision.score==null?"—":decision.score.toFixed(5)}</Text><Text style={styles.disclaimer}>{decision.reason||"No rejection reason reported."}</Text></View>)}
+      <Text style={styles.disclaimer}>Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · decisions only.</Text>
+    </>:null}
   </View>;
 }
 type MobileLedgerRecord = { id: string; timestamp: number | null; kind: "decision" | "observation" | "history"; title: string; summary: string; reference: string };
