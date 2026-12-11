@@ -133,7 +133,6 @@ verify_web_api_base() {
   echo "Observed API hosts: ${observed_hosts:-none}"
   return 1
 }
-verify_web_api_base
 echo "==> Checking Qoin production gateway: $API_URL"
 expect_status "gateway health" "$API_URL/health" GET "" 200 true
 verify_deployed_sha "$API_URL/health"
@@ -161,5 +160,7 @@ if ! grep -Eiq "^access-control-allow-origin: (\*|$origin)\\r?$" "$TMP_DIR/heade
   exit 1
 fi
 echo "PASS CORS preflight ($origin)"
+
+verify_web_api_base
 
 echo "Qoin production smoke verification passed. No live order or broker execution was attempted."
