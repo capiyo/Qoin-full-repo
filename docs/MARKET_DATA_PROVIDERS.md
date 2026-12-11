@@ -22,6 +22,8 @@ Each source has a distinct canonical `venue_id`. Spot instruments use venue-qual
 
 The Rust execution domain now has a broker-neutral contract in `backend/rust-axum/src/broker_contract.rs`. It models asset class, native quantity unit, contract multiplier, tick/lot constraints, quote and settlement currencies, broker/account identity, account-currency conversion, normalized orders, broker capabilities and execution reports. The conversion rate and market quote have separate freshness checks; the broker adapter must supply the account-currency margin requirement. The contract does not imply that a broker is connected or that its instruments are currently entitled.
 
+Derivative research models (options, forwards, futures and interest-rate swaps) produce theoretical estimates only. The generic broker execution contract deliberately rejects derivative orders until the adapter can provide and validate the complete contract terms required by that instrument: maturity/expiry, payoff terms, strike and call/put right where applicable, contract multiplier, settlement currency and cash/physical settlement method. A symbol or generic derivative asset-class label is not sufficient to authorize execution.
+
 ## Normalization requirements
 
 Every new adapter must:
