@@ -36,6 +36,24 @@ services:
         value: "false"
       - key: QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED
         value: "false"
+      - key: QOIN_DATASET_MANIFEST_WRITES_ENABLED
+        value: "false"
+      - key: QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_BACKTEST_JOBS_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_MARKET_VECTOR_STORE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_MARKET_STATE_STORE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED
+        value: "false"
+      - key: QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS
+        value: "86400"
+      - key: QOIN_STATE_PACED_BACKTEST_RETENTION
+        value: "100"
+      - key: QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS
+        value: "256"
       - key: QOIN_BROKER_EXNESS_API_KEY
         sync: false
       - key: QOIN_BROKER_EXNESS_API_SECRET
