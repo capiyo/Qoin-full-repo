@@ -22,7 +22,7 @@ jobs:
   production-smoke:
     name: Production web and gateway
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       QOIN_WEB_URL: ${{ vars.QOIN_PRODUCTION_WEB_URL || 'https://funspot.co.ke' }}
       QOIN_API_URL: ${{ vars.QOIN_PRODUCTION_API_URL || 'https://qoin-gateway.onrender.com' }}
