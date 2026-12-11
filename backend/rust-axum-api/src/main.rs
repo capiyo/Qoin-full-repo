@@ -4,7 +4,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use qoin_vector_engine::{decide, EngineConfig, ForceObservation, Signal};
+use qoin_vector_engine::{decide, EngineConfig, ForceObservation};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};
 use tower_http::cors::CorsLayer;
