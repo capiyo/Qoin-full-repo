@@ -255,6 +255,52 @@ jobs:
           curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-duplicate.json
           state_paced_run_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.backtest_runs.countDocuments({run_id:\"$state_paced_run_id\"})")
           test "$state_paced_run_count" = "1"
+          # Exercise the complete provider-neutral Mongo historical path through
+          # the public Drogon gateway. These are disposable indicative quote
+          # fixtures, not market-performance evidence or trade-level data.
+          HISTORICAL_BASE_MS=1700000100000
+          HISTORICAL_END_MS=$((HISTORICAL_BASE_MS + 13 * 300000))
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval '
+            const base = 1700000100000;
+            const docs = [];
+            for (let window = 0; window < 13; window++) {
+              for (let index = 0; index < 30; index++) {
+                const mid = 1.08 + (window * 30 + index) * 0.000001;
+                const halfSpread = 0.00005;
+                docs.push({
+                  event_id: "exness-ci-" + window + "-" + index,
+                  venue: "exness",
+                  symbol: "EURUSD_EXNESS",
+                  event_type: "book",
+                  ts_ms: base + window * 300000 + 1000 + index * 9000,
+                  bid: mid - halfSpread,
+                  ask: mid + halfSpread,
+                  historical_only: true,
+                  provider: "exness_public_tick_history",
+                  dataset_id: "sha256:exness-ci-dataset-v1"
+                });
+              }
+            }
+            db.market_events.insertMany(docs);
+            print("seeded historical quote rows: " + docs.length);
+          '
+          historical_status=$(curl -sS -o /tmp/state-paced-mongo.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "{\\"provider\\":\\"exness_public_tick_history\\",\\"dataset_id\\":\\"sha256:exness-ci-dataset-v1\\",\\"symbol\\":\\"EURUSD_EXNESS\\",\\"venue\\":\\"exness\\",\\"range_start_ms\\":$HISTORICAL_BASE_MS,\\"range_end_ms\\":$HISTORICAL_END_MS,\\"data_mode\\":\\"proxy\\",\\"max_events\\":500}")
+          if [[ "$historical_status" != "200" ]]; then
+            echo "Mongo historical replay returned HTTP $historical_status:"
+            cat /tmp/state-paced-mongo.json
+            exit 1
+          fi
+          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and .run.data_mode == "proxy" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-mongo.json
+          mongo_run_id=$(jq -r '.run.run_id' /tmp/state-paced-mongo.json)
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({
+            run_count:db.backtest_runs.countDocuments({run_id:'"$mongo_run_id"'}),
+            source_kind:db.backtest_runs.findOne({run_id:'"$mongo_run_id"'}).config.source_kind,
+            historical_events:db.market_events.countDocuments({provider:'exness_public_tick_history',dataset_id:'sha256:exness-ci-dataset-v1'}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            trade_decisions:db.trade_decisions.countDocuments({})
+          }))" >/tmp/state-paced-mongo-persisted.json
+          jq -e '.run_count == 1 and .source_kind == "mongodb_historical_events" and .historical_events == 390 and .market_vectors == 0 and .market_states == 0 and .trade_decisions == 0' /tmp/state-paced-mongo-persisted.json
           # Add two distinct runs; retention=2 must keep only the two newest
           # metadata records while leaving decisions/positions untouched.
           curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-eth.json
