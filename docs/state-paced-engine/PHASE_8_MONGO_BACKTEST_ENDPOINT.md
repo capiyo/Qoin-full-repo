@@ -41,5 +41,10 @@ The web and mobile Backtest panels now have a separate “State-paced engine · 
 
 - Confirm a preserved historical-only Mongo dataset actually exists and uses the expected top-level `provider`, `historical_only`, `ts_ms`, `event_id`, `event_type`, and normalized event field names. If a dataset selector is used, confirm `dataset_id` or `source_file_sha256` matches exactly.
 - Confirm a real licensed dataset is present for the requested provider/symbol/venue/range. The endpoint does not import data, create legacy-store indexes, or resolve provider licensing. Do not re-enable Phase 7 retired import routes.
+- The Axum–Drogon integration workflow now seeds a bounded, provider-tagged
+  historical-only quote fixture and calls the public `/api/v1/backtest/state-paced`
+  gateway route. It asserts the proxy-mode replay result, idempotent run metadata,
+  and that replay does not add raw events, market states, market vectors, or legacy
+  decisions. This new test still requires a successful CI run on the current head.
 - Verify the Rust workspace, Drogon gateway, web build and integration workflows on the final branch head.
 - Do not treat a successful state-paced decision replay as a profitable strategy or as live broker execution.
