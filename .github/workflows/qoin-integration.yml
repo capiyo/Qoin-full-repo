@@ -227,14 +227,15 @@ jobs:
           # breach, the existing position stays open and model exits fail closed.
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
             position_id:"ci-no-daily-loss-position",session_id:"live:ci:SOLUSDT",venue:"ci",symbol:"SOLUSDT",
-            status:"open",side:"long",execution_mode:"decision_only",entry_price:100.0,last_mark_price:100.0,
+            status:"open",side:"long",execution_mode:"decision_only",entry_price:100.0,last_mark_price:99.0,
             size:1.0,entry_score:0.5, s_entry:[1.0,1.0,1.0,1.0,1.0,1.0,1.0],entry_snapshot:[],
             opened_at_ms:NumberLong("1792860000100"),stop_loss_bps:100.0,max_hold_ms:NumberLong("60000"),
             exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
           })'
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-no-daily-loss","venue":"ci","symbol":"SOLUSDT","event_type":"trade","ts_ms":1792860000200,"price":100,"size":1,"side":"buy"}' >/tmp/no-daily-loss.json
           jq -e '.decision.reason == "window_not_complete"' /tmp/no-daily-loss.json
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(db.positions.findOne({position_id:"ci-no-daily-loss-position"}).status)' | grep -qx 'open'
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify(db.positions.findOne({position_id:"ci-no-daily-loss-position"})))' >/tmp/no-daily-loss-position.json
+          jq -e '.status == "open" and .last_mark_price == 99' /tmp/no-daily-loss-position.json
           # Point-in-time vector lookup must use the source event timestamp and
           # must not fall back to a newer/current decision when no history exists.
           no_decision_status=$(curl -sS -o /tmp/vector-at-time.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000100')
