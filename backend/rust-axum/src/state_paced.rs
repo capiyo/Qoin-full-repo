@@ -157,6 +157,10 @@ pub struct DecisionRecord<const D: usize> {
     pub trigger_angle: Option<f64>,
     #[serde(default)]
     pub entry_trace: Option<WeightedEntryTrace>,
+    /// Exact deterministic seven-force signal used by the decision, retained for API replay and 3D rendering.
+    /// Older decision records deserialize with no trace.
+    #[serde(default)]
+    pub vector_trace: Option<serde_json::Value>,
     pub risk_results: serde_json::Value,
     pub order_id: Option<String>,
     pub position_id: Option<String>,
@@ -1834,11 +1838,21 @@ mod tests {
             size: 0.0,
             trigger_angle: None,
             entry_trace: None,
+            vector_trace: Some(serde_json::json!({
+                "feature_names": ["order_flow_imbalance", "liquidity_imbalance"],
+                "attention": [[0.5, 0.5], [0.4, 0.6]],
+                "decision_vector": [0.7, 0.0]
+            })),
             risk_results: serde_json::json!({"passed": false}),
             order_id: None,
             position_id: None,
             created_at_ms: DEFAULT_WINDOW_MS,
         };
+        let encoded = mongodb::bson::to_document(&decision).expect("decision vector trace must serialize to BSON");
+        let restored: DecisionRecord<7> = mongodb::bson::from_document(encoded)
+            .expect("decision vector trace must deserialize from BSON");
+        assert_eq!(restored.vector_trace, decision.vector_trace);
+
         let mut state = SessionState {
             session_id: "session-pending".to_owned(),
             venue: "binance_usdm".to_owned(),

@@ -117,6 +117,8 @@ export type QoinVectorDecision = {
   combined_state?: number[];
   windows_used?: Array<Record<string, unknown>>;
   entry_trace?: { entry_score?: number; learned_score?: number; live_score?: number; learned_weight?: number; live_weight?: number; angular_trigger_radians?: number; angular_trigger_threshold_radians?: number; angular_trigger_passed?: boolean; angular_trigger_source?: string };
+  /** Exact backend vector-engine signal retained with the state-paced decision. */
+  vector_trace?: Record<string, unknown> | null;
   risk_results?: Record<string, unknown>;
   size?: number;
   trigger_angle?: number | null;

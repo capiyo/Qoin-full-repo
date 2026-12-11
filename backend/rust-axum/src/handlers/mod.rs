@@ -796,6 +796,23 @@ fn state_paced_decision_payload(
     let object = payload.as_object_mut()
         .ok_or_else(|| "state-paced decision payload is not an object".to_owned())?;
 
+    // Persisted state-paced records carry the exact vector-engine Signal.
+    // Promote only calculation fields required by the shared web/mobile 3D renderer;
+    // never allow the embedded signal's BUY/SELL action to overwrite a CLOSE/WAIT
+    // decision that was produced by position management or a risk gate.
+    if let Some(trace) = object.get("vector_trace").and_then(serde_json::Value::as_object).cloned() {
+        for key in [
+            "feature_names", "raw_inputs", "features", "attention", "attend", "pulse",
+            "attended_features", "feature_trace", "decision_vector", "magnitude",
+            "interaction_contribution", "alignment", "active_force_count", "diagnostics",
+            "config_fingerprint", "reject_reason", "rationale",
+        ] {
+            if let Some(value) = trace.get(key) {
+                object.entry(key.to_owned()).or_insert_with(|| value.clone());
+            }
+        }
+    }
+
     let decision_label = object.get("decision")
         .and_then(serde_json::Value::as_str)
         .unwrap_or("WAIT")
@@ -1445,6 +1462,7 @@ async fn evaluate_open_position_hard_risk_tick(
         size: position.size,
         trigger_angle: None,
         entry_trace: None,
+        vector_trace: None,
         risk_results: serde_json::json!({
             "status":"hard_risk_exit",
             "exit_reason":reason,
@@ -1532,6 +1550,7 @@ async fn evaluate_open_position_model_exit(
         size: position.size,
         trigger_angle: None,
         entry_trace: None,
+        vector_trace: serde_json::to_value(learned_signal).ok(),
         risk_results: serde_json::json!({
             "status":"position_exit",
             "exit_reason":reason,
@@ -2044,6 +2063,7 @@ pub(crate) async fn ingest(
             size: new_position.as_ref().map_or(0.0, |position| position.size),
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
             entry_trace: entry_trace.clone(),
+            vector_trace: actual_signal.as_ref().and_then(|signal| serde_json::to_value(signal).ok()),
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
