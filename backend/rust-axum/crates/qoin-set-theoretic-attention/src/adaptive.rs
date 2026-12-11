@@ -8,6 +8,43 @@ use qoin_market_space::{FeatureAvailability, MarketFeature, MarketVector};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// BSON has no unsigned 64-bit integer type. Keep u64 values numeric in
+/// human-readable formats, but encode them as decimal strings in BSON so
+/// full-width fingerprints survive checkpoint persistence without truncation.
+mod serde_u64 {
+    use serde::{de, Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S>(value: &u64, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            serializer.serialize_u64(*value)
+        } else {
+            serializer.serialize_str(&value.to_string())
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<u64, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Unsigned(u64),
+            Signed(i64),
+            Decimal(String),
+        }
+
+        match Repr::deserialize(deserializer)? {
+            Repr::Unsigned(value) => Ok(value),
+            Repr::Signed(value) => u64::try_from(value).map_err(de::Error::custom),
+            Repr::Decimal(value) => value.parse::<u64>().map_err(de::Error::custom),
+        }
+    }
+}
+
 pub const ADAPTIVE_SCHEMA_VERSION: u16 = 3;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
@@ -260,6 +297,7 @@ pub struct AdaptiveSnapshot {
     #[serde(default)]
     pub relationship_weights: BTreeMap<String, f64>,
     pub config: AdaptiveConfig,
+    #[serde(with = "serde_u64")]
     pub config_fingerprint: u64,
     pub checksum: String,
 }
@@ -315,6 +353,7 @@ pub struct AdaptiveModelState {
     pub snapshots: Vec<AdaptiveSnapshot>,
     pub version: u64,
     pub config: AdaptiveConfig,
+    #[serde(with = "serde_u64")]
     pub config_fingerprint: u64,
     pub last_vector_id: String,
     pub last_event_time_ms: i64,
