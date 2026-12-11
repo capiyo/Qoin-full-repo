@@ -184,6 +184,7 @@ mod tests {
         assert_eq!(algorithms[0].algorithm_id, "qoin-vector-baseline");
         assert_eq!(algorithms[1].algorithm_id, "qoin-measure-ledger-v2");
         assert_eq!(algorithms[1].version, "measure-ledger-v2");
+        assert_eq!(algorithms[1].status, AlgorithmStatus::Disabled);
         assert_eq!(algorithms[0].execution_mode, "research_only");
     }
 
