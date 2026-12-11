@@ -377,6 +377,36 @@ mod tests {
     }
 
     #[test]
+    fn derivative_definition_cannot_bind_to_execution_spec_without_contract_terms() {
+        let mut future = definition(MarketClass::Future);
+        future.underlying_instrument_id = Some("qoin:SPX".into());
+        future.expiry_ts_ms = Some(1_800_000_000_000);
+        future.settlement_type = Some(SettlementType::Cash);
+        let execution = crate::broker_contract::InstrumentSpec {
+            instrument_id: future.instrument_id.clone(),
+            broker_id: "broker".into(),
+            venue_id: future.venue_id.clone(),
+            broker_symbol: future.native_symbol.clone(),
+            asset_class: crate::broker_contract::AssetClass::Derivative,
+            base_currency: future.base_currency.clone(),
+            quote_currency: future.quote_currency.clone(),
+            settlement_currency: future.settlement_currency.clone(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Contracts,
+            contract_multiplier: future.contract_multiplier,
+            tick_size: future.tick_size,
+            quantity_step: future.quantity_step,
+            minimum_quantity: Decimal::ONE,
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+        };
+        assert_eq!(
+            future.validate_execution_mapping(&execution),
+            Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"))
+        );
+    }
+
+    #[test]
     fn rejects_invalid_tick_size_and_non_derivative_expiry() {
         let mut equity = definition(MarketClass::Equity);
         equity.tick_size = Decimal::ZERO;
