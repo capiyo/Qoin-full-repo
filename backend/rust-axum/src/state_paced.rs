@@ -1848,7 +1848,8 @@ mod tests {
             position_id: None,
             created_at_ms: DEFAULT_WINDOW_MS,
         };
-        let encoded = mongodb::bson::to_document(&decision).expect("decision vector trace must serialize to BSON");
+        let encoded = mongodb::bson::to_document(&decision)
+            .expect("decision vector trace must serialize to BSON");
         let restored: DecisionRecord<7> = mongodb::bson::from_document(encoded)
             .expect("decision vector trace must deserialize from BSON");
         assert_eq!(restored.vector_trace, decision.vector_trace);
