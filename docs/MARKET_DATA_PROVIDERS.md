@@ -2,6 +2,91 @@
 
 Qoin's decision engine consumes normalized observations. It must not depend on an exchange-specific SDK, symbol format, authentication scheme, or transport. Each provider adapter owns its connection lifecycle and translates observations into the shared `MarketEvent` shape before submitting them to the internal Axum ingestion route.
 
+
+## Qoin market taxonomy and instrument identity
+
+Qoin's instrument model is multi-market. Forex, equities, ETFs, indices, commodities, fixed income, futures, options, forwards, perpetual swaps and crypto spot are explicit market classes. These classes are not provider labels: a provider can cover multiple classes, and multiple providers can cover the same class.
+
+The Axum service now contains a provider-neutral instrument-definition contract in `src/market_instrument.rs`. It separates Qoin's stable instrument identity from the venue's native symbol and preserves venue, currencies, contract multiplier, tick size, quantity step, underlying instrument, expiry, option strike/right and settlement type. Validation is market-aware:
+- Forex and equity instruments do not acquire derivative expiry or option terms.
+- Futures and forwards require an underlying, expiry and settlement semantics.
+- Options require an underlying, expiry, strike, call/put right and settlement type.
+- Perpetual swaps require an underlying and settlement semantics and must not be assigned a fabricated expiry.
+
+This is the typed contract foundation. It does not yet mean that every instrument is registered in a persistent master, that every market has a live feed, or that any broker can execute it.
+
+### Live multi-market stream semantics
+
+The live provider stream path is already shared by the engine and the mobile/web read-only stream:
+- **Equities:** Finnhub WebSocket trade prints for configured symbols such as AAPL, MSFT, NVDA and AMZN. These remain `trade` events; size is retained only when the provider supplies it.
+- **Forex, index and commodity references:** Finnhub's configured `OANDA:` namespace is treated as a price observation (`mark_price`), not as an exchange execution. These updates may move price candles but never manufacture traded volume.
+- **Broker FX/CFD quotes:** Exness and MT5 bridge streams preserve bid/ask as `book` observations. Exness is account-scoped; MT5 requires the explicitly configured bridge symbols and account allowlists.
+- **Crypto spot and derivatives:** Coinbase and Kraken provide spot trade streams; Binance USD-M provides crypto derivatives trade/mark/funding/open-interest/liquidation observations.
+
+The shared stream startup gate requires `QOIN_LEDGER_MAINTENANCE_TOKEN` (a secret string of at least 32 characters). Finnhub additionally requires `FINNHUB_API_KEY`; its subscription list is configurable through `QOIN_FINNHUB_STREAM_SYMBOLS`. MT5 and Exness streams are opt-in through their respective `QOIN_*_STREAM_ENABLED` flags and require their broker credentials/bridge configuration. Provider subscriptions are not proof that the provider account has entitlement to every requested symbol; rejected or unavailable subscriptions remain visible in backend logs and must not be interpreted as live coverage.
+
+The mobile dashboard now subscribes to a cross-market watchlist (FX pairs, equities, index/commodity references and crypto instruments) from this same normalized stream. It shows no seeded/random prices. Live order entry remains exposed only for FX pairs with a broker route preview; equities, indices, commodities and derivatives remain market-data/research views until a matching, qualified execution adapter and instrument contract are available.
+
+### Actual market-data coverage
+
+| Market | Implemented data path | Not yet established |
+|---|---|---|
+| Forex | Exness native account-scoped bid/ask; HFM, XM, FXPesa and FXTM through MT5; Finnhub supplemental | Unified global FX consolidated tape; entitlement-independent access |
+| Equities | Finnhub authenticated feed where plan and symbol permit | Direct exchange feeds, complete exchange coverage, full corporate-action-adjusted history |
+| Indices and commodities | Finnhub where entitled; broker index/CFD quotes remain source-specific | Universal index-owner or exchange-authorized coverage |
+| Futures | Binance USD-M crypto futures feed | Equity-index, rates and commodity futures feeds |
+| Options | Black-Scholes valuation research primitive | Live option chains, exchange Greeks, implied-volatility surfaces and historical option trades/quotes |
+| Crypto spot | Coinbase Advanced Trade and Kraken Spot trade feeds | Complete historical order books and consolidated cross-venue tape |
+| Crypto derivatives | Binance USD-M trade/book ticker/depth/mark/funding/liquidation/open-interest observations | Historical liquidation and full historical L2 book series |
+
+A research pricing model is not a market-data adapter. For example, Qoin's Black-Scholes, futures/forward fair-value and interest-rate-swap NPV primitives do not establish live options-chain, listed-futures or swap-market coverage. Likewise, a broker CFD quote must not be presented as the underlying exchange-traded share, index or futures contract.
+
+## State-paced historical source selection (provider-neutral)
+
+The state-paced runner consumes the common `WindowSource` contract. Its MongoDB implementation is `MongoHistoricalWindowSource`; it does not contain Exness API calls, provider-specific parsing, or write operations. A caller supplies the provider identity, venue, symbol, immutable dataset/manifest identity, bounded time range, and data mode. The query is restricted to matching `historical_only=true` events and ordered by `ts_ms,event_id`. Provider and dataset identity are included in the run scope and reproducibility configuration. Provider-specific ingestion remains outside the runner.
+
+### Provider catalogue for the common source contract
+
+The entries below are selectable only when the relevant adapter, historical importer, event schema, dataset coverage and license are actually available. The catalogue is not an entitlement list.
+
+| Asset class | Existing Qoin adapters / feeds | Additional provider candidates |
+|---|---|---|
+| Crypto spot | Coinbase Advanced Trade, Kraken Spot, Binance (optional) | OKX, Bybit, Bitstamp, Coinbase Exchange, licensed consolidated feeds such as CoinAPI, Kaiko, Coin Metrics, CoinDesk Data, Tardis.dev |
+| Crypto derivatives | Binance USD-M live trades/book ticker/depth/mark/funding/liquidation/open-interest | OKX, Bybit, Deribit, Hyperliquid; licensed derivatives datasets from Databento, Kaiko, CoinAPI, Amberdata |
+| Forex | Exness, HFM, XM, FXPesa/EGM Securities, FXTM through MT5; Finnhub supplemental | OANDA, Twelve Data, Massive, institutional FX feeds, Dukascopy, TrueFX, HistData (rights/coverage must be verified) |
+| Equities | Finnhub | Massive/Polygon, Alpaca, Databento, exchange-authorized direct feeds, Twelve Data |
+| Futures | Current MT5 broker feeds where the terminal exposes the contract; Binance USD-M crypto futures | Databento, Massive futures, CME/ICE/Cboe-authorized distributors and direct exchange feeds |
+| Indices | Finnhub where entitled; broker index/CFD quotes remain broker-specific | Index owners and licensed distributors, Databento, Massive, Twelve Data |
+| Commodities | Finnhub where entitled; MT5 broker quotes remain broker-specific | Databento, Massive, Twelve Data spot/reference feeds, CME/ICE-authorized futures feeds |
+| Rates / macro | No state-paced trade-feed adapter is implied | FRED, central banks, Treasury, IMF, World Bank and licensed macro vendors |
+| News / events | Finnhub news/economic calendar | GDELT for open event discovery; licensed news providers for commercial redistribution/use |
+
+### Initial selection profile — Exness only
+
+For the first forex source profile, Exness is the only selected provider. Other providers stay listed above as inactive options; they are not deleted, their existing adapters are not disabled globally, and they are not silently blended into the Exness series. In provider-selection/configuration examples, keep every alternative commented out and leave only the Exness historical source selected:
+
+```text
+# provider = binance_usdm
+# provider = mt5_hfm
+# provider = mt5_xm
+# provider = mt5_fxpesa
+# provider = mt5_fxtm
+# provider = coinbase_advanced_trade
+# provider = kraken_spot
+# provider = finnhub
+# provider = oanda
+# provider = twelve_data
+# provider = databento
+# provider = massive
+# provider = alpaca
+# provider = dukascopy
+# provider = truefx
+# provider = histdata
+provider = exness_public_tick_history
+```
+
+This is a documented selection profile, not a new runtime environment variable. The existing Exness historical importer still has its explicit opt-in guard, and the provider's applicable terms must be verified before real data is imported or replayed. The neutral Mongo source can be reused for any future provider that writes the same canonical historical event contract.
+
 ## Implemented adapters on this branch
 
 | Provider | Feed | Data | Configuration | Status |
@@ -21,8 +106,6 @@ Each source has a distinct canonical `venue_id`. Spot instruments use venue-qual
 ## Shared execution instrument contract
 
 The Rust execution domain now has a broker-neutral contract in `backend/rust-axum/src/broker_contract.rs`. It models asset class, native quantity unit, contract multiplier, tick/lot constraints, quote and settlement currencies, broker/account identity, account-currency conversion, normalized orders, broker capabilities and execution reports. The conversion rate and market quote have separate freshness checks; the broker adapter must supply the account-currency margin requirement. The contract does not imply that a broker is connected or that its instruments are currently entitled.
-
-Derivative research models (options, forwards, futures and interest-rate swaps) produce theoretical estimates only. The generic broker execution contract deliberately rejects derivative orders until the adapter can provide and validate the complete contract terms required by that instrument: maturity/expiry, payoff terms, strike and call/put right where applicable, contract multiplier, settlement currency and cash/physical settlement method. A symbol or generic derivative asset-class label is not sufficient to authorize execution.
 
 ## Normalization requirements
 
@@ -185,3 +268,18 @@ All imported MT5 rows carry historical_only=true; they are not fed into live rol
 Exness public tick-history CSV/ZIP files can be imported with backend/research/import_exness_tick_history.py. The importer writes quote-only bid/ask observations as historical book events under the Exness venue and creates immutable manifests. It preserves the archive SHA-256 and source row index for reproducibility. Use --gateway-url with the public Drogon gateway, or QOIN_AXUM_INTERNAL_URL for direct Axum access.
 
 These archive records are indicative bid/ask quotes, not trade executions and not executable size. They support spread/price-path research but do not create synthetic trade volume or fill liquidity. Qoin returns execution_liquidity_available=false for this import.
+
+## Confirmed platform-wide multi-asset requirement
+
+Qoin's market-data architecture is multi-asset from the outset: **crypto, forex, equities, futures, indices, and commodities**. This is a platform-level contract, not a promise that every provider or every market has already been integrated. Adapters and entitlements can be added incrementally without changing the engine's provider-neutral ingestion contract.
+
+Provider selection is per dataset and asset class. A provider must be evaluated for the exact required fields, historical depth, live delivery, timestamp semantics, instrument definitions, regional availability, commercial-use rights, redistribution rights, rate limits, and cost. A provider catalogue entry is not proof of entitlement.
+
+The normalized event contract must preserve provenance and native semantics. In particular:
+- Do not equate indicative FX quotes with executable quotes.
+- Do not equate broker tick volume with centralized traded volume or aggressor-side trade data.
+- Do not equate an index value with a tradable futures/CFD instrument.
+- Do not mix futures contracts without expiry, multiplier, tick-size, and roll metadata.
+- Do not infer missing depth, open interest, aggressor side, corporate actions, or observations.
+
+Historical datasets and live feeds are separately entitled and separately verified. Research runs must pin source identity, schema/version, instrument metadata, time range, content hash, and quality/gap report. Commercial/production use and redistribution require explicit provider permission. Binance remains one optional crypto adapter; its archives stay disabled until their terms and Qoin's intended use are independently cleared.
