@@ -886,40 +886,6 @@ export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest):
   });
 }
 
-export type QoinBacktestJob = {
-  job_id: string;
-  status: "queued" | "running" | "paused" | "stop_requested" | "stopped" | "completed" | "failed" | "interrupted";
-  progress: number;
-  total: number;
-  result?: QoinBacktestResult | null;
-  error?: string | null;
-  created_at?: string;
-  updated_at?: string;
-};
-export function startQoinBacktestJob(input: QoinBacktestRequest): Promise<Pick<QoinBacktestJob, "job_id" | "status" | "progress" | "total">> {
-  return authenticatedQoinRequest("/api/v1/backtest/jobs", { method: "POST", body: JSON.stringify(input) });
-}
-export function getQoinBacktestJob(jobId: string): Promise<QoinBacktestJob> {
-  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId));
-}
-export function pauseQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
-  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/pause", { method: "POST" });
-}
-export function resumeQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
-  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/resume", { method: "POST" });
-}
-export function stopQoinBacktestJob(jobId: string): Promise<{ job_id: string; status: string }> {
-  return authenticatedQoinRequest("/api/v1/backtest/jobs/" + encodeURIComponent(jobId) + "/stop", { method: "POST" });
-}
-
-/** Replays only persisted, time-ordered raw observations. No orders are submitted. */
-export function runQoinBacktest(input: QoinBacktestRequest, signal?: AbortSignal): Promise<QoinBacktestResult> {
-  const query = new URLSearchParams();
-  const payload = { ...input, historical_only: input.historical_only ?? true };
-  for (const [key, value] of Object.entries(payload)) if (value !== undefined) query.set(key, String(value));
-  return authenticatedQoinRequest<QoinBacktestResult>("/api/v1/backtest?" + query.toString(), signal ? { signal } : undefined);
-}
-
 export type QoinDatasetManifest = {
   dataset_version: string; symbol: string; venue: string;
   from_ts_ms: number; to_ts_ms: number; event_count: number; invalid_event_count: number;
