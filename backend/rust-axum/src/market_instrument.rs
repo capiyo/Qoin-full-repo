@@ -169,6 +169,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::Future | MarketClass::Forward => {
+                if self.settlement_type.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
+                }
                 if self.underlying_instrument_id.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
                 }
@@ -186,6 +189,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::PerpetualSwap => {
+                if self.settlement_type.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
+                }
                 if self.underlying_instrument_id.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
                 }
@@ -197,7 +203,8 @@ impl InstrumentDefinition {
                 }
             }
             _ => {
-                if self.expiry_ts_ms.is_some() || self.strike_price.is_some() || self.option_right.is_some() {
+                if self.expiry_ts_ms.is_some() || self.strike_price.is_some() || self.option_right.is_some()
+                    || self.settlement_type.is_some() {
                     return Err(InstrumentDefinitionError::UnexpectedDerivativeField("derivative_terms"));
                 }
                 if self.underlying_instrument_id.is_some() {
@@ -252,6 +259,7 @@ mod tests {
         future.native_symbol = "ESH27".into();
         future.underlying_instrument_id = Some("qoin:SPX".into());
         future.expiry_ts_ms = Some(1_800_000_000_000);
+        future.settlement_type = Some(SettlementType::Cash);
         assert!(future.validate().is_ok());
         future.expiry_ts_ms = None;
         assert_eq!(future.validate(), Err(InstrumentDefinitionError::MissingDerivativeField("expiry_ts_ms")));
@@ -278,6 +286,7 @@ mod tests {
         perpetual.instrument_id = "qoin:BTCUSDT:PERP".into();
         perpetual.native_symbol = "BTCUSDT".into();
         perpetual.underlying_instrument_id = Some("qoin:BTC".into());
+        perpetual.settlement_type = Some(SettlementType::Cash);
         assert!(perpetual.validate().is_ok());
         perpetual.expiry_ts_ms = Some(1_800_000_000_000);
         assert_eq!(perpetual.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms")));
