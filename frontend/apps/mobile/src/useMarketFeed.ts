@@ -51,11 +51,14 @@ export function useMarketFeed() {
   useEffect(() => {
     const unsubscribe = subscribeQoinStream(STREAM_SYMBOLS, (update) => {
       const event = update.event;
-      if (!event || event.event_type !== "trade" || !event.price || !event.ts_ms) return;
+      if (!event || !["trade", "mark_price"].includes(event.event_type) || !event.price || !event.ts_ms) return;
       const symbol = watchlistKey(event.symbol || update.symbol || "");
       if (!symbol) return;
       const time = Math.floor(event.ts_ms / 60_000) * 60;
-      const observedSize = Number.isFinite(event.size) && (event.size ?? 0) > 0 ? event.size! : 0;
+      // Only exchange trade prints contribute volume. FX/CFD mark-price ticks
+      // update price candles but must never manufacture traded volume.
+      const observedSize = event.event_type === "trade" && Number.isFinite(event.size) && (event.size ?? 0) > 0
+        ? event.size! : 0;
       setCandlesBySymbol((current) => {
         const series = current[symbol] || [];
         const last = series[series.length - 1];
