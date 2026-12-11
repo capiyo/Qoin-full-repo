@@ -6328,5 +6328,27 @@ mod finnhub_market_semantics_tests {
             assert_eq!(finnhub_event_type(symbol), "trade");
         }
     }
+
+    #[test]
+    fn price_only_fx_reference_events_do_not_require_trade_size() {
+        let event = MarketEvent {
+            event_id: "fx-price-only-1".into(),
+            venue: "finnhub".into(),
+            symbol: "OANDA:EUR_USD".into(),
+            event_type: finnhub_event_type("OANDA:EUR_USD").into(),
+            ts_ms: 1_800_000_000_000,
+            price: Some(1.08),
+            size: None,
+            side: None,
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        assert!(validate_event(&event).is_ok());
+    }
 }
 
