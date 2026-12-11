@@ -193,6 +193,12 @@ jobs:
           CHECKPOINT_AFTER_BOOK="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
           jq -e '.status == "accepted" and .checkpoint_persisted == false' /tmp/trade.json
+          # Sustained live ticks update only in-memory rolling state between
+          # checkpoint intervals; no raw events or per-tick checkpoint writes.
+          for i in $(seq 2 100); do
+            ts_ms=$((1792860000100 + i * 100))
+            curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"ci-stress-$i\",\"venue\":\"ci\",\"symbol\":\"BTCUSDT\",\"event_type\":\"trade\",\"ts_ms\":$ts_ms,\"price\":100.01,\"size\":1,\"side\":\"buy\"}" | jq -e '.status == "accepted" and .event_persisted == false and .checkpoint_persisted == false' >/dev/null
+          done
           CHECKPOINT_AFTER_TRADE="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
           test "$CHECKPOINT_AFTER_BOOK" = "$CHECKPOINT_AFTER_TRADE"
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
