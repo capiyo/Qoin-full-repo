@@ -409,9 +409,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [items, setItems] = useState<Instrument[]>([]);
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
-  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets">("vector");
+  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history">("vector");
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
-  const [strategy, setStrategy] = useState<QoinStrategy | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [vectorLoading, setVectorLoading] = useState(false);
@@ -419,8 +418,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [registryError, setRegistryError] = useState("");
   const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
   const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
-  const [setLedger, setSetLedger] = useState<QoinSetLedger | null>(null);
-  const [setLedgerStatus, setSetLedgerStatus] = useState("Select an instrument to inspect V2 sets.");
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
@@ -442,17 +439,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
   const [algorithmPickerSymbol, setAlgorithmPickerSymbol] = useState<string|null>(null);
-  const selectedAlgorithmId = selected ? (selectedAlgorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
+  const selectedAlgorithmId = selected ? (selectedAlgorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : selectedAlgorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
-  const [cardLedgers, setCardLedgers] = useState<Record<string,QoinSetLedger>>({});
-  const [cardLedgerStatus, setCardLedgerStatus] = useState<Record<string,"loading"|"unavailable">>({});
-  const cardLedgerRequestsRef = useRef<Set<string>>(new Set());
-  const loadCardLedger = (item: Instrument) => {
-    if (cardLedgers[item.symbol] || cardLedgerRequestsRef.current.has(item.symbol)) return;
-    cardLedgerRequestsRef.current.add(item.symbol);
-    setCardLedgerStatus((current)=>({...current,[item.symbol]:"loading"}));
-    void getQoinSetLedger(item.engineSymbol,1000,item.engineVenue).then((ledger)=>setCardLedgers((current)=>({...current,[item.symbol]:ledger}))).catch(()=>setCardLedgerStatus((current)=>({...current,[item.symbol]:"unavailable"}))).finally(()=>cardLedgerRequestsRef.current.delete(item.symbol));
-  };
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
   const [viewModesReady, setViewModesReady] = useState(false);
   const selectedMode = selected ? (viewModeBySymbol[selected.symbol] || "live") : "live";
@@ -551,7 +539,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
       const decision=await getQoinAlgorithmDecision(item.engineSymbol);
       setAlgorithmDecisions((current)=>({...current,[item.symbol]:decision}));
-      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab(algorithmId==="qoin-measure-ledger-v2"?"sets":"vector");}
+      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab("vector");}
       setAlgorithmPickerSymbol(null);
     }catch(error){
       setSelectedAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
@@ -610,7 +598,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   };
   const archived = useMemo(() => items.filter((item) => item.archived), [items]);
   const instruments = items;
-  const decisionStrategy = strategy;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
   const stockInstruments = useMemo(() => items.filter((item) => !item.archived && stockRegistrySymbols.has(item.engineSymbol.toUpperCase())), [items, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => items.filter((item) => !item.archived && /forex|foreign.?exchange|currency|\bfx\b/i.test(item.market + " " + item.symbol)), [items]);
@@ -620,7 +607,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     onAuthRequested();
   };
   const openInstrument = (item: Instrument) => {
-    setMechanicsTab((selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline")==="qoin-measure-ledger-v2"?"sets":"vector");
+    setMechanicsTab("vector");
     setSelected(item);
   };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
@@ -712,7 +699,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     const timer = setInterval(load, 15 * 60 * 1000);
     return () => { active = false; clearInterval(timer); };
   }, []);
-  useEffect(() => { getQoinStrategy().then(setStrategy).catch(() => setStrategy(null)); }, []);
   const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
   void news;
   void newsStatus;
@@ -722,7 +708,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   void MobileBrokerCollectionPanel;
   void MobileOperatingCyclePanel;
   useEffect(() => {
-    if(selected) setMechanicsTab(selectedAlgorithmId==="qoin-measure-ledger-v2"?"sets":"vector");
+    if(selected) setMechanicsTab("vector");
   },[selected?.engineSymbol,selectedAlgorithmId]);
 
   useEffect(() => {
@@ -976,28 +962,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 <FeatureSpace decision={vector} />
             {vector ? <DecisionTracePanel decision={vector} /> : null}
             <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
-            <View style={styles.strategyPanel}>
-              <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Legacy edge map · not used by active vector engine</Text><Text style={styles.attentionCaption}>{decisionStrategy?.version || "Unavailable"}</Text></View>
-              {decisionStrategy ? <>
-                <View style={styles.strategyGates}>
-                  {[
-                    ["Angle", decisionStrategy.angular_threshold_degrees.toFixed(2) + "°"],
-                    ["Magnitude", decisionStrategy.magnitude_threshold.toFixed(3)],
-                    ["Max spread", decisionStrategy.max_spread_bps.toFixed(2) + " bps"],
-                    ["Attention", decisionStrategy.attention_scale.toFixed(3)],
-                  ].map(([label,value]) => <View key={label} style={styles.liveMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
-                </View>
-                {QOIN_FEATURE_NAMES.map((name) => <View key={name} style={styles.strategyWeightRow}>
-                  <Text style={styles.metricLabel}>{name.replaceAll("_"," ")}</Text>
-                  <View style={styles.strategyWeightValues}>
-                    <Text style={styles.attentionCaption}>Bullish {decisionStrategy.bullish_weights[name]?.toFixed(3) ?? "—"}</Text>
-                    <Text style={styles.attentionCaption}>Bearish {decisionStrategy.bearish_weights[name]?.toFixed(3) ?? "—"}</Text>
-                    <Text style={styles.attentionCaption}>Scale {decisionStrategy.feature_scales[name]?.toFixed(3) ?? "—"}</Text>
-                  </View>
-                </View>)}
-                <Text style={styles.disclaimer}>Legacy edge-map status: {decisionStrategy.status}. The seven-force engine uses its own versioned configuration. Last update: {new Date(decisionStrategy.updated_at_ms).toLocaleString()}.</Text>
-              </> : <Text style={styles.disclaimer}>The legacy edge-map compatibility settings could not be loaded.</Text>}
-            </View>
             {vectorLoading ? <Text style={styles.disclaimer}>Loading the latest persisted engine vector…</Text> : vector ? (
               <>
                 <View style={styles.engineMetrics}>
