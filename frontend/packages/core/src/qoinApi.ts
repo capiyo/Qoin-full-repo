@@ -231,6 +231,7 @@ export type QoinHealth = {
   status: "ok" | "degraded" | string;
   mongodb?: boolean;
   strategy_version?: string;
+  market_event_ingestion?: { ready: boolean; required_secret?: string; minimum_length?: number };
   market_streams?: { binance_usdm_enabled?: boolean; coinbase_advanced_trade_enabled?: boolean; kraken_spot_enabled?: boolean; finnhub_key_configured?: boolean };
   live_order_submission?: string;
   live_trading?: boolean | string;
@@ -323,8 +324,23 @@ export type QoinBrokerDirectoryItem = {
   published_minimum_deposit?: string;
   kes_200_funding_status?: "payment_minimum_unconfirmed" | "above_kes_200_target" | "not_verified" | string;
 };
+export type QoinMarketClass =
+  | "forex" | "equity" | "etf" | "index" | "commodity" | "fixed_income"
+  | "futures" | "options" | "forwards" | "perpetual_swaps" | "crypto_spot";
+export type QoinMarketCoverage = {
+  implemented_sources: string[];
+  candidate_sources?: string[];
+  limitations: string;
+};
 export type QoinBrokerCatalogue = {
-  version: number; count: number; max_selected: number; execution_enabled: boolean; market_balance?: { crypto: number; forex: number };
+  version: number; count: number; max_selected: number; execution_enabled: boolean;
+  market_classes: QoinMarketClass[];
+  market_data_coverage: Record<string, QoinMarketCoverage>;
+  derivatives_research: {
+    implemented_models: string[];
+    market_data_connected: boolean;
+    execution_authorized: boolean;
+  };
   items: QoinBrokerDirectoryItem[]; warning: string;
 };
 export type QoinBrokerReadiness = {
@@ -918,6 +934,38 @@ export type QoinBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number; latency_ms?: number; max_participation_rate?: number;
   market_impact_bps?: number; historical_only?: boolean;
 };
+export type QoinStatePacedBacktestRequest = {
+  provider: string; dataset_id?: string; symbol: string; venue: string;
+  range_start_ms: number; range_end_ms: number;
+  data_mode: "trade_level" | "proxy"; max_events?: number;
+};
+export type QoinStatePacedBacktestDecision = {
+  decision_at_ms: number; window_start_ms: number; window_end_ms: number;
+  valid_windows: number; action: string; score: number | null;
+  reason: string | null; entry_trace: {
+    entry_score: number; learned_score: number; live_score: number;
+    learned_weight: number; live_weight: number;
+    angular_trigger_radians: number; angular_trigger_threshold_radians: number;
+    angular_trigger_passed: boolean; angular_trigger_source: string;
+  } | null;
+};
+export type QoinStatePacedBacktestResult = {
+  run: {
+    run_id: string; config: Record<string, unknown>; model_version: string;
+    symbol: string; range_start_ms: number; range_end_ms: number;
+    dataset_hash: string; data_mode: "trade_level" | "proxy" | "synthetic";
+    aggregate_metrics: Record<string, unknown>; created_at_ms: number;
+  };
+  events_processed: number; windows_processed: number; valid_windows: number;
+  decisions: QoinStatePacedBacktestDecision[];
+};
+/** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
+export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 export type QoinBacktestJob = {
   job_id: string;
   status: "queued" | "running" | "paused" | "stop_requested" | "stopped" | "completed" | "failed" | "interrupted";
