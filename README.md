@@ -7,6 +7,23 @@
 
 Funspot is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical, not the definition of the core. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions. The current complete application remains finance-focused research and paper trading; the baseline is not a validated or proven profitable edge.
 
+## Financial-market scope: Qoin is not crypto-centered
+
+**Qoin is a multi-market trading and decision platform. It is not a cryptocurrency platform, a crypto trading bot, or an architecture centered on Binance.** Forex, stocks/equities, derivatives and cryptocurrencies are all intended market classes within the same provider-independent engine. No single exchange, asset class or broker defines Qoin.
+
+The market scope includes:
+
+- **Forex:** major, minor and exotic currency pairs, including broker-quoted spot FX. Sources include Exness and MT5-connected brokers; Finnhub can provide supplemental coverage where the account has the required entitlement.
+- **Stocks and equities:** individual listed shares and exchange-traded equity instruments. Finnhub is an existing adapter; broader exchange coverage requires appropriately licensed feeds and verified symbol entitlements.
+- **Derivatives:** exchange-traded futures, options and other derivatives, as well as perpetual swaps. Contract identity, expiry, multiplier, tick size, settlement, margin, funding and other instrument-specific properties must be preserved. Binance USD-M is one existing crypto-derivatives feed; it does not define the derivatives scope.
+- **Cryptocurrencies:** spot and derivatives markets from providers such as Binance, Coinbase and Kraken. These are provider integrations within the wider market system, not the platform's center.
+
+The same Qoin decision engine can process instruments across these markets through normalized, source-attributed observations, while each instrument retains its own venue, asset class, contract metadata, data semantics and state. Market-specific validation, features, risk controls and backtesting rules must respect the differences between FX quotes, equity trades, futures contracts, options and crypto instruments. Data from different venues must not be blended as though it were interchangeable.
+
+**Architecture-wide requirement:** adding or changing a market-data provider must not require making the core engine crypto-specific or exchange-specific. Provider adapters are replaceable; the market and instrument model remains multi-asset.
+
+This scope statement describes the platform's intended architecture, not a claim that every market, instrument, provider, historical dataset or execution route is already connected or production-ready. Actual coverage is documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md), including implemented adapters, limitations, entitlements and integrations still to be built. In particular, a listed provider or asset class does not imply live access, licensed historical data, options-chain coverage or enabled order execution.
+
 ## Deployment
 
 The platform is hosting-vendor-neutral. Docker Compose is the reproducible local deployment; `render.yaml` and [the optional Render guide](docs/RENDER_DEPLOYMENT.md) are one hosted example, not an architectural dependency.
@@ -48,11 +65,11 @@ Qoin-full-repo/
 
 1. Web, mobile and desktop use shared TypeScript contracts and never implement authoritative trading decisions.
 2. Rust/Axum owns event ingestion, state estimation, vector decisions, strategy state, the shared `POST /v1/signal` research endpoint and the domain-neutral core contracts.
-3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated Archive, Explore, operating-cycle and paper-session API operations; provider ingestion and strategy mutation remain internal.
-4. MongoDB stores raw observations, state snapshots, decisions, strategy configuration, and account-scoped operating-cycle and paper-session ledgers.
-5. Provider adapters normalize source observations into venue-scoped events. Current feeds include Binance USD-M, Coinbase Advanced Trade, Kraken Spot and optional Finnhub. See [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md) for coverage and limitations.
-6. Domain-specific algorithms and safety policies sit above the domain-neutral contracts. The core does not assume financial instruments, trades, portfolios or orders.
-7. Version 2 set-theoretic attention and its relationship/evidence ledger are implemented as an independent research track; Version 1 remains the sole authoritative vector decision engine.
+3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated application and state-paced backtest operations; provider ingestion remains internal.
+4. The state-paced engine is the only active live-event decision pipeline. It maintains bounded in-memory rolling state, 5-minute summaries and a 12-window ring, then checkpoints compact resumable state. The seven-force vector engine is its signal primitive, not a parallel live ingestion path.
+5. MongoDB stores only durable application/financial records and compact engine state: authentication and users, wallet/payment ledgers, broker/execution records, active session checkpoints, state-paced decisions and positions, bounded backtest-run metadata, and compact user operating-cycle/paper-session state. Live market events are not appended to MongoDB; legacy market-state, market-vector, trade-decision, set-relation-ledger, and detailed paper/backtest archive writes are retired.
+6. Historical datasets and detailed research artifacts belong in bounded local research archives, not MongoDB. The state-paced Mongo historical replay adapter is read-only against already-preserved, explicitly historical records; it never ingests or duplicates raw history. Live and synthetic backtests use the shared window runner and persist compact run metadata only.
+7. Adaptive set-theoretic learning is an optional checkpointed shadow state. It does not write a separate relationship/evidence ledger or override the state-paced decision and risk boundary.
 
 The Qoin engine remains the reusable algorithmic core beneath the Funspot product. The separate `backend/rust-axum-api` remains a compatibility/research reference; the deployed Compose stack uses the primary Axum service for both event-flow APIs and the shared vector-engine signal endpoint.
 
