@@ -284,7 +284,7 @@ jobs:
             db.market_events.insertMany(docs);
             print("seeded historical quote rows: " + docs.length);
           '
-          historical_status=$(curl -sS -o /tmp/state-paced-mongo.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "{\\"provider\\":\\"exness_public_tick_history\\",\\"dataset_id\\":\\"sha256:exness-ci-dataset-v1\\",\\"symbol\\":\\"EURUSD_EXNESS\\",\\"venue\\":\\"exness\\",\\"range_start_ms\\":$HISTORICAL_BASE_MS,\\"range_end_ms\\":$HISTORICAL_END_MS,\\"data_mode\\":\\"proxy\\",\\"max_events\\":500}")
+          historical_status=$(curl -sS -o /tmp/state-paced-mongo.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "{\"provider\":\"exness_public_tick_history\",\"dataset_id\":\"sha256:exness-ci-dataset-v1\",\"symbol\":\"EURUSD_EXNESS\",\"venue\":\"exness\",\"range_start_ms\":$HISTORICAL_BASE_MS,\"range_end_ms\":$HISTORICAL_END_MS,\"data_mode\":\"proxy\",\"max_events\":500}")
           if [[ "$historical_status" != "200" ]]; then
             echo "Mongo historical replay returned HTTP $historical_status:"
             cat /tmp/state-paced-mongo.json
