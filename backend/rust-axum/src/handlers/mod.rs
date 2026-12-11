@@ -1882,7 +1882,7 @@ pub(crate) async fn ingest(
                     Err(error) => {
                         session.adaptive_state = previous_adaptive;
                         tracing::warn!(error=%error,symbol=%event.symbol,
-                            "adaptive V2 in-memory update unavailable; V1 remains authoritative");
+                            "adaptive V2 in-memory update unavailable; state-paced live decision remains authoritative");
                         adaptive_v2 = serde_json::json!({"status":"shadow_unavailable","mode":"checkpoint_memory"});
                     }
                 }
