@@ -260,9 +260,9 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
   const failedGates = gateRows.filter(([, passed]) => passed === false).map(([label]) => label.toLowerCase());
   const renderFeature = (item: NonNullable<QoinVectorDecision["feature_trace"]>[number]) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution?.toFixed(4) ?? "Not reported"}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>;
   return <section className="decision-insight-panel" aria-label="Decision insight">
-    <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms ? new Date(decision.input_event.event_ts_ms).toLocaleString() : "No source timestamp"}</span></div>
+    <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms || decision?.window_end_ms ? new Date(decision.input_event?.event_ts_ms ?? decision.window_end_ms!).toLocaleString() : "No source timestamp"}</span></div>
     {decision ? <>
-      <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>Research only · no order submitted</small></div>
+      <div className="decision-insight-summary"><span>Stored engine assessment</span><strong>{decision.action?.toUpperCase() || "WAITING"}</strong><small>{decision.state_paced_authoritative ? "State-paced decision · no order submitted" : "Research only · no order submitted"}</small></div>
       <p className="decision-insight-reason">{decision.reason || "The engine has not supplied a plain-language explanation for this state."}</p>
       <div className="decision-insight-columns">
         <div><h4>What supports this assessment?</h4><p className="decision-insight-caveat">Positive recorded contributions helped move the engine output in its positive direction. They are inputs to the calculation, not independent predictions.</p>{supporting.length ? supporting.map(renderFeature) : <p>No positive feature contributions were returned.</p>}</div>
@@ -297,12 +297,12 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
       reference: item.stored_at || "Historical vector record",
     })),
     ...(decision ? [{
-      id: "decision:" + (decision.input_event?.event_id || decision.strategy_version || decision.symbol),
-      timestamp: decision.input_event?.event_ts_ms ?? null,
+      id: "decision:" + (decision.decision_id || decision.input_event?.event_id || decision.strategy_version || decision.symbol),
+      timestamp: decision.input_event?.event_ts_ms ?? decision.window_end_ms ?? null,
       kind: "decision" as const,
       title: "Latest engine evaluation · " + (decision.action || "wait").toUpperCase(),
       summary: decision.reason || "No rationale was supplied by the engine.",
-      reference: decision.input_event?.event_id || "Source event reference unavailable",
+      reference: decision.input_event?.event_id || decision.decision_id || "Source decision reference unavailable",
     }] : []),
   ].sort((left, right) => (right.timestamp ?? -1) - (left.timestamp ?? -1)).slice(0, 40);
   const formatTime = (value: number | null) => value != null && Number.isFinite(value) ? new Date(value).toLocaleString() : "Timestamp unavailable";
@@ -322,7 +322,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
         <small style={{ color: "#91a2b9", fontSize: 9 }}>Source reference · {record.reference}</small>
       </details>)}
     </div> : <div style={{ padding: 16, borderRadius: 11, background: "#FFFFFF", color: "#91a2b9", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
-    <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only research history. Decision records come from the state-paced engine; recent observations are held in a bounded client-side stream buffer.</p>
+    <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only state-paced decision history. Recent observations are held in a bounded client-side stream buffer.</p>
   </section>;
 }
 
