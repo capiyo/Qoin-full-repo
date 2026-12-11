@@ -31,7 +31,7 @@ This document describes the active write policy in the Rust/Axum service. It is 
 - Intermediate vectors and per-tick attention matrices are not persisted.
 - The active session checkpoint is a single compact document per session, not an event archive.
 - Decision records are persisted at decision boundaries, not for every market tick.
-- Position records are persisted on open/close. The former per-tick `last_mark_price` writer has been removed.
+- Position records are persisted on open/close. Per-event risk checks use the current event price or the rolling price in the compact session checkpoint; the former per-tick `last_mark_price` writer has been removed.
 - Backtest outputs use the shared state-paced runner; MongoDB retains bounded run metadata rather than a second full event archive.
 - Operating-cycle and paper-session records are compact current-state upserts, not per-event history collections.
 
