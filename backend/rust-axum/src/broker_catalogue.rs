@@ -87,18 +87,21 @@ pub fn catalogue() -> Value {
             },
             "equities": {
                 "implemented_sources": ["finnhub"],
+                "candidate_sources": ["massive_polygon", "alpaca", "databento", "exchange_authorized_feeds"],
                 "limitations": "Exchange and symbol entitlements depend on the Finnhub plan; no direct exchange feed is implied."
             },
             "indices_and_commodities": {
                 "implemented_sources": ["finnhub"],
                 "limitations": "Coverage and whether a value is an index, spot reference or broker CFD depend on the source instrument."
             },
-            "listed_futures": {
-                "implemented_sources": [],
-                "limitations": "No listed-equity, rates or commodity futures market-data adapter is currently qualified."
+            "futures": {
+                "implemented_sources": ["binance_usdm"],
+                "candidate_sources": ["databento", "cme_authorized_feeds", "ice_authorized_feeds"],
+                "limitations": "The implemented feed is crypto USD-M futures only. Equity-index, rates and commodity futures market data are not yet connected."
             },
             "options": {
                 "implemented_sources": [],
+                "candidate_sources": ["deribit", "databento", "exchange_authorized_feeds"],
                 "limitations": "Options valuation research primitives exist; live options chains, greeks feeds and historical options data are not connected."
             },
             "crypto_spot": {
@@ -146,7 +149,7 @@ mod tests {
         }
         assert_eq!(value["market_data_coverage"]["forex"]["implemented_sources"][0], "exness");
         assert_eq!(value["market_data_coverage"]["equities"]["implemented_sources"][0], "finnhub");
-        assert_eq!(value["market_data_coverage"]["listed_futures"]["implemented_sources"].as_array().unwrap().len(), 0);
+        assert_eq!(value["market_data_coverage"]["futures"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["crypto_derivatives"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["derivatives_research"]["market_data_connected"], false);
