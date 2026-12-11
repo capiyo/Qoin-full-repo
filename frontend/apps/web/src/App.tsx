@@ -316,7 +316,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
   const formatTime = (value: number | null) => value != null && Number.isFinite(value) ? new Date(value).toLocaleString() : "Timestamp unavailable";
   return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#FFFFFF" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-      <div><strong style={{ color: "#eaf2ff", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>A readable history of engine evaluations and their recorded market evidence.</p></div>
+      <div><strong style={{ color: "#eaf2ff", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>A readable history of state-paced decisions and recent in-memory stream observations.</p></div>
       <span style={{ color: "#82b7ff", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
     </div>
     {records.length ? <div style={{ display: "grid", gap: 8 }}>
@@ -330,7 +330,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
         <small style={{ color: "#91a2b9", fontSize: 9 }}>Source reference · {record.reference}</small>
       </details>)}
     </div> : <div style={{ padding: 16, borderRadius: 11, background: "#FFFFFF", color: "#91a2b9", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
-    <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only research history. These entries reflect records currently returned by the API; this view does not claim that set relationships or ledger-grade immutable audit storage are implemented.</p>
+    <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only research history. Decision records come from the state-paced engine; recent observations are held in a bounded client-side stream buffer.</p>
   </section>;
 }
 
@@ -1596,18 +1596,18 @@ export default function App() {
           </section>
           
           {selectedMode === "backtest" ? <section className="backtest-arena" style={{ display: "grid", gap: 16 }}>
-            <div className="vector-intro"><div><strong>Backtest mechanics</strong><p>Replay the algorithm selected on this instrument's card, pinned to its exact version. Every simulated decision and fill remains inspectable.</p></div><span className="preview-tag">RESEARCH ONLY</span></div>
+            <div className="vector-intro"><div><strong>Backtest mechanics</strong><p>Run the same state-paced window engine used by live ingestion. This panel is decision-only and does not simulate broker fills or submit orders.</p></div><span className="preview-tag">RESEARCH ONLY</span></div>
             <section className="backtest-method-panel" aria-label="Historical replay mechanics">
               <div className="attention-heading"><strong>How the replay progresses</strong><span>Deterministic · event-time ordered</span></div>
               <ol>
-                <li><strong>Build the historical tape.</strong> Load persisted events for this instrument and selected venue, ordered by event timestamp and event ID.</li>
-                <li><strong>Reconstruct evidence.</strong> Rebuild the selected algorithm's event state and empirical measures from observations available up to each timestamp.</li>
-                <li><strong>Evaluate decisions.</strong> Apply the pinned algorithm version and its own gates; BUY, SELL and WAIT decisions are counted separately.</li>
-                <li><strong>Simulate execution.</strong> A signal can fill only on a strictly later eligible trade or book event. Book buys use ask and sells use bid; latency and liquidity participation constrain fills.</li>
-                <li><strong>Account for costs.</strong> Fees, slippage, market impact and recorded funding cashflows flow into equity, realized P/L and drawdown.</li>
-                <li><strong>Audit the result.</strong> Inspect fills, pending orders, raw-event gaps, assumptions and cost-stress scenarios. No broker order is submitted.</li>
+                <li><strong>Build the historical tape.</strong> Read the selected historical source in timestamp order without copying raw events into MongoDB.</li>
+                <li><strong>Reconstruct evidence.</strong> Build five-minute summaries and the bounded twelve-window memory ring from observations available up to each timestamp.</li>
+                <li><strong>Evaluate decisions.</strong> Apply the state-paced learning period, validity gates and decision boundary; BUY, SELL and WAIT decisions are counted separately.</li>
+                <li><strong>Simulate execution.</strong> No fills or broker execution are simulated. The result contains engine decisions only.</li>
+                <li><strong>Account for costs.</strong> The engine stores compact run metadata only; the historical source remains read-only.</li>
+                <li><strong>Audit the result.</strong> Inspect window decisions, validity counts, source gaps and the deterministic dataset fingerprint. No broker order is submitted.</li>
               </ol>
-              <p className="disclaimer">This is a replay of events already stored by Qoin, not a complete historical market-data download. Missing observations remain missing; the replay reports gaps rather than inventing candles or prices.</p>
+              <p className="disclaimer">Historical data is read-only. Live events remain in bounded memory and checkpoints; this replay never appends raw market events, market vectors or legacy state snapshots to MongoDB.</p>
             </section>
             <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>
             
@@ -1700,7 +1700,7 @@ export default function App() {
                 </div>
               </section>
               <section className="raw-tape">
-            <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Raw event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
+            <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Live in-memory event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
             {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
           </section>
           <p className="disclaimer">{vector.reason || "Engine research output. It is not an order or a profitability claim."}</p>
@@ -1711,7 +1711,7 @@ export default function App() {
             
             <ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
             <section className="raw-tape">
-              <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Persisted source-event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
+              <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Live in-memory event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
               {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
             </section>
           </div>}
