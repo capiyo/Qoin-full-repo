@@ -4494,6 +4494,16 @@ pub(crate) async fn spawn_coinbase_stream(axum_addr: String, products: Vec<Strin
     }
 }
 
+/// Finnhub's OANDA namespace carries FX/CFD price ticks, not exchange
+/// executions. Keep those observations distinct from actual equity trade prints.
+fn finnhub_event_type(symbol: &str) -> &'static str {
+    if symbol.trim().to_ascii_uppercase().starts_with("OANDA:") {
+        "mark_price"
+    } else {
+        "trade"
+    }
+}
+
 pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbols: Vec<String>) {
     if symbols.is_empty() { return; }
     let url = format!("wss://ws.finnhub.io?token={token}");
@@ -4537,9 +4547,10 @@ pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbo
                         };
                         let price = stream_number(row.get("p"));
                         let size = stream_number(row.get("v"));
-                        let event_id = format!("trade:{}:{}:{}:{}",ts_ms,price.unwrap_or_default(),size.unwrap_or_default(),row_index);
+                        let event_type = finnhub_event_type(symbol);
+                        let event_id = format!("{}:{}:{}:{}:{}",event_type,ts_ms,price.unwrap_or_default(),size.unwrap_or_default(),row_index);
                         let event = MarketEvent {
-                            event_id, venue:"finnhub".into(), symbol:symbol.into(), event_type:"trade".into(), ts_ms,
+                            event_id, venue:"finnhub".into(), symbol:symbol.into(), event_type:event_type.into(), ts_ms,
                             price, size, side:None, bid:None, ask:None, bid_size:None, ask_size:None,
                             funding_rate:None, open_interest:None, liquidation_side:None,
                         };
@@ -6296,3 +6307,26 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
  s.users.update_one(doc!{"_id":&uid},doc!{"$set":changes},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"success":true})))
 }
+
+#[cfg(test)]
+mod finnhub_market_semantics_tests {
+    use super::finnhub_event_type;
+
+    #[test]
+    fn oanda_fx_and_cfd_ticks_are_not_misclassified_as_executed_trades() {
+        for symbol in [
+            "OANDA:EUR_USD", "OANDA:GBP_USD", "OANDA:SPX500_USD",
+            "OANDA:XAU_USD", "oanda:wtico_usd",
+        ] {
+            assert_eq!(finnhub_event_type(symbol), "mark_price");
+        }
+    }
+
+    #[test]
+    fn listed_equity_trade_symbols_remain_trade_prints() {
+        for symbol in ["AAPL", "MSFT", "NVDA", "AMZN"] {
+            assert_eq!(finnhub_event_type(symbol), "trade");
+        }
+    }
+}
+
