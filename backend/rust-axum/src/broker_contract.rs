@@ -245,6 +245,15 @@ impl NormalizedOrder {
         {
             return Err(ContractError::InvalidOrder("order identity does not match selected account and instrument".into()));
         }
+        // Derivative orders require contract-specific expiry/maturity, payoff,
+        // settlement and (where applicable) strike/right metadata. InstrumentSpec
+        // alone does not carry that complete contract, so never treat a generic
+        // derivative ticker as an executable instrument.
+        if instrument.asset_class == AssetClass::Derivative {
+            return Err(ContractError::Unsupported(
+                "derivative execution is disabled until complete contract terms and settlement metadata are available".into()
+            ));
+        }
         instrument.validate_quantity(self.quantity)?;
         match self.order_type {
             OrderType::Limit => {
@@ -1274,4 +1283,22 @@ mod tests {
         };
         assert!(order.validate(&spec).is_ok());
     }
+    #[test]
+    fn generic_derivative_instrument_cannot_pass_execution_validation() {
+        let spec = instrument(AssetClass::Derivative, "GENERIC-OPTION", "1", "1");
+        let order = NormalizedOrder {
+            client_order_id: "derivative-order-1".into(),
+            account_id: "acct".into(),
+            instrument_id: spec.instrument_id.clone(),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity: d("1"),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        };
+        assert!(matches!(order.validate(&spec), Err(ContractError::Unsupported(_))));
+    }
+
 }
