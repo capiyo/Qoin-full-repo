@@ -30,6 +30,8 @@ services:
         sync: false
       - key: QOIN_EXECUTION_TOKEN
         generateValue: true
+      - key: QOIN_LIVE_EXECUTION_APPROVED
+        value: "false"
       - key: QOIN_LEDGER_MAINTENANCE_TOKEN
         generateValue: true
       - key: QOIN_SET_RELATION_LEDGER_WRITES_ENABLED
