@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -146,7 +146,16 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
+  const [coverageError,setCoverageError]=useState("");
+  const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
+  const [manifestError,setManifestError]=useState("");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");setDatasetManifests([]);setManifestError("");
+    void getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical coverage unavailable.");});
+    void getQoinDatasetManifests({symbol,venue,limit:5}).then(value=>{if(active)setDatasetManifests(value.items);}).catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset manifests unavailable.");});
+    return()=>{active=false;};
+  },[symbol,venue]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -162,6 +171,20 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
   return <View style={styles.mobileBacktest}>
     <View style={styles.liveHeading}><Text style={styles.attentionTitle}>State-paced historical replay</Text><Text style={styles.attentionCaption}>{symbol} · {mode} · decision only</Text></View>
     <Text style={styles.disclaimer}>Same rolling-window engine as live ingestion. Historical source is read-only; MongoDB retains compact run metadata only. No fills or broker orders are simulated.</Text>
+    <View style={{gap:7,padding:10,borderRadius:10,backgroundColor:"#F4F6FA"}}>
+      <Text style={styles.engineLabel}>HISTORICAL SOURCE COVERAGE</Text>
+      {coverage?<><Text style={styles.engineValue}>{coverage.historical_event_count.toLocaleString()} stored historical events · {coverage.status}</Text>
+        <Text style={styles.coverageDisclaimer}>{coverage.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleString():"No start timestamp"} — {coverage.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleString():"No end timestamp"}</Text>
+        <Text style={styles.coverageDisclaimer}>Event types: {Object.entries(coverage.event_type_counts||{}).map(([name,count])=>name+" "+count).join(" · ")||"No historical events"}</Text>
+      </>:<Text style={styles.coverageDisclaimer}>{coverageError||"Checking stored historical coverage…"}</Text>}
+      {coverage?<Text style={styles.coverageDisclaimer}>Live ticks remain memory-first and are not archived in MongoDB.</Text>:null}
+      {datasetManifests.length?<><Text style={styles.engineLabel}>AVAILABLE DATASETS</Text>
+        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#DCE8FF":"#FFFFFF"}}>
+          <Text style={styles.engineValue}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events</Text>
+          <Text style={styles.coverageDisclaimer}>{item.quality_status} · {new Date(item.from_ts_ms).toLocaleDateString()} – {new Date(item.to_ts_ms).toLocaleDateString()}</Text>
+        </Pressable>)}
+      </>:<Text style={styles.coverageDisclaimer}>{manifestError||"No saved dataset manifests. You can still select a provider and bounded date range."}</Text>}
+    </View>
     <View style={styles.backtestInputs}>
       {[["Start · YYYY-MM-DDTHH:mm",from,setFrom],["End · YYYY-MM-DDTHH:mm",to,setTo],["Historical provider ID",sourceProvider,setSourceProvider],["Dataset ID · optional",datasetId,setDatasetId]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput}/></View>)}
     </View>
