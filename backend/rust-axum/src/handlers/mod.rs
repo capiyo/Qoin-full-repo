@@ -1072,6 +1072,7 @@ pub(crate) async fn evaluate_signal(State(s): State<AppState>, Json(request): Js
 pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     let database_ok=s.database.run_command(doc!{"ping":1},None).await.is_ok();
     let recovery_ok=s.recovery_skipped_events == 0;
+    let market_ingestion_ready = market_ingestion_token_configured();
     let order_entry_enabled=s.trading_controls.find_one(doc!{"_id":"execution"},None).await
         .ok().flatten().and_then(|control|control.get_bool("enabled").ok()).unwrap_or(false);
     let configured_adapters=s.broker_registry.configured_brokers().unwrap_or_default();
@@ -1096,14 +1097,14 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     (if healthy {StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE},
      Json(serde_json::json!({"service":"qoin-axum-flow-engine","status":if healthy{"ok"}else{"degraded"},
        "mongodb":database_ok,
-       "market_event_ingestion":{"ready":market_ingestion_token_configured(),
+       "market_event_ingestion":{"ready":market_ingestion_ready,
          "required_secret":"QOIN_LEDGER_MAINTENANCE_TOKEN","minimum_length":32},
        "market_recovery":{"status":if recovery_ok{"ok"}else{"degraded"},
          "replayed_events":s.recovery_replayed_events,"skipped_events":s.recovery_skipped_events},
        "strategy_version":strategy_version,
-       "market_streams":{"binance_usdm_enabled":stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true),
-          "coinbase_advanced_trade_enabled":stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true),
-          "kraken_spot_enabled":stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true),
+       "market_streams":{"binance_usdm_enabled":market_ingestion_ready && stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true),
+          "coinbase_advanced_trade_enabled":market_ingestion_ready && stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true),
+          "kraken_spot_enabled":market_ingestion_ready && stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true),
           "finnhub_key_configured":env::var("FINNHUB_API_KEY").map(|v|!v.trim().is_empty()).unwrap_or(false)},
        "execution_adapter_registry":{"configured":configured_adapters,"count":configured_adapter_count,
           "sole_adapter":sole_configured_adapter},
