@@ -493,404 +493,62 @@ function historicalDataMode(provider: string, venue: string): "trade_level"|"pro
   return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
 }
 
-function BacktestPanel({ symbol, venue, provider, algorithmId, algorithmVersion, algorithmName, assetClass, quoteCurrency, authenticated, onRequireAuth, onPersistResearch }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; assetClass: string; quoteCurrency: string; authenticated: boolean; onRequireAuth: () => void; onPersistResearch?: (manifest: Record<string, unknown>, result: Record<string, unknown>) => Promise<void> }) {
-  const [capital,setCapital]=useState("10000");
-  const [fee,setFee]=useState("10");
-  const [slippage,setSlippage]=useState("5");
-  const [latency,setLatency]=useState("0");
-  const [participation,setParticipation]=useState("0.1");
-  const [impact,setImpact]=useState("5");
+function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
+  symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
+  assetClass:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
+  onPersistResearch?:(manifest:Record<string,unknown>,result:Record<string,unknown>)=>Promise<void>;
+}) {
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
-  const [result,setResult]=useState<QoinBacktestResult|null>(null);
-  const [walkForwardResult,setWalkForwardResult]=useState<QoinWalkForwardResult|null>(null);
-  const [walkForwardStatus,setWalkForwardStatus]=useState("");
-  const [walkForwardBusy,setWalkForwardBusy]=useState(false);
-  const [trainDays,setTrainDays]=useState("60");
-  const [testDays,setTestDays]=useState("14");
-  const [stepDays,setStepDays]=useState("14");
-  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
-  const [dataSource,setDataSource]=useState<"historical"|"live">("historical");
-  const [coverageError,setCoverageError]=useState("");
-  const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
-  const [manifestError,setManifestError]=useState("");
-  const [portfolioResult,setPortfolioResult]=useState<QoinPortfolioResearchReport|null>(null);
-  const [portfolioStatus,setPortfolioStatus]=useState("");
-  const [portfolioBusy,setPortfolioBusy]=useState(false);
-  const [status,setStatus]=useState("");
-  const [mechanicsOpen,setMechanicsOpen]=useState(false);
-  const [statePacedProvider,setStatePacedProvider]=useState(historicalProviderId(provider,venue));
-  const [statePacedDatasetId,setStatePacedDatasetId]=useState("");
-  const [statePacedMode,setStatePacedMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
-  const [statePacedBusy,setStatePacedBusy]=useState(false);
-  const [statePacedStatus,setStatePacedStatus]=useState("");
-  const [statePacedResult,setStatePacedResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setStatePacedProvider(historicalProviderId(provider,venue));setStatePacedMode(provider.toLowerCase().includes("exness")?"proxy":"trade_level");setStatePacedResult(null);},[provider,symbol,venue]);
-  const runStatePaced=async()=>{
-    if(!authenticated){onRequireAuth();return;}
-    setStatePacedBusy(true);setStatePacedStatus("");setStatePacedResult(null);
-    try{
-      const fromMs=from?Date.parse(from):coverage?.first_event_ts_ms;
-      const toMs=to?Date.parse(to):coverage?.last_event_ts_ms;
-      if(!Number.isFinite(fromMs)||!Number.isFinite(toMs)||!fromMs||!toMs||fromMs<=0||toMs<=fromMs)throw new Error("Choose a valid bounded historical range with stored events.");
-      if(!statePacedProvider.trim())throw new Error("Enter the exact provider identifier stored with the historical events.");
-      const output=await runQoinStatePacedBacktest({
-        provider:statePacedProvider.trim(),dataset_id:statePacedDatasetId.trim()||undefined,
-        symbol,venue,range_start_ms:fromMs,range_end_ms:toMs,data_mode:statePacedMode,max_events:250000
-      });
-      setStatePacedResult(output);
-      setStatePacedStatus("Mongo historical replay completed with the shared state-paced engine. Decision-only; no orders were submitted.");
-    }catch(error){setStatePacedStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
-    finally{setStatePacedBusy(false);}
-  };
-  useEffect(()=>{
-    let active=true;
-    setCoverage(null);setCoverageError("");
-    getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);})
-      .catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical data coverage unavailable");});
-    return()=>{active=false;};
-  },[symbol,venue]);
-  useEffect(()=>{
-    let active=true;
-    setDatasetManifests([]);setManifestError("");
-    getQoinDatasetManifests({symbol,venue,limit:5})
-      .then(value=>{if(active)setDatasetManifests(value.items);})
-      .catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset quality information unavailable");});
-    return()=>{active=false;};
-  },[symbol,venue]);
+  const [datasetId,setDatasetId]=useState("");
+  const [mode,setMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
   const [busy,setBusy]=useState(false);
-  const [jobId,setJobId]=useState<string|null>(null);
-  const [jobState,setJobState]=useState("");
-  const [jobProgress,setJobProgress]=useState(0);
-  const [jobTotal,setJobTotal]=useState(0);
-  const pauseReplay = async () => {
-    if (!jobId) return;
-    try { const response=await pauseQoinBacktestJob(jobId); setJobState(response.status); }
-    catch(error) { setStatus(error instanceof Error?error.message:"Could not pause replay."); }
-  };
-  const resumeReplay = async () => {
-    if (!jobId) return;
-    try { const response=await resumeQoinBacktestJob(jobId); setJobState(response.status); }
-    catch(error) { setStatus(error instanceof Error?error.message:"Could not resume replay."); }
-  };
-  const stopReplay = async () => {
-    if (!jobId) return;
-    try { const response=await stopQoinBacktestJob(jobId); setJobState(response.status); }
-    catch(error) { setStatus(error instanceof Error?error.message:"Could not stop replay."); }
-  };
+  const [status,setStatus]=useState("");
+  const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  useEffect(()=>{setMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   const run=async()=>{
-    if (!authenticated) { onRequireAuth(); return; }
-    setBusy(true);setStatus("");setResult(null);setJobId(null);setJobState("queued");setJobProgress(0);setJobTotal(0);
-    try {
-      const fromMs=from?Date.parse(from):undefined; const toMs=to?Date.parse(to):undefined;
-      const initialCapital=Number(capital); const feeBps=Number(fee); const slippageBps=Number(slippage); const latencyMs=Number(latency); const participationRate=Number(participation); const impactBps=Number(impact);
-      if(from && !Number.isFinite(fromMs)) throw new Error("Invalid start date");
-      if(to && !Number.isFinite(toMs)) throw new Error("Invalid end date");
-      if(fromMs !== undefined && toMs !== undefined && fromMs > toMs) throw new Error("Start date must be before or equal to end date.");
-      if(!Number.isFinite(initialCapital) || initialCapital <= 0) throw new Error("Starting capital must be a finite amount greater than zero.");
-      if(!Number.isFinite(feeBps) || feeBps < 0) throw new Error("Fee must be a finite, non-negative number of basis points.");
-      if(!Number.isFinite(slippageBps) || slippageBps < 0) throw new Error("Slippage must be a finite, non-negative number of basis points.");
-      if(!Number.isInteger(latencyMs) || latencyMs < 0 || latencyMs > 60000) throw new Error("Latency must be a whole number between 0 and 60000 milliseconds.");
-      if(!Number.isFinite(participationRate) || participationRate <= 0 || participationRate > 1) throw new Error("Maximum liquidity participation must be greater than 0 and no more than 1.");
-      if(!Number.isFinite(impactBps) || impactBps < 0 || impactBps > 1000 || slippageBps + impactBps >= 10000) throw new Error("Market impact must be 0–1000 bps and combined slippage/impact must stay below 10000 bps.");
-      const started=await startQoinBacktestJob({symbol,venue,algorithm_id:algorithmId,algorithm_version:algorithmVersion,from_ts_ms:fromMs,to_ts_ms:toMs,
-        initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps,limit:10000,historical_only:dataSource==="historical"});
-      setJobId(started.job_id);setJobState(started.status);
-      let output: QoinBacktestResult | null = null;
-      while (true) {
-        await new Promise(resolve=>window.setTimeout(resolve,750));
-        const current=await getQoinBacktestJob(started.job_id);
-        setJobState(current.status);setJobProgress(current.progress);setJobTotal(current.total);
-        if (current.status==="completed" && current.result) { output=current.result; break; }
-        if (["stopped","failed","interrupted"].includes(current.status)) {
-          throw new Error(current.error || (current.status==="stopped"?"Replay stopped.":current.status==="interrupted"?"Replay was interrupted by a server restart.":"Replay failed."));
-        }
-      }
-      if (!output) throw new Error("Replay completed without a result payload.");
-      setResult(output);
-      setMechanicsOpen(Boolean(output.last_decision));
-      if (onPersistResearch) {
-        const manifest = {
-          dataset:{symbol,venue,from_ts_ms:output.from_ts_ms,to_ts_ms:output.to_ts_ms},
-          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},
-          execution:{initial_capital:initialCapital,fee_bps:feeBps,slippage_bps:slippageBps,
-            latency_ms:latencyMs,max_participation_rate:participationRate,market_impact_bps:impactBps},
-          evaluation_mode:dataSource==="historical"?"single_historical_replay":"single_captured_live_replay",data_source:dataSource,engine:"qoin-rust-axum-authoritative",
-          source:"qoin-web-backtest-panel"
-        };
-        await onPersistResearch(manifest,{status:"completed",backtest:output});
-        setStatus("Replay completed and saved to your Archive.");
-      } else {
-        setStatus("Replay completed from persisted events. Sign in to save it to Archive.");
-      }
-    } catch(error) {
-      setStatus(error instanceof Error ? error.message : "Backtest failed");
-    } finally {
-      setBusy(false);
+    if(!authenticated){onRequireAuth();return;}
+    const start=Date.parse(from),end=Date.parse(to);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){
+      setStatus("Enter a valid bounded start and end date for the historical replay.");return;
     }
-  };
-  const runWalkForward=async()=>{
-    if (!authenticated) { onRequireAuth(); return; }
-    setWalkForwardBusy(true);setWalkForwardStatus("");setWalkForwardResult(null);
-    try {
-      const fromMs=from?Date.parse(from):(dataSource==="historical"?coverage?.first_event_ts_ms:coverage?.live_first_event_ts_ms)??undefined;
-      const toMs=to?Date.parse(to):(dataSource==="historical"?coverage?.last_event_ts_ms:coverage?.live_last_event_ts_ms)??undefined;
-      const train=Number(trainDays),test=Number(testDays),step=Number(stepDays);
-      if(fromMs==null||toMs==null||!Number.isFinite(fromMs)||!Number.isFinite(toMs)||fromMs<=0||toMs<=fromMs) throw new Error("Select a valid market-data range or wait for source coverage dates.");
-      if(!Number.isInteger(train)||train<1||!Number.isInteger(test)||test<1||!Number.isInteger(step)||step<test) throw new Error("Train/test windows must be positive whole days and step must be at least the test window to avoid overlapping OOS folds.");
-      const output=await runQoinWalkForwardBacktest({
-        symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs,train_days:train,test_days:test,step_days:step,
-        initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),latency_ms:Number(latency),
-        max_participation_rate:Number(participation),market_impact_bps:Number(impact),
-        algorithm_id:algorithmId,algorithm_version:algorithmVersion,limit:250000,
-        multiple_testing_trials:1,purge_ms:86400000,embargo_ms:86400000,
-        historical_only:dataSource==="historical"
+    if(!historicalProviderId(provider,venue).trim()){
+      setStatus("A provider identifier is required for the historical dataset.");return;
+    }
+    setBusy(true);setStatus("");setResult(null);
+    try{
+      const output=await runQoinStatePacedBacktest({
+        provider:historicalProviderId(provider,venue),dataset_id:datasetId.trim()||undefined,
+        symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:mode,max_events:250000
       });
-      setWalkForwardResult(output);
-      if (onPersistResearch) {
-        const manifest = {
-          dataset:{symbol,venue,from_ts_ms:fromMs,to_ts_ms:toMs},
-          algorithm:{id:algorithmId,version:algorithmVersion,name:algorithmName},data_source:dataSource,
-          execution:{initial_capital:Number(capital),fee_bps:Number(fee),slippage_bps:Number(slippage),
-            latency_ms:Number(latency),max_participation_rate:Number(participation),market_impact_bps:Number(impact)},
-          walk_forward:{train_days:train,test_days:test,step_days:step,purge_ms:86400000,embargo_ms:86400000},
-          engine:"qoin-rust-axum-authoritative",source:"qoin-web-backtest-panel"
-        };
-        await onPersistResearch(manifest,{status:"completed",walk_forward:output});
-        setWalkForwardStatus("Chronological out-of-sample evaluation completed and saved to your Archive.");
-      } else {
-        setWalkForwardStatus("Chronological out-of-sample evaluation completed. Sign in to save it to Archive.");
-      }
-    } catch(error) {
-      setWalkForwardStatus(error instanceof Error?error.message:"Walk-forward evaluation failed");
-    } finally { setWalkForwardBusy(false); }
+      setResult(output);
+      setStatus("Completed with the shared state-paced engine. Decision-only; no orders were submitted.");
+    }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
+    finally{setBusy(false);}
   };
-  const runPortfolioResearch=async()=>{
-    if (!authenticated) { onRequireAuth(); return; }
-    if(!result){setPortfolioStatus("Run a historical replay first.");return;}
-    if(!result.equity_curve.length){setPortfolioStatus("This replay has no timestamped equity observations to value.");return;}
-    setPortfolioBusy(true);setPortfolioStatus("");setPortfolioResult(null);
-    try {
-      const multiplier=1.0;
-      if(!quoteCurrency.trim()) throw new Error("This instrument has no configured quote currency.");
-      const events=[
-        {kind:"deposit" as const,ts_ms:Math.max(1,result.from_ts_ms),currency:quoteCurrency.toUpperCase(),amount:result.initial_capital},
-        ...result.fills.filter(fill=>fill.quantity>0&&(fill.action==="BUY"||fill.action==="SELL")).map(fill=>({
-          kind:"trade" as const,ts_ms:fill.ts_ms,instrument_id:symbol,
-          quantity_delta:fill.action==="BUY"?fill.quantity:-fill.quantity,
-          price:fill.price,fee:fill.fee,fee_currency:quoteCurrency.toUpperCase()
-        })),
-        ...(result.net_funding_cashflow!==0?[{kind:"funding" as const,ts_ms:result.to_ts_ms,instrument_id:symbol,amount:result.net_funding_cashflow,currency:quoteCurrency.toUpperCase()}]:[])
-      ].sort((a,b)=>a.ts_ms-b.ts_ms);
-      const output=await runQoinPortfolioResearch({
-        base_currency:quoteCurrency.toUpperCase(),
-        instruments:[{instrument_id:symbol,asset_class:assetClass.toLowerCase(),quote_currency:quoteCurrency.toUpperCase(),contract_multiplier:multiplier}],
-        events,fx_rates:[],correlations:[],
-        marks:result.equity_curve.map(point=>({ts_ms:point.ts_ms,instrument_id:symbol,price:point.mark_price})),
-        equity_curve:result.equity_curve.map(point=>({ts_ms:point.ts_ms,equity_base:point.equity,regime:null})),
-        risk_limits:{
-          max_instrument_exposure_pct:25,max_asset_class_exposure_pct:60,
-          max_correlated_cluster_exposure_pct:40,max_drawdown_pct:20,
-          max_gross_leverage:1,max_single_trade_pct:10
-        }
-      });
-      setPortfolioResult(output);
-      setPortfolioStatus("Portfolio ledger and risk report completed in the Rust research engine.");
-    } catch(error) {
-      setPortfolioStatus(error instanceof Error?error.message:"Portfolio research failed");
-    } finally { setPortfolioBusy(false); }
-  };
-  const equityPoints=result?.equity_curve??[];
-  const equityValues=equityPoints.map(point=>point.equity).filter(Number.isFinite);
-  const equityMin=Math.min(...equityValues,0), equityMax=Math.max(...equityValues,1);
-  const equitySpan=Math.max(1e-9,equityMax-equityMin);
-  const equityPolyline=equityPoints.map((point,index)=>{
-    const x=equityPoints.length<=1?0:index/(equityPoints.length-1)*800;
-    const y=150-(point.equity-equityMin)/equitySpan*132;
-    return x.toFixed(2)+","+y.toFixed(2);
-  }).join(" ");
-  return <section className="backtest-panel">
-    <div className="attention-heading"><strong>Market event replay</strong><span>{algorithmName} · paper simulation</span></div>
-    <p className="disclaimer">Replay uses immutable MongoDB market events. Captured live events are available as a separate source; missing observations are never fabricated.</p>
-    <p className="disclaimer">Replay runs as an authenticated MongoDB-backed job. Pause and Stop are checked between market events; completed results and progress are persisted with the job record. A server restart marks an unfinished job interrupted rather than presenting it as completed.</p>
-    {venue === "exness" ? <p className="disclaimer">Exness replay uses persisted historical quote/tick events for {symbol}. Live quotes are never substituted for missing history. Quote-only records without bid/ask size support signal replay but do not create fabricated execution fills.</p> : null}
-    <div className="backtest-data-coverage" role="status">
-      <strong>Stored market data coverage</strong>
-      {coverage ? <span>{coverage.historical_event_count.toLocaleString()} historical · {coverage.live_event_count.toLocaleString()} captured live events · historical {coverage.first_event_ts_ms ? new Date(coverage.first_event_ts_ms).toLocaleString() : "—"} → {coverage.last_event_ts_ms ? new Date(coverage.last_event_ts_ms).toLocaleString() : "—"} · live {coverage.live_first_event_ts_ms ? new Date(coverage.live_first_event_ts_ms).toLocaleString() : "—"} → {coverage.live_last_event_ts_ms ? new Date(coverage.live_last_event_ts_ms).toLocaleString() : "—"} · {Object.entries(coverage.event_type_counts).map(([kind,count])=>kind+" "+count.toLocaleString()).join(" · ")}</span> : <span>{coverageError || "Checking stored market data…"}</span>}
+  return <section className="backtest-state-paced">
+    <h3>State-paced historical replay</h3>
+    <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
+    <div className="backtest-fields">
+      <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
+      <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
+      <label>Dataset ID · optional <input value={datasetId} onChange={event=>setDatasetId(event.target.value)} placeholder="Exact immutable dataset ID"/></label>
+      <label>Observation mode <select value={mode} onChange={event=>setMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level</option><option value="proxy">Quote / proxy</option></select></label>
     </div>
-    <div className="backtest-data-coverage" role="status">
-      <strong>Imported historical dataset integrity</strong>
-      {datasetManifests.length>0 ? datasetManifests.map(manifest=><span key={manifest.dataset_version}>
-        {manifest.quality_status} · {manifest.event_count.toLocaleString()} observed events · {manifest.invalid_event_count.toLocaleString()} invalid · max gap {manifest.max_observed_gap_ms == null ? "unknown" : (manifest.max_observed_gap_ms/1000).toFixed(1)+"s"} · {manifest.gap_count.toLocaleString()} gaps · {manifest.dataset_version}
-      </span>) : <span>{manifestError || "No immutable dataset manifest exists for this symbol and venue yet."}</span>}
-      <span>Coverage describes observed source events only; it does not certify that a provider supplied every market event.</span>
-    </div>
-    <section className="backtest-state-paced">
-      <div className="attention-heading"><strong>State-paced engine · Mongo historical replay</strong><span>Shared 7-force engine · decision-only</span></div>
-      <p className="disclaimer">Runs the production state-paced engine directly over the selected provider's historical MongoDB events: five-minute windows, a bounded twelve-window memory ring, exponential decay and the configured learning-only period. This is not a synthetic fixture or a broker execution simulation.</p>
-      <div className="backtest-controls">
-        <label>Historical provider <input value={statePacedProvider} onChange={event=>setStatePacedProvider(event.target.value)} placeholder="Exact stored provider ID" /></label>
-        <label>Dataset ID (optional) <input value={statePacedDatasetId} onChange={event=>setStatePacedDatasetId(event.target.value)} placeholder="Exact immutable dataset ID" /></label>
-        <label>Observation mode <select value={statePacedMode} onChange={event=>setStatePacedMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level (observed size + aggressor side)</option><option value="proxy">Quote / proxy observations</option></select></label>
-        <button className="primary-button" onClick={()=>void runStatePaced()} disabled={statePacedBusy||!authenticated||!coverage||coverage.historical_event_count===0}>{statePacedBusy?"Running state-paced replay…":"Run state-paced Mongo replay"}</button>
-      </div>
-      {statePacedStatus?<p className="disclaimer" role="status">{statePacedStatus}</p>:null}
-      {statePacedResult?<>
-        <div className="backtest-metrics">
-          <div><span>Historical events</span><strong>{statePacedResult.events_processed.toLocaleString()}</strong></div>
-          <div><span>Windows processed</span><strong>{statePacedResult.windows_processed.toLocaleString()}</strong></div>
-          <div><span>Valid memory windows</span><strong>{statePacedResult.valid_windows.toLocaleString()}</strong></div>
-          <div><span>BUY / SELL / WAIT</span><strong>{String(statePacedResult.run.aggregate_metrics.buy_count??0)} / {String(statePacedResult.run.aggregate_metrics.sell_count??0)} / {String(statePacedResult.run.aggregate_metrics.wait_count??0)}</strong></div>
-          <div><span>Model</span><strong>{statePacedResult.run.model_version}</strong></div>
-          <div><span>Dataset fingerprint</span><strong>{statePacedResult.run.dataset_hash.slice(0,16)}…</strong></div>
-        </div>
-        <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Decision time</th><th>Window</th><th>Valid windows</th><th>Action</th><th>Score</th><th>Reason</th></tr></thead><tbody>
-          {statePacedResult.decisions.slice(-100).map((decision,index)=><tr key={decision.decision_at_ms+"-"+index}><td>{new Date(decision.decision_at_ms).toLocaleString()}</td><td>{new Date(decision.window_start_ms).toLocaleTimeString()} – {new Date(decision.window_end_ms).toLocaleTimeString()}</td><td>{decision.valid_windows}</td><td>{decision.action.toUpperCase()}</td><td>{decision.score==null?"—":decision.score.toFixed(5)}</td><td>{decision.reason||"—"}</td></tr>)}
-        </tbody></table></div>
-        <p className="disclaimer">Run {statePacedResult.run.run_id} · {statePacedResult.run.data_mode} · {new Date(statePacedResult.run.range_start_ms).toLocaleString()} → {new Date(statePacedResult.run.range_end_ms).toLocaleString()} · execution_mode: decisions_only.</p>
-      </>:null}
-    </section>
-    <div className="backtest-controls">
-      <label>Data source <select value={dataSource} onChange={event=>setDataSource(event.target.value as "historical"|"live")}><option value="historical">Imported historical data</option><option value="live">Captured live stream</option></select></label>
-      <label>From <input type="datetime-local" value={from} onChange={e=>setFrom(e.target.value)} /></label>
-      <label>To <input type="datetime-local" value={to} onChange={e=>setTo(e.target.value)} /></label>
-      <label>Starting capital <input type="number" min="0.01" step="any" value={capital} onChange={e=>setCapital(e.target.value)} /></label>
-      <label>Fee (bps) <input type="number" min="0" step="any" value={fee} onChange={e=>setFee(e.target.value)} /></label>
-      <label>Slippage (bps) <input type="number" min="0" step="any" value={slippage} onChange={e=>setSlippage(e.target.value)} /></label>
-      <label>Latency (ms) <input type="number" min="0" max="60000" step="1" value={latency} onChange={e=>setLatency(e.target.value)} /></label>
-      <label>Max liquidity participation (0–1) <input type="number" min="0.001" max="1" step="0.01" value={participation} onChange={e=>setParticipation(e.target.value)} /></label>
-      <label>Market impact (bps) <input type="number" min="0" max="1000" step="any" value={impact} onChange={e=>setImpact(e.target.value)} /></label>
-      {authenticated ? <div className="coverage-actions">
-        <button className="primary-button" onClick={()=>void run()} disabled={busy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>Start replay</button>
-        {busy && jobState==="running" ? <button className="secondary-button" onClick={()=>void pauseReplay()}>Pause</button> : null}
-        {busy && jobState==="paused" ? <button className="secondary-button" onClick={()=>void resumeReplay()}>Resume</button> : null}
-        {busy ? <button className="secondary-button" onClick={()=>void stopReplay()}>Stop</button> : null}
-        {busy ? <span className="disclaimer">{jobState} · {jobProgress.toLocaleString()} / {jobTotal.toLocaleString()} events</span> : null}
-      </div> : <div className="empty-state"><p>Sign in before starting a backtest or walk-forward evaluation.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div>}
-      <div className="backtest-walk-forward-controls">
-        <label>Train window (days) <input type="number" min="1" max="3650" step="1" value={trainDays} onChange={e=>setTrainDays(e.target.value)} /></label>
-        <label>Test window (days) <input type="number" min="1" max="365" step="1" value={testDays} onChange={e=>setTestDays(e.target.value)} /></label>
-        <label>Step (days) <input type="number" min="1" max="365" step="1" value={stepDays} onChange={e=>setStepDays(e.target.value)} /></label>
-        <button onClick={()=>authenticated ? void runWalkForward() : onRequireAuth()} disabled={!authenticated || walkForwardBusy || (dataSource==="historical" ? coverage?.historical_event_count === 0 : coverage?.live_event_count === 0)}>{walkForwardBusy?"Evaluating…":"Run walk-forward"}</button>
-      </div>
-      {walkForwardStatus ? <p className="disclaimer" role="status">{walkForwardStatus}</p> : null}
-      {walkForwardResult ? <section className="backtest-walk-forward-results" aria-label="Walk-forward results">
-        <div className="attention-heading"><strong>Out-of-sample results</strong><span>{walkForwardResult.out_of_sample_summary.completed_test_folds} completed folds</span></div>
-        <p className="disclaimer">Replay input {walkForwardResult.replay_dataset_version} · {walkForwardResult.algorithm_id}@{walkForwardResult.algorithm_version} · {walkForwardResult.dataset_event_count.toLocaleString()} market events</p>
-        <div className="backtest-metrics">
-          <div><span>Mean test return</span><strong>{walkForwardResult.out_of_sample_summary.mean_net_return_pct == null ? "—" : walkForwardResult.out_of_sample_summary.mean_net_return_pct.toFixed(3)+"%"}</strong></div>
-          <div><span>Mean Sharpe</span><strong>{walkForwardResult.out_of_sample_summary.mean_sharpe_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sharpe_ratio.toFixed(3)}</strong></div>
-          <div><span>Mean Sortino</span><strong>{walkForwardResult.out_of_sample_summary.mean_sortino_ratio == null ? "—" : walkForwardResult.out_of_sample_summary.mean_sortino_ratio.toFixed(3)}</strong></div>
-          <div><span>Worst fold drawdown</span><strong>{walkForwardResult.out_of_sample_summary.max_test_drawdown_pct.toFixed(3)}%</strong></div>
-          <div><span>Test events</span><strong>{walkForwardResult.out_of_sample_summary.test_event_count.toLocaleString()}</strong></div>
-          <div><span>Exit orders</span><strong>{walkForwardResult.out_of_sample_summary.exit_orders.toLocaleString()}</strong></div>
-        </div>
-        <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Fold</th><th>Test period</th><th>Events</th><th>Net return</th><th>Drawdown</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Sharpe</th><th>Sortino</th></tr></thead>
-          <tbody>{walkForwardResult.folds.map(fold=><tr key={fold.fold}><td>{fold.fold}</td><td>{fold.window ? new Date(fold.window.test_start_ms).toLocaleDateString()+" – "+new Date(fold.window.test_end_ms).toLocaleDateString() : "—"}</td><td>{fold.test_event_count ?? "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.net_return_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample ? fold.out_of_sample.max_drawdown_pct.toFixed(3)+"%" : "—"}</td><td>{fold.out_of_sample?.trade_count ?? "—"}</td><td>{fold.out_of_sample?.win_rate_pct == null ? "—" : fold.out_of_sample.win_rate_pct.toFixed(2)+"%"}</td><td>{fold.out_of_sample?.profit_factor == null ? "—" : fold.out_of_sample.profit_factor.toFixed(3)}</td><td>{fold.out_of_sample?.sharpe_ratio == null ? "—" : fold.out_of_sample.sharpe_ratio.toFixed(3)}</td><td>{fold.out_of_sample?.sortino_ratio == null ? "—" : fold.out_of_sample.sortino_ratio.toFixed(3)}</td></tr>)}</tbody></table></div>
-        <ul>{walkForwardResult.limitations.map(item=><li key={item}>{item}</li>)}</ul>
-      </section> : null}
-
-    </div>
-    {status && <p className="disclaimer" role="status">{status}</p>}
-    {result && <>
-      {result.last_decision ? <div className="backtest-last-decision">
-        <div><span>LAST REPLAYED ENGINE DECISION</span><strong>{result.last_decision.action.toUpperCase()} · {result.last_decision.score == null ? "score unavailable" : result.last_decision.score.toFixed(4)}</strong></div>
-      </div> : null}
+    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Running state-paced replay…":"Run state-paced replay"}</button>
+    {status?<p className="disclaimer" role="status">{status}</p>:null}
+    {result?<>
       <div className="backtest-metrics">
-        <div><span>Net P/L</span><strong>{result.net_pnl.toFixed(2)}</strong></div>
-        <div><span>Net return</span><strong>{result.net_return_pct.toFixed(3)}%</strong></div>
-        <div><span>Max drawdown</span><strong>{result.max_drawdown_pct.toFixed(3)}%</strong></div>
-        <div><span>Final equity</span><strong>{result.final_equity.toFixed(2)}</strong></div>
-        <div><span>Events / decisions</span><strong>{result.events_replayed} / {result.decisions}</strong></div>
-        <div><span>Largest raw-event gap</span><strong>{(result.max_event_gap_ms / 1000).toFixed(1)}s</strong></div>
-        <div><span>Gaps over 5 minutes</span><strong>{result.event_gaps_over_5m}</strong></div>
-        <div><span>Annualized return</span><strong>{result.annualized_return_pct == null ? "—" : result.annualized_return_pct.toFixed(3)+"%"}</strong></div>
-        <div><span>Annualized volatility</span><strong>{result.annualized_volatility_pct == null ? "—" : result.annualized_volatility_pct.toFixed(3)+"%"}</strong></div>
-        <div><span>Sharpe (annualized)</span><strong>{result.sharpe_ratio == null ? "—" : result.sharpe_ratio.toFixed(3)}</strong></div>
-        <div><span>Sortino (annualized)</span><strong>{result.sortino_ratio == null ? "—" : result.sortino_ratio.toFixed(3)}</strong></div>
-        <div><span>Calmar</span><strong>{result.calmar_ratio == null ? "—" : result.calmar_ratio.toFixed(3)}</strong></div>
-        <div><span>Exit orders</span><strong>{result.trade_count}</strong></div>
-        <div><span>Win rate</span><strong>{result.win_rate_pct == null ? "—" : result.win_rate_pct.toFixed(2)+"%"}</strong></div>
-        <div><span>Profit factor</span><strong>{result.profit_factor == null ? "—" : result.profit_factor.toFixed(3)}</strong></div>
-        <div><span>Expectancy / exit</span><strong>{result.expectancy_per_exit_order == null ? "—" : result.expectancy_per_exit_order.toFixed(4)}</strong></div>
-        <div><span>Turnover (quote)</span><strong>{result.turnover_quote.toFixed(2)}</strong></div>
-        <div><span>Average exposure</span><strong>{result.average_exposure_pct == null ? "—" : result.average_exposure_pct.toFixed(2)+"%"}</strong></div>
-        <div><span>Max drawdown recovery</span><strong>{result.max_drawdown_recovery_hours == null ? "—" : result.max_drawdown_recovery_hours.toFixed(2)+"h"}</strong></div>
-        <div><span>BUY / SELL / WAIT</span><strong>{result.buy_decisions} / {result.sell_decisions} / {result.wait_decisions}</strong></div>
-        <div><span>Fees paid</span><strong>{result.fees_paid.toFixed(4)}</strong></div>
-        <div><span>Slippage cost</span><strong>{result.slippage_paid.toFixed(4)}</strong></div>
-        <div><span>Submission latency</span><strong>{result.latency_ms} ms</strong></div>
-        <div><span>Max liquidity participation</span><strong>{(result.max_participation_rate * 100).toFixed(1)}%</strong></div>
-        <div><span>Impact coefficient</span><strong>{result.market_impact_bps.toFixed(2)} bps</strong></div>
-        <div><span>Market impact cost</span><strong>{result.market_impact_paid.toFixed(4)}</strong></div>
-        <div><span>Net funding (received +)</span><strong>{result.net_funding_cashflow.toFixed(4)}</strong></div>
-        <div><span>Funding settlements</span><strong>{result.funding_settlements}</strong></div>
+        <div><span>Events</span><strong>{result.events_processed.toLocaleString()}</strong></div>
+        <div><span>Windows</span><strong>{result.windows_processed.toLocaleString()}</strong></div>
+        <div><span>Valid windows</span><strong>{result.valid_windows.toLocaleString()}</strong></div>
+        <div><span>BUY / SELL / WAIT</span><strong>{String(result.run.aggregate_metrics.buy_count??0)} / {String(result.run.aggregate_metrics.sell_count??0)} / {String(result.run.aggregate_metrics.wait_count??0)}</strong></div>
       </div>
-      <section className="backtest-equity-curve" aria-label="Mark-to-market equity curve">
-        <div className="attention-heading"><strong>Equity curve</strong><span>{equityPoints.length.toLocaleString()} sampled observations</span></div>
-        {equityPoints.length>1 ? <svg viewBox="0 0 800 170" role="img" aria-label="Timestamped mark-to-market equity curve" preserveAspectRatio="none">
-          <line x1="0" y1="150" x2="800" y2="150" stroke="currentColor" opacity=".18" />
-          <polyline points={equityPolyline} fill="none" stroke="#2563EB" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg> : <p className="disclaimer">Not enough timestamped marks to draw an equity curve.</p>}
-      </section>
-      {result.reproducibility ? <p className="disclaimer">Replay input {result.reproducibility.replay_dataset_version} · {result.reproducibility.algorithm_id}@{result.reproducibility.algorithm_version} · {result.reproducibility.event_count.toLocaleString()} events · historical-only: {String(result.reproducibility.historical_only)}</p> : null}
-      <section className="backtest-portfolio-report" aria-label="Portfolio risk report">
-        <div className="attention-heading"><strong>Portfolio risk report</strong><span>{assetClass} · base {quoteCurrency||"unconfigured"}</span></div>
-        <p className="disclaimer">Single-instrument report using the replay engine's current unit-notional accounting (contract multiplier 1.0) and the instrument's quote currency as base. It does not infer broker contract sizes or FX conversions.</p>
-        <button onClick={runPortfolioResearch} disabled={portfolioBusy||!result}>{portfolioBusy?"Calculating…":"Run portfolio risk report"}</button>
-        {portfolioStatus ? <p className="disclaimer" role="status">{portfolioStatus}</p> : null}
-        {portfolioResult ? <>
-          <div className="backtest-metrics">
-            <div><span>Portfolio return</span><strong>{portfolioResult.metrics.total_return_pct.toFixed(3)}%</strong></div>
-            <div><span>Annualized volatility</span><strong>{portfolioResult.metrics.annualized_volatility_pct==null?"—":portfolioResult.metrics.annualized_volatility_pct.toFixed(3)+"%"}</strong></div>
-            <div><span>Portfolio Sharpe</span><strong>{portfolioResult.metrics.sharpe_ratio==null?"—":portfolioResult.metrics.sharpe_ratio.toFixed(3)}</strong></div>
-            <div><span>Portfolio Sortino</span><strong>{portfolioResult.metrics.sortino_ratio==null?"—":portfolioResult.metrics.sortino_ratio.toFixed(3)}</strong></div>
-            <div><span>Portfolio Calmar</span><strong>{portfolioResult.metrics.calmar_ratio==null?"—":portfolioResult.metrics.calmar_ratio.toFixed(3)}</strong></div>
-            <div><span>Portfolio drawdown</span><strong>{portfolioResult.metrics.max_drawdown_pct.toFixed(3)}%</strong></div>
-            <div><span>Turnover</span><strong>{portfolioResult.metrics.turnover_pct.toFixed(3)}%</strong></div>
-            <div><span>Observations</span><strong>{portfolioResult.metrics.observations.toLocaleString()}</strong></div>
-            <div><span>Average holding</span><strong>{portfolioResult.metrics.average_holding_hours==null?"—":portfolioResult.metrics.average_holding_hours.toFixed(2)+"h"}</strong></div>
-            <div><span>Gross exposure</span><strong>{portfolioResult.gross_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
-            <div><span>Net exposure</span><strong>{portfolioResult.net_exposure_base.toFixed(2)} {portfolioResult.base_currency}</strong></div>
-          </div>
-          {portfolioResult.risk_violations.length>0 ? <ul>{portfolioResult.risk_violations.map((violation,index)=><li key={violation.code+violation.subject+index}>{violation.code}: {violation.subject} — {violation.observed.toFixed(2)} exceeds {violation.limit.toFixed(2)}</li>)}</ul> : <p className="disclaimer">No configured portfolio risk limits were breached in this report.</p>}
-          <p className="disclaimer">Portfolio run {portfolioResult.run_fingerprint} · {portfolioResult.assumptions.join(" · ")}</p>
-        </> : null}
-      </section>
-      <p className="disclaimer">Strategy {result.strategy_key}@{result.strategy_version} · {result.venue} · {new Date(result.from_ts_ms).toLocaleString()} → {new Date(result.to_ts_ms).toLocaleString()}</p>
-      <h4>Execution cost stress (cost-only; fills not recomputed)</h4>
-      <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Scenario</th><th>Cost multiplier</th><th>Fees</th><th>Slippage</th><th>Market impact</th><th>Estimated net P/L</th><th>Estimated return</th></tr></thead>
-      <tbody>{result.execution_stress_scenarios.map(scenario=><tr key={scenario.name}><td>{scenario.name}</td><td>{scenario.cost_multiplier.toFixed(1)}×</td><td>{scenario.fees_paid.toFixed(4)}</td><td>{scenario.slippage_paid.toFixed(4)}</td><td>{scenario.market_impact_paid.toFixed(4)}</td><td>{scenario.estimated_net_pnl.toFixed(4)}</td><td>{scenario.estimated_return_pct.toFixed(3)}%</td></tr>)}</tbody></table></div>
-      <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Order</th><th>Decision / submission / fill</th><th>Action</th><th>Price</th><th>This fill / cumulative / target / remaining</th><th>Fee</th><th>Slippage</th><th>Impact (bps / cost)</th><th>Realized P/L</th><th>Equity</th><th>Reason</th></tr></thead>
-      <tbody>{result.fills.map((fill,index)=><tr key={fill.order_id+"-"+fill.event_id+"-"+index}><td>{fill.order_id} · {fill.status}</td><td>{new Date(fill.decision_ts_ms).toLocaleTimeString()} / {new Date(fill.submitted_ts_ms).toLocaleTimeString()} / {new Date(fill.ts_ms).toLocaleTimeString()}</td><td>{fill.action}</td><td>{fill.price.toPrecision(8)}</td><td>{fill.quantity.toPrecision(6)} / {fill.filled_quantity.toPrecision(6)} / {fill.target_quantity.toPrecision(6)} / {fill.remaining_quantity.toPrecision(6)}</td><td>{fill.fee.toFixed(4)}</td><td>{fill.slippage_cost.toFixed(4)}</td><td>{fill.market_impact_bps.toFixed(3)} / {fill.market_impact_cost.toFixed(4)}</td><td>{fill.realized_pnl.toFixed(4)}</td><td>{fill.equity_after.toFixed(4)}</td><td>{fill.reason}</td></tr>)}</tbody></table></div>
-      {result.unfilled_pending_order && <p className="disclaimer">Unfilled {result.unfilled_pending_order.status} {result.unfilled_pending_order.action.toUpperCase()} order {result.unfilled_pending_order.order_id} · filled {result.unfilled_pending_order.filled_quantity.toPrecision(6)} / {result.unfilled_pending_order.target_quantity?.toPrecision(6) ?? "not sized"} · remaining {result.unfilled_pending_order.remaining_quantity?.toPrecision(6) ?? "not sized"} · submitted {new Date(result.unfilled_pending_order.submitted_ts_ms).toLocaleString()}.</p>}
-      <details className="trace-details"><summary>Replay assumptions and full result</summary><ul>{result.assumptions.map((item,index)=><li key={index}>{item}</li>)}</ul><pre>{JSON.stringify(result,null,2)}</pre></details>
-    </>}
-    {mechanicsOpen && result?.last_decision ? <div className="backtest-mechanics-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setMechanicsOpen(false)}}>
-      <div className="backtest-mechanics-dialog" role="dialog" aria-modal="true" aria-label="Historical replay mechanics" onMouseDown={event=>event.stopPropagation()}>
-        <MechanicsScreen
-          decision={{
-            symbol,
-            ...(result.last_decision.engine_mechanics ?? {}),
-            action: result.last_decision.action,
-            decision: result.last_decision.action as QoinVectorDecision["decision"],
-            score: result.last_decision.score ?? undefined,
-            alignment: result.last_decision.alignment ?? undefined,
-            angle_radians: result.last_decision.angle_radians ?? undefined,
-            feature_trace: result.last_decision.feature_trace ?? [],
-          } as QoinVectorDecision}
-          marketState={null}
-          streamStatus="Historical replay · persisted events"
-          replayFrames={(result.frames ?? []) as QoinReplayFrame[]}
-          historicalReplay
-          symbol={symbol}
-          instrumentId={symbol}
-          market={assetClass}
-          name={symbol}
-          onBack={()=>setMechanicsOpen(false)}
-        />
-      </div>
-    </div> : null}
+      <div className="backtest-results-scroll"><table><thead><tr><th>Decision time</th><th>Window</th><th>Valid</th><th>Action</th><th>Score</th><th>Reason</th></tr></thead><tbody>
+        {result.decisions.slice(-100).map((item,index)=><tr key={item.decision_at_ms+"-"+index}><td>{new Date(item.decision_at_ms).toLocaleString()}</td><td>{new Date(item.window_start_ms).toLocaleTimeString()}–{new Date(item.window_end_ms).toLocaleTimeString()}</td><td>{item.valid_windows}</td><td>{item.action.toUpperCase()}</td><td>{item.score==null?"—":item.score.toFixed(5)}</td><td>{item.reason||"—"}</td></tr>)}
+      </tbody></table></div>
+      <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · decisions only.</p>
+    </>:null}
   </section>;
 }
 
