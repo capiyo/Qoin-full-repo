@@ -396,6 +396,9 @@ pub(crate) struct StatePacedBacktestDecision {
     pub score: Option<f64>,
     pub reason: Option<String>,
     pub entry_trace: Option<WeightedEntryTrace>,
+    /// Exact deterministic vector-engine signal for historical 3D replay.
+    #[serde(default)]
+    pub vector_trace: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -467,6 +470,7 @@ fn decision_from_boundary(
             score: None,
             reason: Some(reason.to_owned()),
             entry_trace: None,
+            vector_trace: None,
         });
     }
 
@@ -487,6 +491,8 @@ fn decision_from_boundary(
         .map_err(|error| format!("live-state vector evaluation failed: {error}"))?;
     let (weighted, trace) = weighted_entry_signal(&learned_signal, &live_signal, engine, config)
         .map_err(|error| format!("weighted state-paced evaluation failed: {error}"))?;
+    let vector_trace = serde_json::to_value(&weighted)
+        .map_err(|error| format!("backtest vector trace serialization failed: {error}"))?;
     Ok(StatePacedBacktestDecision {
         decision_at_ms: event.ts_ms,
         window_start_ms,
@@ -496,6 +502,7 @@ fn decision_from_boundary(
         score: Some(weighted.score),
         reason: weighted.reject_reason.map(|reason| format!("{reason:?}")),
         entry_trace: Some(trace),
+        vector_trace: Some(vector_trace),
     })
 }
 

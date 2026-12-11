@@ -916,6 +916,8 @@ export type QoinStatePacedBacktestDecision = {
     angular_trigger_radians: number; angular_trigger_threshold_radians: number;
     angular_trigger_passed: boolean; angular_trigger_source: string;
   } | null;
+  /** Exact backend seven-force signal used by this historical decision. */
+  vector_trace?: Record<string, unknown> | null;
 };
 export type QoinStatePacedBacktestResult = {
   run: {
