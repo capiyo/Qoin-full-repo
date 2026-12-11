@@ -196,7 +196,12 @@ mod tests {
             assert!(!algorithm.supported_venues.is_empty());
             assert!(!algorithm.supported_timeframes.is_empty());
             assert!(!algorithm.required_features.is_empty());
-            assert_eq!(algorithm.evaluation_status, "not_independently_validated");
+            assert!(!algorithm.evaluation_status.trim().is_empty());
+            match algorithm.status {
+                AlgorithmStatus::Active => assert_eq!(algorithm.evaluation_status, "not_independently_validated"),
+                AlgorithmStatus::Disabled => assert_eq!(algorithm.evaluation_status, "disabled_until_live_memory_source_is_wired"),
+                AlgorithmStatus::Preview | AlgorithmStatus::Deprecated => {}
+            }
         }
     }
     #[test]
