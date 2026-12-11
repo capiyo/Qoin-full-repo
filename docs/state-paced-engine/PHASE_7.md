@@ -19,6 +19,15 @@
 - Preserved the state-paced synthetic runner and its idempotent `backtest_runs`
   collection, plus the financial/execution records and state-paced decision,
   position, and checkpoint stores.
+- Disabled selection and live decision reads for `qoin-measure-ledger-v2` because
+  that legacy evaluator depended on append-only raw `market_events`, which Phase 7
+  retires. Existing saved selections receive an explicit gone response rather than
+  a stale decision from preserved historical rows. Re-enable only after a bounded
+  live-memory source is implemented and tested.
+- Live provider streams now fail closed at startup unless
+  `QOIN_LEDGER_MAINTENANCE_TOKEN` is a non-empty secret of at least 32 characters.
+  Axum health exposes `market_event_ingestion.ready`; missing configuration no
+  longer opens provider sockets that only emit repeated rejected submissions.
 - Did not drop, truncate, or migrate existing legacy MongoDB collections.
 
 The old handler/helper implementations remain in source for now, but the audit
