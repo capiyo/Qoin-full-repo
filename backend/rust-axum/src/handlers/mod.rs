@@ -1174,8 +1174,10 @@ pub(crate) async fn evaluate_signal(State(s): State<AppState>, Json(request): Js
     let mut payload = serde_json::to_value(result)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     if let Some(object) = payload.as_object_mut() {
+        object.insert("mode".into(), serde_json::json!("research_only"));
         object.insert("research_only".into(), serde_json::json!(true));
         object.insert("live_decision_authority".into(), serde_json::json!(false));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
         object.insert("orders_authorized".into(), serde_json::json!(false));
     }
     Ok(Json(payload))
