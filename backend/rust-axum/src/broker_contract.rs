@@ -8,6 +8,7 @@
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
+use crate::market_instrument::{InstrumentDefinition, MarketClass};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, fmt, sync::{Arc, RwLock}};
 
@@ -115,6 +116,41 @@ impl InstrumentSpec {
         }
         if self.minimum_notional.is_some_and(|value| value < Decimal::ZERO) {
             return Err(ContractError::InvalidInstrument("minimum_notional must be non-negative".into()));
+        }
+
+        // Validate supported spot/OTC asset classes against the provider-neutral
+        // market contract before a broker spec can be used for risk or routing.
+        // Crypto and generic derivatives stay outside this mapping until their
+        // spot-vs-contract identity and full derivative terms are explicit.
+        let market_class = match self.asset_class {
+            AssetClass::Forex => Some(MarketClass::Forex),
+            AssetClass::Equity => Some(MarketClass::Equity),
+            AssetClass::Etf => Some(MarketClass::Etf),
+            AssetClass::Commodity => Some(MarketClass::Commodity),
+            AssetClass::Index => Some(MarketClass::Index),
+            AssetClass::FixedIncome => Some(MarketClass::FixedIncome),
+            AssetClass::Crypto | AssetClass::Derivative | AssetClass::Other => None,
+        };
+        if let Some(market_class) = market_class {
+            let definition = InstrumentDefinition {
+                instrument_id: self.instrument_id.clone(),
+                market_class,
+                venue_id: self.venue_id.clone(),
+                native_symbol: self.broker_symbol.clone(),
+                underlying_instrument_id: None,
+                base_currency: self.base_currency.clone(),
+                quote_currency: self.quote_currency.clone(),
+                settlement_currency: self.settlement_currency.clone(),
+                contract_multiplier: self.contract_multiplier,
+                tick_size: self.tick_size,
+                quantity_step: self.quantity_step,
+                expiry_ts_ms: None,
+                strike_price: None,
+                option_right: None,
+                settlement_type: None,
+            };
+            definition.validate_execution_mapping(self)
+                .map_err(|error| ContractError::InvalidInstrument(error.to_string()))?;
         }
         Ok(())
     }
@@ -835,7 +871,10 @@ mod tests {
             venue_id: "selected-venue".into(),
             broker_symbol: symbol.into(),
             asset_class,
-            base_currency: None,
+            base_currency: match asset_class {
+                AssetClass::Forex => Some(symbol.get(0..3).unwrap_or("EUR").to_owned()),
+                _ => None,
+            },
             quote_currency: "EUR".into(),
             settlement_currency: "EUR".into(),
             quantity_unit: QuantityUnit::Units,
