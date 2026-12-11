@@ -107,6 +107,23 @@ export type QoinDecisionInputEvent = {
 };
 export type QoinVectorDecision = {
   symbol: string;
+  venue?: string;
+  decision_id?: string;
+  session_id?: string;
+  decision_label?: string;
+  window_start_ms?: number;
+  window_end_ms?: number;
+  combined_state?: number[];
+  windows_used?: Array<Record<string, unknown>>;
+  entry_trace?: { entry_score?: number; learned_score?: number; live_score?: number; learned_weight?: number; live_weight?: number; angular_trigger_radians?: number; angular_trigger_threshold_radians?: number; angular_trigger_passed?: boolean; angular_trigger_source?: string };
+  risk_results?: Record<string, unknown>;
+  size?: number;
+  trigger_angle?: number | null;
+  state_paced_authoritative?: boolean;
+  decision_authority?: string;
+  live_decision_authority?: boolean;
+  execution_authorized?: boolean;
+  orders_authorized?: boolean;
   input_event?: QoinDecisionInputEvent | null;
   liquidation_side?: string | null;
   strategy_key?: string;
