@@ -134,7 +134,7 @@ jobs:
           fi
           jq -e '.status == "ok" and .mongodb == true and .market_event_ingestion.ready == true and .market_event_ingestion.minimum_length == 32' /tmp/health.json
           curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
-          jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true' /tmp/signal.json
+          jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true and .mode == "research_only" and .research_only == true and .live_decision_authority == false and .execution_authorized == false and .orders_authorized == false' /tmp/signal.json
           curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy.json
           jq -e '.strategy_key == "active" and .version != ""' /tmp/strategy.json
           jq '.version = "edge-map-ci-smoke-v2"' /tmp/strategy.json >/tmp/strategy-updated.json
@@ -493,4 +493,26 @@ jobs:
           no_decision_after_late_status=$(curl -sS -o /tmp/vector-after-late-event.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000150')
           test "$no_decision_after_late_status" = "404"
           node backend/tests/websocket_smoke.mjs
+          # The authenticated algorithm-decision API must read the state-paced
+          # decisions collection, never the retired trade_decisions archive.
+          BACKTEST_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-backtest@example.invalid' | sha256sum | cut -d' ' -f1)"
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.trade_decisions.insertOne({
+            symbol:'ETHUSDT',venue:'ci',strategy_key:'qoin-vector-baseline',action:'buy',
+            stored_at:new Date(),decision_vector:[1,0],reason:'stale legacy fixture'
+          })"
+          curl -fsS 'http://127.0.0.1:8081/internal/me/algorithm-decision?symbol=ETHUSDT&venue=ci' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/algorithm-decision.json
+          jq -e '.state_paced_authoritative == true and .decision_authority == "state_paced_live" and .decision == "CLOSE" and .decision_label == "CLOSE_HARD_RISK" and .action == "close" and .model_version == "qoin-state-paced-v1" and .live_decision_authority == true and .execution_authorized == false and .orders_authorized == false and .reason | contains("hard-risk gate")' /tmp/algorithm-decision.json
+          # Legacy paper-session archives are not read when the production
+          # opt-in flag is missing/false; the records remain untouched.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.paper_session_decisions.insertOne({owner_uid:'$BACKTEST_OWNER_UID',cycle_id:'legacy-ci',symbol:'BTCUSDT',ts_ms:NumberLong('1792860000000'),action:'BUY'}); db.paper_session_trades.insertOne({owner_uid:'$BACKTEST_OWNER_UID',cycle_id:'legacy-ci',symbol:'BTCUSDT',exit_ts_ms:NumberLong('1792860000100'),pnl:1}); db.paper_session_runs.insertOne({owner_uid:'$BACKTEST_OWNER_UID',run_id:'legacy-ci',archived_at:new Date()})"
+          curl -fsS 'http://127.0.0.1:8081/internal/paper-session/history' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/paper-history-disabled.json
+          jq -e '.decisions == [] and .trades == [] and .archive_reads_enabled == false' /tmp/paper-history-disabled.json
+          curl -fsS 'http://127.0.0.1:8081/internal/paper-session/runs' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/paper-runs-disabled.json
+          jq -e '.runs == [] and .archive_reads_enabled == false' /tmp/paper-runs-disabled.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({
+            decisions:db.paper_session_decisions.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'}),
+            trades:db.paper_session_trades.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'}),
+            runs:db.paper_session_runs.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'})
+          }))" >/tmp/paper-archive-preserved.json
+          jq -e '.decisions == 1 and .trades == 1 and .runs == 1' /tmp/paper-archive-preserved.json
           echo "All Qoin Axum-Drogon integration assertions passed."
