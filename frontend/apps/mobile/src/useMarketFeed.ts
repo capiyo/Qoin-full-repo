@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { quoteFromCandles, mockPositions, subscribeQoinStream, type Candle, type FeedStatus } from "@qoin/core";
 import { useQuery } from "@tanstack/react-query";
 
-// Deliberately spans asset classes. Finnhub supplies the equity, FX, index and
-// commodity symbols; crypto symbols retain their source-specific venue suffixes.
+// Deliberately spans asset classes. Finnhub supplies equity trade prints and
+// OANDA-namespaced FX/CFD price ticks; crypto symbols retain venue-specific IDs.
+ // Price-only observations update candles without adding fabricated trade volume.
 export const DASHBOARD_WATCHLIST = [
   "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD",
   "AAPL", "MSFT", "NVDA", "AMZN",
