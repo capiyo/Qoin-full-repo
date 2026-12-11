@@ -55,6 +55,7 @@ mod notifications;
 mod payments;
 use operating_cycle::{CycleConfig, OperatingCycle};
 use paper_session::PaperSession;
+mod market_instrument;
 mod market_vector;
 mod market_vector_api;
 mod derivatives_api;
