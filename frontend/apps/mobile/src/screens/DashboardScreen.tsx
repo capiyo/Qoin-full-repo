@@ -68,7 +68,12 @@ export function DashboardScreen() {
           </Text>
           <CandleChart candles={candlesBySymbol[active]} width={320} height={200} />
         </View>
-        <OrderTicket symbol={active} quote={q} />
+        {market === "FOREX" ? <OrderTicket symbol={active} quote={q} /> : (
+          <View style={styles.executionNote}>
+            <Text style={styles.executionNoteTitle}>Market data and research</Text>
+            <Text style={styles.executionNoteText}>A live order route is not currently enabled for this instrument class. Qoin will not send an order using a mismatched broker symbol.</Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -88,4 +93,7 @@ const styles = StyleSheet.create({
   symbol: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
   marketTag: { color: colors.textMuted, fontSize: 9, fontWeight: "700", letterSpacing: .6 },
   price: { color: colors.textPrimary, fontSize: 28, fontWeight: "700" },
+  executionNote: { marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: colors.bgSecondary },
+  executionNoteTitle: { color: colors.textPrimary, fontSize: 11, fontWeight: "700" },
+  executionNoteText: { color: colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 4 },
 });
