@@ -643,62 +643,66 @@ pub(crate) async fn run(){
     let internal_addr=env::var("QOIN_AXUM_INTERNAL_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
     // Legacy historical backfill workers were retired in Phase 7. Live streams
     // continue through memory-first /internal/events without raw-event storage.
-    let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
-    if binance_enabled {
-        let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|v.to_ascii_uppercase()).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        let open_interest_addr=internal_addr.clone();
-        let open_interest_symbols=symbols.clone();
-        tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
-        tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
-    } else { tracing::info!("Binance public market stream disabled by configuration"); }
-    // MT5 bridge quotes are polled only for explicitly configured symbols.
-    if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
-        let adapter_addr = internal_addr.clone();
-        let environment = broker_environment.clone();
-        tokio::spawn(async move { spawn_mt5_stream(adapter_addr, environment).await; });
+    if market_ingestion_token_configured() {
+        let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
+        if binance_enabled {
+            let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|v.to_ascii_uppercase()).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            let open_interest_addr=internal_addr.clone();
+            let open_interest_symbols=symbols.clone();
+            tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
+            tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
+        } else { tracing::info!("Binance public market stream disabled by configuration"); }
+        // MT5 bridge quotes are polled only for explicitly configured symbols.
+        if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
+            let adapter_addr = internal_addr.clone();
+            let environment = broker_environment.clone();
+            tokio::spawn(async move { spawn_mt5_stream(adapter_addr, environment).await; });
+        } else {
+            tracing::info!("MT5 bridge market stream disabled by configuration");
+        }
+        // Exness account-specific ticks use the native signed Trader API. Opt in only
+        // after API credentials, account allowlist and gateway DNS host are configured.
+        if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
+            let adapter_addr = internal_addr.clone();
+            let environment = broker_environment.clone();
+            tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
+        } else {
+            tracing::info!("Exness account-scoped market stream disabled by configuration");
+        }
+        // Public read-only market data is enabled by default; set the flag to false to opt out.
+        let kraken_enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
+        if kraken_enabled {
+            let symbols=env::var("QOIN_KRAKEN_STREAM_SYMBOLS").unwrap_or_else(|_|"BTC/USD,ETH/USD,SOL/USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_kraken_stream(adapter_addr,symbols).await; });
+        } else {
+            tracing::info!("Kraken Spot public market stream disabled by configuration");
+        }
+        // Public read-only market data is enabled by default; set the flag to false to opt out.
+        let coinbase_enabled=stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
+        if coinbase_enabled {
+            let products=env::var("QOIN_COINBASE_STREAM_PRODUCTS").unwrap_or_else(|_|"BTC-USD,ETH-USD,SOL-USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_coinbase_stream(adapter_addr,products).await; });
+        } else {
+            tracing::info!("Coinbase public market stream disabled by configuration");
+        }
+        if let Ok(token) = env::var("FINNHUB_API_KEY") {
+          if !token.trim().is_empty() {
+            let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
+                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let adapter_addr=internal_addr.clone();
+            tokio::spawn(async move { spawn_finnhub_stream(adapter_addr,token,symbols).await; });
+          } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
+        } else {
+            tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
+        }
     } else {
-        tracing::info!("MT5 bridge market stream disabled by configuration");
-    }
-    // Exness account-specific ticks use the native signed Trader API. Opt in only
-    // after API credentials, account allowlist and gateway DNS host are configured.
-    if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
-        let adapter_addr = internal_addr.clone();
-        let environment = broker_environment.clone();
-        tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
-    } else {
-        tracing::info!("Exness account-scoped market stream disabled by configuration");
-    }
-    // Public read-only market data is enabled by default; set the flag to false to opt out.
-    let kraken_enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
-    if kraken_enabled {
-        let symbols=env::var("QOIN_KRAKEN_STREAM_SYMBOLS").unwrap_or_else(|_|"BTC/USD,ETH/USD,SOL/USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_kraken_stream(adapter_addr,symbols).await; });
-    } else {
-        tracing::info!("Kraken Spot public market stream disabled by configuration");
-    }
-    // Public read-only market data is enabled by default; set the flag to false to opt out.
-    let coinbase_enabled=stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
-    if coinbase_enabled {
-        let products=env::var("QOIN_COINBASE_STREAM_PRODUCTS").unwrap_or_else(|_|"BTC-USD,ETH-USD,SOL-USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_coinbase_stream(adapter_addr,products).await; });
-    } else {
-        tracing::info!("Coinbase public market stream disabled by configuration");
-    }
-    if let Ok(token) = env::var("FINNHUB_API_KEY") {
-      if !token.trim().is_empty() {
-        let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
-            .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-        let adapter_addr=internal_addr.clone();
-        tokio::spawn(async move { spawn_finnhub_stream(adapter_addr,token,symbols).await; });
-      } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
-    } else {
-        tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
+        tracing::error!("live market streams not started: QOIN_LEDGER_MAINTENANCE_TOKEN must be a non-empty secret of at least 32 characters");
     }
     let listener=tokio::net::TcpListener::bind(&addr).await.expect("bind Axum listener");
     tracing::info!("Qoin Axum research engine listening on {addr}; live dispatch remains release-gated");
