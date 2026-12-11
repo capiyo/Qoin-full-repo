@@ -51,7 +51,7 @@ expect_status() {
 verify_deployed_sha() {
   local url="$1" expected="${QOIN_EXPECTED_DEPLOY_SHA:-${GITHUB_SHA:-}}" actual latest_master
   if command -v git >/dev/null 2>&1 && git remote get-url origin >/dev/null 2>&1; then
-    latest_master="$(git ls-remote origin refs/heads/master 2>/dev/null | awk 'NR == 1 { print $1 }')"
+    latest_master="$(git ls-remote origin refs/heads/master 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
     if [[ "$latest_master" =~ ^[0-9a-f]{40}$ ]]; then
       expected="$latest_master"
     fi
