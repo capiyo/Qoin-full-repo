@@ -16,6 +16,7 @@ type Props = {
   historicalReplay?: boolean;
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
+  onSwitchMode?: (mode: "live" | "backtest") => void;
 };
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
@@ -143,12 +144,13 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
+function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketState, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
   resolving: boolean;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
+  marketState?: QoinMarketState | null;
   replayPositions?: QoinReplayFrame["mechanics_3d"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -159,31 +161,65 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
   const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
   const [simulatedPoints, setSimulatedPoints] = useState<Record<number, Vec3> | null>(null);
 
+  const latestSimulationInput = useRef<{ decision: QoinVectorDecision; marketState?: QoinMarketState | null; scene: typeof scene } | null>(null);
+  const simulationTimer = useRef<number | null>(null);
+  const simulationGeneration = useRef(0);
   useEffect(() => {
-    let active = true;
-    setSimulatedPoints(null);
-    if (replayPositions !== undefined || !decision || !scene.nodes.length) return () => { active = false; };
-    const particles = scene.nodes.map((node, index) => ({
-      id: index + 1, x: node.point[0], y: node.point[1], z: node.point[2],
-      weight: node.kind === "center" || node.kind === "main" ? 1.2 : 1,
-    }));
-    const vector = decision.decision_vector;
-    const finite = (value: number | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
-    simulateQoinMechanics3D(particles, {
-      bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
-      structural: finite(decision.interaction_contribution),
-      iterations: 24, repulsion: 0.012, damping: 0.88,
-    }).then(result => {
-      if (!active || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
-      const next: Record<number, Vec3> = {};
-      for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
-      setSimulatedPoints(next);
-    }).catch(() => {
-      // Preserve the engine-derived static layout when the authenticated
-      // simulation endpoint is unavailable; never fabricate a result.
-    });
-    return () => { active = false; };
-  }, [decision, scene, replayPositions]);
+    if (replayPositions !== undefined || !decision || !scene.nodes.length) {
+      latestSimulationInput.current = null;
+      simulationGeneration.current += 1;
+      if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
+      simulationTimer.current = null;
+      setSimulatedPoints(null);
+      return;
+    }
+    latestSimulationInput.current = { decision, marketState, scene };
+    simulationGeneration.current += 1;
+    // True trailing throttle: keep one timer alive while ticks arrive, and
+    // consume the newest snapshot at ~10 Hz without starving on busy feeds.
+    if (simulationTimer.current !== null) return;
+    simulationTimer.current = window.setTimeout(() => {
+      simulationTimer.current = null;
+      const input = latestSimulationInput.current;
+      if (!input) return;
+      const generation = ++simulationGeneration.current;
+      const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
+      const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
+      const flow = clamp(finite(input.marketState?.order_flow_imbalance));
+      const liquidity = clamp(finite(input.marketState?.liquidity_imbalance));
+      const volatility = clamp(finite(input.marketState?.ewma_abs_return) * 100);
+      const funding = clamp(finite(input.marketState?.funding_rate) * 100);
+      const openInterest = clamp(finite(input.marketState?.open_interest_change));
+      const liquidation = clamp(finite(input.marketState?.liquidation_pressure));
+      const basis = clamp(finite(input.marketState?.basis_bps) / 100);
+      const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
+      const particles = input.scene.nodes.map((node, index) => ({
+        id: index + 1,
+        x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
+        y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
+        z: node.point[2] + (volatility + liquidation) * 0.018,
+        weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
+      }));
+      const vector = input.decision.decision_vector;
+      simulateQoinMechanics3D(particles, {
+        bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
+        structural: clamp(structural + finite(input.decision.interaction_contribution)),
+        iterations: 24, repulsion: 0.012, damping: 0.88,
+      }).then(result => {
+        if (generation !== simulationGeneration.current || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
+        const next: Record<number, Vec3> = {};
+        for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
+        setSimulatedPoints(next);
+      }).catch(() => {
+        // Preserve the last valid geometry; never fabricate a simulation result.
+      });
+    }, 100);
+  }, [decision, marketState, scene, replayPositions]);
+  useEffect(() => () => {
+    latestSimulationInput.current = null;
+    simulationGeneration.current += 1;
+    if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
+  }, []);
 
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
@@ -193,6 +229,9 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     nodes: scene.nodes.map((node, index) => ({ ...node, point: activePoints[index + 1] ?? node.point })),
     edges: scene.edges,
   }) : scene, [scene, activePoints]);
+  const renderSceneRef = useRef(renderScene);
+  renderSceneRef.current = renderScene;
+  const drawRef = useRef<((time: number) => void) | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -316,6 +355,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       if (!width || !height) return;
       updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const currentScene = renderSceneRef.current;
       const lines: number[] = [];
       for (let plane = 0; plane < 3; plane++) {
         const guide: Vec3[] = [];
@@ -330,8 +370,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         }
       }
       const pulses: Vec3[] = [];
-      renderScene.edges.forEach((edge, index) => {
-        const a = renderScene.nodes[edge.from].point, b = renderScene.nodes[edge.to].point, control = controlPoint(a, b, index);
+      currentScene.edges.forEach((edge, index) => {
+        const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
         const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
         const tint: [number, number, number, number] = mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha];
@@ -341,19 +381,20 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         if (resolving && mode === "main") pulses.push(bezier(a, control, b, (time * 0.00034 + index * 0.071) % 1));
       });
       drawLines(lines);
-      renderScene.nodes.forEach(node => {
+      currentScene.nodes.forEach(node => {
         const main = node.kind !== "feeder", color: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.98] : [0.96, 0.72, 0.29, 0.98];
         const radius = nodeRadius(node); drawSphere(node.point, radius, color);
         gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
       pulses.forEach(point => drawSphere(point, 0.055, [0.68, 0.86, 1, 0.98]));
-      renderScene.nodes.forEach((node, index) => {
+      currentScene.nodes.forEach((node, index) => {
         const label = labelRefs.current[index]; if (!label) return;
         const point = project3(node.point, viewProjection, width, height);
         label.style.transform = `translate3d(${point.x}px,${point.y + node.radius + 8}px,0) translate(-50%,-50%)`;
         label.style.opacity = String(Math.max(0.35, Math.min(1, 1.05 - Math.max(0, point.z) * 0.35)));
       });
     };
+    drawRef.current = draw;
     const resize = () => {
       const rect = host.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
@@ -362,7 +403,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 38;
-      renderScene.nodes.forEach((node, index) => {
+      renderSceneRef.current.nodes.forEach((node, index) => {
         const point = project3(node.point, viewProjection, width, height), candidate = Math.hypot(point.x - x, point.y - y);
         if (candidate < distance) { distance = candidate; best = index; }
       });
@@ -396,6 +437,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
     if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
     return () => {
+      drawRef.current = null;
       observer.disconnect(); if (raf) window.cancelAnimationFrame(raf);
       canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp);
@@ -403,7 +445,10 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
-  }, [renderScene, mode, resolving]);
+  }, [mode, resolving]);
+  useEffect(() => {
+    drawRef.current?.(performance.now());
+  }, [renderScene]);
 
   return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "WebGL three-dimensional field of seven interconnected vectors. Select a node to inspect its feeders." : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
@@ -420,7 +465,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -483,6 +528,10 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}{lastPrice != null ? " · " + lastPrice.toFixed(2) : ""}</span></div>
       <div className="qoin-vector-header-actions">
+        <div className="instrument-mode-switch" role="group" aria-label="Research mode">
+          <button type="button" className="active" aria-pressed={true}>Live</button>
+          <button type="button" aria-pressed={false} onClick={() => onSwitchMode?.("backtest")}>Backtest</button>
+        </div>
         <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
         <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 3D</button>
       </div>
@@ -512,7 +561,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
       <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} marketState={historicalReplay ? replayFrame?.state as QoinMarketState | undefined : marketState} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
       <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? (replayFrame?.mechanics_3d.length ? "Timestamped replay geometry · server-computed per event" : "Mechanics unavailable for this event · no synthetic weights") : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
@@ -535,7 +584,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} marketState={marketState} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
