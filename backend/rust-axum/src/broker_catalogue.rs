@@ -161,12 +161,14 @@ mod tests {
             assert!(!item["documentation_url"].as_str().unwrap_or("").is_empty());
         }
         let classes = value["market_classes"].as_array().unwrap();
-        for class in ["forex", "equity", "futures", "options", "crypto_spot", "perpetual_swaps"] {
+        for class in ["forex", "equity", "etf", "index", "commodity", "fixed_income", "futures", "options", "forwards", "perpetual_swaps", "crypto_spot"] {
             assert!(classes.iter().any(|item| item == class), "missing market class {class}");
         }
         assert_eq!(value["market_data_coverage"]["forex"]["implemented_sources"][0], "exness");
         assert_eq!(value["market_data_coverage"]["equities"]["implemented_sources"][0], "finnhub");
         assert_eq!(value["market_data_coverage"]["futures"]["implemented_sources"][0], "binance_usdm");
+        assert_eq!(value["market_data_coverage"]["perpetual_swaps"]["implemented_sources"][0], "binance_usdm");
+        assert_eq!(value["market_data_coverage"]["fixed_income"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["crypto_derivatives"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["derivatives_research"]["market_data_connected"], false);
