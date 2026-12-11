@@ -253,6 +253,8 @@ pub(crate) async fn run(){
         .route("/internal/events",post(ingest))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
+        .route("/internal/datasets",get(list_dataset_manifests))
+        .route("/internal/market-data/coverage",get(get_market_data_coverage))
                                                                          .route("/internal/market-data/providers/health",get(get_market_provider_health))
                                                                                                                 .route("/internal/backtest/state-paced/synthetic",post(run_synthetic_state_paced_backtest))
                         .route("/internal/backtest/state-paced/mongo",post(run_mongo_state_paced_backtest))
