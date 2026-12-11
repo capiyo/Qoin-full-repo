@@ -129,7 +129,7 @@ export type QoinVectorDecision = {
   strategy_key?: string;
   model_version?: string;
   decision?: QoinDecision;
-  score?: number;
+  score?: number | null;
   alignment?: number;
   active_force_count?: number;
   data_coverage?: { spread_available: boolean; spread_age_ms: number | null; liquidity_available: boolean; order_flow_available: boolean; volatility_available: boolean; funding_available: boolean; open_interest_available: boolean; liquidation_available: boolean; basis_available: boolean };
