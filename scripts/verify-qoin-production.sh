@@ -70,7 +70,12 @@ verify_deployed_sha() {
           cat "$TMP_DIR/health.json"
           return 1
         fi
-        echo "PASS Render deployed master SHA $expected; live-money execution remains release-gated"
+        if ! jq -e '.market_event_ingestion.ready == true and .market_event_ingestion.minimum_length == 32' "$TMP_DIR/health.json" >/dev/null; then
+          echo "FAIL production market-event ingestion is not ready; verify QOIN_LEDGER_MAINTENANCE_TOKEN configuration"
+          cat "$TMP_DIR/health.json"
+          return 1
+        fi
+        echo "PASS Render deployed master SHA $expected; ingestion token is ready and live-money execution remains release-gated"
         return 0
       fi
       actual="$(sed -n 's/.*"git_commit":"\([^"]*\)".*/\1/p' "$TMP_DIR/health.json" | head -n 1)"
