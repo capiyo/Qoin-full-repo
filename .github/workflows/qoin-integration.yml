@@ -400,8 +400,7 @@ jobs:
             /internal/research/experiments \
             /internal/research/experiments/user \
             /internal/market-vector \
-            /internal/market-vector/history \
-; do
+            /internal/market-vector/history; do
             retired_status=$(curl -sS -o /tmp/retired-route.json -w '%{http_code}' -X POST "http://127.0.0.1:8081${retired_path}")
             if [[ "$retired_status" != "404" ]]; then
               echo "Retired legacy route ${retired_path} returned HTTP $retired_status:"
