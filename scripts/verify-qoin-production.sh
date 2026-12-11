@@ -94,8 +94,8 @@ fi
 
 # Verify the deployed SPA bundle was built with the same gateway URL that the
 # smoke test is checking. A healthy but misconfigured Netlify site is not ready.
-mapfile -t js_assets < <(grep -oE '(src|href)="[^"]+\\.js[^"]*"' "$TMP_DIR/body" \
-  | sed -E 's/^[^"]*"([^"]+)".*/\\1/' | sort -u)
+mapfile -t js_assets < <(grep -oE '(src|href)="[^"]+\.js[^"]*"' "$TMP_DIR/body" \
+  | sed -E 's/^[^"]*"([^"]+)".*/\1/' | sort -u)
 if [[ "${#js_assets[@]}" -eq 0 ]]; then
   echo "FAIL web application: no compiled JavaScript assets were found"
   exit 1
