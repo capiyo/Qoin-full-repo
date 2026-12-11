@@ -2261,6 +2261,7 @@ pub(crate) async fn ingest(
         "decision":decision_json,
         "market_vector":market_vector_value,
         "market_vector_persisted":false,
+        "checkpoint_persisted":checkpoint_persisted,
         "v2_relationship_discovery":{
             "status":"explicit_request_required",
             "decision_authority":"state_paced_live",
