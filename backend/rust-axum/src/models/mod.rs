@@ -93,7 +93,6 @@ pub(crate) struct AppState {
     pub(crate) set_ledger_records: Collection<Document>,
     pub(crate) relationship_ledger: Collection<Document>,
     pub(crate) states: Collection<Document>,
-    pub(crate) decisions: Collection<Document>,
     pub(crate) state_paced_decisions: Collection<Document>,
     pub(crate) session_checkpoints: Collection<Document>,
     pub(crate) positions: Collection<Document>,
