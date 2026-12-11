@@ -75,6 +75,7 @@ pub enum InstrumentDefinitionError {
     UnexpectedDerivativeField(&'static str),
     InvalidExpiry,
     InvalidStrike,
+    ExecutionMappingMismatch(&'static str),
 }
 
 impl std::fmt::Display for InstrumentDefinitionError {
@@ -87,6 +88,7 @@ impl std::fmt::Display for InstrumentDefinitionError {
             Self::UnexpectedDerivativeField(field) => write!(f, "non-applicable derivative field {field} was supplied"),
             Self::InvalidExpiry => write!(f, "derivative expiry must be a positive Unix-millisecond timestamp"),
             Self::InvalidStrike => write!(f, "option strike must be positive"),
+            Self::ExecutionMappingMismatch(field) => write!(f, "market and execution instrument disagree on {field}"),
         }
     }
 }
@@ -215,6 +217,49 @@ impl InstrumentDefinition {
 
         Ok(())
     }
+
+    /// Verify that a broker execution specification refers to this exact
+    /// market instrument. This prevents routing a quote or order against a
+    /// different venue symbol, currency or contract multiplier.
+    pub fn validate_execution_mapping(
+        &self,
+        execution: &crate::broker_contract::InstrumentSpec,
+    ) -> Result<(), InstrumentDefinitionError> {
+        self.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("market_definition"))?;
+        execution.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("execution_definition"))?;
+
+        let expected_asset_class = match self.market_class {
+            MarketClass::Forex => crate::broker_contract::AssetClass::Forex,
+            MarketClass::Equity => crate::broker_contract::AssetClass::Equity,
+            MarketClass::Etf => crate::broker_contract::AssetClass::Etf,
+            MarketClass::Index => crate::broker_contract::AssetClass::Index,
+            MarketClass::Commodity => crate::broker_contract::AssetClass::Commodity,
+            MarketClass::FixedIncome => crate::broker_contract::AssetClass::FixedIncome,
+            MarketClass::CryptoSpot => crate::broker_contract::AssetClass::Crypto,
+            MarketClass::Future | MarketClass::Option | MarketClass::Forward | MarketClass::PerpetualSwap =>
+                crate::broker_contract::AssetClass::Derivative,
+        };
+        if execution.asset_class != expected_asset_class {
+            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("asset_class"));
+        }
+        for (matches, field) in [
+            (execution.instrument_id == self.instrument_id, "instrument_id"),
+            (execution.venue_id == self.venue_id, "venue_id"),
+            (execution.broker_symbol == self.native_symbol, "native_symbol"),
+            (execution.base_currency == self.base_currency, "base_currency"),
+            (execution.quote_currency == self.quote_currency, "quote_currency"),
+            (execution.settlement_currency == self.settlement_currency, "settlement_currency"),
+            (execution.contract_multiplier == self.contract_multiplier, "contract_multiplier"),
+            (execution.tick_size == self.tick_size, "tick_size"),
+            (execution.quantity_step == self.quantity_step, "quantity_step"),
+        ] {
+            if !matches {
+                return Err(InstrumentDefinitionError::ExecutionMappingMismatch(field));
+            }
+        }
+        Ok(())
+    }
+
 }
 
 #[cfg(test)]
@@ -290,6 +335,36 @@ mod tests {
         assert!(perpetual.validate().is_ok());
         perpetual.expiry_ts_ms = Some(1_800_000_000_000);
         assert_eq!(perpetual.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms")));
+    }
+
+    #[test]
+    fn execution_binding_must_match_market_identity_and_contract_terms() {
+        let market = definition(MarketClass::Forex);
+        let execution = crate::broker_contract::InstrumentSpec {
+            instrument_id: market.instrument_id.clone(),
+            broker_id: "broker".into(),
+            venue_id: market.venue_id.clone(),
+            broker_symbol: market.native_symbol.clone(),
+            asset_class: crate::broker_contract::AssetClass::Forex,
+            base_currency: market.base_currency.clone(),
+            quote_currency: market.quote_currency.clone(),
+            settlement_currency: market.settlement_currency.clone(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Units,
+            contract_multiplier: market.contract_multiplier,
+            tick_size: market.tick_size,
+            quantity_step: market.quantity_step,
+            minimum_quantity: Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+        };
+        assert!(market.validate_execution_mapping(&execution).is_ok());
+        let mut mismatched = execution;
+        mismatched.venue_id = "different_venue".into();
+        assert_eq!(
+            market.validate_execution_mapping(&mismatched),
+            Err(InstrumentDefinitionError::ExecutionMappingMismatch("venue_id"))
+        );
     }
 
     #[test]
