@@ -93,35 +93,47 @@ if ! grep -Eqi 'id="root"|Qoin' "$TMP_DIR/body"; then
 fi
 
 # Verify the deployed SPA bundle was built with the same gateway URL that the
-# smoke test is checking. A healthy but misconfigured Netlify site is not ready.
-mapfile -t js_assets < <(grep -oE '(src|href)="[^"]+\.js[^"]*"' "$TMP_DIR/body" \
-  | sed -E 's/^[^"]*"([^"]+)".*/\1/' | sort -u)
-if [[ "${#js_assets[@]}" -eq 0 ]]; then
-  echo "FAIL web application: no compiled JavaScript assets were found"
-  exit 1
-fi
-web_api_base_found=false
-for asset in "${js_assets[@]}"; do
-  if [[ "$asset" =~ ^https?:// ]]; then
-    asset_url="$asset"
-  elif [[ "$asset" == /* ]]; then
-    asset_url="$WEB_URL$asset"
-  else
-    asset_url="$WEB_URL/$asset"
-  fi
-  if curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/asset.js" "$asset_url"; then
-    if grep -Fq "$API_URL" "$TMP_DIR/asset.js"; then
-      web_api_base_found=true
-      break
+# smoke test is checking. Netlify auto-deploy is asynchronous, so allow the
+# previous immutable bundle to remain visible during the bounded rollout.
+verify_web_api_base() {
+  local attempt web_status asset asset_url hosts observed_hosts=""
+  local -a js_assets=()
+  for attempt in $(seq 1 60); do
+    web_status="$(curl --silent --show-error --location --max-time 25 \
+      --header "Cache-Control: no-cache" --output "$TMP_DIR/body" \
+      --write-out "%{http_code}" "$WEB_URL/?_qoin_smoke=$attempt" || true)"
+    if [[ "$web_status" == "200" ]]; then
+      mapfile -t js_assets < <(grep -oE '(src|href)="[^"]+\.js[^"]*"' "$TMP_DIR/body" \
+        | sed -E 's/^[^"]*"([^"]+)".*/\1/' | sort -u)
+      for asset in "${js_assets[@]}"; do
+        if [[ "$asset" =~ ^https?:// ]]; then
+          asset_url="$asset"
+        elif [[ "$asset" == /* ]]; then
+          asset_url="$WEB_URL$asset"
+        else
+          asset_url="$WEB_URL/$asset"
+        fi
+        if curl --silent --show-error --location --max-time 25 \
+          --header "Cache-Control: no-cache" --output "$TMP_DIR/asset.js" "$asset_url"; then
+          if grep -Fq "$API_URL" "$TMP_DIR/asset.js"; then
+            echo "PASS web API base points to $API_URL"
+            return 0
+          fi
+          hosts="$(grep -oE 'https?://[A-Za-z0-9.-]+\.onrender\.com' "$TMP_DIR/asset.js" | sort -u | tr '\n' ' ' || true)"
+          observed_hosts="$observed_hosts $hosts"
+        fi
+      done
     fi
-  fi
-done
-if [[ "$web_api_base_found" != "true" ]]; then
-  echo "FAIL web application: compiled JavaScript does not reference the configured gateway $API_URL"
-  exit 1
-fi
-echo "PASS web API base points to $API_URL"
-
+    if [[ "$attempt" -lt 60 ]]; then
+      echo "Waiting for Netlify bundle to reference $API_URL (HTTP ${web_status:-no response}, attempt $attempt/60)"
+      sleep 10
+    fi
+  done
+  echo "FAIL web application: compiled JavaScript did not reference $API_URL"
+  echo "Observed API hosts: ${observed_hosts:-none}"
+  return 1
+}
+verify_web_api_base
 echo "==> Checking Qoin production gateway: $API_URL"
 expect_status "gateway health" "$API_URL/health" GET "" 200 true
 verify_deployed_sha "$API_URL/health"
