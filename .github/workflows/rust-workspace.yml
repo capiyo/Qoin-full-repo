@@ -2,7 +2,7 @@ name: Qoin Rust workspace
 
 on:
   push:
-    branches: [master, state-paced-engine]
+    branches: [master, master]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
