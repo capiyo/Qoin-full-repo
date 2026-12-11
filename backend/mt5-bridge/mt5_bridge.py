@@ -10,7 +10,6 @@ import hashlib
 import hmac
 import json
 import os
-import sqlite3
 import ssl
 import threading
 import time
@@ -27,11 +26,12 @@ except ImportError:  # Keep health/config diagnostics available before terminal 
 HOST = os.getenv("QOIN_MT5_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.getenv("QOIN_MT5_BRIDGE_PORT", "8765"))
 TOKEN = os.getenv("QOIN_MT5_BRIDGE_TOKEN", "")
-DB_PATH = os.getenv("QOIN_MT5_IDEMPOTENCY_DB", "qoin_mt5_bridge.sqlite3")
 ACCOUNT_MAP = json.loads(os.getenv("QOIN_MT5_ACCOUNT_MAP", "{}") or "{}")
 LOCK = threading.RLock()
 MAX_BODY = 1_000_000
-MAGIC = 26012026
+MAGIC_BASE = 26012026
+_MONGO_CLIENT = None
+_ORDER_KEYS = None
 
 
 def now_ms() -> int:
@@ -47,24 +47,83 @@ def comment_for(client_order_id: str) -> str:
     return "Q" + hashlib.sha256(client_order_id.encode("utf-8")).hexdigest()[:24]
 
 
-def db():
-    connection = sqlite3.connect(DB_PATH, timeout=15)
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS broker_order_keys (
-            broker_id TEXT NOT NULL,
-            account_id TEXT NOT NULL,
-            client_order_id TEXT NOT NULL,
-            broker_comment TEXT NOT NULL,
-            state TEXT NOT NULL,
-            ticket TEXT,
-            receipt_json TEXT,
-            updated_at_ms INTEGER NOT NULL,
-            PRIMARY KEY (broker_id, account_id, client_order_id),
-            UNIQUE (broker_id, account_id, broker_comment)
+class IdempotencyConflict(RuntimeError):
+    """A client order ID was reused for a different request or identity."""
+
+
+def magic_for(client_order_id: str) -> int:
+    digest = hashlib.sha256(client_order_id.encode("utf-8")).digest()
+    suffix = int.from_bytes(digest[:4], "big")
+    return ((MAGIC_BASE & 0x7FFFFFFF) << 32) | suffix
+
+
+def request_fingerprint(payload: dict) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _is_duplicate_key(error: Exception) -> bool:
+    return getattr(error, "code", None) == 11000 or "E11000" in str(error)
+
+
+def order_keys():
+    """Return the majority-write MongoDB reservation collection.
+
+    The unique client_order_id index is the cross-process reservation lock.
+    If MongoDB is unavailable, order submission fails closed before order_send.
+    """
+    global _MONGO_CLIENT, _ORDER_KEYS
+    if _ORDER_KEYS is not None:
+        return _ORDER_KEYS
+    uri = os.getenv("QOIN_MONGODB_URI", "").strip()
+    if not uri:
+        raise RuntimeError("QOIN_MONGODB_URI is required for MT5 order idempotency")
+    try:
+        from pymongo import ASCENDING, MongoClient
+        from pymongo.write_concern import WriteConcern
+    except ImportError as error:
+        raise RuntimeError("pymongo is required for MongoDB-backed MT5 idempotency") from error
+    client = MongoClient(uri, serverSelectionTimeoutMS=5_000, appname="QoinMT5Bridge")
+    database_name = os.getenv("QOIN_MONGODB_DATABASE", "qoin").strip() or "qoin"
+    collection_name = os.getenv("QOIN_MT5_IDEMPOTENCY_COLLECTION", "mt5_order_idempotency").strip()
+    if not collection_name or not collection_name.replace("_", "").isalnum():
+        client.close()
+        raise RuntimeError("invalid QOIN_MT5_IDEMPOTENCY_COLLECTION")
+    database = client[database_name]
+    collection = database[collection_name].with_options(
+        write_concern=WriteConcern(w="majority", j=True)
+    )
+    # These indexes are created before the collection is returned to any
+    # submit path. A unique-key insert is the durable reservation before send.
+    collection.create_index(
+        [("client_order_id", ASCENDING)],
+        unique=True,
+        name="uq_mt5_client_order_id",
+    )
+    collection.create_index(
+        [("broker_id", ASCENDING), ("account_id", ASCENDING), ("broker_comment", ASCENDING)],
+        unique=True,
+        name="uq_mt5_comment_per_account",
+    )
+    collection.create_index(
+        [("broker_id", ASCENDING), ("account_id", ASCENDING), ("ticket", ASCENDING)],
+        unique=True,
+        partialFilterExpression={"ticket": {"$type": "string"}},
+        name="uq_mt5_ticket_per_account",
+    )
+    migration_meta = database["mt5_order_idempotency_meta"].with_options(
+        write_concern=WriteConcern(w="majority", j=True)
+    )
+    migration_marker = migration_meta.find_one({"_id": "sqlite_import_v1"})
+    if not migration_marker or migration_marker.get("status") != "complete":
+        client.close()
+        raise RuntimeError(
+            "MT5 idempotency cutover is blocked until the existing SQLite journal "
+            "is imported or an empty journal is explicitly confirmed"
         )
-    """)
-    connection.commit()
-    return connection
+    _MONGO_CLIENT = client
+    _ORDER_KEYS = collection
+    return collection
 
 
 def require_terminal():
@@ -307,7 +366,7 @@ def _receipt(broker_id: str, account_id: str, client_order_id: str, ticket, stat
 
 
 def submit_order(broker_id: str, account_id: str, payload: dict):
-    terminal, account = account_for(broker_id, account_id)
+    terminal, _account = account_for(broker_id, account_id)
     order = payload.get("order") or {}
     client_id = str(order.get("client_order_id", "")).strip()
     if not client_id or len(client_id) > 128:
@@ -329,137 +388,202 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
     side = order.get("side")
     if side not in ("buy", "sell"):
         raise ValueError("side must be buy or sell")
-    order_type = order.get("order_type")
-    if order_type == "stop_limit":
+    order_type_name = str(order.get("order_type") or "market")
+    if order_type_name == "stop_limit":
         raise ValueError("MT5 stop-limit is not mapped by this bridge yet")
-    if order_type == "market":
+    if order_type_name == "market":
         action = terminal.TRADE_ACTION_DEAL
         native_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
         tick = terminal.symbol_info_tick(symbol)
         if tick is None:
             raise RuntimeError("no current tick for market order")
         price = tick.ask if side == "buy" else tick.bid
-    elif order_type in ("limit", "stop"):
+    elif order_type_name in ("limit", "stop"):
         action = terminal.TRADE_ACTION_PENDING
-        if order_type == "limit":
+        if order_type_name == "limit":
             native_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
+            price = float(order.get("limit_price") or 0)
         else:
             native_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
-        price = float(order.get("limit_price") if order_type == "limit" else order.get("stop_price") or 0)
+            price = float(order.get("stop_price") or 0)
         if price <= 0:
             raise ValueError("pending order requires a valid limit/stop price")
     else:
         raise ValueError("unsupported order type")
+
     comment = comment_for(client_id)
+    magic = magic_for(client_id)
+    fingerprint = request_fingerprint(payload)
+    collection = order_keys()
+    normalized_account = str(account_id)
+    now = now_ms()
+    reservation = {
+        "broker_id": broker_id,
+        "account_id": normalized_account,
+        "client_order_id": client_id,
+        "broker_comment": comment,
+        "magic": magic,
+        "request_fingerprint": fingerprint,
+        "request": payload,
+        "state": "submitting",
+        "ticket": None,
+        "receipt": None,
+        "created_at_ms": now,
+        "updated_at_ms": now,
+    }
+
     with LOCK:
-        connection = db()
-        row = connection.execute(
-            "SELECT state,ticket,receipt_json,broker_comment FROM broker_order_keys WHERE broker_id=? AND account_id=? AND client_order_id=?",
-            (broker_id, str(account_id), client_id),
-        ).fetchone()
-        if row:
-            state, ticket, receipt_json, stored_comment = row
-            if receipt_json:
-                connection.close()
-                return json.loads(receipt_json)
-            found = _find_by_comment(terminal, stored_comment)
+        try:
+            # Majority-acknowledged unique insert is the reservation. It must
+            # complete before order_check/order_send can reach the broker.
+            collection.insert_one(reservation)
+        except Exception as error:
+            if not _is_duplicate_key(error):
+                raise RuntimeError("MongoDB could not reserve client_order_id; broker send was not attempted") from error
+            existing = collection.find_one({"client_order_id": client_id})
+            if existing is None:
+                raise IdempotencyConflict("client order ID or broker comment conflicts with an existing reservation") from error
+            if existing.get("broker_id") != broker_id or str(existing.get("account_id")) != normalized_account:
+                raise IdempotencyConflict("client_order_id is already reserved for another broker account") from error
+            stored_fingerprint = existing.get("request_fingerprint")
+            if stored_fingerprint is not None and stored_fingerprint != fingerprint:
+                raise IdempotencyConflict("client_order_id was reused with a different order request") from error
+            if existing.get("receipt"):
+                return existing["receipt"]
+            if existing.get("state") == "rejected":
+                raise ValueError("client_order_id was already rejected; use a new ID for a new request")
+            found = _find_by_comment(terminal, existing.get("broker_comment", comment))
             if found:
-                receipt = _receipt(broker_id, account_id, client_id, found.ticket, order_state_name(terminal, found), found.state)
-                connection.execute(
-                    "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-                    (str(found.ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+                receipt = _receipt(
+                    broker_id, account_id, client_id, found.ticket,
+                    order_state_name(terminal, found), found.state,
                 )
-                connection.commit()
-                connection.close()
+                collection.update_one(
+                    {"client_order_id": client_id},
+                    {"$set": {
+                        "state": "accepted",
+                        "ticket": str(found.ticket),
+                        "receipt": receipt,
+                        "updated_at_ms": now_ms(),
+                    }},
+                )
                 return receipt
-            connection.close()
-            raise RuntimeError("submission outcome is unknown; reconcile manually, never resubmit automatically")
-        connection.execute(
-            "INSERT INTO broker_order_keys(broker_id,account_id,client_order_id,broker_comment,state,updated_at_ms) VALUES(?,?,?,?,?,?)",
-            (broker_id, str(account_id), client_id, comment, "submitting", now_ms()),
-        )
-        connection.commit()
+            raise RuntimeError("submission outcome is unknown; reconcile manually, never resubmit automatically") from error
+
         request = {
-            "action": action, "symbol": symbol, "volume": volume, "type": native_type,
-            "price": price, "sl": float(protective_stop), "deviation": 20,
-            "magic": MAGIC, "comment": comment,
+            "action": action,
+            "symbol": symbol,
+            "volume": volume,
+            "type": native_type,
+            "price": price,
+            "sl": float(protective_stop),
+            "deviation": 20,
+            "magic": magic,
+            "comment": comment,
             "type_time": terminal.ORDER_TIME_GTC,
-            "type_filling": (terminal.ORDER_FILLING_RETURN if order_type_name in ("limit", "stop") else terminal.ORDER_FILLING_FOK if info.filling_mode & terminal.SYMBOL_FILLING_FOK else terminal.ORDER_FILLING_IOC if info.filling_mode & terminal.SYMBOL_FILLING_IOC else terminal.ORDER_FILLING_RETURN),
+            "type_filling": (
+                terminal.ORDER_FILLING_RETURN
+                if order_type_name in ("limit", "stop")
+                else terminal.ORDER_FILLING_FOK
+                if info.filling_mode & terminal.SYMBOL_FILLING_FOK
+                else terminal.ORDER_FILLING_IOC
+                if info.filling_mode & terminal.SYMBOL_FILLING_IOC
+                else terminal.ORDER_FILLING_RETURN
+            ),
         }
         check = terminal.order_check(request)
         if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
-            connection.execute(
-                "UPDATE broker_order_keys SET state='rejected',updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-                (now_ms(), broker_id, str(account_id), client_id),
+            collection.update_one(
+                {"client_order_id": client_id, "state": "submitting"},
+                {"$set": {
+                    "state": "rejected",
+                    "last_error": "MT5 order_check rejected the order",
+                    "updated_at_ms": now_ms(),
+                }},
             )
-            connection.commit()
-            connection.close()
             raise ValueError("MT5 order_check rejected the order")
+
         result = terminal.order_send(request)
         if result is None:
-            connection.close()
-            raise RuntimeError("MT5 order_send returned no result; idempotency record retained for reconciliation")
-        if result.retcode not in (terminal.TRADE_RETCODE_DONE, terminal.TRADE_RETCODE_PLACED, terminal.TRADE_RETCODE_DONE_PARTIAL):
-            connection.execute(
-                "UPDATE broker_order_keys SET state='rejected',ticket=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-                (str(result.order or ""), now_ms(), broker_id, str(account_id), client_id),
+            collection.update_one(
+                {"client_order_id": client_id, "state": "submitting"},
+                {"$set": {"state": "unknown", "updated_at_ms": now_ms()}},
             )
-            connection.commit()
-            connection.close()
+            raise RuntimeError("MT5 order_send returned no result; reservation retained for reconciliation")
+        if result.retcode not in (
+            terminal.TRADE_RETCODE_DONE,
+            terminal.TRADE_RETCODE_PLACED,
+            terminal.TRADE_RETCODE_DONE_PARTIAL,
+        ):
+            collection.update_one(
+                {"client_order_id": client_id, "state": "submitting"},
+                {"$set": {
+                    "state": "rejected",
+                    "ticket": str(result.order or ""),
+                    "broker_retcode": int(result.retcode),
+                    "updated_at_ms": now_ms(),
+                }},
+            )
             raise ValueError("broker rejected order with retcode " + str(result.retcode))
+
         ticket = result.order or result.deal
         if not ticket:
-            connection.close()
-            raise RuntimeError("MT5 accepted an order without returning a ticket; idempotency record retained for reconciliation")
+            collection.update_one(
+                {"client_order_id": client_id, "state": "submitting"},
+                {"$set": {"state": "unknown", "updated_at_ms": now_ms()}},
+            )
+            raise RuntimeError("MT5 accepted an order without returning a ticket; reservation retained for reconciliation")
         receipt = _receipt(broker_id, account_id, client_id, ticket, "accepted", result.retcode)
-        connection.execute(
-            "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-            (str(ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+        collection.update_one(
+            {"client_order_id": client_id, "state": "submitting"},
+            {"$set": {
+                "state": "accepted",
+                "ticket": str(ticket),
+                "receipt": receipt,
+                "broker_retcode": int(result.retcode),
+                "updated_at_ms": now_ms(),
+            }},
         )
-        connection.commit()
-        connection.close()
         return receipt
 
 
 def order_by_client_id(broker_id: str, account_id: str, client_id: str):
-    connection = db()
-    row = connection.execute(
-        "SELECT state,ticket,receipt_json,broker_comment FROM broker_order_keys WHERE broker_id=? AND account_id=? AND client_order_id=?",
-        (broker_id, str(account_id), client_id),
-    ).fetchone()
-    connection.close()
-    if not row:
+    collection = order_keys()
+    record = collection.find_one({"client_order_id": client_id})
+    if not record:
         raise LookupError("client order ID was not submitted through this bridge")
-    state, ticket, receipt_json, comment = row
-    if receipt_json:
-        return json.loads(receipt_json)
-    if state == "rejected":
+    if record.get("broker_id") != broker_id or str(record.get("account_id")) != str(account_id):
+        raise LookupError("client order ID does not belong to the requested broker account")
+    if record.get("receipt"):
+        return record["receipt"]
+    if record.get("state") == "rejected":
         raise LookupError("client order ID was rejected before an order was accepted")
     terminal, _ = account_for(broker_id, account_id)
-    found = _find_by_comment(terminal, comment)
+    found = _find_by_comment(terminal, record.get("broker_comment", ""))
     if found:
-        receipt = _receipt(broker_id, account_id, client_id, found.ticket, "accepted", found.state)
-        connection = db()
-        connection.execute(
-            "UPDATE broker_order_keys SET state='accepted',ticket=?,receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-            (str(found.ticket), json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+        receipt = _receipt(broker_id, account_id, client_id, found.ticket, order_state_name(terminal, found), found.state)
+        collection.update_one(
+            {"client_order_id": client_id},
+            {"$set": {
+                "state": "accepted",
+                "ticket": str(found.ticket),
+                "receipt": receipt,
+                "updated_at_ms": now_ms(),
+            }},
         )
-        connection.commit()
-        connection.close()
         return receipt
     raise RuntimeError("submission outcome remains unknown; no automatic retry is permitted")
 
 
 def _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
-    connection = db()
-    row = connection.execute(
-        "SELECT client_order_id FROM broker_order_keys WHERE broker_id=? AND account_id=? AND ticket=?",
-        (broker_id, str(account_id), str(ticket)),
-    ).fetchone()
-    connection.close()
-    if not row:
+    record = order_keys().find_one({
+        "broker_id": broker_id,
+        "account_id": str(account_id),
+        "ticket": str(ticket),
+    })
+    if not record:
         raise LookupError("order ticket was not created through this Qoin bridge")
-    return row[0]
+    return str(record["client_order_id"])
 
 
 def order_state_name(terminal, order):
@@ -502,17 +626,20 @@ def order_status(broker_id: str, account_id: str, ticket: str):
 def cancel_order(broker_id: str, account_id: str, ticket: str):
     client_id = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, _ = account_for(broker_id, account_id)
-    result = terminal.order_send({"action":terminal.TRADE_ACTION_REMOVE,"order":int(ticket)})
+    result = terminal.order_send({"action": terminal.TRADE_ACTION_REMOVE, "order": int(ticket)})
     if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
         raise RuntimeError("MT5 cancellation was not confirmed")
     receipt = _receipt(broker_id, account_id, client_id, ticket, "cancel_requested", result.retcode)
-    connection = db()
-    connection.execute(
-        "UPDATE broker_order_keys SET state='cancelled',receipt_json=?,updated_at_ms=? WHERE broker_id=? AND account_id=? AND client_order_id=?",
-        (json.dumps(receipt), now_ms(), broker_id, str(account_id), client_id),
+    updated = order_keys().update_one(
+        {"client_order_id": client_id, "broker_id": broker_id, "account_id": str(account_id)},
+        {"$set": {
+            "state": "cancelled",
+            "receipt": receipt,
+            "updated_at_ms": now_ms(),
+        }},
     )
-    connection.commit()
-    connection.close()
+    if updated.matched_count != 1:
+        raise RuntimeError("MT5 cancellation was confirmed but the MongoDB journal update failed")
     return receipt
 
 
@@ -649,10 +776,16 @@ class Handler(BaseHTTPRequestHandler):
                 terminal = require_terminal()
                 terminal_info = terminal.terminal_info()
                 account = terminal.account_info()
-                ready = bool(terminal_info and terminal_info.connected and account)
+                try:
+                    order_keys().database.client.admin.command("ping")
+                    idempotency_store_ready = True
+                except Exception:
+                    idempotency_store_ready = False
+                ready = bool(terminal_info and terminal_info.connected and account and idempotency_store_ready)
                 self.send_json(200 if ready else 503, {
                     "service":"qoin-mt5-bridge","mt5_package":True,"ready":ready,
                     "terminal_connected":bool(terminal_info and terminal_info.connected),
+                    "idempotency_store_ready":idempotency_store_ready,
                     "active_account_id":str(account.login) if account else None,
                     "server":account.server if account else None
                 })
@@ -706,6 +839,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, result)
         except PermissionError as error:
             self.send_json(403, {"error":str(error)})
+        except IdempotencyConflict as error:
+            self.send_json(409, {"error":str(error)})
         except LookupError as error:
             self.send_json(404, {"error":str(error)})
         except ValueError as error:
