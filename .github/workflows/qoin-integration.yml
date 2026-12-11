@@ -272,7 +272,8 @@ jobs:
                   venue: "exness",
                   symbol: "EURUSD_EXNESS",
                   event_type: "book",
-                  ts_ms: base + window * 300000 + 1000 + index * 9000,
+                  // Rust historical-event timestamps are signed 64-bit integers.
+                  ts_ms: NumberLong(String(base + window * 300000 + 1000 + index * 9000)),
                   bid: mid - halfSpread,
                   ask: mid + halfSpread,
                   historical_only: true,
