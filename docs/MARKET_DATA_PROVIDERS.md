@@ -3,6 +3,32 @@
 Qoin's decision engine consumes normalized observations. It must not depend on an exchange-specific SDK, symbol format, authentication scheme, or transport. Each provider adapter owns its connection lifecycle and translates observations into the shared `MarketEvent` shape before submitting them to the internal Axum ingestion route.
 
 
+## Qoin market taxonomy and instrument identity
+
+Qoin's instrument model is multi-market. Forex, equities, ETFs, indices, commodities, fixed income, futures, options, forwards, perpetual swaps and crypto spot are explicit market classes. These classes are not provider labels: a provider can cover multiple classes, and multiple providers can cover the same class.
+
+The Axum service now contains a provider-neutral instrument-definition contract in `src/market_instrument.rs`. It separates Qoin's stable instrument identity from the venue's native symbol and preserves venue, currencies, contract multiplier, tick size, quantity step, underlying instrument, expiry, option strike/right and settlement type. Validation is market-aware:
+- Forex and equity instruments do not acquire derivative expiry or option terms.
+- Futures and forwards require an underlying, expiry and settlement semantics.
+- Options require an underlying, expiry, strike, call/put right and settlement type.
+- Perpetual swaps require an underlying and settlement semantics and must not be assigned a fabricated expiry.
+
+This is the typed contract foundation. It does not yet mean that every instrument is registered in a persistent master, that every market has a live feed, or that any broker can execute it.
+
+### Actual market-data coverage
+
+| Market | Implemented data path | Not yet established |
+|---|---|---|
+| Forex | Exness native account-scoped bid/ask; HFM, XM, FXPesa and FXTM through MT5; Finnhub supplemental | Unified global FX consolidated tape; entitlement-independent access |
+| Equities | Finnhub authenticated feed where plan and symbol permit | Direct exchange feeds, complete exchange coverage, full corporate-action-adjusted history |
+| Indices and commodities | Finnhub where entitled; broker index/CFD quotes remain source-specific | Universal index-owner or exchange-authorized coverage |
+| Futures | Binance USD-M crypto futures feed | Equity-index, rates and commodity futures feeds |
+| Options | Black-Scholes valuation research primitive | Live option chains, exchange Greeks, implied-volatility surfaces and historical option trades/quotes |
+| Crypto spot | Coinbase Advanced Trade and Kraken Spot trade feeds | Complete historical order books and consolidated cross-venue tape |
+| Crypto derivatives | Binance USD-M trade/book ticker/depth/mark/funding/liquidation/open-interest observations | Historical liquidation and full historical L2 book series |
+
+A research pricing model is not a market-data adapter. For example, Qoin's Black-Scholes, futures/forward fair-value and interest-rate-swap NPV primitives do not establish live options-chain, listed-futures or swap-market coverage. Likewise, a broker CFD quote must not be presented as the underlying exchange-traded share, index or futures contract.
+
 ## State-paced historical source selection (provider-neutral)
 
 The state-paced runner consumes the common `WindowSource` contract. Its MongoDB implementation is `MongoHistoricalWindowSource`; it does not contain Exness API calls, provider-specific parsing, or write operations. A caller supplies the provider identity, venue, symbol, immutable dataset/manifest identity, bounded time range, and data mode. The query is restricted to matching `historical_only=true` events and ordered by `ts_ms,event_id`. Provider and dataset identity are included in the run scope and reproducibility configuration. Provider-specific ingestion remains outside the runner.
