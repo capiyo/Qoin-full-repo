@@ -47,11 +47,13 @@ The integration test exercises the active state-paced path and asserts:
   `POST /internal/events` still accepts events.
 - A live event creates checkpoint/decision state without inserting raw records.
 - The synthetic runner writes only its run metadata to `backtest_runs`.
-- Fresh-database counts remain zero for `market_events`, `market_states`,
-  `market_vectors`, `trade_decisions`, `set_relation_ledger`,
-  `relationship_ledger_events`, `market_dataset_manifests`,
-  `research_experiments`, `backtest_jobs`, `market_backfill_jobs`, and
-  `paper_session_runs`.
+- The disposable Mongo historical-replay integration fixture intentionally seeds 390
+  `historical_only=true` source rows in `market_events`. Replay must leave that
+  count exactly 390 and must not create `market_states`, `market_vectors`,
+  `trade_decisions`, `set_relation_ledger`, `relationship_ledger_events`,
+  `market_dataset_manifests`, `research_experiments`, `backtest_jobs`,
+  `market_backfill_jobs`, or `paper_session_runs`. Separate live-ingestion
+  assertions verify that accepted live events are not appended to `market_events`.
 
 ## Verification
 
