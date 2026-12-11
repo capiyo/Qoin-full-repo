@@ -758,8 +758,16 @@ pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: 
 }
 fn state_paced_live_decision_payload(mut payload: serde_json::Value) -> serde_json::Value {
     if let Some(object) = payload.as_object_mut() {
+        let input_strategy_version = object.get("strategy_version").cloned();
+        if let Some(version) = input_strategy_version {
+            object.insert("input_strategy_version".into(), version);
+        }
         object.insert(
             "model_version".into(),
+            serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
+        );
+        object.insert(
+            "strategy_version".into(),
             serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
         );
         object.insert("state_paced_authoritative".into(), serde_json::json!(true));
@@ -6435,6 +6443,8 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["action"], "buy");
         assert_eq!(payload["decision_id"], "decision-1");
         assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["input_strategy_version"], "qoin-seven-force-vector-v1");
         assert_eq!(payload["state_paced_authoritative"], true);
         assert_eq!(payload["live_decision_authority"], true);
         assert_eq!(payload["execution_authorized"], false);
