@@ -5,8 +5,8 @@
 Repository: `capiyo/Qoin-full-repo`  
 Work branch: `state-paced-engine`  
 Pull request: #37 (open, draft, base `master`)  
-Latest code revision and current branch head: `7c232eca8038174e1ab2b84902f46b7b2f6dc034`.  
-Branch comparison: diverged — 349 commits ahead and 11 behind `master`. Do not merge or rebase automatically. No `crates/qoin-vector-engine` files changed.
+Latest code revision and current branch head at this report update: `f8709192b5e42d060ad9bb7e9982a943e9783619`.  
+Branch comparison: diverged — 401 commits ahead and 11 behind `master` (GitHub PR comparison). Do not merge or rebase automatically. No `crates/qoin-vector-engine` files changed.
 
 ## Executive result
 
@@ -31,6 +31,17 @@ Legacy market-data/replay routes and automatic historical backfill workers are r
 | 8 — MT5 MongoDB idempotency | Implemented; cutover blocked | Unique client ID reservation before send, majority+journal writes, deterministic comment/magic, duplicate/reconciliation handling, read-only SQLite import. Mock/migration CI pending; B-003 remains open. |
 | 9 — Growth guards/retention | Implemented; CI pending | Atomic session admission, capped startup checkpoint recovery, checkpoint TTL, bounded `backtest_runs` retention (default 100; max 10,000). Integration fixture sets retention to two. |
 | 10 — Multi-hour synthetic audit | Implemented; CI pending | Three-hour fixture: 1,080 events, 36 windows, 35 boundary decisions, 11 learning-only decisions; asserts no writes to decisions, positions, live orders, checkpoints, raw events, or retired stores. |
+
+## Multi-market integration follow-on
+
+The Qoin market scope is explicitly multi-market, not crypto-centered. Follow-on work on this branch connects the typed market model to visible web/mobile coverage and broadens the mobile live watchlist across FX, equities, index/commodity references and crypto:
+- The web and mobile broker workspaces display the backend's per-market coverage and limitations.
+- The mobile dashboard subscribes to Finnhub equity trades and OANDA-namespaced FX/CFD price observations alongside existing crypto feeds. FX/CFD price-only observations are normalized as `mark_price`; they do not contribute fabricated trade volume.
+- Exness account instruments are classified by explicit symbol families and known currency codes. Unrecognized symbols are omitted rather than silently mislabeled as FX.
+- Broker instrument validation now checks canonical market identity and exact venue/symbol/currency/multiplier/tick/quantity mapping for supported non-derivative classes. Generic derivative execution is fail-closed until the broker execution contract carries expiry, strike/right and settlement terms.
+- The broker catalogue distinguishes implemented data from research-only derivative models. Futures coverage currently means crypto USD-M only; listed equity-index/rates/commodity futures and live options chains remain unconnected. The README states the same scope and limitations.
+
+This work does not claim that every market has a live feed or that derivative execution is enabled. No broker order was sent.
 
 ## Storage and write-path audit
 
