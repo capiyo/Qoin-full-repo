@@ -29,6 +29,12 @@ pub(crate) async fn start(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_BACKTEST_JOBS_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"legacy asynchronous backtest jobs are disabled by default",
+            "opt_in":"QOIN_LEGACY_BACKTEST_JOBS_ENABLED=true"
+        })));
+    }
     let symbol = query.symbol.as_deref().unwrap_or_default().trim();
     if symbol.is_empty() || symbol.len() > 64 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol must contain 1 to 64 characters"})));
@@ -108,6 +114,12 @@ pub(crate) async fn get(
 async fn set_control_state(
     s: &AppState, headers: &HeaderMap, job_id: &str, next_state: u8, status: &str,
 ) -> Result<serde_json::Value, (StatusCode, serde_json::Value)> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_BACKTEST_JOBS_ENABLED") {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, serde_json::json!({
+            "error":"legacy asynchronous backtest job controls are disabled by default",
+            "opt_in":"QOIN_LEGACY_BACKTEST_JOBS_ENABLED=true"
+        })));
+    }
     let owner_uid = crate::handlers::authenticated_owner_uid(s, headers).await
         .map_err(|status|(status,serde_json::json!({"error":"valid Qoin sign-in is required"})))?;
     let filter = job_doc(job_id, &owner_uid);
