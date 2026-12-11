@@ -62,7 +62,7 @@ The following collection handles may remain for compatibility or historical read
 
 - `market_events` — read-only historical replay source in normal production operation; historical import writers are separately gated above and the old backfill routes are not registered.
 - `market_vectors` and `market_states` — no active writer in the audited Rust/C++/Python paths.
-- `trade_decisions` — legacy decision history; the current algorithm-decision API reads state-paced `decisions` instead.
+- `trade_decisions` — legacy decision history retained in MongoDB; the active service no longer opens a collection handle or reads/writes it. The algorithm-decision API reads state-paced `decisions` instead.
 - `market_backfill_jobs` and `backtest_jobs` — retained legacy handles; backfill routes are not registered and legacy async backtest jobs are disabled by default.
 - `market_dataset_manifests` and `research_experiments` — research metadata writers are disabled by their explicit opt-in guards.
 - `set_relation_ledger` and `relationship_ledger_events` — legacy evidence writers are disabled by their explicit opt-in guards.
