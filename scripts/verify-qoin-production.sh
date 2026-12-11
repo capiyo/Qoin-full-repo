@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 WEB_URL="${QOIN_WEB_URL:-https://qoiny.netlify.app}"
-API_URL="${QOIN_API_URL:-https://qoin-signal-api3.onrender.com}"
+API_URL="${QOIN_API_URL:-https://qoin-gateway.onrender.com}"
 WEB_URL="${WEB_URL%/}"
 API_URL="${API_URL%/}"
 TMP_DIR="$(mktemp -d)"

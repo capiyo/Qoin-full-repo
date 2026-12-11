@@ -179,7 +179,7 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_QOIN_API_URL
-        value: https://qoin-signal-api3.onrender.com
+        value: https://qoin-gateway.onrender.com
       - key: VITE_FIREBASE_API_KEY
         value: AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
       - key: VITE_FIREBASE_AUTH_DOMAIN
