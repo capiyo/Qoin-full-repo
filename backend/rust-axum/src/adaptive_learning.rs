@@ -427,7 +427,7 @@ mod bson_checkpoint_tests {
 
     #[test]
     fn bson_round_trips_full_width_config_fingerprint() {
-        let vector = MarketVector::new(
+        let mut vector = MarketVector::new(
             "vector-bson-test",
             "kraken_spot",
             "BTCUSD_KRAKEN",
