@@ -285,25 +285,6 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
   </section>;
 }
 
-function MeasureLedgerDecisionPanel({decision}:{decision:QoinVectorDecision|null}) {
-  const components=Object.entries(decision?.measure_components||{});
-  return <section className="decision-trace-panel" aria-label="V2 measure theory algorithm decision">
-    <div className="attention-heading"><strong>V2 · Measure Theory + Ledger</strong><span>{decision?.strategy_version||"measure-ledger-v2"}</span></div>
-    <p className="disclaimer">Independent empirical-measure engine. Counting measure, trade-size measure and observed temporal relations remain separate; missing observations are not imputed. Temporal precedence is not a causal claim.</p>
-    <div className="engine-metrics">
-      <div><span>Decision</span><strong>{decision?.action?.toUpperCase()||"WAIT"}</strong></div>
-      <div><span>Normalized measure score</span><strong>{decision?.score?.toFixed(4)??"—"}</strong></div>
-      <div><span>Measure weight observed</span><strong>{decision?.measure_weight_total?.toFixed(2)??"—"}</strong></div>
-      <div><span>Event universe</span><strong>{decision?.diagnostics?.universe_count??"—"}</strong></div>
-    </div>
-    <div className="contribution-panel"><div className="attention-heading"><strong>Empirical measure contributions</strong><span>Observed dimensions only</span></div>
-      {components.length?components.map(([name,item])=><div className="contribution-row" key={name}><strong>{name.replaceAll("_"," ")}</strong><span>Measure {item.value.toFixed(4)}</span><span>Weight {item.weight.toFixed(2)} · contribution {item.weighted_value.toFixed(4)}</span></div>):<p className="disclaimer">Waiting for sufficient valid event evidence.</p>}
-    </div>
-    <p className="disclaimer">{decision?.reason||"No V2 decision is available yet."}</p>
-    {decision?.diagnostics&&<pre>{JSON.stringify(decision.diagnostics,null,2)}</pre>}
-  </section>;
-}
-
 type LedgerRecord = { id: string; timestamp: number | null; kind: "decision" | "observation" | "history"; title: string; summary: string; reference: string };
 function ResearchLedger({ decision, history, events }: { decision: QoinVectorDecision | null; history: QoinVectorHistory[]; events: QoinMarketEvent[] }) {
   const records: LedgerRecord[] = [
@@ -353,125 +334,6 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
   </section>;
 }
 
-
-function SetLedgerPanel({ ledger, status }: { ledger: QoinSetLedger | null; status: string }) {
-  const firstSet = ledger?.sets[0];
-  const secondSet = ledger?.sets[1];
-  const firstMembers = new Set(firstSet?.member_event_ids ?? []);
-  const secondMembers = new Set(secondSet?.member_event_ids ?? []);
-  const intersectionCount = [...firstMembers].filter((id) => secondMembers.has(id)).length;
-  const unionCount = new Set([...firstMembers, ...secondMembers]).size;
-  const overlapMatrix = (ledger?.sets ?? []).map((set) => (ledger?.sets ?? []).map((other) => {
-    const otherMembers = new Set(other.member_event_ids);
-    const count = set.member_event_ids.filter((id) => otherMembers.has(id)).length;
-    const denominator = Math.min(set.measure.counting_measure, other.measure.counting_measure);
-    return { count, intensity: denominator > 0 ? count / denominator : 0 };
-  }));
-  return <section aria-label="Version 2 set and relation ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#FFFFFF", color: "#eaf2ff" }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <div><strong style={{ fontSize: 14 }}>Version 2 · Set &amp; relation ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>Finite sets derived from persisted source events; separate from V1 signal calculations.</p></div>
-      <span style={{ color: "#82b7ff", fontSize: 9, fontWeight: 800 }}>RESEARCH · READ ONLY</span>
-    </div>
-    <p aria-live="polite" style={{ margin: 0, color: "#91a2b9", fontSize: 9 }}>{status}</p>
-    {!ledger ? <p style={{ margin: 0, color: "#91a2b9", fontSize: 11 }}>{status}</p> : <>
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: "#91a2b9", fontSize: 10 }}>
-        <span>Universe <strong style={{ color: "#eaf2ff" }}>{ledger.universe_count}</strong></span>
-        {ledger.source_event_count != null ? <span>Source events <strong style={{ color: "#eaf2ff" }}>{ledger.source_event_count}</strong></span> : null}
-        {ledger.durable_observation_count != null ? <span>Durable observations <strong style={{ color: "#eaf2ff" }}>{ledger.durable_observation_count}</strong></span> : null}
-        {ledger.durable_relation_count != null ? <span>Stored relation records <strong style={{ color: "#eaf2ff" }}>{ledger.durable_relation_count}</strong></span> : null}
-        {ledger.durable_history_complete != null ? <span>History <strong style={{ color: ledger.durable_history_complete ? "#82b7ff" : "#9299a5" }}>{ledger.durable_history_complete ? "complete" : "incomplete"}</strong></span> : null}
-        {ledger.relation_coverage_complete != null ? <span>Relation coverage <strong style={{ color: ledger.relation_coverage_complete ? "#82b7ff" : "#9299a5" }}>{ledger.relation_coverage_complete ? "complete" : "bounded"}</strong></span> : null}
-        <span>Sets <strong style={{ color: "#eaf2ff" }}>{ledger.sets.length}</strong></span>
-        <span>Relations <strong style={{ color: "#eaf2ff" }}>{ledger.relations.length}</strong></span>
-        <span>Invalid skipped <strong style={{ color: "#eaf2ff" }}>{ledger.skipped_invalid_events}</strong></span>
-        <span>Limit <strong style={{ color: "#eaf2ff" }}>{ledger.requested_limit}</strong></span>
-      </div>
-      {ledger.universe_truncated ? <p style={{ margin: 0, color: "#9299a5", fontSize: 9 }}>Universe capped at {ledger.requested_limit} source documents. Measures and relations below apply only to this returned sample.</p> : null}
-      {firstSet && secondSet ? <div className="set-relationship-visual" aria-label="Observed membership overlap between the first two backend evidence sets">
-        <div className="set-venn-wrap">
-          <svg viewBox="0 0 320 150" role="img" aria-label={firstSet.label + " and " + secondSet.label + " observed set intersection"}>
-            <circle cx="119" cy="72" r="54" fill="#82b7ff" fillOpacity=".24" stroke="#82b7ff" strokeWidth="1.5"/>
-            <circle cx="201" cy="72" r="54" fill="#82b7ff" fillOpacity=".24" stroke="#82b7ff" strokeWidth="1.5"/>
-            <text x="88" y="17" textAnchor="middle" fill="#82b7ff" fontSize="9" fontWeight="700">{firstSet.label.slice(0,20)}</text>
-            <text x="232" y="17" textAnchor="middle" fill="#82b7ff" fontSize="9" fontWeight="700">{secondSet.label.slice(0,20)}</text>
-            <text x="91" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{Math.max(0, firstSet.measure.counting_measure - intersectionCount)}</text>
-            <text x="160" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{intersectionCount}</text>
-            <text x="229" y="76" textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="700">{Math.max(0, secondSet.measure.counting_measure - intersectionCount)}</text>
-            <text x="160" y="139" textAnchor="middle" fill="#91a2b9" fontSize="8">Exclusive · shared · exclusive</text>
-          </svg>
-          <div className="set-union-total"><span>Union cardinality</span><strong>{unionCount}</strong></div>
-        </div>
-        <p className="set-venn-note">Observed event-ID membership overlap. Circle areas are illustrative and are not scaled to set size.</p>
-      </div> : null}
-      <section className="set-cardinality-map" aria-label="Observed cardinality of all backend sets">
-        <div className="attention-heading"><strong>Set measure map</strong><span>Counting measure · |A|</span></div>
-        <div className="set-cardinality-axis"><span>0</span><span>{ledger.universe_count} events in universe</span></div>
-        {ledger.sets.map((item) => <div className="set-cardinality-row" key={item.set_id}>
-          <span title={item.label}>{item.label}</span>
-          <div className="set-cardinality-track"><i style={{width: ledger.universe_count ? (item.measure.counting_measure / ledger.universe_count * 100) + "%" : "0%"}} /></div>
-          <strong>{item.measure.counting_measure}</strong>
-        </div>)}
-        <p className="set-venn-note">Bars are exact cardinalities from returned event IDs. A zero-length bar means the set has no observed members in this universe.</p>
-      </section>
-      <section className="set-overlap-map" aria-label="Pairwise set intersection matrix">
-        <div className="attention-heading"><strong>Set intersection matrix</strong><span>Each cell shows |A ∩ B|</span></div>
-        <div className="set-overlap-scroll">
-          <div className="set-overlap-grid" style={{gridTemplateColumns: `104px repeat(${ledger.sets.length}, minmax(24px, 1fr))`}}>
-            <span className="set-overlap-corner">A ∩ B</span>
-            {ledger.sets.map((item) => <span className="set-overlap-heading" key={"col-"+item.set_id} title={item.label}>{item.set_id.split("_").map((part)=>part[0]).join("").toUpperCase()}</span>)}
-            {ledger.sets.map((item,rowIndex) => <Fragment key={"row-"+item.set_id}>
-              <span className="set-overlap-row-label" title={item.label}>{item.label}</span>
-              {ledger.sets.map((other,columnIndex) => {
-                const cell=overlapMatrix[rowIndex][columnIndex];
-                return <span key={other.set_id} className="set-overlap-cell" title={item.label+" ∩ "+other.label+" = "+cell.count} style={{backgroundColor: `rgba(104,169,255,${0.06+cell.intensity*0.42})`}}>{cell.count}</span>;
-              })}
-            </Fragment>)}
-          </div>
-        </div>
-        <p className="set-venn-note">Intersection counts are computed from shared event IDs, not inferred from the visual layout. Stronger cells mean a larger share of the smaller set is shared.</p>
-      </section>
-      <section className="relation-flow-map" aria-label="Observed temporal relation graph">
-        <div className="attention-heading"><strong>Relation flow</strong><span>Source set → target set · observed edges</span></div>
-        {ledger.relations.map((item) => <div className="relation-flow-row" key={item.relation_id}>
-          <span>{item.source_set.replaceAll("_"," ")}</span>
-          <svg viewBox="0 0 100 24" role="img" aria-label={item.edge_count + " observed temporal precedence edges"}>
-            <defs><marker id={"relation-arrow-" + item.relation_id} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="#82b7ff"/></marker></defs>
-            <circle cx="7" cy="12" r="4" fill="#82b7ff"/><line x1="12" y1="12" x2="87" y2="12" stroke="#82b7ff" strokeWidth={item.edge_count ? "1.5" : ".7"} strokeDasharray={item.edge_count ? "none" : "2 2"} markerEnd={"url(#relation-arrow-" + item.relation_id + ")"} opacity={item.edge_count ? "1" : ".45"}/><circle cx="93" cy="12" r="4" fill="#82b7ff"/>
-            <text x="50" y="8" textAnchor="middle" fill="#c5d0c7" fontSize="5">{item.edge_count} edges</text>
-          </svg>
-          <span>{item.target_set.replaceAll("_"," ")}</span>
-        </div>)}
-        <p className="set-venn-note">An arrow means at least one ordered pair exists within the configured time window. It does not imply causation.</p>
-      </section>
-      <div style={{ display: "grid", gap: 7 }}>
-        <strong style={{ fontSize: 11 }}>Set membership &amp; measure</strong>
-        {ledger.sets.map((item) => <details key={item.set_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FFFFFF", border: "1px solid rgba(255,255,255,.045)" }}>
-          <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#82b7ff" }}>{item.measure.counting_measure} members</strong>
-          </summary>
-          <p style={{ margin: "7px 0 4px", color: "#91a2b9", fontSize: 9 }}>Counting measure · {item.measure.counting_measure} events · trade-size measure {item.measure.trade_size_measure.toFixed(6)} {item.measure.trade_size_unit} · observed {item.measure.trade_size_observed_count} / missing {item.measure.trade_size_missing_count}</p>
-          <p style={{ margin: 0, color: "#91a2b9", fontSize: 8, overflowWrap: "anywhere" }}>Members: {item.member_event_ids.slice(0, 8).join(", ") || "∅"}{item.member_event_ids.length > 8 ? " … +" + (item.member_event_ids.length - 8) + " more" : ""}</p>
-        </details>)}
-      </div>
-      <div style={{ display: "grid", gap: 7 }}>
-        <strong style={{ fontSize: 11 }}>Temporal relations</strong>
-        {ledger.relations.map((item) => <details key={item.relation_id} style={{ padding: "9px 10px", borderRadius: 10, background: "#FFFFFF", border: "1px solid rgba(255,255,255,.045)" }}>
-          <summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", fontSize: 10 }}>
-            <span>{item.label}</span><strong style={{ color: "#82b7ff" }}>{item.edge_count} edges</strong>
-          </summary>
-          <p style={{ margin: "7px 0 4px", color: "#91a2b9", fontSize: 9 }}>Window {item.window_ms} ms · mean lag {item.mean_lag_ms == null ? "—" : item.mean_lag_ms.toFixed(1) + " ms"}</p>
-          <p style={{ margin: "0 0 6px", color: "#91a2b9", fontSize: 8 }}>{item.interpretation}</p>
-          {item.edges.slice(0, 8).map((edge, index) => <p key={item.relation_id + index} style={{ margin: "3px 0", color: "#c5d0c7", fontSize: 8, overflowWrap: "anywhere" }}>{edge.from_event_id} → {edge.to_event_id} · {edge.lag_ms} ms</p>)}
-          {item.edge_count > 8 ? <small style={{ color: "#91a2b9" }}>Showing 8 of {item.edge_count} relation edges{item.edges_truncated ? " (sample capped at 100)" : ""}</small> : null}
-        </details>)}
-      </div>
-      <div style={{ display: "grid", gap: 4 }}>
-        {ledger.limitations.map((item) => <p key={item} style={{ margin: 0, color: "#91a2b9", fontSize: 8, lineHeight: 1.45 }}>• {item}</p>)}
-      </div>
-      <small style={{ color: "#91a2b9", fontSize: 8 }}>Schema {ledger.schema_version} · {ledger.persistence}</small>
-    </>}
-  </section>;
-}
 
 function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecision;algorithmId:string}){
  const ledger=algorithmId==="qoin-measure-ledger-v2";
@@ -976,7 +838,7 @@ export default function App() {
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
-  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "sets" | "insight">("vector");
+  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [cardModeBySymbol, setCardModeBySymbol] = useState<Record<string, InstrumentMode>>(loadCardModes);
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
@@ -1001,8 +863,6 @@ export default function App() {
   const [vectorError, setVectorError] = useState("");
   const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
   const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
-  const [setLedger, setSetLedger] = useState<QoinSetLedger | null>(null);
-  const [setLedgerStatus, setSetLedgerStatus] = useState("Waiting for instrument selection…");
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
@@ -1482,7 +1342,7 @@ export default function App() {
     if (!desktop || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
     const first = archived[0];
     setSelected(first);
-    setMechanicsTab((algorithmBySymbol[first.engineSymbol] || "qoin-vector-baseline") === "qoin-measure-ledger-v2" ? "sets" : "vector");
+    setMechanicsTab((algorithmBySymbol[first.engineSymbol] || "qoin-vector-baseline") === "qoin-measure-ledger-v2" ? "history" : "vector");
   }, [archived, selected, accountPage, routePath, algorithmBySymbol]);
 
   void CardContributionGraph;
@@ -1781,10 +1641,10 @@ export default function App() {
               <p className="disclaimer">This is a replay of events already stored by Qoin, not a complete historical market-data download. Missing observations remain missing; the replay reports gaps rather than inventing candles or prices.</p>
             </section>
             {selectedAlgorithmId==="qoin-measure-ledger-v2" ? <MeasureLedgerDecisionPanel decision={vector} /> : <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>}
-            <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
+            
             <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||(selectedAlgorithmId==="qoin-measure-ledger-v2"?"measure-ledger-v2":"edge-map-v1")} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
             <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
-          </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MeasureLedgerDecisionPanel decision={vector} /><SetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
+          </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : mechanicsTab === "history" ? <div className="mechanics-set-view"><ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></div> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
           <VectorMap decision={vector} history={vectorHistory} />
@@ -1897,7 +1757,7 @@ export default function App() {
           ) : <p className="disclaimer">{vectorError || "No persisted engine vector is available for this symbol yet."}</p>}
           <p className="disclaimer">The plotted arrow is the persisted research decision vector. Feature inputs and attention links are shown above. This is not an order or a profitability claim.</p>
           </> : <div className="mechanics-set-view">
-            <SetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
+            
             <ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
             <section className="raw-tape">
               <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Persisted source-event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
