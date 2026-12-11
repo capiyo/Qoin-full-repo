@@ -324,8 +324,23 @@ export type QoinBrokerDirectoryItem = {
   published_minimum_deposit?: string;
   kes_200_funding_status?: "payment_minimum_unconfirmed" | "above_kes_200_target" | "not_verified" | string;
 };
+export type QoinMarketClass =
+  | "forex" | "equity" | "etf" | "index" | "commodity" | "fixed_income"
+  | "futures" | "options" | "forwards" | "perpetual_swaps" | "crypto_spot";
+export type QoinMarketCoverage = {
+  implemented_sources: string[];
+  candidate_sources?: string[];
+  limitations: string;
+};
 export type QoinBrokerCatalogue = {
-  version: number; count: number; max_selected: number; execution_enabled: boolean; market_balance?: { crypto: number; forex: number };
+  version: number; count: number; max_selected: number; execution_enabled: boolean;
+  market_classes: QoinMarketClass[];
+  market_data_coverage: Record<string, QoinMarketCoverage>;
+  derivatives_research: {
+    implemented_models: string[];
+    market_data_connected: boolean;
+    execution_authorized: boolean;
+  };
   items: QoinBrokerDirectoryItem[]; warning: string;
 };
 export type QoinBrokerReadiness = {
