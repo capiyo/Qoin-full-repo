@@ -1114,7 +1114,7 @@ export type QoinHorizonConsensus = {
   buy_count: number; sell_count: number; wait_count: number; close_count: number;
   directional_count: number; unanimous_direction: string | null;
 };
-export type QoinMultiHorizonSignal = { horizons: QoinHorizonSignal[]; consensus: QoinHorizonConsensus };
+export type QoinMultiHorizonSignal = { mode?: "research_only"; live_decision_authority?: false; orders_authorized?: false; horizons: QoinHorizonSignal[]; consensus: QoinHorizonConsensus };
 /** Evaluate up to eight separately constructed causal horizon observations; research only. */
 export function evaluateQoinMultiHorizon(inputs: QoinHorizonInput[]): Promise<QoinMultiHorizonSignal> {
   if (!inputs.length || inputs.length > 8) return Promise.reject(new Error("between 1 and 8 horizon inputs are required"));
