@@ -7,6 +7,23 @@
 
 Funspot is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical, not the definition of the core. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions. The current complete application remains finance-focused research and paper trading; the baseline is not a validated or proven profitable edge.
 
+## Financial-market scope: Qoin is not crypto-centered
+
+**Qoin is a multi-market trading and decision platform. It is not a cryptocurrency platform, a crypto trading bot, or an architecture centered on Binance.** Forex, stocks/equities, derivatives and cryptocurrencies are all intended market classes within the same provider-independent engine. No single exchange, asset class or broker defines Qoin.
+
+The market scope includes:
+
+- **Forex:** major, minor and exotic currency pairs, including broker-quoted spot FX. Sources include Exness and MT5-connected brokers; Finnhub can provide supplemental coverage where the account has the required entitlement.
+- **Stocks and equities:** individual listed shares and exchange-traded equity instruments. Finnhub is an existing adapter; broader exchange coverage requires appropriately licensed feeds and verified symbol entitlements.
+- **Derivatives:** exchange-traded futures, options and other derivatives, as well as perpetual swaps. Contract identity, expiry, multiplier, tick size, settlement, margin, funding and other instrument-specific properties must be preserved. Binance USD-M is one existing crypto-derivatives feed; it does not define the derivatives scope.
+- **Cryptocurrencies:** spot and derivatives markets from providers such as Binance, Coinbase and Kraken. These are provider integrations within the wider market system, not the platform's center.
+
+The same Qoin decision engine can process instruments across these markets through normalized, source-attributed observations, while each instrument retains its own venue, asset class, contract metadata, data semantics and state. Market-specific validation, features, risk controls and backtesting rules must respect the differences between FX quotes, equity trades, futures contracts, options and crypto instruments. Data from different venues must not be blended as though it were interchangeable.
+
+**Architecture-wide requirement:** adding or changing a market-data provider must not require making the core engine crypto-specific or exchange-specific. Provider adapters are replaceable; the market and instrument model remains multi-asset.
+
+This scope statement describes the platform's intended architecture, not a claim that every market, instrument, provider, historical dataset or execution route is already connected or production-ready. Actual coverage is documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md), including implemented adapters, limitations, entitlements and integrations still to be built. In particular, a listed provider or asset class does not imply live access, licensed historical data, options-chain coverage or enabled order execution.
+
 ## Deployment
 
 The platform is hosting-vendor-neutral. Docker Compose is the reproducible local deployment; `render.yaml` and [the optional Render guide](docs/RENDER_DEPLOYMENT.md) are one hosted example, not an architectural dependency.
