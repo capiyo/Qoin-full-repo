@@ -10,6 +10,8 @@ on:
       - "frontend/apps/web/**"
       - "render.yaml"
       - "scripts/verify-qoin-production.sh"
+      - ".github/workflows/qoin-production-smoke.yml"
+      - ".github/workflows/qoin-live-workspace.yml"
 
 permissions:
   contents: read
