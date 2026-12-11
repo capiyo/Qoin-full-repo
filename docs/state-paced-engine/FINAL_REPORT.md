@@ -5,8 +5,8 @@
 Repository: `capiyo/Qoin-full-repo`  
 Work branch: `state-paced-engine`  
 Pull request: #37 (open, draft, base `master`)  
-Report source revision reviewed: `bb5d923f7d1c257c2c0709e17128210e51bee753` (latest code revision); report/documentation branch head at refresh: `799b11096097a0211e098da11ac2ced6cc79a54b`  
-Branch comparison: ahead of `master`, zero commits behind. No `crates/qoin-vector-engine` files changed.
+Latest code revision reviewed: `3e8633225bc146558e784449927350b2008aa132`; current branch head: `b28ec52ae495f095e82a27f0ddd8ccdac8902a39`.  
+Branch comparison: diverged — 349 commits ahead and 11 behind `master`. Do not merge or rebase automatically. No `crates/qoin-vector-engine` files changed.
 
 ## Executive result
 
@@ -42,6 +42,8 @@ Legacy market-data/replay routes and automatic historical backfill workers are r
 - Active session checkpoints are upserted and protected by TTL plus explicit session-end cleanup.
 - The synthetic runner persists compact `backtest_runs` metadata only.
 - The MT5 bridge stores execution idempotency reservations and its migration marker in MongoDB.
+- Provider streams start only when `QOIN_LEDGER_MAINTENANCE_TOKEN` is a non-empty secret of at least 32 characters. Health exposes `market_event_ingestion.ready`; missing configuration prevents provider sockets from starting.
+- `qoin-measure-ledger-v2` is disabled because its evaluator still depended on the retired raw-event stream. Existing saved selections receive an explicit HTTP 410 response instead of a stale historical decision.
 
 ### Retired paths
 
@@ -66,9 +68,9 @@ The live event handler still performs compact current-state upserts to `operatin
 
 ## CI verification status at report creation
 
-The current branch's new workflows were queued, not completed. In particular, the current-head Rust workspace, Axum–Mongo integration, MT5 mock/migration tests, vector quality, gateway, engine, container and live-workspace checks must complete before this report can be upgraded to fully CI-verified.
+The most recent completed workflow set before the latest ingestion-token, V2-disable, and Mongo-gateway-test changes was for code head `8a5114ea4a54c73f2141566c6de79937493265e4`. Rust workspace, Axum–Mongo integration, MT5, vector quality, engine, gateway, web, React Native and container workflows passed on that earlier head. The live-workspace workflow failed only because the separately deployed Render gateway returned HTTP 404 at `/health`.
 
-Latest observed queued runs for code head `bb5d923f7d1c257c2c0709e17128210e51bee753` (the subsequent commits only refresh migration/phase/final-report documentation):
+The current branch head `b28ec52ae495f095e82a27f0ddd8ccdac8902a39` has no associated workflow runs yet. The new Mongo historical replay gateway test, token readiness gate, and V2-disable changes therefore remain unverified by CI.
 - Rust workspace: `48624733750`
 - Axum–Drogon MongoDB integration: `48624733916`
 - MT5 mock/migration tests: `48624733822`
@@ -93,7 +95,7 @@ No `cargo fmt`, Clippy, Rust test, Python test, or integration result is claimed
 
 ## Post-Phase-10 follow-up — Mongo state-paced replay endpoint
 
-After the Phase 10 report was drafted, the provider-neutral Mongo source was connected to an authenticated state-paced runner endpoint and exposed in the web/mobile Backtest panels. This endpoint reads only preserved historical-only rows from the retired `market_events` collection and persists compact `backtest_runs` metadata. It does not reactivate the retired historical import routes, create indexes on the retired collection, write raw events, or submit orders. It is useful only if compatible, authorized historical records already exist. Dataset availability, source licensing, and current-head CI remain unverified; if no preserved dataset exists, a new Mongo historical store/ingestion workflow requires explicit user authorization.
+After the Phase 10 report was drafted, the provider-neutral Mongo source was connected to an authenticated state-paced runner endpoint and exposed in the web/mobile Backtest panels. This endpoint reads only preserved historical-only rows from the retired `market_events` collection and persists compact `backtest_runs` metadata. It does not reactivate the retired historical import routes, create indexes on the retired collection, write raw events, or submit orders. A new integration test now seeds 390 disposable, provider-tagged quote rows and exercises the public gateway route, asserting proxy-mode replay and no additional legacy market writes. The test has not yet run on the current branch head. Dataset availability and source licensing remain unverified; if no preserved authorized dataset exists, a new Mongo historical store/ingestion workflow requires explicit user authorization.
 
 ## Safety statement
 
