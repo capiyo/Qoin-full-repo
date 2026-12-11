@@ -39,7 +39,7 @@ pub(crate) struct SymbolState {
     #[serde(default)] pub(crate) liquidity_imbalance: f64,
     #[serde(default)] pub(crate) liquidity_available: bool,
     #[serde(default)] pub(crate) last_trade_ts_ms: Option<i64>,
-    #[serde(skip)] pub(crate) last_price_ts_ms: Option<i64>,
+    #[serde(default)] pub(crate) last_price_ts_ms: Option<i64>,
     #[serde(skip)] pub(crate) recent_return_observations: VecDeque<(i64, f64)>,
     pub(crate) signed_flow: f64,
     pub(crate) total_trade_size: f64,
@@ -60,6 +60,27 @@ pub(crate) struct SymbolState {
     pub(crate) state_quality: f64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct SyntheticStatePacedBacktestRequest {
+    pub(crate) symbol: String,
+    pub(crate) venue: String,
+    pub(crate) window_count: usize,
+    pub(crate) observations_per_window: usize,
+}
+
+/// Explicit, bounded request for the production Mongo-backed state-paced replay.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct MongoStatePacedBacktestRequest {
+    pub(crate) provider: String,
+    pub(crate) dataset_id: Option<String>,
+    pub(crate) symbol: String,
+    pub(crate) venue: String,
+    pub(crate) range_start_ms: i64,
+    pub(crate) range_end_ms: i64,
+    pub(crate) data_mode: String,
+    pub(crate) max_events: Option<i64>,
+}
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
@@ -73,6 +94,12 @@ pub(crate) struct AppState {
     pub(crate) relationship_ledger: Collection<Document>,
     pub(crate) states: Collection<Document>,
     pub(crate) decisions: Collection<Document>,
+    pub(crate) state_paced_decisions: Collection<Document>,
+    pub(crate) session_checkpoints: Collection<Document>,
+    pub(crate) positions: Collection<Document>,
+    pub(crate) backtest_runs: Collection<Document>,
+    pub(crate) state_paced_sessions: Arc<RwLock<HashMap<String, state_paced::V1SessionState>>>,
+    pub(crate) state_paced_config: state_paced::StatePacedConfig,
     pub(crate) strategies: Collection<Document>,
     pub(crate) orders: Collection<Document>,
     pub(crate) trading_controls: Collection<Document>,
