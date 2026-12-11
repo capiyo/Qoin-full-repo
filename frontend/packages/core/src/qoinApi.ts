@@ -874,6 +874,7 @@ export type QoinReplayFrameState = {
   funding_rate: number | null; open_interest_change: number; liquidation_pressure: number;
   basis_bps: number | null; event_count: number;
 };
+/** Bounded mechanics animation frame used by the 3D explainer, not a trading backtest result. */
 export type QoinReplayFrame = {
   event_ts_ms: number; event_id: string; event_type: string; price: number | null;
   equity: number; state: QoinReplayFrameState; decision: QoinReplayDecision;
