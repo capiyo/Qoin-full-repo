@@ -18,11 +18,12 @@ mod serde_u64 {
     where
         S: Serializer,
     {
-        if serializer.is_human_readable() {
-            serializer.serialize_u64(*value)
-        } else {
-            serializer.serialize_str(&value.to_string())
-        }
+        // BSON's serializer reports itself as human-readable, but BSON
+        // cannot represent u64 values above i64::MAX. These fingerprints are
+        // persisted in MongoDB checkpoints, so encode them as decimal strings
+        // for every serializer. The deserializer remains backward-compatible
+        // with existing signed and unsigned numeric representations.
+        serializer.serialize_str(&value.to_string())
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<u64, D::Error>
