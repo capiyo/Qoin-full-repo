@@ -58,7 +58,13 @@ verify_deployed_sha() {
     if curl --silent --show-error --location --max-time 25 --output "$TMP_DIR/health.json" "$url"; then
       if grep -Fq "\"git_commit\":\"$expected\"" "$TMP_DIR/health.json" &&
          grep -Fq "\"git_branch\":\"master\"" "$TMP_DIR/health.json"; then
-        echo "PASS Render deployed master SHA $expected"
+        if ! grep -Fq '"live_execution_approved":false' "$TMP_DIR/health.json" ||
+           ! grep -Fq '"live_order_submission":"disabled_by_release_gate"' "$TMP_DIR/health.json"; then
+          echo "FAIL production live-execution release gate is not disabled"
+          cat "$TMP_DIR/health.json"
+          return 1
+        fi
+        echo "PASS Render deployed master SHA $expected; live-money execution remains release-gated"
         return 0
       fi
       actual="$(sed -n 's/.*"git_commit":"\([^"]*\)".*/\1/p' "$TMP_DIR/health.json" | head -n 1)"
