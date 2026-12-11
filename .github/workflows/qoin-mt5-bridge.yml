@@ -2,7 +2,7 @@ name: Qoin MT5 bridge tests
 
 on:
   push:
-    branches: [master]
+    branches: [state-paced-engine]
     paths:
       - "backend/mt5-bridge/**"
       - "backend/tests/test_mt5_bridge.py"
