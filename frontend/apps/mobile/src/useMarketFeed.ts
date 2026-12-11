@@ -51,7 +51,7 @@ export function useMarketFeed() {
   useEffect(() => {
     const unsubscribe = subscribeQoinStream(STREAM_SYMBOLS, (update) => {
       const event = update.event;
-      if (!event || !["trade", "mark_price"].includes(event.event_type) || !event.price || !event.ts_ms) return;
+      if (!event || (event.event_type !== "trade" && event.event_type !== "mark_price") || !event.price || !event.ts_ms) return;
       const symbol = watchlistKey(event.symbol || update.symbol || "");
       if (!symbol) return;
       const time = Math.floor(event.ts_ms / 60_000) * 60;
