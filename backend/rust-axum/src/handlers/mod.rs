@@ -2304,7 +2304,7 @@ pub(crate) async fn get_market_provider_health(
             "last_event_id":state.last_event_id,
             "last_event_ts_ms":last_event_ts_ms,
             "last_received_at_ms":null,
-            "ingest_age_ms":ingest_age_ms,
+            "ingest_age_ms":null,
             "source_event_lag_ms":null,
             "freshness_status":"unmeasured_receipt_time",
             "source_timestamp_status":source_timestamp_status,
