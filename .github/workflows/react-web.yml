@@ -2,7 +2,7 @@ name: Qoin React web
 
 on:
   push:
-    branches: [master, state-paced-engine]
+    branches: [master, master]
     paths:
       - "frontend/apps/web/**"
       - "frontend/packages/core/**"
