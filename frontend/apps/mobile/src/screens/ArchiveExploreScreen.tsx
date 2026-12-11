@@ -936,7 +936,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
 
 
-            {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> selectedAlgorithmId==="qoin-measure-ledger-v2" ? <><MobileMeasureLedgerDecisionPanel decision={vector} /><MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} /></> : mechanicsTab === "vector" ? <>
+            {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
             <View style={styles.mapWrap}>
@@ -1069,7 +1069,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
             <Text style={styles.disclaimer}>The plotted arrow is the persisted research decision vector. Feature inputs and attention links are shown above. This is not an order or a profitability claim.</Text>
             </> : <View style={styles.mechanicsSetView}>
-              <MobileSetLedgerPanel ledger={setLedger} status={setLedgerStatus} />
               <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
               <View style={styles.rawTape}>
                 <Pressable style={styles.rawTapeToggle} onPress={() => setShowRawEvents((value) => !value)}>
