@@ -83,3 +83,8 @@
   .qoin-market-coverage-heading { display: block; }
   .qoin-market-coverage-status { display: inline-block; margin-top: 8px; }
 }
+
+.qoin-market-coverage-item .qoin-market-coverage-candidates {
+  margin-top: 6px;
+  color: var(--text-secondary, #b8c0cc);
+}
