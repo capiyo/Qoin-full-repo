@@ -758,52 +758,15 @@ pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: H
             Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision storage unavailable"})))
         };
     }
-    if selection.algorithm_id!="qoin-measure-ledger-v2" {
-        return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"selected algorithm is not executable"})));
+    if selection.algorithm_id=="qoin-measure-ledger-v2" && selection.version=="measure-ledger-v2" {
+        return (StatusCode::GONE,Json(serde_json::json!({
+            "error":"qoin-measure-ledger-v2 is disabled until it is connected to a live bounded memory source",
+            "algorithm_id":selection.algorithm_id,
+            "suggested_algorithm_id":"qoin-vector-baseline",
+            "reason":"the legacy raw market-event writer is retired"
+        })));
     }
-    if selection.version!="measure-ledger-v2" {
-        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"the pinned V2 version is no longer active","current_version":"measure-ledger-v2"})));
-    }
-    // Phase 7 retired live raw-event persistence. This legacy evaluator would
-    // otherwise return a stale decision from preserved historical rows.
-    return (StatusCode::GONE,Json(serde_json::json!({
-        "error":"qoin-measure-ledger-v2 is disabled until it is connected to a live bounded memory source",
-        "algorithm_id":selection.algorithm_id,
-        "suggested_algorithm_id":"qoin-vector-baseline",
-        "reason":"the legacy raw market-event writer is retired"
-    })));
-    #[allow(unreachable_code)]
-    let options=FindOptions::builder().sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1}).limit(251).build();
-    let mut cursor=match s.events.find(venue_filter.clone(),Some(options)).await {
-        Ok(value)=>value,
-        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"V2 measure ledger source query failed");return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"V2 event ledger unavailable"})));}
-    };
-    let mut events=Vec::new();
-    loop {
-        match cursor.try_next().await {
-            Ok(Some(mut document))=>{
-                document.remove("_id");
-                match mongodb::bson::from_document::<MarketEvent>(document) {
-                    Ok(event) if validate_event(&event).is_ok()=>events.push(event),
-                    _=>{}
-                }
-            }
-            Ok(None)=>break,
-            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"V2 event ledger cursor failed");return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"V2 event ledger read failed"})));}
-        }
-    }
-    events.reverse();
-    match set_ledger::evaluate_measure_ledger_v2(&symbol,&events) {
-        Ok(mut value)=>{
-            if let Some(object)=value.as_object_mut() {
-                object.insert("selected_algorithm_id".into(),serde_json::json!(selection.algorithm_id));
-                if let Some(venue)=query.venue.as_deref(){object.insert("venue".into(),serde_json::json!(venue));}
-                object.insert("selected_algorithm_version".into(),serde_json::json!(selection.version));
-            }
-            (StatusCode::OK,Json(value))
-        }
-        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"V2 measure-ledger evaluation failed");(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"V2 measure-ledger evaluation failed"})))}
-    }
+    (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
 pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
