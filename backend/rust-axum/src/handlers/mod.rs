@@ -178,13 +178,23 @@ pub(crate) async fn get_market_horizons(State(s): State<AppState>, Query(query):
 }
 
 
+/// Multi-horizon analysis is an isolated research endpoint. It is not
+/// consumed by live state-paced ingestion and cannot authorize broker orders.
 pub(crate) async fn evaluate_multi_horizon_inputs(Json(inputs): Json<Vec<HorizonInput>>) -> impl IntoResponse {
     if inputs.is_empty() || inputs.len() > 8 {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"between 1 and 8 unique horizon inputs are required","mode":"research_only"})));
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"between 1 and 8 unique horizon inputs are required","mode":"research_only","live_decision_authority":false,"orders_authorized":false})));
     }
     match evaluate_multi_horizon(&inputs) {
-        Ok(result) => (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default())),
-        Err(error) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string(),"mode":"research_only"}))),
+        Ok(result) => {
+            let mut payload=serde_json::to_value(result).unwrap_or_default();
+            if let Some(object)=payload.as_object_mut() {
+                object.insert("mode".into(),serde_json::json!("research_only"));
+                object.insert("live_decision_authority".into(),serde_json::json!(false));
+                object.insert("orders_authorized".into(),serde_json::json!(false));
+            }
+            (StatusCode::OK,Json(payload))
+        }
+        Err(error) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string(),"mode":"research_only","live_decision_authority":false,"orders_authorized":false}))),
     }
 }
 
