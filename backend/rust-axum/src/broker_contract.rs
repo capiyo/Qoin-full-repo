@@ -947,6 +947,20 @@ mod tests {
     }
 
     #[test]
+    fn forex_execution_specs_require_a_real_base_currency() {
+        let mut spec = instrument(AssetClass::Forex, "EURUSD", "100000", "0.92");
+        assert!(spec.validate().is_ok());
+        spec.base_currency = None;
+        assert!(spec.validate().is_err());
+    }
+
+    #[test]
+    fn generic_derivative_execution_specs_fail_closed_without_contract_terms() {
+        let spec = instrument(AssetClass::Derivative, "ESZ6", "50", "1");
+        assert!(spec.validate().is_err());
+    }
+
+    #[test]
     fn supports_non_usdt_forex_equity_and_crypto_instruments() {
         let cases = [
             (instrument(AssetClass::Forex, "EURUSD", "100000", "0.92"), d("0.01"), d("1.1")),
