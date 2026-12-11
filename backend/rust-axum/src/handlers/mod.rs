@@ -3247,6 +3247,7 @@ pub(crate) async fn get_market_data_coverage(
     (StatusCode::OK,Json(serde_json::json!({
         "symbol":symbol,"venue":q.venue,"historical_only":true,"historical_event_count":count,
         "live_event_count":live_event_count,
+        "live_event_archive_enabled":false,
         "live_first_event_ts_ms":live_first.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
         "live_last_event_ts_ms":live_last.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
         "first_event_ts_ms":first_ts,"last_event_ts_ms":last_ts,
