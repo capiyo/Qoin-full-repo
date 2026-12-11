@@ -137,7 +137,7 @@ function historicalDataMode(provider: string, venue: string): "trade_level"|"pro
   return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
 }
 
-function MobileBacktestPanel({ symbol, venue, provider, mode }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives" }) {
+function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onRequireAuth }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; authenticated: boolean; onRequireAuth: () => void }) {
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
   const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
@@ -148,6 +148,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode }: { symbol: string
   const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   const run=async()=>{
+    if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
     if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid bounded start and end date.");return;}
     if(!sourceProvider.trim()){setStatus("Enter the exact historical provider ID.");return;}
@@ -922,7 +923,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             </View>
 
 
-            {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> : mechanicsTab === "vector" ? <>
+            {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run private state-paced historical replay.")} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> : mechanicsTab === "vector" ? <>
             <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of the state-paced seven-force signal and its bounded rolling history.</Text>
             <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>State-paced bullish and bearish output vector and its recent decision trajectory.</Text>
             <View style={styles.mapWrap}>
