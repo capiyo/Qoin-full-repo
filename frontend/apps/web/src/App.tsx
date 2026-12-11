@@ -1385,48 +1385,23 @@ export default function App() {
 
 
   useEffect(() => {
-    if (!selected) { setVectorHistory([]); setRawEvents([]); setSetLedger(null); setSetLedgerStatus("Waiting for instrument selection…"); setMarketState(null); setLastEvent(null); return; }
+    if (!selected) { setVectorHistory([]); setRawEvents([]); setMarketState(null); setLastEvent(null); return; }
     let active = true;
     setVectorHistory([]);
     setRawEvents([]);
-    setSetLedger(null);
-    setSetLedgerStatus("Loading derived set memberships and temporal relations…");
-    getQoinMarketState(selected.engineSymbol, selected.engineVenue).then((state) => { if (active) setMarketState(state); }).catch(() => undefined);
-    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch(() => { if (active) setSetLedgerStatus("Research relations are temporarily unavailable."); });
-    if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
-    getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
+    getQoinMarketState(selected.engineSymbol, selected.engineVenue)
+      .then(state => { if(active)setMarketState(state); })
+      .catch(() => undefined);
+    getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue)
+      .then(result => { if(active)setVectorHistory(result.items); })
+      .catch(() => undefined);
     return () => { active = false; };
   }, [selected?.engineSymbol, selectedAlgorithmId]);
 
   useEffect(() => {
-    const symbols = Array.from(new Set([...instruments.map((item) => item.engineSymbol), ...(selected?.engineSymbol ? [selected.engineSymbol] : [])]));
+    const symbols = Array.from(new Set([...instruments.map(item => item.engineSymbol), ...(selected?.engineSymbol ? [selected.engineSymbol] : [])]));
     if (!symbols.length) return;
     let active = true;
-    let ledgerRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-    let ledgerRefreshInFlight = false;
-    let ledgerRefreshQueued = false;
-    const refreshSetLedger = async () => {
-      if (!active || !selected) return;
-      if (ledgerRefreshInFlight) { ledgerRefreshQueued = true; return; }
-      ledgerRefreshInFlight = true;
-      try {
-        const result = await getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue);
-        if (active) {
-          setSetLedger(result);
-          setSetLedgerStatus("Live · " + new Date().toLocaleTimeString());
-        }
-      } catch (error) {
-        if (active) setSetLedgerStatus("Research relations could not be refreshed. Please try again.");
-      } finally {
-        ledgerRefreshInFlight = false;
-        if (ledgerRefreshQueued && active) { ledgerRefreshQueued = false; void refreshSetLedger(); }
-      }
-    };
-    const scheduleSetLedgerRefresh = () => {
-      if (!selected || ledgerRefreshTimer) return;
-      setSetLedgerStatus("New evidence · rebuilding V2 projection…");
-      ledgerRefreshTimer = setTimeout(() => { ledgerRefreshTimer = null; void refreshSetLedger(); }, 450);
-    };
     const unsubscribe = subscribeQoinStream(symbols, (update) => {
       if (!active) return;
       if (update.type === "market.update" && update.symbol) {
@@ -1446,17 +1421,22 @@ export default function App() {
             addNotification({ id: "liquidation-" + eventId, symbol, title: symbol + " liquidation event", body: "Liquidation side: " + (update.event.liquidation_side || update.event.side || "not supplied") + ". Price: " + (update.event.price ?? "not supplied") + ".", kind: "liquidation", createdAt: update.event.ts_ms || update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.event, null, 2) });
           }
         }
-        setLiveBySymbol((current) => ({ ...current, [symbol]: { state: update.state, decision: update.decision, event: update.event } }));
+        setLiveBySymbol(current => ({ ...current, [symbol]: { state: update.state, decision: update.decision, event: update.event } }));
         if (selected?.engineSymbol.toUpperCase() === symbol) {
           if (update.state) setMarketState(update.state);
           if (update.event) {
             setLastEvent(update.event);
-            setRawEvents((current) => [{ ...update.event, event_id: update.event?.event_id || String(update.server_ts_ms || Date.now()), venue: update.event?.venue || "stream", symbol, event_type: update.event?.event_type || "unknown", ts_ms: update.event?.ts_ms || update.server_ts_ms || Date.now() } as QoinMarketEvent, ...current].slice(0, 1000));
+            setRawEvents(current => [{
+              ...update.event,
+              event_id: update.event?.event_id || String(update.server_ts_ms || Date.now()),
+              venue: update.event?.venue || "stream", symbol,
+              event_type: update.event?.event_type || "unknown",
+              ts_ms: update.event?.ts_ms || update.server_ts_ms || Date.now(),
+            } as QoinMarketEvent, ...current].slice(0, 1000));
           }
-          if (update.event) scheduleSetLedgerRefresh();
-          if (update.decision && selectedAlgorithmId==="qoin-vector-baseline") {
+          if (update.decision && selectedAlgorithmId === "qoin-vector-baseline") {
             setVector(update.decision);
-            setVectorHistory((current) => [...current.slice(-499), {
+            setVectorHistory(current => [...current.slice(-499), {
               symbol: update.decision!.symbol, decision_vector: update.decision!.decision_vector || [0, 0],
               magnitude: update.decision!.magnitude || 0, angle_radians: update.decision!.angle_radians || 0,
               action: update.decision!.action || "wait", strategy_version: update.decision!.strategy_version,
@@ -1466,28 +1446,24 @@ export default function App() {
         }
       }
       if (update.type === "stream.gap") {
-        setStreamStatus("gap — resynchronizing snapshots");
+        setStreamStatus("gap — resynchronizing state-paced snapshots");
         if (selected) {
-          setSetLedgerStatus("Stream gap · restoring authoritative snapshots…");
           void Promise.all([
             getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue),
             getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue),
-            getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue),
-            getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue),
-          ]).then(([decision, history, events, ledger]) => {
+            getQoinMarketState(selected.engineSymbol, selected.engineVenue),
+          ]).then(([decision, history, state]) => {
             if (!active) return;
             if (decision.action || decision.decision_vector) setVector(decision);
             setVectorHistory(history.items);
-            setRawEvents(events.items.slice().reverse());
-            setSetLedger(ledger);
-            setSetLedgerStatus("Resynchronized · " + new Date().toLocaleTimeString());
+            setMarketState(state);
           }).catch(() => {
-            if (active) setSetLedgerStatus("Research relations could not be synchronized. Please try again.");
+            if (active) setVectorError("State-paced snapshot resynchronization failed. Please retry.");
           });
         }
       }
     }, setStreamStatus);
-    return () => { active = false; if (ledgerRefreshTimer) clearTimeout(ledgerRefreshTimer); unsubscribe(); };
+    return () => { active = false; unsubscribe(); };
   }, [instruments, selected?.engineSymbol, selectedAlgorithmId]);
 
   useEffect(() => {
