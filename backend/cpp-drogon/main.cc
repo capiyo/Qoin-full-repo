@@ -382,230 +382,10 @@ int main() {
         }
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/set-ledger", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto symbol = req->getParameter("symbol");
-        const auto limit = req->getParameter("limit");
-        std::string path = "/internal/set-ledger";
-        if (!symbol.empty() || !limit.empty()) {
-            path += "?";
-            if (!symbol.empty()) path += "symbol=" + drogon::utils::urlEncode(symbol);
-            if (!symbol.empty() && !limit.empty()) path += "&";
-            if (!limit.empty()) path += "limit=" + drogon::utils::urlEncode(limit);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/set-ledger/reconstruct", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto symbol = req->getParameter("symbol");
-        const auto limit = req->getParameter("limit");
-        std::string path = "/internal/set-ledger/reconstruct";
-        if (!symbol.empty() || !limit.empty()) {
-            path += "?";
-            if (!symbol.empty()) path += "symbol=" + drogon::utils::urlEncode(symbol);
-            if (!symbol.empty() && !limit.empty()) path += "&";
-            if (!limit.empty()) path += "limit=" + drogon::utils::urlEncode(limit);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/set-ledger/backfill", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "after_ts_ms", "after_event_id", "after_venue", "batch_size"};
-        std::string path = "/internal/set-ledger/backfill";
-        bool first = true;
-        for (const auto* name : names) {
-            const auto value = req->getParameter(name);
-            if (value.empty()) continue;
-            path += first ? "?" : "&";
-            first = false;
-            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
-        }
-        proxyPostJson(req, std::move(cb), path);
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/set-ledger/corrections", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        if (req->method() == drogon::Get) {
-            const auto names = {"symbol", "status", "limit"};
-            std::string path = "/internal/set-ledger/corrections";
-            bool first = true;
-            for (const auto* name : names) {
-                const auto value = req->getParameter(name);
-                if (value.empty()) continue;
-                path += first ? "?" : "&";
-                first = false;
-                path += std::string(name) + "=" + drogon::utils::urlEncode(value);
-            }
-            proxyGet(req, std::move(cb), path);
-            return;
-        }
-        if (req->method() == drogon::Post) {
-            proxyPostJson(req, std::move(cb), "/internal/set-ledger/corrections");
-            return;
-        }
-        auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "method not allowed"}});
-        error->setStatusCode(drogon::k405MethodNotAllowed);
-        cb(error);
-    }, {drogon::Get, drogon::Post});
-    drogon::app().registerHandler("/api/v1/set-ledger/integrity", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto symbol = req->getParameter("symbol");
-        const auto limit = req->getParameter("limit");
-        std::string path = "/internal/set-ledger/integrity";
-        if (!symbol.empty() || !limit.empty()) {
-            path += "?";
-            if (!symbol.empty()) path += "symbol=" + drogon::utils::urlEncode(symbol);
-            if (!symbol.empty() && !limit.empty()) path += "&";
-            if (!limit.empty()) path += "limit=" + drogon::utils::urlEncode(limit);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/market-data/candles", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "venue", "interval", "from_ts_ms", "to_ts_ms", "limit"};
-        std::string path = "/internal/market-data/candles";
-        bool first = true;
-        for (const auto* name : names) {
-            const auto value = req->getParameter(name);
-            if (value.empty()) continue;
-            path += first ? "?" : "&";
-            first = false;
-            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/market-data/coverage", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        std::string path = "/internal/market-data/coverage";
-        const auto symbol = req->getParameter("symbol");
-        const auto venue = req->getParameter("venue");
-        if (!symbol.empty()) path += "?symbol=" + drogon::utils::urlEncode(symbol);
-        if (!venue.empty()) path += (path.find('?') == std::string::npos ? "?" : "&") + std::string("venue=") + drogon::utils::urlEncode(venue);
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/market-data/backfill/binance-derivatives", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/binance-derivatives");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/market-data/backfill/mt5-ticks", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/mt5-ticks");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/market-data/backfill/binance-usdm", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/market-data/backfill/binance-usdm");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/jobs", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/pause", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
-        if (jobId.empty() || jobId.size() > 64) {
-            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
-            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
-        }
-        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/pause");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/resume", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
-        if (jobId.empty() || jobId.size() > 64) {
-            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
-            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
-        }
-        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/resume");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}/stop", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
-        if (jobId.empty() || jobId.size() > 64) {
-            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
-            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
-        }
-        proxyPostJson(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId) + "/stop");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/jobs/{1}", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
-        if (jobId.empty() || jobId.size() > 64) {
-            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest job ID"}});
-            error->setStatusCode(drogon::k400BadRequest); cb(error); return;
-        }
-        proxyGet(req, std::move(cb), "/internal/backtest/jobs/" + drogon::utils::urlEncode(jobId));
-    }, {drogon::Get});
-
-    drogon::app().registerHandler("/api/v1/backtest", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version", "historical_only"};
-        std::string path = "/internal/backtest";
-        bool first = true;
-        for (const auto* name : names) {
-            const auto value = req->getParameter(name);
-            if (value.empty()) continue;
-            path += first ? "?" : "&";
-            first = false;
-            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
-
-
-
-    drogon::app().registerHandler("/api/v1/datasets", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        if (req->method() == drogon::Get) {
-            std::string path = "/internal/datasets";
-            const auto symbol = req->getParameter("symbol");
-            const auto venue = req->getParameter("venue");
-            const auto limit = req->getParameter("limit");
-            bool first = true;
-            const std::vector<std::pair<std::string,std::string>> parameters = {
-                {"symbol", symbol}, {"venue", venue}, {"limit", limit}
-            };
-            for (const auto& item : parameters) {
-                if (item.second.empty()) continue;
-                path += first ? "?" : "&";
-                first = false;
-                path += item.first + "=" + drogon::utils::urlEncode(item.second);
-            }
-            proxyGet(req, std::move(cb), path);
-        } else {
-            proxyPostJson(req, std::move(cb), "/internal/datasets");
-        }
-    }, {drogon::Get, drogon::Post});
-
-    drogon::app().registerHandler("/api/v1/market-data/import/exness-ticks", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/market-data/import/exness-ticks");
-    }, {drogon::Post});
-
-    drogon::app().registerHandler("/api/v1/research/experiments", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        if (req->method() == drogon::Post) {
-            proxyPostJson(req, std::move(cb), "/internal/research/experiments/user");
-        } else {
-            const auto limit = req->getParameter("limit");
-            proxyGet(req, std::move(cb), "/internal/research/experiments" +
-                (limit.empty() ? std::string{} : "?limit=" + drogon::utils::urlEncode(limit)));
-        }
-    }, {drogon::Get, drogon::Post});
-
     drogon::app().registerHandler("/api/v1/research/portfolio", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
     }, {drogon::Post});
-
-    drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        const auto names = {"symbol", "venue", "from_ts_ms", "to_ts_ms", "train_days", "test_days", "step_days", "limit", "initial_capital", "fee_bps", "slippage_bps", "latency_ms", "max_participation_rate", "market_impact_bps", "algorithm_id", "algorithm_version", "multiple_testing_trials", "purge_ms", "embargo_ms"};
-        std::string path = "/internal/backtest/walk-forward";
-        bool first = true;
-        for (const auto* name : names) {
-            const auto value = req->getParameter(name);
-            if (value.empty()) continue;
-            path += first ? "?" : "&";
-            first = false;
-            path += std::string(name) + "=" + drogon::utils::urlEncode(value);
-        }
-        proxyGet(req, std::move(cb), path);
-    }, {drogon::Get});
 
     drogon::app().registerHandler("/api/v1/operating-cycle", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
@@ -687,15 +467,6 @@ int main() {
         const auto symbol = req->getParameter("symbol");
         proxyGet(req, std::move(cb), "/internal/me/algorithm-decision" +
             (symbol.empty() ? std::string{} : "?symbol=" + drogon::utils::urlEncode(symbol)));
-    }, {drogon::Get});
-    // Broker credentials are provisioned only through backend deployment secrets.
-    drogon::app().registerHandler("/api/v1/market-vector", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyGet(req, std::move(cb), "/internal/market-vector");
-    }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/market-vector/history", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyGet(req, std::move(cb), "/internal/market-vector/history");
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/notifications", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
@@ -832,6 +603,12 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/mechanics/3d/simulate");
     }, {drogon::Post});
 
+    // Historical state-paced replay reads only the explicitly selected Mongo dataset.
+    drogon::app().registerHandler("/api/v1/backtest/state-paced", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mongo");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
@@ -846,41 +623,6 @@ int main() {
         const auto symbol = req->getParameter("symbol");
         proxyGet(req, std::move(cb), "/internal/vector" + (symbol.empty() ? "" : "?symbol=" + drogon::utils::urlEncode(symbol)));
     }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/events", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        if (req->method() == drogon::Get) {
-            const auto symbol = req->getParameter("symbol");
-            const auto limit = req->getParameter("limit");
-            std::string path = "/internal/events";
-            if (!symbol.empty() || !limit.empty()) {
-                path += "?";
-                if (!symbol.empty()) path += "symbol=" + drogon::utils::urlEncode(symbol);
-                if (!symbol.empty() && !limit.empty()) path += "&";
-                if (!limit.empty()) path += "limit=" + drogon::utils::urlEncode(limit);
-            }
-            proxyGet(req, std::move(cb), path);
-            return;
-        }
-        auto client = drogon::HttpClient::newHttpClient(upstream());
-        auto request = drogon::HttpRequest::newHttpRequest();
-        request->setMethod(drogon::Post);
-        request->setPath("/internal/events");
-        request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
-        request->setBody(std::string(req->getBody()));
-        client->sendRequest(request, [cb = std::move(cb)](drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
-            if (result != drogon::ReqResult::Ok || !response) {
-                auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
-                error->setStatusCode(drogon::k503ServiceUnavailable);
-                cb(error);
-                return;
-            }
-            auto forwarded = drogon::HttpResponse::newHttpResponse();
-            forwarded->setStatusCode(response->getStatusCode());
-            forwarded->setContentTypeCode(drogon::CT_APPLICATION_JSON);
-            forwarded->setBody(std::string(response->getBody()));
-            cb(forwarded);
-        });
-    }, {drogon::Get}); // Market ingestion is provider/internal-only; never expose public writes.
     drogon::app().registerHandler("/api/v1/strategy", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Get) {
