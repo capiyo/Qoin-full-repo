@@ -186,6 +186,8 @@ jobs:
           # Public event history/ingestion proxy is retired; ingestion is internal-only.
           public_event_write_status=$(curl -sS -o /tmp/public-event-write.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"public-forbidden","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000200,"price":100.03,"size":1,"side":"buy"}')
           test "$public_event_write_status" = "404"
+          MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
+          test -n "$MONGO_CONTAINER"
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
           jq -e '.status == "accepted" and .checkpoint_persisted == true' /tmp/book.json
           CHECKPOINT_AFTER_BOOK="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
@@ -195,8 +197,6 @@ jobs:
           test "$CHECKPOINT_AFTER_BOOK" = "$CHECKPOINT_AFTER_TRADE"
           curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
           jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .decision.reason == "window_not_complete"' /tmp/trade.json
-          MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
-          test -n "$MONGO_CONTAINER"
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
             checkpoints:db.session_checkpoints.countDocuments({}),
             decisions:db.decisions.countDocuments({}),
