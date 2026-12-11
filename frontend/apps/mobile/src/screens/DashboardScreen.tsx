@@ -18,11 +18,11 @@ export function DashboardScreen() {
   const [active, setActive] = useState<string>(DASHBOARD_WATCHLIST[0]);
   const q = quotes[active];
   const up = q.changePct24h >= 0;
-  const market = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(symbol)
-    ? "FOREX" : ["XAU/USD", "WTI"].includes(symbol) ? "COMMODITY"
-      : ["AAPL", "MSFT", "NVDA", "AMZN"].includes(symbol) ? "EQUITY"
-        : ["SPX500", "NAS100"].includes(symbol) ? "INDEX" : "CRYPTO";
-  const quoteCurrency = symbol === "USD/JPY" ? "JPY" : "USD";
+  const market = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(active)
+    ? "FOREX" : ["XAU/USD", "WTI"].includes(active) ? "COMMODITY"
+      : ["AAPL", "MSFT", "NVDA", "AMZN"].includes(active) ? "EQUITY"
+        : ["SPX500", "NAS100"].includes(active) ? "INDEX" : "CRYPTO";
+  const quoteCurrency = active === "USD/JPY" ? "JPY" : "USD";
   const currencyMark = quoteCurrency === "JPY" ? "¥" : "$";
 
   return (
