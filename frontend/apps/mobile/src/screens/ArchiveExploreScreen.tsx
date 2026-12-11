@@ -751,116 +751,67 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { current = false; };
   }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
   useEffect(() => {
-    if (!selected) { setVectorHistory([]); setRawEvents([]); setSetLedger(null); setSetLedgerStatus("Select an instrument to inspect V2 sets."); setMarketState(null); setLastEvent(null); return; }
+    if (!selected) { setVectorHistory([]); setRawEvents([]); setMarketState(null); setLastEvent(null); return; }
     let active = true;
     setVectorHistory([]);
     setRawEvents([]);
-    setSetLedger(null);
-    setSetLedgerStatus("Loading set memberships and temporal relations…");
-    getQoinMarketState(selected.engineSymbol, selected.engineVenue).then((state) => { if (active) setMarketState(state); }).catch(() => undefined);
-    getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setSetLedger(result); setSetLedgerStatus("Loaded"); } }).catch((error: unknown) => { if (active) setSetLedgerStatus("Research relations are temporarily unavailable."); });
-    if (selectedAlgorithmId==="qoin-vector-baseline") getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue).then((result) => { if (active) setVectorHistory(result.items); }).catch(() => undefined); else setVectorHistory([]);
-    getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue).then((result) => { if (active) { setRawEvents(result.items.slice().reverse()); const latest = result.items[result.items.length - 1]; setLastEvent(latest ? { event_id: latest.event_id, venue: latest.venue, symbol: latest.symbol, event_type: latest.event_type, ts_ms: latest.ts_ms, price: latest.price, size: latest.size, side: latest.side, bid: latest.bid, ask: latest.ask, bid_size: latest.bid_size, ask_size: latest.ask_size, funding_rate: latest.funding_rate, open_interest: latest.open_interest, liquidation_side: latest.liquidation_side } : null); } }).catch(() => undefined);
-    return () => { active = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
+    getQoinMarketState(selected.engineSymbol, selected.engineVenue).then(state=>{if(active)setMarketState(state);}).catch(()=>undefined);
+    getInstrumentVectorHistory(selected.engineSymbol,500,selected.engineVenue).then(result=>{if(active)setVectorHistory(result.items);}).catch(()=>undefined);
+    return()=>{active=false;};
+  },[selected?.engineSymbol,selectedAlgorithmId]);
 
   useEffect(() => {
-    const symbols = items.map((item) => item.engineSymbol);
-    if (!symbols.length) return;
-    let active = true;
-    let ledgerRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-    let ledgerRefreshInFlight = false;
-    let ledgerRefreshQueued = false;
-    const refreshSetLedger = async () => {
-      if (!active || !selected) return;
-      if (ledgerRefreshInFlight) { ledgerRefreshQueued = true; return; }
-      ledgerRefreshInFlight = true;
-      try {
-        const result = await getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue);
-        if (active) {
-          setSetLedger(result);
-          setSetLedgerStatus("Live · " + new Date().toLocaleTimeString());
-        }
-      } catch (error) {
-        if (active) setSetLedgerStatus(error instanceof Error ? "Refresh failed · " + error.message : "Set ledger refresh failed");
-      } finally {
-        ledgerRefreshInFlight = false;
-        if (ledgerRefreshQueued && active) { ledgerRefreshQueued = false; void refreshSetLedger(); }
-      }
-    };
-    const scheduleSetLedgerRefresh = () => {
-      if (!selected || ledgerRefreshTimer) return;
-      setSetLedgerStatus("New evidence · rebuilding V2 projection…");
-      ledgerRefreshTimer = setTimeout(() => { ledgerRefreshTimer = null; void refreshSetLedger(); }, 450);
-    };
-    const unsubscribe = subscribeQoinStream(symbols, (update) => {
-      if (!active) return;
-      if (update.type === "market.update" && update.symbol) {
-        const symbol = update.symbol.toUpperCase();
-        if (update.decision?.action) {
-          const action = update.decision.action.toUpperCase();
-          const previous = previousActionRef.current[symbol];
-          if ((action === "BUY" || action === "SELL") && previous !== action) {
-            addNotification({ id: "signal-" + symbol + "-" + action + "-" + (update.server_ts_ms || Date.now()), symbol, title: symbol + " research signal: " + action, body: (update.decision.reason || "The engine decision changed.") + " Magnitude " + (update.decision.magnitude ?? 0).toFixed(3) + ". Research only; no order was placed.", kind: "signal", createdAt: update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.decision, null, 2) });
+    const symbols=Array.from(new Set(items.map(item=>item.engineSymbol)));
+    if(!symbols.length)return;
+    let active=true;
+    const unsubscribe=subscribeQoinStream(symbols,(update)=>{
+      if(!active)return;
+      if(update.type==="market.update"&&update.symbol){
+        const symbol=update.symbol.toUpperCase();
+        if(update.decision?.action){
+          const action=update.decision.action.toUpperCase(),previous=previousActionRef.current[symbol];
+          if((action==="BUY"||action==="SELL")&&previous!==action){
+            addNotification({id:"signal-"+symbol+"-"+action+"-"+(update.server_ts_ms||Date.now()),symbol,title:symbol+" research signal: "+action,body:(update.decision.reason||"The state-paced decision changed.")+" Magnitude "+(update.decision.magnitude??0).toFixed(3)+". Research only; no order was placed.",kind:"signal",createdAt:update.server_ts_ms||Date.now(),read:false,details:JSON.stringify(update.decision,null,2)});
           }
-          previousActionRef.current[symbol] = action;
+          previousActionRef.current[symbol]=action;
         }
-        if (update.event && (update.event.event_type === "liquidation" || update.event.liquidation_side)) {
-          const eventId = update.event.event_id || symbol + "-" + (update.event.ts_ms || update.server_ts_ms || Date.now());
-          if (!notifiedEventIdsRef.current.has(eventId)) {
+        if(update.event&&(update.event.event_type==="liquidation"||update.event.liquidation_side)){
+          const eventId=update.event.event_id||symbol+"-"+(update.event.ts_ms||update.server_ts_ms||Date.now());
+          if(!notifiedEventIdsRef.current.has(eventId)){
             notifiedEventIdsRef.current.add(eventId);
-            addNotification({ id: "liquidation-" + eventId, symbol, title: symbol + " liquidation event", body: "Liquidation side: " + (update.event.liquidation_side || update.event.side || "not supplied") + ". Price: " + (update.event.price ?? "not supplied") + ".", kind: "liquidation", createdAt: update.event.ts_ms || update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.event, null, 2) });
+            addNotification({id:"liquidation-"+eventId,symbol,title:symbol+" liquidation event",body:"Liquidation side: "+(update.event.liquidation_side||update.event.side||"not supplied")+". Price: "+(update.event.price??"not supplied")+".",kind:"liquidation",createdAt:update.event.ts_ms||update.server_ts_ms||Date.now(),read:false,details:JSON.stringify(update.event,null,2)});
           }
         }
-        setLiveBySymbol((current) => ({ ...current, [symbol]: { state: update.state, decision: update.decision, event: update.event } }));
-        if (selected?.engineSymbol.toUpperCase() === symbol) {
-          if (update.state) setMarketState(update.state);
-          if (update.event) {
+        setLiveBySymbol(current=>({...current,[symbol]:{state:update.state,decision:update.decision,event:update.event}}));
+        if(selected?.engineSymbol.toUpperCase()===symbol){
+          if(update.state)setMarketState(update.state);
+          if(update.event){
             setLastEvent(update.event);
-            setRawEvents((current) => [{
-              ...update.event,
-              event_id: update.event?.event_id || String(update.server_ts_ms || Date.now()),
-              venue: update.event?.venue || "stream", symbol,
-              event_type: update.event?.event_type || "unknown",
-              ts_ms: update.event?.ts_ms || update.server_ts_ms || Date.now(),
-            } as QoinMarketEvent, ...current].slice(0, 1000));
+            setRawEvents(current=>[{...update.event,event_id:update.event?.event_id||String(update.server_ts_ms||Date.now()),venue:update.event?.venue||"stream",symbol,event_type:update.event?.event_type||"unknown",ts_ms:update.event?.ts_ms||update.server_ts_ms||Date.now()} as QoinMarketEvent,...current].slice(0,1000));
           }
-          if (update.event) scheduleSetLedgerRefresh();
-          if (update.decision && selectedAlgorithmId==="qoin-vector-baseline") {
+          if(update.decision&&selectedAlgorithmId==="qoin-vector-baseline"){
             setVector(update.decision);
-            setVectorHistory((current) => [...current.slice(-499), {
-              symbol: update.decision!.symbol, decision_vector: update.decision!.decision_vector || [0, 0],
-              magnitude: update.decision!.magnitude || 0, angle_radians: update.decision!.angle_radians || 0,
-              action: update.decision!.action || "wait", strategy_version: update.decision!.strategy_version,
-              stored_at: new Date(update.server_ts_ms || Date.now()).toISOString(),
-            }]);
+            setVectorHistory(current=>[...current.slice(-499),{symbol:update.decision!.symbol,decision_vector:update.decision!.decision_vector||[0,0],magnitude:update.decision!.magnitude||0,angle_radians:update.decision!.angle_radians||0,action:update.decision!.action||"wait",strategy_version:update.decision!.strategy_version,stored_at:new Date(update.server_ts_ms||Date.now()).toISOString()}]);
           }
         }
       }
-      if (update.type === "stream.gap") {
-        setStreamStatus("gap — resynchronizing snapshots");
-        if (selected) {
-          setSetLedgerStatus("Stream gap · restoring authoritative snapshots…");
+      if(update.type==="stream.gap"){
+        setStreamStatus("gap — resynchronizing state-paced snapshots");
+        if(selected){
           void Promise.all([
-            (qoinUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)),
-            getInstrumentVectorHistory(selected.engineSymbol, 500, selected.engineVenue),
-            getQoinEvents(selected.engineSymbol, 1000, selected.engineVenue),
-            getQoinSetLedger(selected.engineSymbol, 1000, selected.engineVenue),
-          ]).then(([decision, history, events, ledger]) => {
-            if (!active) return;
-            if (decision.action || decision.decision_vector) setVector(decision);
-            setVectorHistory(history.items);
-            setRawEvents(events.items.slice().reverse());
-            setSetLedger(ledger);
-            setSetLedgerStatus("Resynchronized · " + new Date().toLocaleTimeString());
-          }).catch((error: unknown) => {
-            if (active) setSetLedgerStatus(error instanceof Error ? "Resynchronization failed · " + error.message : "Resynchronization failed");
-          });
+            qoinUser?getQoinAlgorithmDecision(selected.engineSymbol,selected.engineVenue):getInstrumentVector(selected.engineSymbol,selected.engineVenue),
+            getInstrumentVectorHistory(selected.engineSymbol,500,selected.engineVenue),
+            getQoinMarketState(selected.engineSymbol,selected.engineVenue),
+          ]).then(([decision,history,state])=>{
+            if(!active)return;
+            if(decision.action||decision.decision_vector)setVector(decision);
+            setVectorHistory(history.items);setMarketState(state);
+          }).catch(()=>{if(active)setVectorError("State-paced snapshot resynchronization failed.");});
         }
       }
-    }, setStreamStatus);
-    return () => { active = false; if (ledgerRefreshTimer) clearTimeout(ledgerRefreshTimer); unsubscribe(); };
-  }, [items, selected?.engineSymbol, selectedAlgorithmId]);
+    },setStreamStatus);
+    return()=>{active=false;unsubscribe();};
+  },[items,selected?.engineSymbol,selectedAlgorithmId,qoinUser?.uid]);
 
   useEffect(() => {
     const current = selected ? liveBySymbol[selected.engineSymbol.toUpperCase()] : undefined;
