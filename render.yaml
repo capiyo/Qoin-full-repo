@@ -7,7 +7,7 @@ services:
     runtime: docker
     region: frankfurt
     plan: starter
-    branch: master
+    branch: state-paced-engine
     autoDeployTrigger: commit
     dockerContext: .
     dockerfilePath: ./backend/rust-axum/Dockerfile
@@ -32,6 +32,10 @@ services:
         generateValue: true
       - key: QOIN_LEDGER_MAINTENANCE_TOKEN
         generateValue: true
+      - key: QOIN_SET_RELATION_LEDGER_WRITES_ENABLED
+        value: "false"
+      - key: QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED
+        value: "false"
       - key: QOIN_BROKER_EXNESS_API_KEY
         sync: false
       - key: QOIN_BROKER_EXNESS_API_SECRET
@@ -87,7 +91,7 @@ services:
       - key: QOIN_BINANCE_STREAM_SYMBOLS
         value: "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT"
       - key: QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED
-        value: "true"
+        value: "false"
       - key: QOIN_BINANCE_BACKFILL_SYMBOLS
         value: "BTCUSDT,ETHUSDT,SOLUSDT"
       - key: QOIN_BINANCE_BACKFILL_DAYS
