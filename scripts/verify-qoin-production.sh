@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 expect_status() {
   local name="$1" url="$2" method="${3:-GET}" body="${4:-}"
-  local expected="$5" actual
+  local expected="$5" retry_404="${6:-false}" actual
   local args=(--silent --show-error --location --max-time 25 --output "$TMP_DIR/body" --write-out "%{http_code}" --request "$method")
   if [[ -n "$body" ]]; then
     args+=(--header "content-type: application/json" --data "$body")
@@ -23,13 +23,19 @@ expect_status() {
       echo "PASS $name (HTTP $actual)"
       return 0
     fi
-    # A 4xx is a deterministic routing/configuration failure, not a cold-start
-    # condition. Fail immediately so CI exposes the actual URL and response.
+    # A 404 from the gateway health route can be the previous Render revision
+    # answering while the master-branch auto-deploy is still rolling out.
+    # Retry that one deployment-transition case, but still fail after the
+    # bounded 10-minute window. All other unexpected 4xx responses fail fast.
     if [[ "$actual" =~ ^4[0-9]{2}$ && "$actual" != "429" ]]; then
-      echo "FAIL $name: gateway/web returned HTTP $actual from $url"
-      head -c 500 "$TMP_DIR/body" || true
-      echo
-      return 1
+      if [[ "$actual" == "404" && "$retry_404" == "true" ]]; then
+        echo "Waiting for $name: HTTP 404 may be the previous Render revision (attempt $attempt/60)"
+      else
+        echo "FAIL $name: gateway/web returned HTTP $actual from $url"
+        head -c 500 "$TMP_DIR/body" || true
+        echo
+        return 1
+      fi
     fi
     if [[ "$attempt" -lt 60 ]]; then
       echo "Waiting for $name: expected HTTP $expected, got ${actual:-no response} (attempt $attempt/60)"
@@ -50,7 +56,7 @@ if ! grep -Eqi 'id="root"|Qoin' "$TMP_DIR/body"; then
 fi
 
 echo "==> Checking Qoin production gateway: $API_URL"
-expect_status "gateway health" "$API_URL/health" GET "" 200
+expect_status "gateway health" "$API_URL/health" GET "" 200 true
 
 echo "==> Checking protected research routes without credentials"
 expect_status "derivatives route authentication" "$API_URL/api/v1/derivatives/price" POST '{"instrument_type":"forward","spot":100,"risk_free_rate":0.05,"dividend_yield":0,"time_years":1}' 401
