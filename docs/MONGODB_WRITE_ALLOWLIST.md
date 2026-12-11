@@ -19,7 +19,7 @@ This document describes the active write policy in the Rust/Axum service. It is 
 | `operating_cycles` | Compact active operating-cycle state | One active state document per owner, overwritten by upsert |
 | `paper_sessions` | Compact active paper-session state | One active state document per owner, overwritten by upsert |
 | `edge_strategy` | Global compatibility strategy configuration | Seed once; controlled strategy update |
-| `session_checkpoints` | Resumable state-paced session state | One TTL-bounded checkpoint per session; overwritten on state transitions |
+| `session_checkpoints` | Resumable state-paced session state | One TTL-bounded checkpoint per session; periodic upserts are throttled to 30 seconds, with immediate writes at decision/position transitions |
 | `decisions` | Durable state-paced decision history | Insert-once/idempotent decision records, normally at completed windows or position exits |
 | `positions` | State-paced position lifecycle | Insert once on open; conditional update on close |
 | `backtest_runs` | Compact state-paced backtest metadata | Insert-once run metadata with retention cleanup |
@@ -31,7 +31,7 @@ This document describes the active write policy in the Rust/Axum service. It is 
 - Live events enter `/internal/events` and update bounded in-memory rolling state.
 - Raw live events are not appended to MongoDB.
 - Intermediate vectors and per-tick attention matrices are not persisted.
-- The active session checkpoint is a single compact document per session, not an event archive.
+- The active session checkpoint is a single compact document per session, not an event archive; ordinary ticks update it at most every 30 seconds, while decision/position transitions checkpoint immediately.
 - Decision records are persisted at decision boundaries, not for every market tick.
 - Position records are persisted on open/close. Per-event risk checks use the current event price or the rolling price in the compact session checkpoint; the former per-tick `last_mark_price` writer has been removed.
 - Backtest outputs use the shared state-paced runner; MongoDB retains bounded run metadata rather than a second full event archive.
