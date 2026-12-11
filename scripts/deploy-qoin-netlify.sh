@@ -10,7 +10,7 @@ DIST_DIR="$WEB_DIR/dist"
 
 cd "$ROOT_DIR"
 
-VITE_QOIN_API_URL="${VITE_QOIN_API_URL:-https://qoin-signal-api3.onrender.com}"
+VITE_QOIN_API_URL="${VITE_QOIN_API_URL:-https://qoin-gateway.onrender.com}"
 export VITE_QOIN_API_URL="${VITE_QOIN_API_URL%/}"
 echo "==> Using Qoin API: $VITE_QOIN_API_URL"
 
