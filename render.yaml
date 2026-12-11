@@ -48,6 +48,24 @@ services:
         value: "false"
       - key: QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED
         value: "false"
+      - key: QOIN_STATE_PACED_WINDOW_MS
+        value: "300000"
+      - key: QOIN_STATE_PACED_RING_CAPACITY
+        value: "12"
+      - key: QOIN_STATE_PACED_MIN_OBSERVATIONS
+        value: "30"
+      - key: QOIN_STATE_PACED_MIN_VALID_WINDOWS
+        value: "8"
+      - key: QOIN_STATE_PACED_MAX_FEED_GAP_MS
+        value: "30000"
+      - key: QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS
+        value: "6"
+      - key: QOIN_STATE_PACED_LEARNING_ONLY_MS
+        value: "3600000"
+      - key: QOIN_STATE_PACED_LEARNED_WEIGHT
+        value: "0.20"
+      - key: QOIN_STATE_PACED_LIVE_WEIGHT
+        value: "0.80"
       - key: QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS
         value: "86400"
       - key: QOIN_STATE_PACED_BACKTEST_RETENTION
