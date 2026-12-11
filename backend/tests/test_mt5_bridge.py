@@ -345,5 +345,22 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
                 BRIDGE.order_keys()
 
 
+class Mt5ExecutionReadinessTests(unittest.TestCase):
+    def test_snapshot_fails_closed_before_reporting_readiness_without_mongo_journal(self):
+        terminal = SimpleNamespace(
+            positions_get=lambda: self.fail("positions must not be queried before journal readiness")
+        )
+        account = SimpleNamespace()
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(
+                 BRIDGE, "order_keys",
+                 side_effect=RuntimeError("MT5 idempotency cutover is blocked"),
+             ) as journal:
+            with self.assertRaisesRegex(RuntimeError, "cutover is blocked"):
+                BRIDGE.snapshot("hfm", "123456")
+
+        journal.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()
