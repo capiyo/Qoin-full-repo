@@ -23,6 +23,8 @@ This document describes the active write policy in the Rust/Axum service. It is 
 | `decisions` | Durable state-paced decision history | Insert-once/idempotent decision records, normally at completed windows or position exits |
 | `positions` | State-paced position lifecycle | Insert once on open; conditional update on close |
 | `backtest_runs` | Compact state-paced backtest metadata | Insert-once run metadata with retention cleanup |
+| `mt5_order_idempotency` | Durable MT5 broker-order reservation and idempotency ledger | Unique client-order reservation before `order_send`; majority+journal writes and conditional status updates |
+| `mt5_order_idempotency_meta` | One-time MT5 legacy-journal cutover marker | Single migration-completion marker; bridge fails closed until import or explicit empty confirmation |
 
 ### State-paced write guarantees
 
@@ -45,25 +47,26 @@ The following writers are guarded in code by `legacy_write_guards::explicitly_en
 | V2 relationship discovery/event ledger | `QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED=true` | `false` |
 | Binance historical event/funding/open-interest imports and backfill jobs | `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED=true` | `false` |
 | MT5 historical tick imports | `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED=true` | `false` |
-| Exness historical tick-file imports | `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true` | unset (disabled by code) |
+| Exness historical tick-file imports | `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true` | `false` |
 | Dataset manifest persistence | `QOIN_DATASET_MANIFEST_WRITES_ENABLED=true` | `false` |
 | Research experiment persistence | `QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED=true` | `false` |
 | Legacy asynchronous backtest jobs | `QOIN_LEGACY_BACKTEST_JOBS_ENABLED=true` | `false` |
 
 These legacy features may read explicitly historical source records where required, but their write paths must remain disabled in production unless separately reviewed and intentionally enabled.
 
+Legacy paper-session archive reads are separately disabled by `QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED=false`; the history and run endpoints return empty collections unless explicitly enabled. The compact active `paper_sessions` record remains available.
+
 ## Legacy collections with no active writer in the audited paths
 
 The following collection handles may remain for compatibility or historical reads. A handle is not evidence of an active write:
 
-- `market_events` — read-only historical replay source in normal production operation; historical import writers are separately gated above.
-- `market_vectors`
-- `market_states`
-- `trade_decisions`
-- `relationship_ledger_events`
-- `paper_session_runs`
-- `paper_session_decisions`
-- `paper_session_trades`
+- `market_events` — read-only historical replay source in normal production operation; historical import writers are separately gated above and the old backfill routes are not registered.
+- `market_vectors` and `market_states` — no active writer in the audited Rust/C++/Python paths.
+- `trade_decisions` — legacy decision history; the current algorithm-decision API reads state-paced `decisions` instead.
+- `market_backfill_jobs` and `backtest_jobs` — retained legacy handles; backfill routes are not registered and legacy async backtest jobs are disabled by default.
+- `market_dataset_manifests` and `research_experiments` — research metadata writers are disabled by their explicit opt-in guards.
+- `set_relation_ledger` and `relationship_ledger_events` — legacy evidence writers are disabled by their explicit opt-in guards.
+- `paper_session_runs`, `paper_session_decisions`, and `paper_session_trades` — legacy archives are read-only and their API readers are disabled by default.
 
 Do not drop or truncate these collections as part of code deployment. Any data cleanup requires a separately reviewed, non-destructive migration that explicitly preserves financial and identity records.
 
