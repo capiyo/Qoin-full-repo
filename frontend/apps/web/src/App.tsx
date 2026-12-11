@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -360,7 +360,16 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
+  const [coverageError,setCoverageError]=useState("");
+  const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
+  const [manifestError,setManifestError]=useState("");
   useEffect(()=>{setMode(historicalDataMode(provider,venue));setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");setDatasetManifests([]);setManifestError("");
+    getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical coverage unavailable.");});
+    getQoinDatasetManifests({symbol,venue,limit:5}).then(value=>{if(active)setDatasetManifests(value.items);}).catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset manifests unavailable.");});
+    return()=>{active=false;};
+  },[symbol,venue]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -384,11 +393,18 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
+    <div className="backtest-metrics" aria-live="polite">
+      <div><span>Stored historical events</span><strong>{coverage?coverage.historical_event_count.toLocaleString():coverageError||"Loading…"}</strong></div>
+      <div><span>Historical range</span><strong>{coverage?.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleDateString(): "—"} – {coverage?.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleDateString():"—"}</strong></div>
+      <div><span>Event types</span><strong>{coverage?Object.entries(coverage.event_type_counts||{}).map(([name,count])=>name+" "+count).join(" · ")||"None":"—"}</strong></div>
+    </div>
+    <p className="disclaimer">Live ticks remain memory-first and are not archived in MongoDB. Coverage above describes stored historical source records only.</p>
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)} placeholder="Exact provider ID"/></label>
       <label>Dataset ID · optional <input value={datasetId} onChange={event=>setDatasetId(event.target.value)} placeholder="Exact immutable dataset ID"/></label>
+      {datasetManifests.length?<label>Available immutable dataset <select value={datasetId} onChange={event=>setDatasetId(event.target.value)}><option value="">Choose a dataset manifest</option>{datasetManifests.map(item=><option key={item.dataset_version} value={item.dataset_version}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events · {item.quality_status}</option>)}</select></label>:<p className="disclaimer">{manifestError||"No saved dataset manifests for this instrument. Use the exact provider ID and bounded dates."}</p>}
       <label>Observation mode <select value={mode} onChange={event=>setMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level</option><option value="proxy">Quote / proxy</option></select></label>
     </div>
     <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Running state-paced replay…":"Run state-paced replay"}</button>
