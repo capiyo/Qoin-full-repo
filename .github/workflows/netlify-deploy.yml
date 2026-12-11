@@ -1,0 +1,68 @@
+name: Qoin Netlify production deploy
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "frontend/apps/web/**"
+      - "frontend/packages/core/**"
+      - "scripts/deploy-qoin-netlify.sh"
+      - "scripts/verify-qoin-production.sh"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/netlify-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: qoin-netlify-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Netlify production credentials
+        id: netlify_credentials
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          if [[ -n "$NETLIFY_AUTH_TOKEN" && -n "$NETLIFY_SITE_ID" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report missing Netlify credentials
+        if: steps.netlify_credentials.outputs.configured != 'true'
+        run: |
+          echo "::notice::Netlify deploy skipped. Add repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID to enable master-to-production deployment."
+          echo "::notice::The production smoke workflow will still fail if qoiny.netlify.app is not serving the configured gateway."
+
+      - uses: pnpm/action-setup@v4
+        if: steps.netlify_credentials.outputs.configured == 'true'
+        with:
+          version: 9.12.0
+
+      - uses: actions/setup-node@v4
+        if: steps.netlify_credentials.outputs.configured == 'true'
+        with:
+          node-version: 22
+
+      - name: Deploy master web build to Netlify production
+        if: steps.netlify_credentials.outputs.configured == 'true'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          VITE_QOIN_API_URL: https://qoin-gateway.onrender.com
+        run: bash scripts/deploy-qoin-netlify.sh
+
+      - name: Verify deployed web, gateway, authentication and CORS
+        if: steps.netlify_credentials.outputs.configured == 'true'
+        env:
+          QOIN_WEB_URL: https://qoiny.netlify.app
+          QOIN_API_URL: https://qoin-gateway.onrender.com
+        run: bash scripts/verify-qoin-production.sh
