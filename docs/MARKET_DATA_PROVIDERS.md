@@ -15,6 +15,18 @@ The Axum service now contains a provider-neutral instrument-definition contract 
 
 This is the typed contract foundation. It does not yet mean that every instrument is registered in a persistent master, that every market has a live feed, or that any broker can execute it.
 
+### Live multi-market stream semantics
+
+The live provider stream path is already shared by the engine and the mobile/web read-only stream:
+- **Equities:** Finnhub WebSocket trade prints for configured symbols such as AAPL, MSFT, NVDA and AMZN. These remain `trade` events; size is retained only when the provider supplies it.
+- **Forex, index and commodity references:** Finnhub's configured `OANDA:` namespace is treated as a price observation (`mark_price`), not as an exchange execution. These updates may move price candles but never manufacture traded volume.
+- **Broker FX/CFD quotes:** Exness and MT5 bridge streams preserve bid/ask as `book` observations. Exness is account-scoped; MT5 requires the explicitly configured bridge symbols and account allowlists.
+- **Crypto spot and derivatives:** Coinbase and Kraken provide spot trade streams; Binance USD-M provides crypto derivatives trade/mark/funding/open-interest/liquidation observations.
+
+The shared stream startup gate requires `QOIN_LEDGER_MAINTENANCE_TOKEN` (a secret string of at least 32 characters). Finnhub additionally requires `FINNHUB_API_KEY`; its subscription list is configurable through `QOIN_FINNHUB_STREAM_SYMBOLS`. MT5 and Exness streams are opt-in through their respective `QOIN_*_STREAM_ENABLED` flags and require their broker credentials/bridge configuration. Provider subscriptions are not proof that the provider account has entitlement to every requested symbol; rejected or unavailable subscriptions remain visible in backend logs and must not be interpreted as live coverage.
+
+The mobile dashboard now subscribes to a cross-market watchlist (FX pairs, equities, index/commodity references and crypto instruments) from this same normalized stream. It shows no seeded/random prices. Live order entry remains exposed only for FX pairs with a broker route preview; equities, indices, commodities and derivatives remain market-data/research views until a matching, qualified execution adapter and instrument contract are available.
+
 ### Actual market-data coverage
 
 | Market | Implemented data path | Not yet established |
