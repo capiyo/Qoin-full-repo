@@ -69,6 +69,11 @@ export function MarketCoveragePanel() {
                 <Text style={styles.sources}>
                   {sources.length ? sources.join(", ") : "No qualified live feed yet"}
                 </Text>
+                {catalogue.market_data_coverage[COVERAGE[marketClass]]?.candidate_sources?.length ? (
+                  <Text style={styles.candidates}>
+                    Potential integrations: {catalogue.market_data_coverage[COVERAGE[marketClass]].candidate_sources!.join(", ")}
+                  </Text>
+                ) : null}
               </View>
             );
           })}
@@ -98,6 +103,7 @@ const styles = StyleSheet.create({
   connected: { color: colors.accentCyan },
   pending: { color: colors.textMuted },
   sources: { color: colors.textMuted, fontSize: 9, lineHeight: 13, marginTop: 4 },
+  candidates: { color: colors.textMuted, fontSize: 8, lineHeight: 12, marginTop: 5 },
   message: { color: colors.textMuted, fontSize: 11 },
   footnote: { color: colors.textMuted, fontSize: 9, lineHeight: 13, marginTop: 10 },
 });
