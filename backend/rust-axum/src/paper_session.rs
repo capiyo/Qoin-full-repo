@@ -99,6 +99,12 @@ struct PaperAccount {
     peak_equity: f64,
     max_drawdown_pct: f64,
     last_bid: Option<f64>,
+    /// Last accepted source event key. Persisted with the paper account so
+    /// redelivered or out-of-order events cannot execute twice after recovery.
+    #[serde(default)]
+    last_event_ts_ms: Option<i64>,
+    #[serde(default)]
+    last_event_id: Option<String>,
 }
 
 impl PaperAccount {
@@ -109,6 +115,7 @@ impl PaperAccount {
             events: 0, decisions: 0, buy_signals: 0, sell_signals: 0, wait_signals: 0,
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
+            last_event_ts_ms: None, last_event_id: None,
         }
     }
     fn unrealized_pnl(&self) -> f64 {
@@ -317,6 +324,19 @@ impl PaperSession {
         if !self.active { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
+        if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
+            return None;
+        }
+        let event_key = (event.ts_ms, event.event_id.as_str());
+        if account.last_event_ts_ms.zip(account.last_event_id.as_deref())
+            .is_some_and(|previous| event_key <= previous)
+        {
+            // Delivery is at-least-once. A duplicate or stale event is a
+            // harmless no-op, including after the account snapshot is restored.
+            return None;
+        }
+        account.last_event_ts_ms = Some(event.ts_ms);
+        account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
         Some(account.process(event, decision, cycle_id, strategy_version))
     }
@@ -424,6 +444,41 @@ mod tests {
         assert_eq!(snapshot.accounts[0].exits, 1);
         assert!(!snapshot.accounts[0].has_open_position);
     }
+    #[test]
+    fn duplicate_and_out_of_order_events_cannot_execute_twice() {
+        let mut session = PaperSession::start("cycle-idempotent".into(), &[config()]).unwrap();
+        let first = event(1_000, Some(99.9), Some(100.1));
+        let (entry, _) = session.process_event(&first, &decision("buy"), "test-v1").unwrap();
+        assert_eq!(entry.execution, "entered_long");
+
+        // A broker/feed retry of the same event must not increment counters
+        // or create another fill after the session state has been persisted.
+        assert!(session.process_event(&first, &decision("buy"), "test-v1").is_none());
+
+        // A late event older than the last accepted source key is also ignored.
+        let stale = event(900, Some(98.9), Some(99.1));
+        assert!(session.process_event(&stale, &decision("sell"), "test-v1").is_none());
+
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.accounts[0].events, 1);
+        assert_eq!(snapshot.accounts[0].entries, 1);
+        assert_eq!(snapshot.accounts[0].exits, 0);
+        assert!(snapshot.accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn persisted_event_watermark_survives_session_serialization() {
+        let mut session = PaperSession::start("cycle-recovery".into(), &[config()]).unwrap();
+        let first = event(1_000, Some(99.9), Some(100.1));
+        session.process_event(&first, &decision("buy"), "test-v1").unwrap();
+
+        let encoded = serde_json::to_vec(&session).unwrap();
+        let mut restored: PaperSession = serde_json::from_slice(&encoded).unwrap();
+        assert!(restored.process_event(&first, &decision("buy"), "test-v1").is_none());
+        assert_eq!(restored.snapshot().accounts[0].events, 1);
+        assert_eq!(restored.snapshot().accounts[0].entries, 1);
+    }
+
     #[test]
     fn no_quote_queues_signal_and_next_valid_quote_fills() {
         let mut session = PaperSession::start("cycle-1".into(), &[config()]).unwrap();
