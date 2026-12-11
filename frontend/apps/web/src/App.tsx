@@ -362,25 +362,26 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
 }) {
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
+  const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
   const [datasetId,setDatasetId]=useState("");
   const [mode,setMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{setMode(historicalDataMode(provider,venue));setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
     if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){
       setStatus("Enter a valid bounded start and end date for the historical replay.");return;
     }
-    if(!historicalProviderId(provider,venue).trim()){
+    if(!sourceProvider.trim()){
       setStatus("A provider identifier is required for the historical dataset.");return;
     }
     setBusy(true);setStatus("");setResult(null);
     try{
       const output=await runQoinStatePacedBacktest({
-        provider:historicalProviderId(provider,venue),dataset_id:datasetId.trim()||undefined,
+        provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,
         symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:mode,max_events:250000
       });
       setResult(output);
@@ -394,6 +395,7 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
+      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)} placeholder="Exact provider ID"/></label>
       <label>Dataset ID · optional <input value={datasetId} onChange={event=>setDatasetId(event.target.value)} placeholder="Exact immutable dataset ID"/></label>
       <label>Observation mode <select value={mode} onChange={event=>setMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level</option><option value="proxy">Quote / proxy</option></select></label>
     </div>
