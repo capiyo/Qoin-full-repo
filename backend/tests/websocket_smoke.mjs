@@ -68,6 +68,7 @@ socket.addEventListener("message", (message) => {
     assert(update.symbol === "WS_SMOKE", "Stream symbol did not match the subscribed instrument");
     assert(update.state?.symbol === "WS_SMOKE", "Stream omitted the persisted market state");
     assert(update.decision && typeof update.decision === "object", "Stream omitted the state-paced decision mechanics");
+    assert(update.checkpoint_persisted === true, "First event did not create the initial compact session checkpoint");
     assert(update.decision.state_paced_authoritative === true, "Stream decision was not marked state-paced authoritative");
     assert(update.decision.model_version === "qoin-state-paced-v1", "Stream decision reported the wrong authoritative model version");
     assert(update.decision.research_only === false, "The live state-paced decision was incorrectly marked research-only");
