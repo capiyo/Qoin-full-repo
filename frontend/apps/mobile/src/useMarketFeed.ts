@@ -1,42 +1,61 @@
 import { useEffect, useRef, useState } from "react";
+import { quoteFromCandles, mockPositions, subscribeQoinStream, type Candle, type FeedStatus } from "@qoin/core";
 import { useQuery } from "@tanstack/react-query";
-import {
-  WATCHLIST,
-  quoteFromCandles,
-  mockPositions,
-  subscribeQoinStream,
-  type Candle,
-  type FeedStatus,
-} from "@qoin/core";
 
-const STREAM_SYMBOLS = WATCHLIST.flatMap((symbol) => {
-  const base = symbol.split("/")[0];
-  return [base + "USDT", base + "USD_COINBASE", base + "USD_KRAKEN"];
-});
+// Deliberately spans asset classes. Finnhub supplies the equity, FX, index and
+// commodity symbols; crypto symbols retain their source-specific venue suffixes.
+export const DASHBOARD_WATCHLIST = [
+  "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD",
+  "AAPL", "MSFT", "NVDA", "AMZN",
+  "SPX500", "NAS100", "XAU/USD", "WTI",
+  "BTC/USD", "ETH/USD", "SOL/USD",
+] as const;
+
+const STREAM_SYMBOLS = [
+  "AAPL", "MSFT", "NVDA", "AMZN",
+  "OANDA:EUR_USD", "OANDA:GBP_USD", "OANDA:USD_JPY", "OANDA:AUD_USD",
+  "OANDA:SPX500_USD", "OANDA:NAS100_USD", "OANDA:XAU_USD", "OANDA:WTICO_USD",
+  "BTCUSDT", "ETHUSDT", "SOLUSDT",
+  "BTCUSD_COINBASE", "ETHUSD_COINBASE", "SOLUSD_COINBASE",
+  "BTC/USD", "ETH/USD", "SOL/USD",
+];
+
+const SYMBOL_ALIASES: Record<string, string> = {
+  "OANDA:EUR_USD": "EUR/USD",
+  "OANDA:GBP_USD": "GBP/USD",
+  "OANDA:USD_JPY": "USD/JPY",
+  "OANDA:AUD_USD": "AUD/USD",
+  "OANDA:SPX500_USD": "SPX500",
+  "OANDA:NAS100_USD": "NAS100",
+  "OANDA:XAU_USD": "XAU/USD",
+  "OANDA:WTICO_USD": "WTI",
+  "BTCUSDT": "BTC/USD", "ETHUSDT": "ETH/USD", "SOLUSDT": "SOL/USD",
+  "BTCUSD_COINBASE": "BTC/USD", "ETHUSD_COINBASE": "ETH/USD", "SOLUSD_COINBASE": "SOL/USD",
+  "BTC/USD": "BTC/USD", "ETH/USD": "ETH/USD", "SOL/USD": "SOL/USD",
+};
 
 function watchlistKey(raw: string): string | null {
-  const normalized = raw.toUpperCase().replace(/_(COINBASE|KRAKEN)$/, "").replace(/USDT$/, "USD");
-  if (!normalized.endsWith("USD")) return null;
-  const key = normalized.slice(0, -3) + "/USD";
-  return (WATCHLIST as readonly string[]).includes(key) ? key : null;
+  const normalized = raw.trim().toUpperCase();
+  const direct = SYMBOL_ALIASES[normalized] ?? normalized;
+  return (DASHBOARD_WATCHLIST as readonly string[]).includes(direct) ? direct : null;
 }
 
-/** Mobile dashboard candles are built only from the same real provider stream
- * consumed by the web engine. No random walk or seeded prices are shown. */
+/** Candles use only provider events; no generated prices or synthetic volume. */
 export function useMarketFeed() {
   const [status, setStatus] = useState<FeedStatus>("connecting");
   const [candlesBySymbol, setCandlesBySymbol] = useState<Record<string, Candle[]>>(() =>
-    Object.fromEntries(WATCHLIST.map((symbol) => [symbol, []]))
+    Object.fromEntries(DASHBOARD_WATCHLIST.map((symbol) => [symbol, []]))
   );
   const staleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeQoinStream(STREAM_SYMBOLS, (update) => {
       const event = update.event;
-      if (!event || event.event_type !== "trade" || !event.price || !event.size || !event.ts_ms) return;
+      if (!event || event.event_type !== "trade" || !event.price || !event.ts_ms) return;
       const symbol = watchlistKey(event.symbol || update.symbol || "");
       if (!symbol) return;
       const time = Math.floor(event.ts_ms / 60_000) * 60;
+      const observedSize = Number.isFinite(event.size) && (event.size ?? 0) > 0 ? event.size! : 0;
       setCandlesBySymbol((current) => {
         const series = current[symbol] || [];
         const last = series[series.length - 1];
@@ -48,7 +67,7 @@ export function useMarketFeed() {
             high: Math.max(last.high, event.price!),
             low: Math.min(last.low, event.price!),
             close: event.price!,
-            volume: last.volume + event.size!,
+            volume: last.volume + observedSize,
           }];
         } else {
           next = [...series, {
@@ -57,7 +76,7 @@ export function useMarketFeed() {
             high: event.price!,
             low: event.price!,
             close: event.price!,
-            volume: event.size!,
+            volume: observedSize,
           }].slice(-1440);
         }
         return { ...current, [symbol]: next };
@@ -66,8 +85,11 @@ export function useMarketFeed() {
       if (staleTimer.current) clearTimeout(staleTimer.current);
       staleTimer.current = setTimeout(() => setStatus("stale"), 5000);
     }, (connection) => {
-      if (connection === "connected") { setStatus("connecting"); if (staleTimer.current) clearTimeout(staleTimer.current); staleTimer.current = setTimeout(() => setStatus("stale"), 10000); }
-      else if (connection === "disconnected") setStatus("disconnected");
+      if (connection === "connected") {
+        setStatus("connecting");
+        if (staleTimer.current) clearTimeout(staleTimer.current);
+        staleTimer.current = setTimeout(() => setStatus("stale"), 10000);
+      } else if (connection === "disconnected") setStatus("disconnected");
       else if (connection === "error") setStatus("stale");
       else setStatus("connecting");
     });
@@ -77,7 +99,7 @@ export function useMarketFeed() {
     };
   }, []);
 
-  const quotes = Object.fromEntries(WATCHLIST.map((symbol) => {
+  const quotes = Object.fromEntries(DASHBOARD_WATCHLIST.map((symbol) => {
     const candles = candlesBySymbol[symbol];
     return [symbol, candles.length
       ? quoteFromCandles(symbol, candles)
