@@ -1,7 +1,7 @@
 name: Qoin Axum-Drogon MongoDB integration
 on:
   push:
-    branches: [master, state-paced-engine]
+    branches: [master]
     paths:
       - "backend/rust-axum/**"
       - "backend/cpp-drogon/**"
