@@ -2270,69 +2270,47 @@ pub(crate) async fn get_market_provider_health(
         })));
     }
 
-    let filter = doc! {
-        "venue": &venue,
-        "symbol": &symbol,
-        "historical_only": {"$ne": true}
-    };
-    let live_event_count = match s.events.count_documents(filter.clone(), None).await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error,venue=%venue,symbol=%symbol,"provider health count failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"provider health data unavailable"})));
-        }
-    };
-    let latest = match s.events.find_one(
-        filter,
-        Some(FindOneOptions::builder().sort(doc!{"received_at_ms":-1,"ts_ms":-1}).build()),
-    ).await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error,venue=%venue,symbol=%symbol,"provider health latest-event lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"provider health data unavailable"})));
-        }
+    let state = match s.memory.read() {
+        Ok(memory) => memory.get(&venue_state_key(&venue, &symbol)).cloned(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":"state-paced memory unavailable"
+        }))),
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let Some(document) = latest else {
+    let Some(state) = state else {
         return (StatusCode::OK, Json(serde_json::json!({
             "venue":venue,
             "symbol":symbol,
-            "live_event_count":live_event_count,
+            "live_event_count":0,
             "freshness_status":"no_observations",
             "max_ingest_age_ms":max_age_ms,
             "observed_at_ms":now_ms,
-            "coverage_note":"no live observations found; this does not establish provider entitlement or source completeness"
+            "coverage_note":"no live state-paced observations in memory; no raw event history is written to MongoDB"
         })));
     };
-    let last_received_at_ms = document.get_i64("received_at_ms").ok();
-    let last_event_ts_ms = document.get_i64("ts_ms").ok();
+    let last_event_ts_ms = state.last_event_ts_ms;
     let freshness_status = market_data_health::classify(
         now_ms,
-        last_received_at_ms,
+        last_event_ts_ms,
         last_event_ts_ms,
         max_age_ms,
     );
-    let ingest_age_ms = last_received_at_ms.map(|received| now_ms.saturating_sub(received));
-    let source_event_lag_ms = match (last_received_at_ms,last_event_ts_ms) {
-        (Some(received),Some(event_time)) => Some(received.saturating_sub(event_time)),
-        _ => None,
-    };
+    let ingest_age_ms = last_event_ts_ms.map(|event_time| now_ms.saturating_sub(event_time));
     (
         StatusCode::OK,
         Json(serde_json::json!({
             "venue":venue,
             "symbol":symbol,
-            "live_event_count":live_event_count,
-            "last_event_id":document.get_str("event_id").ok(),
-            "last_event_type":document.get_str("event_type").ok(),
+            "live_event_count":state.event_count,
+            "last_event_id":state.last_event_id,
             "last_event_ts_ms":last_event_ts_ms,
-            "last_received_at_ms":last_received_at_ms,
+            "last_received_at_ms":null,
             "ingest_age_ms":ingest_age_ms,
-            "source_event_lag_ms":source_event_lag_ms,
+            "source_event_lag_ms":null,
             "freshness_status":freshness_status,
             "max_ingest_age_ms":max_age_ms,
             "observed_at_ms":now_ms,
-            "coverage_note":"measures server-observed live ingestion only; it does not prove exchange-side completeness, sequence continuity, entitlement, uptime or automatic failover"
+            "coverage_note":"derived from the current state-paced in-memory session; receipt latency and provider-side completeness are not inferred"
         }))
     )
 }
