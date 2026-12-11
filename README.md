@@ -64,7 +64,7 @@ Qoin-full-repo/
 ## Service boundaries
 
 1. Web, mobile and desktop use shared TypeScript contracts and never implement authoritative trading decisions.
-2. Rust/Axum owns event ingestion, state estimation, vector decisions, strategy state, the shared `POST /v1/signal` research endpoint and the domain-neutral core contracts.
+2. Rust/Axum owns the sole state-paced live-event pipeline, bounded rolling state, window decisions, risk gating and checkpoint recovery. The shared `POST /v1/signal` remains a research-only endpoint; the seven-force vector engine is the state-paced signal primitive.
 3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated application and state-paced backtest operations; provider ingestion remains internal.
 4. The state-paced engine is the only active live-event decision pipeline. It maintains bounded in-memory rolling state, 5-minute summaries and a 12-window ring, then checkpoints compact resumable state. The seven-force vector engine is its signal primitive, not a parallel live ingestion path.
 5. MongoDB stores only durable application/financial records and compact engine state: authentication and users, wallet/payment ledgers, broker/execution records, active session checkpoints, state-paced decisions and positions, bounded backtest-run metadata, and compact user operating-cycle/paper-session state. Live market events are not appended to MongoDB; legacy market-state, market-vector, trade-decision, set-relation-ledger, and detailed paper/backtest archive writes are retired.
