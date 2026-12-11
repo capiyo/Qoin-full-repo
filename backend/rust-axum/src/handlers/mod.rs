@@ -6522,6 +6522,14 @@ mod state_paced_decision_view_tests {
         assert_eq!(payload["orders_authorized"], false);
         assert_eq!(payload["broker_order_submitted"], false);
     }
+
+    #[test]
+    fn session_checkpoints_are_throttled_between_decision_transitions() {
+        assert!(state_paced_checkpoint_due(0, 1_000));
+        assert!(!state_paced_checkpoint_due(1_000, 30_999));
+        assert!(state_paced_checkpoint_due(1_000, 31_000));
+        assert!(!state_paced_checkpoint_due(31_000, 30_000));
+    }
 }
 
 #[cfg(test)]
