@@ -18,18 +18,18 @@ Repository setting note: the GitHub repository metadata still reports `main` as 
 
 ## Architecture and safety constraints
 
-- Rust/Axum remains the authoritative vector/research engine and decision/risk boundary.
+- Rust/Axum owns the sole active state-paced live-event, window, decision and risk pipeline. The seven-force vector engine is a signal primitive used by that pipeline, not a parallel live path.
 - C++/Drogon remains the HTTP/WebSocket gateway, not a second decision engine.
-- MongoDB remains the persistence layer.
+- MongoDB remains the durable application/financial persistence layer, but must not receive append-only live market events, legacy market snapshots/vectors, relationship-ledger rows, or detailed research/backtest archives. Persist compact state-paced checkpoints, decisions, positions and bounded run metadata only, alongside required auth, wallet, payment and execution records.
 - Web, mobile, and desktop clients consume shared contracts and do not implement authoritative decisions.
-- Version 1 remains the deterministic vector algorithm. Version 2 is the set-theoretic attention and relationship-ledger direction.
+- The state-paced engine is the only active live-event decision orchestrator. It owns bounded in-memory rolling state, 5-minute summaries, a 12-window ring, checkpoint recovery and decision persistence. The deterministic seven-force engine supplies its signal calculations. Adaptive set-theoretic learning is checkpointed shadow state only; relationship-ledger writes and legacy V2 replay are retired.
 - JEPA is retired and must not be reintroduced.
 - Qoin remains research/paper-only. Live order dispatch must remain disabled unless separately authorized and protected by the repository's safety policy.
 - Broker credentials must remain server-side; user identity must be verified through the configured authentication boundary.
 
 ## Historical branch handling
 
-Historical branches are reference material only. Before porting any change, verify whether it is already present in `master`, whether a later implementation supersedes it, and whether its tests and security assumptions remain valid. Preserve useful history in Git; do not delete or rewrite historical refs as part of routine consolidation.
+The former `state-paced-engine` branch is historical reference material only; all ongoing development, integration, verification and deployment happen on `master`. Before porting any change, verify whether it is already present in `master`, whether a later implementation supersedes it, and whether its tests and security assumptions remain valid. Preserve useful history in Git; do not delete or rewrite historical refs as part of routine consolidation.
 
 ## Completion standard
 
