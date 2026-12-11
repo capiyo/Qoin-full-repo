@@ -179,56 +179,6 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
     </>:null}
   </View>;
 }
-type MobileLedgerRecord = { id: string; timestamp: number | null; kind: "decision" | "observation" | "history"; title: string; summary: string; reference: string };
-function MobileResearchLedger({ decision, history, events }: { decision: QoinVectorDecision | null; history: QoinVectorHistory[]; events: QoinMarketEvent[] }) {
-  const records: MobileLedgerRecord[] = [
-    ...events.map((event) => ({
-      id: "event:" + event.event_id,
-      timestamp: event.ts_ms,
-      kind: "observation" as const,
-      title: event.event_type.replaceAll("_", " "),
-      summary: [event.price != null ? "Price " + event.price : null, event.size != null ? "Size " + event.size : null, event.side ? "Side " + event.side : null, event.funding_rate != null ? "Funding " + event.funding_rate : null].filter(Boolean).join(" · ") || "Provider observation recorded",
-      reference: event.event_id,
-    })),
-    ...history.map((item, index) => ({
-      id: "history:" + (item.stored_at || index),
-      timestamp: item.stored_at ? Date.parse(item.stored_at) : null,
-      kind: "history" as const,
-      title: "Historical engine decision · " + item.action.toUpperCase(),
-      summary: "Magnitude " + item.magnitude.toFixed(4) + " · " + (item.strategy_version || "strategy version unavailable"),
-      reference: item.stored_at || "Historical vector record",
-    })),
-    ...(decision ? [{
-      id: "decision:" + (decision.input_event?.event_id || decision.strategy_version || decision.symbol),
-      timestamp: decision.input_event?.event_ts_ms ?? null,
-      kind: "decision" as const,
-      title: "Latest engine evaluation · " + (decision.action || "wait").toUpperCase(),
-      summary: decision.reason || "No rationale was supplied by the engine.",
-      reference: decision.input_event?.event_id || "Source event reference unavailable",
-    }] : []),
-  ].sort((left, right) => (right.timestamp ?? -1) - (left.timestamp ?? -1)).slice(0, 40);
-  return <View style={{ gap: 10, padding: 13, borderRadius: 16, borderWidth: 1, borderColor: "#E4EAF3", backgroundColor: "#FFFFFF" }}>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: "#1D4ED8", fontSize: 14, fontWeight: "800" }}>Decision &amp; evidence ledger</Text>
-        <Text style={{ marginTop: 4, color: "#7B8494", fontSize: 10 }}>Readable history of engine evaluations and recorded market evidence.</Text>
-      </View>
-      <Text style={{ color: "#2563EB", fontSize: 10, fontWeight: "800" }}>{records.length} RECORDS</Text>
-    </View>
-    {records.length ? records.map((record) => <View key={record.id} style={{ padding: 11, borderWidth: 1, borderColor: "#DCE4EF", borderRadius: 11, backgroundColor: record.kind === "decision" ? "#F4F6FA" : "#F4F6FA", gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-        <Text style={{ color: record.kind === "decision" ? "#2563EB" : "#8190A4", fontSize: 9, fontWeight: "800", textTransform: "uppercase" }}>{record.kind}</Text>
-        <Text style={{ color: "#7B8494", fontSize: 9 }}>{record.timestamp != null && Number.isFinite(record.timestamp) ? new Date(record.timestamp).toLocaleString() : "Timestamp unavailable"}</Text>
-      </View>
-      <Text style={{ color: "#1D4ED8", fontSize: 11, fontWeight: "800", textTransform: "capitalize" }}>{record.title}</Text>
-      <Text style={{ color: "#7B8494", fontSize: 10, lineHeight: 15 }}>{record.summary}</Text>
-      <Text selectable style={{ color: "#7B8494", fontSize: 9 }}>Source reference · {record.reference}</Text>
-    </View>) : <View style={{ padding: 14, borderRadius: 11, backgroundColor: "#FFFFFF" }}><Text style={{ color: "#7B8494", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</Text></View>}
-    <Text style={{ color: "#7B8494", fontSize: 9, lineHeight: 14 }}>Read-only research history. This view reflects records returned by the API; it does not claim immutable audit storage or persisted set relationships.</Text>
-  </View>;
-}
-
-
 const MOBILE_BROKER_DIRECTORY = [
   {id:"binance_usdm",name:"Binance USD-M",kind:"Crypto exchange",status:"Qoin execution adapter pending",selectable:true},
   {id:"coinbase_advanced_trade",name:"Coinbase Advanced Trade",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
@@ -410,16 +360,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [items, setItems] = useState<Instrument[]>([]);
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
-  const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history">("vector");
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [vectorLoading, setVectorLoading] = useState(false);
   const [vectorError, setVectorError] = useState("");
   const [registryError, setRegistryError] = useState("");
-  const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
-  const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
-  const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
@@ -540,7 +486,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
       const decision=await getQoinAlgorithmDecision(item.engineSymbol);
       setAlgorithmDecisions((current)=>({...current,[item.symbol]:decision}));
-      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab("vector");}
+      if(selected?.symbol===item.symbol){setVector(decision);}
       setAlgorithmPickerSymbol(null);
     }catch(error){
       setSelectedAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
@@ -608,7 +554,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     onAuthRequested();
   };
   const openInstrument = (item: Instrument) => {
-    setMechanicsTab("vector");
     setSelected(item);
   };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
@@ -709,7 +654,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   void MobileBrokerCollectionPanel;
   void MobileOperatingCyclePanel;
   useEffect(() => {
-    if(selected) setMechanicsTab("vector");
+    
   },[selected?.engineSymbol,selectedAlgorithmId]);
 
   useEffect(() => {
@@ -738,12 +683,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { current = false; };
   }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
   useEffect(() => {
-    if (!selected) { setVectorHistory([]); setRawEvents([]); setMarketState(null); setLastEvent(null); return; }
+    if (!selected) { setMarketState(null); setLastEvent(null); return; }
     let active = true;
-    setVectorHistory([]);
-    setRawEvents([]);
     getQoinMarketState(selected.engineSymbol, selected.engineVenue).then(state=>{if(active)setMarketState(state);}).catch(()=>undefined);
-    getInstrumentVectorHistory(selected.engineSymbol,500,selected.engineVenue).then(result=>{if(active)setVectorHistory(result.items);}).catch(()=>undefined);
     return()=>{active=false;};
   },[selected?.engineSymbol,selectedAlgorithmId]);
 
@@ -774,11 +716,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           if(update.state)setMarketState(update.state);
           if(update.event){
             setLastEvent(update.event);
-            setRawEvents(current=>[{...update.event,event_id:update.event?.event_id||String(update.server_ts_ms||Date.now()),venue:update.event?.venue||"stream",symbol,event_type:update.event?.event_type||"unknown",ts_ms:update.event?.ts_ms||update.server_ts_ms||Date.now()} as QoinMarketEvent,...current].slice(0,1000));
           }
           if(update.decision&&selectedAlgorithmId==="qoin-vector-baseline"){
             setVector(update.decision);
-            setVectorHistory(current=>[...current.slice(-499),{symbol:update.decision!.symbol,decision_vector:update.decision!.decision_vector||[0,0],magnitude:update.decision!.magnitude||0,angle_radians:update.decision!.angle_radians||0,action:update.decision!.action||"wait",strategy_version:update.decision!.strategy_version,stored_at:new Date(update.server_ts_ms||Date.now()).toISOString()}]);
           }
         }
       }
@@ -787,12 +727,11 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         if(selected){
           void Promise.all([
             qoinUser?getQoinAlgorithmDecision(selected.engineSymbol,selected.engineVenue):getInstrumentVector(selected.engineSymbol,selected.engineVenue),
-            getInstrumentVectorHistory(selected.engineSymbol,500,selected.engineVenue),
             getQoinMarketState(selected.engineSymbol,selected.engineVenue),
           ]).then(([decision,history,state])=>{
             if(!active)return;
             if(decision.action||decision.decision_vector)setVector(decision);
-            setVectorHistory(history.items);setMarketState(state);
+            setMarketState(state);
           }).catch(()=>{if(active)setVectorError("State-paced snapshot resynchronization failed.");});
         }
       }
@@ -808,11 +747,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
   const bullish = vector?.decision_vector?.[0] ?? 0;
   const bearish = vector?.decision_vector?.[1] ?? 0;
-  const vectorPoints = [...vectorHistory, ...(vector?.decision_vector ? [{ decision_vector: vector.decision_vector } as QoinVectorHistory] : [])];
-  const vectorScale = Math.max(0.35, ...vectorPoints.flatMap((item) => item.decision_vector));
-  const trajectoryPoints = vectorPoints.map((item) => (10 + item.decision_vector[0] / vectorScale * 80) + "," + (90 - item.decision_vector[1] / vectorScale * 80)).join(" ");
-  const vectorX = 10 + (bullish / vectorScale) * 80;
-  const vectorY = 90 - (bearish / vectorScale) * 80;
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
