@@ -2289,13 +2289,12 @@ pub(crate) async fn get_market_provider_health(
         })));
     };
     let last_event_ts_ms = state.last_event_ts_ms;
-    let freshness_status = market_data_health::classify(
-        now_ms,
-        last_event_ts_ms,
-        last_event_ts_ms,
-        max_age_ms,
-    );
-    let ingest_age_ms = last_event_ts_ms.map(|event_time| now_ms.saturating_sub(event_time));
+    let source_event_age_ms = last_event_ts_ms.map(|event_time| now_ms.saturating_sub(event_time));
+    let source_timestamp_status = match source_event_age_ms {
+        Some(age) if age >= 0 && age <= max_age_ms => "source_timestamp_recent",
+        Some(_) => "source_timestamp_stale",
+        None => "no_observations",
+    };
     (
         StatusCode::OK,
         Json(serde_json::json!({
@@ -2307,8 +2306,10 @@ pub(crate) async fn get_market_provider_health(
             "last_received_at_ms":null,
             "ingest_age_ms":ingest_age_ms,
             "source_event_lag_ms":null,
-            "freshness_status":freshness_status,
-            "max_ingest_age_ms":max_age_ms,
+            "freshness_status":"unmeasured_receipt_time",
+            "source_timestamp_status":source_timestamp_status,
+            "source_event_age_ms":source_event_age_ms,
+            "max_source_event_age_ms":max_age_ms,
             "observed_at_ms":now_ms,
             "coverage_note":"derived from the current state-paced in-memory session; receipt latency and provider-side completeness are not inferred"
         }))
