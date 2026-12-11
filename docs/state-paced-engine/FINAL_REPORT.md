@@ -5,7 +5,7 @@
 Repository: `capiyo/Qoin-full-repo`  
 Canonical development and deployment branch: `master`  
 Historical source branch: `state-paced-engine` (reference only; not an active development or deployment branch)  
-Historical PR: #37 (not used for integration; the branches diverged and GitHub reported it as not mergeable).  
+Historical PR: #37 (closed unmerged after direct integration; the branches diverged and GitHub reported it as not mergeable).  
 Master integration commits include the state-paced contracts, memory-first event handler, bounded MongoDB checkpoint/decision/position writes, retired legacy routes, web/mobile API wiring, and CI coverage.  
 No `crates/qoin-vector-engine` files were changed; it remains the seven-force signal primitive called by the state-paced orchestrator.
 
