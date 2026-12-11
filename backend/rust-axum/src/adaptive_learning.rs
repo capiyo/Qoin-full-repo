@@ -343,3 +343,33 @@ mod tests {
         assert_eq!(sort.len(), 3);
     }
 }
+
+
+#[cfg(test)]
+mod bson_checkpoint_tests {
+    use super::*;
+    use qoin_market_space::MarketVector;
+    use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
+
+    #[test]
+    fn bson_round_trips_full_width_config_fingerprint() {
+        let vector = MarketVector::new(
+            "vector-bson-test",
+            "kraken_spot",
+            "BTCUSD_KRAKEN",
+            "5m",
+            1_700_000_000_000,
+            1_700_000_000_001,
+        )
+        .expect("valid test vector");
+        let state = AdaptiveModelState::new(&vector, &AdaptiveConfig::default())
+            .expect("valid adaptive state");
+        assert!(state.config_fingerprint > i64::MAX as u64);
+
+        let document = mongodb::bson::to_document(&state)
+            .expect("full-width adaptive fingerprint must serialize to BSON");
+        let restored: AdaptiveModelState = mongodb::bson::from_document(document)
+            .expect("BSON adaptive checkpoint must deserialize");
+        assert_eq!(restored, state);
+    }
+}
