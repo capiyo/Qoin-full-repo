@@ -79,7 +79,9 @@ pub fn registered_algorithms() -> Vec<AlgorithmManifest> {
         display_name: "Qoin Measure Theory + Ledger · V2",
         description: "Independent finite-measure research algorithm using counting measure, trade-size measure, empirical event partitions and bounded temporal-relation measures with an inspectable evidence ledger.",
         version: "measure-ledger-v2",
-        status: AlgorithmStatus::Active,
+        // The V2 evaluator still depends on the retired append-only raw-event store.
+        // Keep it visible for migration transparency, but do not offer it as live-selectable.
+        status: AlgorithmStatus::Disabled,
         supported_asset_classes: &["crypto", "equities", "fx", "indices", "commodities"],
         supported_market_data_providers: &["binance_public", "finnhub", "coinbase_public", "kraken_public"],
         supported_venues: &["binance_usdm", "finnhub", "coinbase_advanced_trade", "kraken_spot"],
@@ -89,7 +91,7 @@ pub fn registered_algorithms() -> Vec<AlgorithmManifest> {
         optional_features: &["funding_measure", "liquidation_measure", "temporal_relation_measure"],
         risk_profile: "minimum 20 validated events and 10 trades; spread <= 30 bps and book quote <= 30 seconds when supplied; abstains when required measures are absent",
         execution_mode: "research_only",
-        evaluation_status: "not_independently_validated",
+        evaluation_status: "disabled_until_live_memory_source_is_wired",
     }]
 }
 
