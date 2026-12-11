@@ -847,6 +847,38 @@ export function getQoinStrategy(): Promise<QoinStrategy> {
 }
 
 
+export type QoinReplayDecision = {
+  action: string; reason: string; score?: number | null; alignment?: number | null;
+  angle_radians?: number | null; feature_trace?: QoinFeatureTrace[] | null;
+  measure_trace?: Record<string, unknown> | null;
+  engine_mechanics?: {
+    input_event?: QoinDecisionInputEvent | null;
+    feature_names?: string[];
+    raw_inputs?: Record<string, number>;
+    features?: Record<string, number>;
+    attention?: number[][];
+    attend?: number[][];
+    attended_features?: number[];
+    decision_vector?: [number, number];
+    magnitude?: number;
+    interaction_contribution?: number;
+    active_force_count?: number;
+    diagnostics?: QoinDecisionDiagnostics;
+    strategy_version?: string;
+    config_fingerprint?: string;
+  } | null;
+};
+export type QoinReplayFrameState = {
+  last_price: number | null; last_mark_price: number | null; spread_bps: number | null;
+  ofi: number; liquidity_imbalance: number; ewma_abs_return: number;
+  funding_rate: number | null; open_interest_change: number; liquidation_pressure: number;
+  basis_bps: number | null; event_count: number;
+};
+export type QoinReplayFrame = {
+  event_ts_ms: number; event_id: string; event_type: string; price: number | null;
+  equity: number; state: QoinReplayFrameState; decision: QoinReplayDecision;
+  mechanics_3d: Array<{ id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }>;
+};
 export type QoinStatePacedBacktestRequest = {
   provider: string; dataset_id?: string; symbol: string; venue: string;
   range_start_ms: number; range_end_ms: number;
