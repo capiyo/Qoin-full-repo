@@ -364,12 +364,15 @@ int main() {
         const auto venue = req->getParameter("venue");
         const auto limit = req->getParameter("limit");
         bool hasParameter = false;
-        for (const auto& pair : std::vector<std::pair<std::string,std::string>>{{"symbol",symbol},{"venue",venue},{"limit",limit}}) {
-            if (pair.second.empty()) continue;
+        const auto appendParameter = [&](const std::string& key, const std::string& value) {
+            if (value.empty()) return;
             path += hasParameter ? "&" : "?";
-            path += pair.first + "=" + drogon::utils::urlEncode(pair.second);
+            path += key + "=" + drogon::utils::urlEncode(value);
             hasParameter = true;
-        }
+        };
+        appendParameter("symbol", symbol);
+        appendParameter("venue", venue);
+        appendParameter("limit", limit);
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/market-data/coverage", [](const drogon::HttpRequestPtr& req,
