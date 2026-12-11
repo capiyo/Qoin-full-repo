@@ -5,7 +5,7 @@
 Repository: `capiyo/Qoin-full-repo`  
 Work branch: `state-paced-engine`  
 Pull request: #37 (open, draft, base `master`)  
-Latest code revision reviewed: `3e8633225bc146558e784449927350b2008aa132`; current branch head: `b28ec52ae495f095e82a27f0ddd8ccdac8902a39`.  
+Latest code revision and current branch head: `7c232eca8038174e1ab2b84902f46b7b2f6dc034`.  
 Branch comparison: diverged — 349 commits ahead and 11 behind `master`. Do not merge or rebase automatically. No `crates/qoin-vector-engine` files changed.
 
 ## Executive result
@@ -70,7 +70,7 @@ The live event handler still performs compact current-state upserts to `operatin
 
 The most recent completed workflow set before the latest ingestion-token, V2-disable, and Mongo-gateway-test changes was for code head `8a5114ea4a54c73f2141566c6de79937493265e4`. Rust workspace, Axum–Mongo integration, MT5, vector quality, engine, gateway, web, React Native and container workflows passed on that earlier head. The live-workspace workflow failed only because the separately deployed Render gateway returned HTTP 404 at `/health`.
 
-The current branch head `b28ec52ae495f095e82a27f0ddd8ccdac8902a39` has no associated workflow runs yet. The new Mongo historical replay gateway test, token readiness gate, and V2-disable changes therefore remain unverified by CI.
+The current branch head `7c232eca8038174e1ab2b84902f46b7b2f6dc034` has no associated workflow runs yet. The new Mongo historical replay gateway test, token readiness gate and health response, frontend health type, and V2-disable changes therefore remain unverified by CI.
 - Rust workspace: `48624733750`
 - Axum–Drogon MongoDB integration: `48624733916`
 - MT5 mock/migration tests: `48624733822`
