@@ -558,7 +558,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
     setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
-    setMechanicsTab("vector");
     setSelected(item);
   };
   const toggle = (symbol: string) => {
@@ -728,7 +727,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           void Promise.all([
             qoinUser?getQoinAlgorithmDecision(selected.engineSymbol,selected.engineVenue):getInstrumentVector(selected.engineSymbol,selected.engineVenue),
             getQoinMarketState(selected.engineSymbol,selected.engineVenue),
-          ]).then(([decision,history,state])=>{
+          ]).then(([decision,state])=>{
             if(!active)return;
             if(decision.action||decision.decision_vector)setVector(decision);
             setMarketState(state);
