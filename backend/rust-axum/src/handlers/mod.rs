@@ -1237,8 +1237,13 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     };
     let healthy=database_ok && recovery_ok;
     let strategy_version=s.signal_strategy_version.clone();
+    let git_commit=env::var("RENDER_GIT_COMMIT").unwrap_or_else(|_|"unknown".into());
+    let git_branch=env::var("RENDER_GIT_BRANCH").unwrap_or_else(|_|"unknown".into());
     (if healthy {StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE},
      Json(serde_json::json!({"service":"qoin-axum-flow-engine","status":if healthy{"ok"}else{"degraded"},
+       "git_commit":git_commit,"git_branch":git_branch,
+       "state_paced_model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
+       "state_paced_authoritative":true,"live_execution_approved":live_release_approved,
        "mongodb":database_ok,
        "market_event_ingestion":{"ready":market_ingestion_ready,
          "required_secret":"QOIN_LEDGER_MAINTENANCE_TOKEN","minimum_length":32},
