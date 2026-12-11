@@ -497,7 +497,7 @@ mod bson_checkpoint_tests {
             last_available_at_ms: 0,
         });
         state.snapshots.push(qoin_set_theoretic_attention::AdaptiveSnapshot {
-            schema_version: qoin_set_theoretic_attention::ADAPTIVE_SCHEMA_VERSION,
+            schema_version: qoin_set_theoretic_attention::adaptive::ADAPTIVE_SCHEMA_VERSION,
             version: u64::MAX,
             created_at_ms: 1,
             shadow_weights: state.shadow_weights.clone(),
