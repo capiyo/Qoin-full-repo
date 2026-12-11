@@ -24,6 +24,7 @@ jobs:
 
       - name: Bundle the Android app with the shared Firebase registration
         env:
+          EXPO_PUBLIC_QOIN_API_URL: https://qoin-gateway.onrender.com
           EXPO_PUBLIC_FIREBASE_API_KEY: AIzaSyAJx50VfAYcAa_C-9OxFaXNb_UYBYWv3BM
           EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: funzy-d56d7.firebaseapp.com
           EXPO_PUBLIC_FIREBASE_PROJECT_ID: funzy-d56d7
