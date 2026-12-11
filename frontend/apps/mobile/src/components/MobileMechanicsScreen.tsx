@@ -7,11 +7,12 @@ import {
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
+import { simulateQoinMechanics3D, type QoinParticle3DOutput } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -19,22 +20,27 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   const angle=Math.atan2(to.y-from.y,to.x-from.x),baseX=to.x-Math.cos(angle)*size,baseY=to.y-Math.sin(angle)*size;
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
-function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"]}){
+function VectorCanvas({frame,selectedId,onSelect,height,replayPositions,simulatedPositions}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"];simulatedPositions?:Record<number,QoinParticle3DOutput>}){
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
   const byName=new Map(frame.vectors.map(v=>[v.name,v]));
+  const project=(point:{x:number;y:number;z:number})=>({x:Math.max(48,Math.min(952,500+(point.x+point.z*.32)*150)),y:Math.max(42,Math.min(658,350+(point.y-point.z*.22)*150))});
+  const pointFor=(index:number,v:MechanicsVector)=>{
+    const spatial=replayPositions?.find(point=>point.id===index+1)??simulatedPositions?.[index+1];
+    return spatial?project(spatial):{x:v.origin.x*1000,y:v.origin.y*700};
+  };
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
-      {frame.wires.map(w=>{const a=byName.get(w.from),b=byName.get(w.to);if(!a||!b)return null;const x1=a.origin.x*1000,y1=a.origin.y*700,x2=b.origin.x*1000,y2=b.origin.y*700,mid=(x1+x2)/2+(w.from.localeCompare(w.to)<=0?28:-28);return <G key={w.from+":"+w.to} opacity={selectedId==null?.42:(selectedId===w.from||selectedId===w.to)?.95:.08}><Line x1={x1} y1={y1} x2={mid} y2={(y1+y2)/2} stroke={w.weight>=0?"#2563EB":"#94A3B8"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><Line x1={mid} y1={(y1+y2)/2} x2={x2} y2={y2} stroke={w.weight>=0?"#2563EB":"#94A3B8"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><SvgText x={mid} y={(y1+y2)/2-5} fill={w.weight>=0?"#2563EB":"#64748B"} fontSize="11" textAnchor="middle">{w.weight.toFixed(2)}</SvgText></G>;})}
-      {frame.vectors.map((v)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o={x:v.origin.x*1000,y:v.origin.y*700},e={x:v.end.x*1000,y:v.end.y*700};
+      {frame.wires.map(w=>{const aIndex=frame.vectors.findIndex(v=>v.name===w.from),bIndex=frame.vectors.findIndex(v=>v.name===w.to),a=byName.get(w.from),b=byName.get(w.to);if(!a||!b)return null;const pa=pointFor(aIndex,a),pb=pointFor(bIndex,b),x1=pa.x,y1=pa.y,x2=pb.x,y2=pb.y,mid=(x1+x2)/2+(w.from.localeCompare(w.to)<=0?28:-28);return <G key={w.from+":"+w.to} opacity={selectedId==null?.42:(selectedId===w.from||selectedId===w.to)?.95:.08}><Line x1={x1} y1={y1} x2={mid} y2={(y1+y2)/2} stroke={w.weight>=0?"#2563EB":"#94A3B8"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><Line x1={mid} y1={(y1+y2)/2} x2={x2} y2={y2} stroke={w.weight>=0?"#2563EB":"#94A3B8"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><SvgText x={mid} y={(y1+y2)/2-5} fill={w.weight>=0?"#2563EB":"#64748B"} fontSize="11" textAnchor="middle">{w.weight.toFixed(2)}</SvgText></G>;})}
+      {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1)??simulatedPositions?.[index+1],depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
-          <Circle cx={o.x} cy={o.y} r={active?8:5} fill="#DBEAFE"/>
+          <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="#DBEAFE"/>
           {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#1D4ED8":"#2563EB"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#2563EB"}/></>:null}
           <SvgText x={o.x} y={o.y+24} fill={active?"#1D4ED8":"#7B8494"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
-    {frame.vectors.map(v=><Pressable key={v.name} accessibilityRole="button" accessibilityLabel={"Inspect "+v.name.replaceAll("_"," ")} onPress={()=>onSelect(v.name)}
-      style={{position:"absolute",left:((v.origin.x*100)+"%") as DimensionValue,top:((v.origin.y*100)+"%") as DimensionValue,width:34,height:34,marginLeft:-17,marginTop:-17,borderRadius:17,backgroundColor:"transparent"}}/>)}
+    {frame.vectors.map((v,index)=>{const point=pointFor(index,v);return <Pressable key={v.name} accessibilityRole="button" accessibilityLabel={"Inspect "+v.name.replaceAll("_"," ")} onPress={()=>onSelect(v.name)}
+      style={{position:"absolute",left:((point.x/10)+"%") as DimensionValue,top:((point.y/7)+"%") as DimensionValue,width:34,height:34,marginLeft:-17,marginTop:-17,borderRadius:17,backgroundColor:"transparent"}}/>;})}
   </View>;
 }
 function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;onDismiss:()=>void}){
@@ -62,7 +68,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack,onSwitchMode}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
@@ -73,6 +79,64 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   },[decision,replayFrame,symbol]);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]),stale=!historicalReplay&&streamStatus!=="connected";
+  const [simulatedPositions,setSimulatedPositions]=useState<Record<number,QoinParticle3DOutput>|undefined>(undefined);
+  const latestSimulationInput=useRef<{frame:typeof frame;decision:QoinVectorDecision;marketState?:QoinMarketState|null}|null>(null);
+  const simulationTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const simulationGeneration=useRef(0);
+  useEffect(()=>{
+    if(historicalReplay||!visibleDecision||frame.vectors.length===0){
+      latestSimulationInput.current=null;
+      simulationGeneration.current+=1;
+      if(simulationTimer.current!==null)clearTimeout(simulationTimer.current);
+      simulationTimer.current=null;
+      setSimulatedPositions(undefined);
+      return;
+    }
+    latestSimulationInput.current={frame,decision:visibleDecision,marketState};
+    simulationGeneration.current+=1;
+    // True trailing throttle: preserve one pending timer and always simulate
+    // the newest live snapshot, even when market events arrive continuously.
+    if(simulationTimer.current!==null)return;
+    simulationTimer.current=setTimeout(()=>{
+      simulationTimer.current=null;
+      const input=latestSimulationInput.current;
+      if(!input)return;
+      const generation=++simulationGeneration.current;
+      const finite=(value:number|null|undefined)=>typeof value==="number"&&Number.isFinite(value)?value:0;
+      const clamp=(value:number,limit=1)=>Math.max(-limit,Math.min(limit,value));
+      const flow=clamp(finite(input.marketState?.order_flow_imbalance));
+      const liquidity=clamp(finite(input.marketState?.liquidity_imbalance));
+      const volatility=clamp(finite(input.marketState?.ewma_abs_return)*100);
+      const funding=clamp(finite(input.marketState?.funding_rate)*100);
+      const openInterest=clamp(finite(input.marketState?.open_interest_change));
+      const liquidation=clamp(finite(input.marketState?.liquidation_pressure));
+      const basis=clamp(finite(input.marketState?.basis_bps)/100);
+      const structural=clamp((flow+liquidity+volatility+funding+openInterest+liquidation+basis)/7);
+      const particles=input.frame.vectors.map((vector,index)=>({
+        id:index+1,
+        x:(vector.origin.x-0.5)*4+flow*0.035*(index%2?1:-1),
+        y:(0.5-vector.origin.y)*4+liquidity*0.035*(index%3?1:-1),
+        z:Math.max(-0.8,Math.min(0.8,(vector.normalizedValue??vector.magnitude??0)*0.8))+(volatility+liquidation)*0.018,
+        weight:1+(Math.abs(vector.weight??0)*0.2)+Math.abs(openInterest)*0.08,
+      }));
+      const decisionVector=input.decision.decision_vector;
+      simulateQoinMechanics3D(particles,{
+        bullish:finite(decisionVector?.[0]),bearish:finite(decisionVector?.[1]),
+        structural:clamp(structural+finite(input.decision.interaction_contribution)),
+        iterations:24,repulsion:0.012,damping:0.88,
+      }).then(result=>{
+        if(generation!==simulationGeneration.current||result.execution_authorized||result.engine!=="qoin-vector-motion-3d-v1")return;
+        setSimulatedPositions(Object.fromEntries(result.particles.map(point=>[point.id,point])));
+      }).catch(()=>{
+        // Preserve the last valid geometry if the authenticated simulator is unavailable.
+      });
+    },100);
+  },[frame,visibleDecision,marketState,historicalReplay]);
+  useEffect(()=>()=> {
+    latestSimulationInput.current=null;
+    simulationGeneration.current+=1;
+    if(simulationTimer.current!==null)clearTimeout(simulationTimer.current);
+  },[]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
@@ -88,8 +152,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
   return <View style={styles.screen}>
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor:"#FFFFFF"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color:"#2563EB",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",gap:8}}><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#2563EB",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color:"#7B8494",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#2563EB",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
-    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:8,paddingBottom:76}}>
-      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)} replayPositions={replayFrame?.mechanics_3d}/>
+    {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor:"#FFFFFF"}}><View><Text style={{color:"#7B8494",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color:"#1D4ED8",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor:"#EEF3FF"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor:"#2563EB"}}><Text style={{color:"#FFFFFF",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color:"#2563EB",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View>:null}
+    <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
+      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)} replayPositions={replayFrame?.mechanics_3d} simulatedPositions={simulatedPositions}/>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
       {[
