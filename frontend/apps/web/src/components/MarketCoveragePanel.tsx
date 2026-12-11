@@ -69,6 +69,7 @@ export default function MarketCoveragePanel() {
             </div>
             <p>{sources.length ? "Sources: " + sources.join(", ") : "No qualified live market-data adapter yet."}</p>
             {coverage?.limitations ? <small>{coverage.limitations}</small> : null}
+            {coverage?.candidate_sources?.length ? <small className="qoin-market-coverage-candidates">Potential integrations: {coverage.candidate_sources.join(", ")}</small> : null}
           </article>;
         })}
       </div>
