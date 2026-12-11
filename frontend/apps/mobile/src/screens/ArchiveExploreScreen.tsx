@@ -923,8 +923,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
 
             {selectedMode === "backtest" ? <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} /> : mechanicsTab === "history" ? <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /> : mechanicsTab === "vector" ? <>
-            <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of actual normalized R⁷ feature state with attention interactions.</Text>
-            <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>Persisted bullish and bearish output vector and its historical trajectory.</Text>
+            <Text style={styles.mapTitle}>Vector space · seven engine dimensions</Text><Text style={styles.mapCopy}>2D projection of the state-paced seven-force signal and its bounded rolling history.</Text>
+            <Text style={styles.mapTitle}>Resultant decision space</Text><Text style={styles.mapCopy}>State-paced bullish and bearish output vector and its recent decision trajectory.</Text>
             <View style={styles.mapWrap}>
               <Svg viewBox="0 0 100 100" width="100%" height={270}>
                 <Rect x="0" y="0" width="100" height="100" fill="#F4F6FA" />
@@ -936,7 +936,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Circle cx="10" cy="90" r="2" fill="#7D8BA1" />
               </Svg>
             </View>
-            <Text style={styles.mapCopy}>Horizontal: bullish · Vertical: bearish · {vectorHistory.length} stored observations</Text>
+            <Text style={styles.mapCopy}>Horizontal: bullish · Vertical: bearish · {vectorHistory.length} state-paced decisions</Text>
             <View style={styles.livePanel}>
               <View style={styles.liveHeading}><Text style={styles.attentionTitle}>Live market state</Text><Text style={styles.attentionCaption}>{streamStatus}</Text></View>
               <View style={styles.liveGrid}>
@@ -1024,7 +1024,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             ) : <Text style={styles.disclaimer}>{vectorError || "No persisted engine vector is available for this symbol yet."}</Text>}
             <View style={styles.rawTape}>
               <Pressable style={styles.rawTapeToggle} onPress={() => setShowRawEvents((value) => !value)}>
-                <Text style={styles.attentionTitle}>Raw event tape · {rawEvents.length} observations</Text><Text style={styles.attentionCaption}>{showRawEvents ? "Hide" : "Show"}</Text>
+                <Text style={styles.attentionTitle}>Live in-memory event tape · {rawEvents.length} observations</Text><Text style={styles.attentionCaption}>{showRawEvents ? "Hide" : "Show"}</Text>
               </Pressable>
               {showRawEvents ? rawEvents.slice(0,1000).map((event) => <View key={event.event_id} style={styles.rawEvent}>
                 <Text style={styles.newsMeta}>{event.event_type.toUpperCase()} · {new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</Text>
@@ -1036,7 +1036,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <MobileResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
               <View style={styles.rawTape}>
                 <Pressable style={styles.rawTapeToggle} onPress={() => setShowRawEvents((value) => !value)}>
-                  <Text style={styles.attentionTitle}>Persisted source-event tape · {rawEvents.length} observations</Text><Text style={styles.attentionCaption}>{showRawEvents ? "Hide" : "Show"}</Text>
+                  <Text style={styles.attentionTitle}>Live in-memory event tape · {rawEvents.length} observations</Text><Text style={styles.attentionCaption}>{showRawEvents ? "Hide" : "Show"}</Text>
                 </Pressable>
                 {showRawEvents ? rawEvents.slice(0,1000).map((event) => <View key={event.event_id} style={styles.rawEvent}>
                   <Text style={styles.newsMeta}>{event.event_type.toUpperCase()} · {new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</Text>
