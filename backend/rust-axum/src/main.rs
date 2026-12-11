@@ -18,6 +18,9 @@ use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
 mod adaptive_learning;
+pub mod state_paced;
+pub(crate) mod state_paced_backtest;
+mod legacy_write_guards;
 mod algorithm_catalogue;
 mod algorithm_entitlements;
 mod edge_strategy;
@@ -52,6 +55,7 @@ mod notifications;
 mod payments;
 use operating_cycle::{CycleConfig, OperatingCycle};
 use paper_session::PaperSession;
+pub(crate) mod market_instrument;
 mod market_vector;
 mod market_vector_api;
 mod derivatives_api;
