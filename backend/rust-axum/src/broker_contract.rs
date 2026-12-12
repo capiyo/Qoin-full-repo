@@ -77,6 +77,20 @@ pub struct BrokerQuote {
 }
 
 impl BrokerQuote {
+    pub fn spread_bps(&self) -> Result<Decimal, ContractError> {
+        if self.bid <= Decimal::ZERO || self.ask < self.bid {
+            return Err(ContractError::InvalidInstrument("broker quote bid/ask is invalid".into()));
+        }
+        let spread = self.ask.checked_sub(self.bid)
+            .ok_or_else(|| ContractError::InvalidInstrument("quote spread arithmetic overflow".into()))?;
+        let midpoint = self.ask.checked_add(self.bid)
+            .and_then(|value| value.checked_div(Decimal::from(2)))
+            .ok_or_else(|| ContractError::InvalidInstrument("quote midpoint arithmetic overflow".into()))?;
+        spread.checked_mul(Decimal::from(10_000))
+            .and_then(|value| value.checked_div(midpoint))
+            .ok_or_else(|| ContractError::InvalidInstrument("quote spread basis-point arithmetic overflow".into()))
+    }
+
     pub fn execution_price(&self, side: OrderSide) -> Result<Decimal, ContractError> {
         if self.broker_id.trim().is_empty() || self.account_id.trim().is_empty()
             || self.instrument_id.trim().is_empty() || self.bid <= Decimal::ZERO
@@ -381,6 +395,8 @@ pub struct PortfolioRiskPolicy {
     pub max_daily_loss_fraction: Decimal,
     pub max_open_positions: usize,
     pub max_market_data_age_ms: i64,
+    /// Maximum quoted bid/ask width accepted by the shared execution preflight.
+    pub max_spread_bps: Decimal,
 }
 impl Default for PortfolioRiskPolicy {
     fn default() -> Self {
@@ -391,6 +407,7 @@ impl Default for PortfolioRiskPolicy {
             max_daily_loss_fraction: Decimal::new(2, 2),
             max_open_positions: 5,
             max_market_data_age_ms: 5_000,
+            max_spread_bps: Decimal::from(25),
         }
     }
 }
@@ -441,6 +458,8 @@ pub fn validate_portfolio_order(
         || policy.max_gross_leverage <= Decimal::ZERO
         || policy.max_open_positions == 0
         || policy.max_market_data_age_ms < 0
+        || policy.max_spread_bps <= Decimal::ZERO
+        || policy.max_spread_bps > Decimal::from(1_000)
     {
         return Err(ContractError::InvalidOrder("portfolio risk policy is invalid".into()));
     }
@@ -702,6 +721,13 @@ pub async fn preflight_risk_checked(
         || quote.broker_id != adapter.broker_id() || quote.account_id != order.account_id
         || quote.instrument_id != order.instrument_id {
         return Err(ContractError::InvalidAccount("adapter returned account, instrument or quote for another broker/account".into()));
+    }
+    let spread_bps = quote.spread_bps()?;
+    if spread_bps > policy.max_spread_bps {
+        return Err(ContractError::InvalidOrder(format!(
+            "quoted spread {spread_bps} bps exceeds the configured {} bps limit",
+            policy.max_spread_bps
+        )));
     }
     let capabilities = adapter.capabilities(owner_uid, &order.account_id, &order.instrument_id).await?;
     validate_capabilities(&order, &capabilities)?;
@@ -1261,6 +1287,18 @@ mod tests {
         ).await;
         assert!(matches!(result, Err(ContractError::Unsupported(_))));
         assert_eq!(submit_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn quote_spread_is_measured_in_basis_points() {
+        let tight = BrokerQuote {
+            broker_id: "mock".into(), account_id: "account-a".into(),
+            instrument_id: "instrument-1".into(), bid: d("99.99"), ask: d("100.01"),
+            observed_at_ms: 10_000,
+        };
+        assert!(tight.spread_bps().unwrap() < PortfolioRiskPolicy::default().max_spread_bps);
+        let wide = BrokerQuote { bid: d("99"), ask: d("101"), ..tight };
+        assert!(wide.spread_bps().unwrap() > PortfolioRiskPolicy::default().max_spread_bps);
     }
 
     #[tokio::test]
