@@ -142,7 +142,7 @@ export function OrderTicket({ symbol }: Props) {
             {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
               <Text style={styles.note}>This sends a real-money order. Server-side quote, margin, instrument and risk checks run before dispatch.</Text>
               <Pressable disabled={!canReview||busy} style={[styles.primary,(!canReview||busy)&&styles.disabled]} onPress={()=>Alert.alert("Confirm real-money order",side.toUpperCase()+" "+quantity+" "+symbol+" will be sent to "+(selected?.account_name??"the selected account")+".",[ {text:"Cancel",style:"cancel"},{text:"Confirm & submit",style:"destructive",onPress:()=>void commit()} ])}>
-                {busy?<ActivityIndicator color="#FFFFFF"/>:<Text style={styles.primaryText}>Confirm & submit live order</Text>}
+                {busy?<ActivityIndicator color="#0B0E11"/>:<Text style={styles.primaryText}>Confirm & submit live order</Text>}
               </Pressable>
             </View>:<Pressable disabled={!canReview} style={[styles.primary,!canReview&&styles.disabled]} onPress={()=>setReview(true)}><Text style={styles.primaryText}>Review live order</Text></Pressable>}
           </>}
@@ -172,6 +172,6 @@ const styles=StyleSheet.create({
  input:{padding:11,borderRadius:9,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",color: "#EAECEF",fontSize:12},
  readiness:{gap:5,padding:11,borderRadius:10,backgroundColor: "#181A20"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#B7BDC6",fontSize:9,lineHeight:14},
  review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},
- primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor: "#F0B90B"},primaryText:{color:"#FFFFFF",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
+ primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor: "#F0B90B"},primaryText:{color:"#0B0E11",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
  error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#1E2329"}
 });
