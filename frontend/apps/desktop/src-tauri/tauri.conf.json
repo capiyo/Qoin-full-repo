@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Qoin",
+  "productName": "Funspot",
   "version": "0.1.0",
   "identifier": "co.qoin.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Qoin — Market Intelligence",
+        "title": "Funspot — Market Intelligence",
         "width": 1440,
         "height": 960,
         "minWidth": 1024,
@@ -29,8 +29,8 @@
     "active": true,
     "targets": "all",
     "category": "Finance",
-    "shortDescription": "Quantitative market research workstation",
-    "longDescription": "Qoin is a multi-market quantitative research and paper-trading workstation.",
+    "shortDescription": "Quantitative market intelligence workstation",
+    "longDescription": "Funspot is a multi-market quantitative intelligence and trading workstation.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
