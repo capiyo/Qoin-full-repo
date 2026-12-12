@@ -64,6 +64,9 @@ fn json_i64(value: &Value) -> Option<i64> {
         .or_else(||value.as_str().and_then(|raw|raw.parse::<i64>().ok()))
         .or_else(||value.as_f64().filter(|number|number.fract()==0.0).map(|number|number as i64))
 }
+fn callback_result_code(value: &Value) -> Option<i64> {
+    json_i64(value).filter(|code| *code >= 0)
+}
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut bytes);
@@ -487,9 +490,23 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response did not echo the expected originator reference; reconcile before retry"}},None).await;
         return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal acknowledgement received; provider reference requires reconciliation."})));
     }
-    tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"pending",
-        "conversation_id":conversation,"response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},None).await
-        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    // A provider callback may arrive before the synchronous request
+    // acknowledgement is persisted. Never overwrite a callback's terminal
+    // status with this later "pending" acknowledgement.
+    let acknowledged = tx.update_one(
+        doc!{"_id":&id,"status":"initiating"},
+        doc!{"$set":{"status":"pending",
+            "conversation_id":conversation,"response_description":body.get("ResponseDescription").and_then(Value::as_str).unwrap_or("")}},
+        None,
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if acknowledged.matched_count == 0 {
+        let current = tx.find_one(doc!{"_id":&id},None).await
+            .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        if !current.as_ref().and_then(|value|value.get_str("status").ok())
+            .is_some_and(|status| matches!(status, "succeeded" | "failed" | "processing" | "pending")) {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
 }
 
@@ -497,7 +514,10 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
     if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let callback = &body["Body"]["stkCallback"];
     let checkout = match callback["CheckoutRequestID"].as_str() {Some(v)=>v,None=>return StatusCode::BAD_REQUEST};
-    let result_code = json_i64(&callback["ResultCode"]).unwrap_or(-1);
+    let result_code = match callback_result_code(&callback["ResultCode"]) {
+        Some(code) => code,
+        None => return StatusCode::BAD_REQUEST,
+    };
     let tx = transaction_collection(&s);
     let existing = match tx.find_one(doc!{"checkout_request_id":checkout,"type":"deposit"},None).await {
         Ok(Some(value))=>value, _=>return StatusCode::OK
@@ -557,7 +577,10 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let amount=existing.get_i64("amount_kes").unwrap_or(0);
     let phone=existing.get_str("phone_number").unwrap_or_default().to_owned();
     let current_status=existing.get_str("status").unwrap_or_default();
-    let code=json_i64(&result["ResultCode"]).unwrap_or(-1);
+    let code=match callback_result_code(&result["ResultCode"]) {
+        Some(code) => code,
+        None => return StatusCode::BAD_REQUEST,
+    };
     if code==0 {
         if current_status=="failed" || current_status=="rejected" { return StatusCode::OK; }
         let mut receipt=result["TransactionID"].as_str().unwrap_or_default().to_owned();
@@ -581,7 +604,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
             if release_withdrawal_reservation(&s,&uid,&id).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
             return StatusCode::OK;
         }
-        match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+        match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing"]}},
             doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(""),"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
                 Ok(updated) if updated.matched_count>0 => {},
                 Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
@@ -591,7 +614,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     } else {
         if current_status=="succeeded" { return StatusCode::OK; }
         if current_status!="failed" {
-            match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
+            match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing"]}},
                 doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await {
                     Ok(updated) if updated.matched_count>0 => {},
                     Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
@@ -642,6 +665,15 @@ mod tests {
     #[test]
     fn originator_reference_fits_daraja_limit() {
         assert_eq!(new_originator_id().len(), 18);
+    }
+
+    #[test]
+    fn callback_result_codes_must_be_present_and_non_negative() {
+        assert_eq!(callback_result_code(&serde_json::json!(0)), Some(0));
+        assert_eq!(callback_result_code(&serde_json::json!("1032")), Some(1032));
+        assert_eq!(callback_result_code(&serde_json::json!(-1)), None);
+        assert_eq!(callback_result_code(&serde_json::Value::Null), None);
+        assert_eq!(callback_result_code(&serde_json::json!("invalid")), None);
     }
 
     #[test]
