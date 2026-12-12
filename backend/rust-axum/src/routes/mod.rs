@@ -237,7 +237,7 @@ pub(crate) async fn run(){
         .route("/internal/brokers/exness/connection",get(exness_api::get_connection))
         .route("/internal/brokers/exness/instrument",get(exness_api::get_instrument_conditions))
         .route("/internal/brokers/exness/quote",get(exness_api::get_latest_quote))
-        .route("/internal/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
+        .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
         .route("/internal/backtest/state-paced/exness-stream",post(exness_api::run_exness_state_paced_backtest))
         .route("/internal/backtest/state-paced/binance-usdm-stream",post(crate::binance_historical_stream::run_binance_usdm_state_paced_backtest))
