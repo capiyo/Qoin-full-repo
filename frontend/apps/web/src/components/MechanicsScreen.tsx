@@ -21,8 +21,8 @@ type Props = {
 };
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
-type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
-type SceneEdge = { from: number; to: number; strength?: number };
+type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder" | "terminal-buy" | "terminal-sell"; radius: number };
+type SceneEdge = { from: number; to: number; strength?: number; terminal?: "BUY" | "SELL" };
 
 const DOMAINS: Domain[] = [
   { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed trade volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
@@ -72,6 +72,15 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     });
     const edges: SceneEdge[] = [];
     for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to, strength: attention(from, to) });
+    const buyIndex = nodes.length, sellIndex = nodes.length + 1;
+    nodes.push(
+      { id: "BUY", label: "BUY", point: [3.45, 0.15, 0], kind: "terminal-buy", radius: 18 },
+      { id: "SELL", label: "SELL", point: [-3.45, -0.15, 0], kind: "terminal-sell", radius: 18 },
+    );
+    for (let index = 0; index < 7; index++) {
+      edges.push({ from: index, to: buyIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[0] ?? 0))), terminal: "BUY" });
+      edges.push({ from: index, to: sellIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[1] ?? 0))), terminal: "SELL" });
+    }
     return { nodes, edges };
   }
   const domain = DOMAINS[domainIndex];
@@ -374,8 +383,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
       currentScene.edges.forEach((edge, index) => {
         const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
-        const alpha = Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
-        const tint: [number, number, number, number] = mode === "main" ? [0.32, 0.62, 0.91, alpha] : [0.91, 0.68, 0.31, alpha];
+        const alpha = edge.terminal ? Math.max(0.12, Math.min(0.82, 0.16 + strength * 0.66)) : Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
+        const tint: [number, number, number, number] = edge.terminal === "BUY" ? [0.24, 0.82, 0.58, alpha] : edge.terminal === "SELL" ? [0.92, 0.36, 0.43, alpha] : [0.32, 0.62, 0.91, alpha];
         for (let step = 0; step < 24; step++) {
           appendLine(lines, bezier(a, control, b, step / 24), tint); appendLine(lines, bezier(a, control, b, (step + 1) / 24), tint);
         }
@@ -383,7 +392,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
       });
       drawLines(lines);
       currentScene.nodes.forEach(node => {
-        const main = node.kind !== "feeder", color: [number, number, number, number] = main ? [0.22, 0.66, 0.98, 0.98] : [0.96, 0.72, 0.29, 0.98];
+        const color: [number, number, number, number] = node.kind === "terminal-buy" ? [0.24, 0.82, 0.58, 0.98] : node.kind === "terminal-sell" ? [0.92, 0.36, 0.43, 0.98] : [0.30, 0.65, 0.94, 0.98];
         const radius = nodeRadius(node); drawSphere(node.point, radius, color);
         gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
@@ -424,7 +433,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     const pointerUp = (event: PointerEvent) => {
       if (drag && !drag.moved && mode === "main") {
         const rect = host.getBoundingClientRect(), index = hitTest(event.clientX - rect.left, event.clientY - rect.top);
-        if (index >= 0) selectRef.current?.(index);
+        if (index >= 0 && renderSceneRef.current.nodes[index]?.kind === "main") selectRef.current?.(index);
       }
       drag = null;
     };
@@ -451,10 +460,10 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     drawRef.current?.(performance.now());
   }, [renderScene]);
 
-  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "WebGL three-dimensional field of seven interconnected vectors. Select a node to inspect its feeders." : "WebGL three-dimensional feeder field."}>
+  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Connected 3D market vectors flowing to BUY and SELL terminal outcomes. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
     <div className="qoin-vector-webgl-labels" aria-hidden="true">
-      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
+      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "terminal-buy" ? "terminal-buy" : node.kind === "terminal-sell" ? "terminal-sell" : node.kind === "feeder" ? "feeder" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
     </div>
     <span className="qoin-vector-webgl-mode">{mode === "main" ? "WEBGL 3D VECTOR FIELD · 7 DOMAINS" : "WEBGL 3D FEEDER FIELD · COMPLETE K7"}</span>
   </div>;
@@ -527,15 +536,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{symbol} · {streamLabel}{lastPrice != null ? " · " + lastPrice.toFixed(2) : ""}</span></div>
-      <div className="qoin-vector-header-actions">
-        <div className="instrument-mode-switch" role="group" aria-label="Research mode">
-          <button type="button" className="active" aria-pressed={true}>Live</button>
-          <button type="button" aria-pressed={false} onClick={() => onSwitchMode?.("backtest")}>Backtest</button>
-        </div>
-        <button type="button" className="qoin-vector-quiet" onClick={() => setMarketOpen(true)}>Market data</button>
-        <button type="button" className="qoin-vector-quiet" onClick={() => { setResolved(false); setResolving(false); runResolve(); }} disabled={!result || resolving}>Resolve 3D</button>
-      </div>
+      <div className="qoin-vector-title"><strong>{name}</strong></div>
     </header>
 
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
@@ -561,9 +562,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
-      <div className="qoin-vector-stage-heading"><div><span>MAINSTREAM FIELD</span><h1>Seven interconnected vectors</h1><p>Drag to orbit · scroll to zoom · select any blue node to open its feeder field.</p></div><small>3D VECTOR SPACE · SPATIAL RESOLUTION</small></div>
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} marketState={historicalReplay ? replayFrame?.state as QoinMarketState | undefined : marketState} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
-      <div className="qoin-vector-stage-foot"><span><i className="qoin-vector-key main" /> Mainstream vector</span><span>49 pointers · 42 cross-vector + 7 self-interactions</span><span>{historicalReplay ? (replayFrame?.mechanics_3d.length ? "Timestamped replay geometry · server-computed per event" : "Mechanics unavailable for this event · no synthetic weights") : "Engine-weighted geometry · no local outcomes"}</span></div>
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
