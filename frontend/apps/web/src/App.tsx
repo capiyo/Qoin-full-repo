@@ -361,7 +361,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
-  useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5=brokerAccounts.find(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const needsMt5=(!sourceProvider.startsWith("mt5_")&&((/stock|equity/.test(market))||(/deriv/.test(market)&&!sourceProvider.includes("binance"))||(/forex|fx/.test(market)&&sourceProvider.includes("exness")&&!hasExness)));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
+  useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5=brokerAccounts.find(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const needsMt5=(!sourceProvider.startsWith("mt5_")&&((/stock|equity|etf/.test(market))||(/deriv/.test(market)&&!sourceProvider.includes("binance"))||(/forex|fx/.test(market)&&sourceProvider.includes("exness")&&!hasExness)));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
   useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");
     getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical archive coverage unavailable.");});
     return()=>{active=false;};
@@ -385,7 +385,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         return;
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity/i.test(assetClass)?"stocks":"forex";
+      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":"forex";
       const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE)$/i,"");
       if(isBinance&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M historical aggregate trades are a derivatives feed. Choose the instrument's supported broker provider for Forex or stocks.");return;}
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
