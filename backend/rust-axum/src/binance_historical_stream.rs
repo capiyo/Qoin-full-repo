@@ -312,6 +312,10 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let symbol = request.symbol.trim().to_ascii_uppercase();
+    let open_interest_start = request.from_ms.max(
+        chrono::Utc::now().timestamp_millis().saturating_sub(OPEN_INTEREST_HISTORY_MS),
+    );
+    let open_interest_available_from_ms = (open_interest_start <= request.to_ms).then_some(open_interest_start);
     let max_events = request.max_events.unwrap_or(250_000);
     if !(1..=1_000_000).contains(&max_events) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
@@ -384,7 +388,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
             "market_data":"aggregate trades plus historical funding rates and 1h open interest where the provider retains it; liquidation events are unavailable",
-            "open_interest_available_from_ms":request.from_ms.max(chrono::Utc::now().timestamp_millis().saturating_sub(OPEN_INTEREST_HISTORY_MS))
+            "open_interest_available_from_ms":open_interest_available_from_ms
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
