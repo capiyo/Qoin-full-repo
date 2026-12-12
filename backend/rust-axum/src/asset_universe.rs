@@ -117,6 +117,23 @@ impl ConcurrentWeightBook {
         Ok(state.clone())
     }
 
+    /// Restore a previously persisted state after validating every numeric field.
+    pub fn restore_state(&self, state: InstrumentWeightState) -> Result<(), String> {
+        if state.key.venue.trim().is_empty() || state.key.symbol.trim().is_empty()
+            || state.updated_at_ms <= 0 || !(-1..=1).contains(&state.direction)
+            || state.weights.iter().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+            || !state.magnitude.is_finite() || !(0.0..=1.0).contains(&state.magnitude)
+            || !state.evidence_quality.is_finite() || !(0.0..=1.0).contains(&state.evidence_quality) {
+            return Err("persisted instrument weight state failed validation".into());
+        }
+        let mut states = self.states.write().map_err(|_| "weight book lock poisoned".to_owned())?;
+        let key = state.key.clone();
+        match states.get(&key) {
+            Some(existing) if existing.updated_at_ms >= state.updated_at_ms => Ok(()),
+            _ => { states.insert(key, state); Ok(()) }
+        }
+    }
+
     pub fn snapshot(&self) -> Result<UniverseWeightSnapshot, String> {
         let states = self.states.read().map_err(|_| "weight book lock poisoned".to_owned())?;
         let instruments: Vec<_> = states.values().cloned().collect();
@@ -130,6 +147,33 @@ impl ConcurrentWeightBook {
     }
 }
 
+
+
+/// Rehydrate the in-memory weight book from durable MongoDB state before
+/// provider workers begin. Invalid rows are reported and excluded.
+pub async fn restore_weight_book(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    book: &ConcurrentWeightBook,
+) -> Result<(usize, usize), String> {
+    use futures_util::TryStreamExt;
+    let mut cursor = collection.find(None, None).await
+        .map_err(|error| format!("weight state query failed: {error}"))?;
+    let mut restored = 0usize;
+    let mut rejected = 0usize;
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("weight state cursor failed: {error}"))? {
+        match mongodb::bson::from_document::<InstrumentWeightState>(document)
+            .map_err(|error| error.to_string())
+            .and_then(|state| book.restore_state(state)) {
+            Ok(()) => restored += 1,
+            Err(error) => {
+                rejected += 1;
+                tracing::warn!(error=%error, "persisted instrument weight state rejected during restore");
+            }
+        }
+    }
+    Ok((restored, rejected))
+}
 
 /// Persist the latest instrument weight state. The compound key is stable across
 /// process restarts and isolates identical symbols listed on different venues/classes.
