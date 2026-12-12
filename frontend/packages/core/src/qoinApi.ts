@@ -1268,6 +1268,13 @@ export type QoinScannerSnapshot = {
 };
 export type QoinValidatedOpportunity = {
   instrument_id: string;
+  /** Immutable Mongo source signal identity retained by the Archive record. */
+  signal_snapshot_id?: string;
+  /** Owner-scoped verified evidence record used for promotion. */
+  validation_evidence_id?: string;
+  validation_evidence_observed_at_ms?: number;
+  validation_evidence_expires_at_ms?: number;
+  portfolio_risk_snapshot_id?: string;
   venue_id: string;
   native_symbol: string;
   market_class: string | null;
