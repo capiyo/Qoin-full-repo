@@ -994,7 +994,6 @@ export default function App() {
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
-  const userNavigatedAwayFromMechanicsRef = useRef(false);
   const [cardModeBySymbol, setCardModeBySymbol] = useState<Record<string, InstrumentMode>>(loadCardModes);
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
   const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
@@ -1143,7 +1142,6 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
   }
   function closeInstrument() {
-    userNavigatedAwayFromMechanicsRef.current = true;
     if (window.location.pathname.startsWith("/app/instrument/")) {
       window.history.replaceState({}, "", "/app");
       setRoutePath("/app");
@@ -1525,7 +1523,7 @@ export default function App() {
   useEffect(() => {
     const desktop = document.documentElement.dataset.qoinPlatform === "desktop"
       || window.matchMedia("(min-width: 1051px)").matches;
-    if (!desktop || userNavigatedAwayFromMechanicsRef.current || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
+    if (!desktop || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
     const first = archived[0];
     setSelected(first);
     setMechanicsTab("vector");
