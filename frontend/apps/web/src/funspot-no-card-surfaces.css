@@ -400,8 +400,7 @@
   .decision-trace-panel,.feature-space-panel,.live-state-panel,.attention-panel,
   .backtest-panel,.backtest-method-panel,.backtest-results,.backtest-metrics,
   .trace-table-wrap,.trace-details,.trading-chart,.chart-container,.vector-map,.chart-frame
-):not(.qoin-vector-modal):not(.qoin-chart-sheet):not(.qoin-vector-market-modal)
- :not(.qoin-mechanics-sheet):not(.qoin-mechanics-info-sheet) {
+):not(.qoin-vector-modal):not(.qoin-chart-sheet):not(.qoin-vector-market-modal):not(.qoin-mechanics-sheet):not(.qoin-mechanics-info-sheet) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
