@@ -262,7 +262,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         let observed_at_ms = chrono::Utc::now().timestamp_millis();
         let commission_schedule = Self::parse_commission_schedule(&payload, observed_at_ms)?;
         self.commission_cache.lock().await.insert(
-            format!("{account_id}:{instrument_id}"),
+            format!("{owner_uid}:{account_id}:{instrument_id}"),
             (observed_at_ms, commission_schedule),
         );
         let mut spec: InstrumentSpec = serde_json::from_value(payload)
@@ -286,7 +286,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
         let now_ms = chrono::Utc::now().timestamp_millis();
-        let key = format!("{account_id}:{instrument_id}");
+        let key = format!("{owner_uid}:{account_id}:{instrument_id}");
         if let Some((observed_at_ms, schedule)) = self.commission_cache.lock().await.get(&key).cloned() {
             if observed_at_ms > 0 && observed_at_ms <= now_ms
                 && now_ms.saturating_sub(observed_at_ms) <= 15_000
