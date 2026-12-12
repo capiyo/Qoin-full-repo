@@ -5150,6 +5150,7 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
 
     let finnhub_key = env::var("FINNHUB_API_KEY").unwrap_or_default();
     let binance_enabled = stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
+    let binance_coinm_enabled = stream_enabled("QOIN_BINANCE_COINM_STREAM_ENABLED", true);
     let mut items = serde_json::json!([
       {"symbol":"BTC/USD","engine_symbol":"BTCUSDT","name":"Bitcoin","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Bitcoin perpetual · USDT quote","quote_currency":"USDT"},
       {"symbol":"ETH/USD","engine_symbol":"ETHUSDT","name":"Ethereum","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Ether perpetual · USDT quote","quote_currency":"USDT"},
@@ -5417,7 +5418,9 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
             row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
         } else if venue_id == "binance_usdm" {
             row["provider_status"] = serde_json::json!(if binance_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
-        } else if venue_id == "binance_options" || venue_id == "binance_coinm" {
+        } else if venue_id == "binance_coinm" {
+            row["provider_status"] = serde_json::json!(if binance_coinm_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "binance_options" {
             row["provider_status"] = serde_json::json!("catalogue_available_quote_stream_not_configured");
         } else if venue_id == "finnhub" && row.get("provider_status").and_then(|v| v.as_str()) != Some("catalogue_available") {
             row["provider_status"] = serde_json::json!(if finnhub_key.trim().is_empty() {"seed_only_requires_FINNHUB_API_KEY"} else {"provider_key_configured"});
