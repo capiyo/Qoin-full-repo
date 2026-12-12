@@ -10,6 +10,19 @@ pub const FACTOR_COUNT: usize = 7;
 #[serde(rename_all = "snake_case")]
 pub enum AssetClass { Forex, Derivative, Stock }
 
+impl AssetClass {
+    /// Only canonical instrument metadata may select an asset class. Unmapped
+    /// markets are deliberately excluded rather than guessed from symbol text.
+    pub fn from_market_class(class: crate::market_instrument::MarketClass) -> Option<Self> {
+        match class {
+            crate::market_instrument::MarketClass::Forex => Some(Self::Forex),
+            crate::market_instrument::MarketClass::Equity => Some(Self::Stock),
+            value if value.is_derivative() => Some(Self::Derivative),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct InstrumentKey {
     pub asset_class: AssetClass,
@@ -150,6 +163,17 @@ mod tests {
             evidence_quality: 1.0,
             updated_at_ms: ts,
         }
+    }
+
+    #[test]
+    fn only_explicit_forex_equity_and_derivative_metadata_is_classified() {
+        use crate::market_instrument::MarketClass;
+        assert_eq!(AssetClass::from_market_class(MarketClass::Forex), Some(AssetClass::Forex));
+        assert_eq!(AssetClass::from_market_class(MarketClass::Equity), Some(AssetClass::Stock));
+        assert_eq!(AssetClass::from_market_class(MarketClass::Future), Some(AssetClass::Derivative));
+        assert_eq!(AssetClass::from_market_class(MarketClass::Option), Some(AssetClass::Derivative));
+        assert_eq!(AssetClass::from_market_class(MarketClass::CryptoSpot), None);
+        assert_eq!(AssetClass::from_market_class(MarketClass::Etf), None);
     }
 
     #[test]
