@@ -109,7 +109,9 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     for fill in fills {
         turnover_quote += fill.price * fill.quantity;
         if fill.action == "SELL" || fill.action == "BUY_TO_COVER" {
-            let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
+            // realized_pnl is already net of entry/exit fees and execution-price
+            // slippage/impact; the separate cost fields are diagnostics only.
+            let net = fill.realized_pnl;
             *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
         }
     }
