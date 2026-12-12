@@ -3,6 +3,204 @@ use super::*;
 use crate::handlers::*;
 
 #[derive(Debug, Clone, PartialEq)]
+struct HistoricalStrategyEvidence {
+    sample_count: usize,
+    expected_edge_bps: f64,
+    adverse_excursion_bps: f64,
+    horizon_ms: i64,
+    first_sample_ts_ms: i64,
+    last_sample_ts_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct HistoricalOutcomeSample {
+    signed_return_bps: f64,
+    adverse_excursion_bps: f64,
+}
+
+/// Conservative calibration from immutable signal history and the canonical
+/// raw trade-event log. The forward observation must occur after the configured
+/// horizon; no current/future event can label an earlier signal.
+fn calibrate_historical_strategy_edge(
+    samples: &[HistoricalOutcomeSample],
+    minimum_samples: usize,
+) -> Option<(f64, f64)> {
+    if minimum_samples == 0 || samples.len() < minimum_samples {
+        return None;
+    }
+    if samples.iter().any(|sample| {
+        !sample.signed_return_bps.is_finite()
+            || !sample.adverse_excursion_bps.is_finite()
+            || sample.adverse_excursion_bps < 0.0
+    }) {
+        return None;
+    }
+    let count = samples.len() as f64;
+    let mean = samples.iter().map(|sample| sample.signed_return_bps).sum::<f64>() / count;
+    let variance = samples.iter()
+        .map(|sample| (sample.signed_return_bps - mean).powi(2))
+        .sum::<f64>() / (count - 1.0);
+    let standard_error = (variance / count).sqrt();
+    // A one-sided conservative lower confidence bound is used as expected
+    // gross edge. Negative or statistically unsupported edge is not promotable.
+    let lower_bound = mean - 1.96 * standard_error;
+    let mut adverse = samples.iter()
+        .map(|sample| sample.adverse_excursion_bps)
+        .collect::<Vec<_>>();
+    adverse.sort_by(f64::total_cmp);
+    let percentile_index = ((adverse.len() - 1) as f64 * 0.95).ceil() as usize;
+    let adverse_stop_distance = adverse[percentile_index];
+    if !lower_bound.is_finite() || lower_bound <= 0.0
+        || !adverse_stop_distance.is_finite() || adverse_stop_distance <= 0.0
+    {
+        return None;
+    }
+    Some((lower_bound, adverse_stop_distance))
+}
+
+async fn load_historical_strategy_evidence(
+    signal_history: &Collection<Document>,
+    market_events: &Collection<Document>,
+    venue: &str,
+    symbol: &str,
+    strategy_version: &str,
+    decision: &str,
+    now_ms: i64,
+    horizon_ms: i64,
+) -> Result<Option<HistoricalStrategyEvidence>, String> {
+    if venue.trim().is_empty() || symbol.trim().is_empty()
+        || strategy_version.trim().is_empty()
+        || !matches!(decision, "BUY" | "SELL")
+        || now_ms <= 0 || horizon_ms <= 0
+    {
+        return Ok(None);
+    }
+    const LOOKBACK_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
+    const MAX_SAMPLES: i64 = 500;
+    const MAX_FUTURE_GAP_MS: i64 = 60_000;
+    const MINIMUM_SAMPLES: usize = 30;
+    let first_sample_ts_ms = now_ms.saturating_sub(LOOKBACK_MS);
+    let latest_labelable_ts_ms = now_ms.saturating_sub(horizon_ms);
+    if latest_labelable_ts_ms <= first_sample_ts_ms {
+        return Ok(None);
+    }
+
+    let mut history = signal_history.find(
+        doc! {
+            "venue_id": venue,
+            "native_symbol": symbol,
+            "strategy_version": strategy_version,
+            "decision": decision,
+            "event_ts_ms": { "$gte": first_sample_ts_ms, "$lte": latest_labelable_ts_ms },
+            "event_id": { "$type": "string" }
+        },
+        Some(FindOptions::builder()
+            .sort(doc! { "event_ts_ms": -1, "event_id": -1 })
+            .limit(MAX_SAMPLES)
+            .projection(doc! { "event_id": 1, "event_ts_ms": 1 })
+            .build()),
+    ).await.map_err(|error| error.to_string())?;
+
+    let mut samples = Vec::new();
+    let mut first_observed = i64::MAX;
+    let mut last_observed = 0_i64;
+    while let Some(signal) = history.try_next().await.map_err(|error| error.to_string())? {
+        let event_id = signal.get_str("event_id").unwrap_or_default();
+        let signal_ts_ms = signal.get_i64("event_ts_ms").unwrap_or_default();
+        if event_id.is_empty() || signal_ts_ms <= 0 { continue; }
+
+        let entry = market_events.find_one(
+            doc! {
+                "venue": venue, "symbol": symbol, "event_id": event_id,
+                "event_type": "trade", "price": { "$gt": 0.0 }
+            },
+            Some(FindOneOptions::builder()
+                .projection(doc! { "price": 1, "ts_ms": 1 })
+                .build()),
+        ).await.map_err(|error| error.to_string())?;
+        let Some(entry) = entry else { continue; };
+        let entry_price = match bson_number(&entry, "price") {
+            Some(value) if value.is_finite() && value > 0.0 => value,
+            _ => continue,
+        };
+        let entry_ts_ms = entry.get_i64("ts_ms").unwrap_or(signal_ts_ms);
+        if entry_ts_ms < signal_ts_ms || entry_ts_ms > signal_ts_ms.saturating_add(5_000) {
+            continue;
+        }
+        let target_ts_ms = entry_ts_ms.saturating_add(horizon_ms);
+        let exit = market_events.find_one(
+            doc! {
+                "venue": venue, "symbol": symbol, "event_type": "trade",
+                "ts_ms": { "$gte": target_ts_ms, "$lte": target_ts_ms.saturating_add(MAX_FUTURE_GAP_MS) },
+                "price": { "$gt": 0.0 }
+            },
+            Some(FindOneOptions::builder()
+                .sort(doc! { "ts_ms": 1, "event_id": 1 })
+                .projection(doc! { "price": 1, "ts_ms": 1 })
+                .build()),
+        ).await.map_err(|error| error.to_string())?;
+        let Some(exit) = exit else { continue; };
+        let exit_price = match bson_number(&exit, "price") {
+            Some(value) if value.is_finite() && value > 0.0 => value,
+            _ => continue,
+        };
+        let exit_ts_ms = exit.get_i64("ts_ms").unwrap_or_default();
+        if exit_ts_ms < target_ts_ms || exit_ts_ms > target_ts_ms.saturating_add(MAX_FUTURE_GAP_MS) {
+            continue;
+        }
+
+        let mut path = market_events.find(
+            doc! {
+                "venue": venue, "symbol": symbol, "event_type": "trade",
+                "ts_ms": { "$gte": entry_ts_ms, "$lte": exit_ts_ms },
+                "price": { "$gt": 0.0 }
+            },
+            Some(FindOptions::builder()
+                .projection(doc! { "price": 1 })
+                .limit(2_000)
+                .build()),
+        ).await.map_err(|error| error.to_string())?;
+        let mut min_price = entry_price.min(exit_price);
+        let mut max_price = entry_price.max(exit_price);
+        while let Some(observation) = path.try_next().await.map_err(|error| error.to_string())? {
+            if let Some(price) = bson_number(&observation, "price")
+                .filter(|value| value.is_finite() && *value > 0.0)
+            {
+                min_price = min_price.min(price);
+                max_price = max_price.max(price);
+            }
+        }
+        let raw_return_bps = (exit_price / entry_price - 1.0) * 10_000.0;
+        let (signed_return_bps, adverse_excursion_bps) = if decision == "BUY" {
+            (raw_return_bps, ((entry_price - min_price).max(0.0) / entry_price) * 10_000.0)
+        } else {
+            (-raw_return_bps, ((max_price - entry_price).max(0.0) / entry_price) * 10_000.0)
+        };
+        if !signed_return_bps.is_finite() || !adverse_excursion_bps.is_finite() {
+            continue;
+        }
+        samples.push(HistoricalOutcomeSample { signed_return_bps, adverse_excursion_bps });
+        first_observed = first_observed.min(signal_ts_ms);
+        last_observed = last_observed.max(exit_ts_ms);
+        if samples.len() >= MAX_SAMPLES as usize { break; }
+    }
+
+    let Some((expected_edge_bps, adverse_excursion_bps)) =
+        calibrate_historical_strategy_edge(&samples, MINIMUM_SAMPLES)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(HistoricalStrategyEvidence {
+        sample_count: samples.len(),
+        expected_edge_bps,
+        adverse_excursion_bps,
+        horizon_ms,
+        first_sample_ts_ms: first_observed,
+        last_sample_ts_ms: last_observed,
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq)]
 struct OpportunityEconomics {
     gross_edge_bps: f64,
     spread_cost_bps: f64,
