@@ -474,3 +474,62 @@ button.primary,[data-variant="primary"]) {
 #root .qoin-shell :where(.qoin-market-coverage-item .no-adapter) {
   color: var(--fs-muted) !important;
 }
+
+/* Final specificity pass: supersede the older high-specificity Olympiad light theme. */
+html body #root { background: var(--fs-bg) !important; color: var(--fs-text) !important; }
+html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--fs-text) !important; }
+#root .qoin-shell h1,#root .qoin-shell h2,#root .qoin-shell h3,#root .qoin-shell h4 { color: var(--fs-text) !important; }
+#root .qoin-shell .topbar { background: var(--fs-bg) !important; color: var(--fs-text) !important; border-color: var(--fs-border) !important; }
+#root .qoin-shell .topbar .brand { color: var(--fs-yellow) !important; }
+#root .qoin-shell .topbar .brand-mark { background: var(--fs-yellow) !important; color: var(--fs-bg) !important; }
+#root .qoin-shell .avatar { background: var(--fs-surface-3) !important; color: var(--fs-yellow) !important; }
+#root .qoin-shell .floating-navigation { background: rgba(24,26,32,.96) !important; border: 1px solid var(--fs-border) !important; box-shadow: var(--fs-shadow) !important; }
+#root .qoin-shell .floating-nav-item { color: var(--fs-muted) !important; background: transparent !important; }
+#root .qoin-shell .floating-nav-item.active { background: var(--fs-yellow-soft) !important; color: var(--fs-yellow) !important; box-shadow: none !important; }
+#root .qoin-shell .instrument-card,
+#root .qoin-shell .qoin-instrument-card,
+#root .qoin-shell .archive-swipe-card,
+#root .qoin-shell .explore-social-card,
+#root .qoin-shell .archive-market-summary,
+#root .qoin-shell .archive-broker-section,
+#root .qoin-shell .archive-card-discussion,
+#root .qoin-shell .qoin-trading-chart-panel,
+#root .qoin-shell .qoin-live-trading,
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-profile-column,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column,
+#root .qoin-shell .qoin-workspace > .desktop-mechanics-dock {
+  background: var(--fs-surface) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .instrument-card:hover,
+#root .qoin-shell .qoin-instrument-card:hover,
+#root .qoin-shell .archive-swipe-card:hover,
+#root .qoin-shell .explore-social-card:hover { background: var(--fs-surface-2) !important; box-shadow: none !important; }
+#root .qoin-shell .archive-open-link,
+#root .qoin-shell .archive-backtest-more,
+#root .qoin-shell .archive-comment-send { background: var(--fs-yellow) !important; color: var(--fs-bg) !important; border-color: var(--fs-yellow) !important; }
+#root .qoin-shell .archive-like-button,
+#root .qoin-shell .explore-social-like,
+#root .qoin-shell .explore-social-comment { background: var(--fs-surface-2) !important; color: var(--fs-text-secondary) !important; border-color: var(--fs-border) !important; }
+#root .qoin-shell .qoin-trading-chart-panel h2,
+#root .qoin-shell .qoin-trading-chart-panel h3,
+#root .qoin-shell .qoin-trading-chart-panel [class*="title"],
+#root .qoin-shell .qoin-trading-chart-panel [class*="heading"] { color: var(--fs-text) !important; }
+#root .qoin-shell .qoin-trading-chart-panel [class*="meta"],
+#root .qoin-shell .qoin-trading-chart-panel small { color: var(--fs-muted) !important; }
+#root .qoin-shell input:not([type="checkbox"]):not([type="radio"]),
+#root .qoin-shell textarea,
+#root .qoin-shell select { background: var(--fs-surface-2) !important; color: var(--fs-text) !important; border: 1px solid var(--fs-border) !important; border-radius: 6px !important; box-shadow: none !important; font-size: 14px !important; }
+#root .qoin-shell input::placeholder,
+#root .qoin-shell textarea::placeholder { color: var(--fs-muted) !important; opacity: 1 !important; }
+#root .qoin-shell input:focus,
+#root .qoin-shell textarea:focus,
+#root .qoin-shell select:focus { background: var(--fs-surface-2) !important; border-color: var(--fs-yellow) !important; box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important; }
+#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-profile-column,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column,
+#root .qoin-shell .qoin-workspace > .desktop-mechanics-dock { background: var(--fs-bg) !important; }
