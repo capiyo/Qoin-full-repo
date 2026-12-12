@@ -36,14 +36,16 @@ test("golden positions are identical for web, mobile and desktop renderers", () 
   assert.deepEqual(frame.vectors.map(({ name, origin }) => [name, origin]), buildMechanicsFrame(payload(7)).vectors.map(({ name, origin }) => [name, origin]));
 });
 
-test("web, mobile and Tauri renderers share the core payload-derived position model", () => {
-  const sources = [
-    new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url),
-    new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url),
-  ].map((path) => readFileSync(path, "utf8"));
-  for (const source of sources) {
-    assert.match(source, /buildMechanicsFrame\(decision\)/);
-    assert.match(source, /frame\.vectors/);
+test("web and mobile renderers derive their geometry from the authoritative seven-force decision", () => {
+  const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
+  const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
+  assert.match(web, /function makeScene/);
+  assert.match(web, /decision\?\.attention/);
+  assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
+  assert.match(mobile, /buildMechanicsFrame\(decision\)/);
+  assert.match(mobile, /frame\.vectors/);
+  assert.match(mobile, /pairWires\.map/);
+  for (const source of [web, mobile]) {
     assert.doesNotMatch(source, /QOIN_FEATURE_NAMES|QOIN_FEATURE_SHORT_NAMES/);
   }
 });
@@ -121,12 +123,14 @@ test("adaptive lagged relationships render only the explicitly supplied directio
   };
   const frame = buildMechanicsFrame(input);
   assert.ok(frame.wires.some((wire) => wire.from === "variable_0" && wire.to === "variable_1" && wire.weight === 0.72));
-  assert.ok(frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === -0.41));
+  assert.ok(frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === input.attention[1][0]));
+  assert.ok(!frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === -0.41));
 
   input.adaptive_v2.matrix[0].weight = 0.63;
   const aggregate = buildMechanicsFrame(input);
   assert.ok(aggregate.wires.some((wire) => wire.from === "variable_0" && wire.to === "variable_1" && wire.weight === 0.63));
-  assert.ok(!aggregate.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0"));
+  assert.ok(aggregate.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === input.attention[1][0]));
+  assert.ok(!aggregate.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === 0.63));
 });
 
 test("motion changes only when the frame changes", () => {
@@ -197,12 +201,11 @@ test("first-load state renders no modal or onboarding surface", () => {
   const initial = createMechanicsSelection();
   assert.equal(initial.modalOpen, false);
   assert.equal(initial.selectedId, null);
-  for (const path of [
-    new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url),
-    new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url),
-  ]) {
-    const source = readFileSync(path, "utf8");
-    assert.match(source, /selection\.modalOpen\s*\?\s*<(Details|DetailSheet)/);
+  const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
+  const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
+  assert.match(web, /activeDomain\s*\?\s*<div className="qoin-vector-modal-backdrop"/);
+  assert.match(mobile, /selection\.modalOpen\s*\?\s*<DetailSheet/);
+  for (const source of [web, mobile]) {
     assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\b/i);
   }
 });
