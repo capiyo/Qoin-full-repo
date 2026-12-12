@@ -54,8 +54,7 @@
   [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
-):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop)
- :not(button):not(input):not(select):not(textarea) {
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea) {
   background-color: transparent !important;
   background-image: none !important;
   border-color: transparent !important;
@@ -65,8 +64,7 @@
   [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
-):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop)
- :not(button):not(input):not(select):not(textarea):is(:hover,:focus,:focus-within,:active) {
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea):is(:hover,:focus,:focus-within,:active) {
   background-color: transparent !important;
   background-image: none !important;
   border-color: transparent !important;
