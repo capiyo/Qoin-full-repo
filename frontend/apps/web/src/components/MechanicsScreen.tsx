@@ -402,7 +402,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
       const rect = host.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
       canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; draw();
+      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; draw(performance.now());
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 38;
@@ -422,7 +422,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
       const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
       if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4) drag.moved = true;
       yaw += dx * 0.008; pitch = Math.max(-1.22, Math.min(1.22, pitch + dy * 0.008));
-      drag.lastX = event.clientX; drag.lastY = event.clientY; draw();
+      drag.lastX = event.clientX; drag.lastY = event.clientY; draw(performance.now());
     };
     const pointerUp = (event: PointerEvent) => {
       if (drag && !drag.moved && mode === "main") {
@@ -433,7 +433,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     };
     const wheel = (event: WheelEvent) => {
       event.preventDefault(); zoom = Math.max(0.68, Math.min(1.55, zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
-      draw();
+      draw(performance.now());
     };
     canvas.addEventListener("pointerdown", pointerDown); canvas.addEventListener("pointermove", pointerMove);
     canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
