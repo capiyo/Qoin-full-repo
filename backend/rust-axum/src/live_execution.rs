@@ -297,6 +297,25 @@ async fn acquire_owner_portfolio_risk_lock(
     }
 }
 
+async fn owner_portfolio_risk_lock_is_owned(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+    now_ms: i64,
+) -> Result<bool, String> {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    locks.find_one(
+        doc! {
+            "owner_uid": owner_uid,
+            "lease_owner": lock_id,
+            "lease_expires_at_ms": { "$gt": now_ms }
+        },
+        None,
+    ).await
+    .map(|record| record.is_some())
+    .map_err(|error| format!("portfolio risk reservation ownership check failed: {error}"))
+}
+
 /// Keep the owner's risk reservation alive while broker and portfolio
 /// preflight calls are in flight. A crashed process still leaves a bounded
 /// lease that can be reclaimed after expiry.
@@ -695,6 +714,19 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response();
     }
+    match owner_portfolio_risk_lock_is_owned(
+        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+    ).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"owner portfolio risk reservation expired before approval persistence",
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error,
+            "dispatch_started":false
+        }))).into_response(),
+    }
     let snapshot_bson = match mongodb::bson::to_bson(&portfolio_snapshot) {
         Ok(value) => value,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -730,6 +762,26 @@ pub(crate) async fn submit_state_paced_live_order(
             "error":"portfolio risk approval could not be recorded; no order was submitted",
             "dispatch_started":false
         }))).into_response();
+    }
+    match owner_portfolio_risk_lock_is_owned(
+        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+    ).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = approval_collection.update_one(
+                doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+                doc! { "$set": { "status": "blocked_risk_reservation_lost", "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+                None,
+            ).await;
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"owner portfolio risk reservation was lost before broker dispatch",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error,
+            "dispatch_started":false
+        }))).into_response(),
     }
     let response = handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission.clone())).await.into_response();
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
