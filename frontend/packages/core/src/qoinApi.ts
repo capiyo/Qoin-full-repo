@@ -1268,6 +1268,8 @@ export type QoinScannerSnapshot = {
 };
 export type QoinValidatedOpportunity = {
   instrument_id: string;
+  /** Exact immutable seven-variable decision and 7×7 attention trace saved with the source signal. */
+  saved_decision?: QoinVectorDecision;
   /** Immutable Mongo source signal identity retained by the Archive record. */
   signal_snapshot_id?: string;
   /** Owner-scoped verified evidence record used for promotion. */
