@@ -639,6 +639,31 @@ fn validate_instrument(instrument: &str) -> Result<(), String> {
 /// Bounded candle-page adapter for Exness Forex history. Candles are fetched
 /// in short intervals on demand and converted to quote-proxy observations;
 /// no synthetic aggressor side, traded volume or order-book depth is invented.
+fn extract_currency_code(value: &Value, keys: &[&str]) -> Option<String> {
+    fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
+        if depth == 0 { return None; }
+        if let Some(object) = value.as_object() {
+            for key in keys {
+                if let Some(raw) = object.get(*key).and_then(Value::as_str) {
+                    let code = raw.trim().to_ascii_uppercase();
+                    if code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+                        return Some(code);
+                    }
+                }
+            }
+            for child in object.values() {
+                if let Some(code) = visit(child, keys, depth - 1) { return Some(code); }
+            }
+        } else if let Some(array) = value.as_array() {
+            for child in array {
+                if let Some(code) = visit(child, keys, depth - 1) { return Some(code); }
+            }
+        }
+        None
+    }
+    visit(value, keys, 5)
+}
+
 pub(crate) struct ExnessHistoricalCandleStream {
     client: ExnessApiClient,
     instrument: String,
@@ -856,6 +881,33 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Ok(client) => client,
         Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
     };
+    let account_details = match client.get_account_details().await {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":format!("Exness account currency lookup failed: {error}")}))),
+    };
+    let account_currency = match extract_currency_code(
+        &account_details, &["currency", "account_currency", "accountCurrency", "currency_code", "currencyCode"],
+    ) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"Exness account currency could not be verified; backtest was stopped rather than assuming a currency"}))),
+    };
+    let instrument_conditions = match client.get_instrument_conditions(&instrument).await {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":format!("Exness instrument currency lookup failed: {error}")}))),
+    };
+    let quote_currency = match extract_currency_code(
+        &instrument_conditions, &["profit_currency", "profitCurrency", "currency_profit", "currencyProfit", "quote_currency", "quoteCurrency"],
+    ) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"Exness instrument quote currency could not be verified; backtest was stopped rather than assuming a currency"}))),
+    };
+    if account_currency != quote_currency {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"historical FX conversion is unavailable; the Exness account currency must match the instrument profit/quote currency",
+            "account_currency":account_currency,
+            "instrument_quote_currency":quote_currency
+        })));
+    }
     let metadata = crate::state_paced_backtest::WindowSourceMetadata {
         provider: "exness_account_historical_candles".into(),
         dataset_id: None,
@@ -961,7 +1013,8 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
             "quote_only_fill_assumption":"observed bid/ask quote is sufficient when provider omits depth",
             "position_quantity_unit":"base_units",
-            "simulated_capital_currency":"instrument_quote_currency",
+            "simulated_capital_currency":account_currency,
+            "instrument_quote_currency":quote_currency,
             "broker_lot_step_and_margin":"not modeled in this candle-proxy route",
             "live_orders_submitted":false
         }));
