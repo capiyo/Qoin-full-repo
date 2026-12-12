@@ -2,6 +2,129 @@
 use super::*;
 use crate::handlers::*;
 
+/// Server-side scanner supervisor. MongoDB leases prevent two service replicas
+/// from claiming the same user's scanner. This worker reports instrument coverage,
+/// never invents edge opportunities, and never enables broker execution.
+fn spawn_scanner_worker(state: AppState) {
+    let worker_id = format!(
+        "{}:{}",
+        env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned()),
+        std::process::id(),
+    );
+    tokio::spawn(async move {
+        let controls: Collection<Document> = state.database.collection("scanner_controls");
+        let weights = state.instrument_weight_states.clone();
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let mut requested = match controls.find(
+                doc! { "desired_state": "running" },
+                Some(FindOptions::builder().limit(500).build()),
+            ).await {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    tracing::error!(error=%error, "scanner supervisor could not load start requests");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                }
+            };
+            let requests: Vec<Document> = match requested.try_collect().await {
+                Ok(documents) => documents,
+                Err(error) => {
+                    tracing::error!(error=%error, "scanner supervisor request cursor failed");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                }
+            };
+
+            for request in requests {
+                let owner_uid = match request.get_str("owner_uid") {
+                    Ok(value) if !value.is_empty() => value.to_owned(),
+                    _ => continue,
+                };
+                let lease_filter = doc! {
+                    "owner_uid": &owner_uid,
+                    "desired_state": "running",
+                    "$or": [
+                        { "lease_expires_at_ms": { "$lte": now_ms } },
+                        { "lease_owner": &worker_id }
+                    ]
+                };
+                let lease_update = doc! { "$set": {
+                    "lease_owner": &worker_id,
+                    "lease_expires_at_ms": now_ms + 30_000_i64,
+                    "heartbeat_at_ms": now_ms,
+                    "status": "scanning",
+                    "worker_instance": &worker_id,
+                    "active_opportunities": 0_i64,
+                    "execution_enabled": false,
+                    "execution_mode": "disabled"
+                }};
+                let acquired = match controls.update_one(lease_filter, lease_update, None).await {
+                    Ok(result) => result.matched_count == 1,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner lease acquisition failed");
+                        false
+                    }
+                };
+                if !acquired { continue; }
+
+                // This is an instrument-coverage count, not an edge/opportunity count.
+                // A candidate still requires a separate cost, execution and risk validator.
+                let fresh_cutoff_ms = now_ms - 120_000_i64;
+                let observed = match weights.count_documents(doc! {
+                    "updated_at_ms": { "$gte": fresh_cutoff_ms },
+                    "evidence_quality": { "$gte": 0.8 },
+                    "observations": { "$gte": 30_i64 }
+                }, None).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, "scanner instrument coverage query failed");
+                        0_i64
+                    }
+                };
+                if let Err(error) = controls.update_one(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "lease_owner": &worker_id,
+                        "desired_state": "running"
+                    },
+                    doc! { "$set": {
+                        "instruments_observed": observed,
+                        "active_opportunities": 0_i64,
+                        "heartbeat_at_ms": now_ms,
+                        "lease_expires_at_ms": now_ms + 30_000_i64,
+                        "status": "scanning",
+                        "execution_enabled": false,
+                        "execution_mode": "disabled"
+                    }},
+                    None,
+                ).await {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner heartbeat persistence failed");
+                }
+            }
+
+            // A stop request is authoritative; release any lease and do not close
+            // existing positions or dispatch orders as a side effect.
+            if let Err(error) = controls.update_many(
+                doc! { "desired_state": "stopped", "status": "stop_requested" },
+                doc! { "$set": {
+                    "status": "stopped",
+                    "lease_owner": mongodb::bson::Bson::Null,
+                    "lease_expires_at_ms": 0_i64,
+                    "heartbeat_at_ms": now_ms,
+                    "active_opportunities": 0_i64,
+                    "execution_enabled": false,
+                    "execution_mode": "disabled"
+                }},
+                None,
+            ).await {
+                tracing::warn!(error=%error, "scanner stop requests could not be finalized");
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+}
+
 pub(crate) async fn run(){
     tracing_subscriber::fmt().with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_|"info".into())).init();
     let state_paced_config = crate::state_paced::StatePacedConfig::from_env()
@@ -49,6 +172,7 @@ pub(crate) async fn run(){
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
+    scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"desired_state":1,"lease_expires_at_ms":1}).build(),None).await.expect("scanner lease acquisition index");
     let market_instrument_definitions:Collection<Document>=db.collection("market_instrument_definitions");
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
@@ -235,6 +359,7 @@ pub(crate) async fn run(){
         sync_registry_definitions(&state, &startup_catalogue).await;
     tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
         "provider catalogues synchronized during backend startup");
+    spawn_scanner_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
