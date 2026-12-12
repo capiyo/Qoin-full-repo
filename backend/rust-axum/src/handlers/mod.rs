@@ -1048,7 +1048,8 @@ pub(crate) async fn submit_live_order(
         "owner_uid": &owner_uid,
         "broker_id": &broker_id,
         "account_id": &submission.order.account_id,
-        "status": "submitting",
+        "status": "preflight_pending",
+        "dispatch_started": false,
         "request": request_doc,
         "created_at": mongodb::bson::DateTime::now(),
         "updated_at": mongodb::bson::DateTime::now(),
@@ -1132,7 +1133,7 @@ pub(crate) async fn submit_live_order(
         }
     };
     let approval_update = match s.orders.update_one(
-        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
+        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"preflight_pending"},
         doc!{"$set":{
             "status":"risk_approved",
             "risk_approval":risk_document,
