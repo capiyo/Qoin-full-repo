@@ -1234,6 +1234,8 @@ pub(crate) async fn run(){
     let users:Collection<Document>=db.collection("qoin_users");
     let notifications:Collection<Document>=db.collection("notifications");
     let market_vectors:Collection<Document>=db.collection("market_vectors");
+    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"vector_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent market vector identity index");
+    market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("latest instrument market vector query index");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
