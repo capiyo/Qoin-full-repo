@@ -7,7 +7,7 @@ This note distinguishes market-data ingestion from execution-model fidelity. A r
 
 ## Shared decision path
 
-Binance historical streams are read on demand in bounded pages and are passed through the same Qoin state-paced decision engine. The stream is fetched a second time for simulated execution; a dataset digest comparison rejects a run if the source changes between the signal and execution passes. Raw provider events are not written to MongoDB. Only compact backtest-run metadata and bounded results are retained.
+Binance historical streams are read once on demand in bounded pages and passed through the same Qoin state-paced decision engine. A bounded in-memory event tape is captured during that pass and reused by simulated execution, so the fill simulator sees exactly the observations that produced the decisions without a second provider fetch. Raw provider events are not written to MongoDB. Only compact backtest-run metadata and bounded results are retained.
 
 All historical routes are read-only with respect to brokers. They do not submit live orders.
 
