@@ -1447,3 +1447,27 @@
   #root .qoin-shell > .topbar:has(.header-search-wrap) .mobile-header-menu { display: none !important; }
   #root .qoin-shell > .topbar .header-search-wrap { margin-left: 4px; margin-right: 4px; }
 }
+
+
+/* Market brief typography: make the three in-card editorial lines readable. */
+#root .qoin-shell .archive-swipe-card .archive-card-news {
+  gap: 5px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news-label {
+  font-size: 10px !important;
+  line-height: 1.3 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news p {
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  font-weight: 500 !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-swipe-card .archive-card-news p {
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-news-label {
+    font-size: 9.5px !important;
+  }
+}
