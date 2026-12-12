@@ -5,7 +5,9 @@ use serde_json::{json, Value};
 pub fn catalogue() -> Value {
     // Exchange and FX/CFD connection directory; market coverage is reported separately below.
     let providers = [
-        ("binance_usdm","Binance USD-M","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
+        ("binance_spot","Binance Spot","exchange","crypto_spot","REST historical aggregate trades","historical_backtest_available",true),
+        ("binance_usdm","Binance USD-M","exchange","crypto_derivatives","REST historical trades, funding, mark price and recent open interest","historical_backtest_proxy_available",true),
+        ("binance_coinm","Binance COIN-M","exchange","crypto_derivatives","DAPI historical trades and funding","inverse_execution_pending",false),
         ("coinbase_advanced_trade","Coinbase Advanced Trade","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("kraken_spot","Kraken Spot","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("bybit","Bybit","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
@@ -34,7 +36,9 @@ pub fn catalogue() -> Value {
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
         "api": api, "documentation_url": match *id {
+            "binance_spot" => "https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints",
             "binance_usdm" => "https://developers.binance.com/docs/derivatives/usds-margined-futures/general-info",
+            "binance_coinm" => "https://developers.binance.com/docs/derivatives/coin-margined-futures/market-data",
             "coinbase_advanced_trade" => "https://docs.cdp.coinbase.com/advanced-trade/docs/welcome",
             "kraken_spot" => "https://docs.kraken.com/api/",
             "bybit" => "https://bybit-exchange.github.io/docs/v5/intro",
@@ -68,6 +72,12 @@ pub fn catalogue() -> Value {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
         } else if *id == "exness" {
             "Native Exness API supports signed account reads, instrument conditions, candle history and opt-in live ticks. Order execution is not implemented."
+        } else if *id == "binance_spot" {
+            "Historical Spot aggregate trades stream on demand through the shared Qoin state-paced engine and fully funded long-only cash simulator. This is not a live order adapter."
+        } else if *id == "binance_usdm" {
+            "Historical USD-M trades, funding, mark-price and retained open-interest observations stream on demand through the shared Qoin state-paced engine. Execution is a 1x long/short cash-equivalent proxy; futures margin, liquidation and contract-specific collateral are not modeled."
+        } else if *id == "binance_coinm" {
+            "Historical DAPI ingestion exists, but backtests are disabled until inverse-contract P&L, base-asset fees/funding and verified contract metadata are integrated. Not selectable for execution."
         } else {
             "Provider-specific adapter remains fail-closed until its documented API is implemented and conformance-tested."
         }
@@ -106,7 +116,7 @@ pub fn catalogue() -> Value {
             "futures": {
                 "implemented_sources": ["binance_usdm"],
                 "candidate_sources": ["databento", "cme_authorized_feeds", "ice_authorized_feeds"],
-                "limitations": "The implemented feed is crypto USD-M futures only. Equity-index, rates and commodity futures market data are not yet connected."
+                "limitations": "The connected market-data feed is crypto USD-M only. Its backtest uses a 1x long/short cash-equivalent execution proxy; maintenance margin, liquidation, contract-specific collateral and other listed futures are not modeled."
             },
             "options": {
                 "implemented_sources": [],
@@ -119,15 +129,15 @@ pub fn catalogue() -> Value {
             },
             "perpetual_swaps": {
                 "implemented_sources": ["binance_usdm"],
-                "limitations": "The current perpetual-swap feed is crypto-only; no FX, equity or commodity perpetual market is implied."
+                "limitations": "The connected perpetual-swap market data is crypto USD-M only. Backtest execution is a 1x long/short cash-equivalent proxy, not a full exchange margin/liquidation model; no FX, equity or commodity perpetual market is implied."
             },
             "crypto_spot": {
-                "implemented_sources": ["coinbase_advanced_trade", "kraken_spot"],
-                "limitations": "Current adapters ingest trades; full level-2 history is not available."
+                "implemented_sources": ["binance_spot", "coinbase_advanced_trade", "kraken_spot"],
+                "limitations": "Binance Spot has an on-demand historical aggregate-trade backtest adapter. Coinbase and Kraken entries describe existing live trade feeds, not an equivalent historical import; full level-2 history is not available."
             },
             "crypto_derivatives": {
                 "implemented_sources": ["binance_usdm"],
-                "limitations": "Coverage is Binance USD-M only for the currently implemented funding, open-interest and liquidation feed."
+                "limitations": "Binance USD-M is the only connected crypto derivatives market-data feed. COIN-M backtests remain disabled pending inverse settlement accounting; historical liquidation observations are not currently supplied by the adapter."
             }
         },
         "derivatives_research": {
@@ -152,11 +162,11 @@ mod tests {
     fn directory_exposes_multi_market_scope_without_false_readiness() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
-        assert_eq!(items.len(), 25);
+        assert_eq!(items.len(), 27);
         let mut ids = std::collections::HashSet::new();
         for item in items {
             assert!(ids.insert(item["id"].as_str().unwrap()));
-            assert_eq!(item["selectable"], true);
+            assert_eq!(item["selectable"], item["id"] != "binance_coinm");
             assert_eq!(item["execution_ready"], false);
             assert!(!item["documentation_url"].as_str().unwrap_or("").is_empty());
         }
@@ -167,6 +177,14 @@ mod tests {
         assert_eq!(value["market_data_coverage"]["forex"]["implemented_sources"][0], "exness");
         assert_eq!(value["market_data_coverage"]["equities"]["implemented_sources"][0], "finnhub");
         assert_eq!(value["market_data_coverage"]["futures"]["implemented_sources"][0], "binance_usdm");
+        let spot = items.iter().find(|item| item["id"] == "binance_spot").unwrap();
+        assert_eq!(spot["execution_status"], "historical_backtest_available");
+        assert_eq!(spot["selectable"], true);
+        let usdm = items.iter().find(|item| item["id"] == "binance_usdm").unwrap();
+        assert_eq!(usdm["execution_status"], "historical_backtest_proxy_available");
+        let coinm = items.iter().find(|item| item["id"] == "binance_coinm").unwrap();
+        assert_eq!(coinm["execution_status"], "inverse_execution_pending");
+        assert_eq!(coinm["selectable"], false);
         assert_eq!(value["market_data_coverage"]["perpetual_swaps"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["market_data_coverage"]["fixed_income"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
