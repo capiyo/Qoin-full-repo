@@ -862,6 +862,7 @@ fn state_paced_decision_payload(
     object.insert("live_decision_authority".into(), serde_json::json!(true));
     object.insert("execution_authorized".into(), serde_json::json!(false));
     object.insert("orders_authorized".into(), serde_json::json!(false));
+    object.insert("broker_order_submitted".into(), serde_json::json!(false));
     Ok(payload)
 }
 
