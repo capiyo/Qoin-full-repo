@@ -6844,6 +6844,7 @@ pub(crate) async fn start_scanner(
         "created_at_ms":now_ms,
         "lease_owner":mongodb::bson::Bson::Null,
         "lease_expires_at_ms":0_i64,
+        "lease_generation":0_i64,
         "heartbeat_at_ms":0_i64
     },"$inc":{"generation":1_i64}};
     match controls.update_one(doc!{"owner_uid":&owner_uid}, update,
