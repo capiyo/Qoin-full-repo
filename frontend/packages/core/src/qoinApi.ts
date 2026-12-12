@@ -969,7 +969,7 @@ export type QoinMt5StatePacedBacktestRequest = {
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
 export type QoinStatePacedExecutionSummary = {
-  mode: "simulated_only"; orders_submitted: false; fills: unknown[];
+  mode: "simulated_only"; orders_submitted: false; fills: unknown[]; fills_total: number; fills_truncated: boolean;
   equity_curve: Array<{ ts_ms: number; equity: number; mark_price: number; exposure_pct: number }>;
   final_equity: number; net_pnl: number; net_return_pct: number;
   max_drawdown_pct: number; trade_count: number; win_rate_pct: number | null;
