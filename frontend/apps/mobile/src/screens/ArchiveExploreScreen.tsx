@@ -789,7 +789,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
-            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 1, borderColor: "#2B3139", borderRadius: 16, backgroundColor: "#0B0E11" }]}>
+            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 0, borderColor: "transparent", borderRadius: 0, backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 }]}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
                   <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#181A20" }]}><Text style={[styles.assetMarkText, { color: "#F0B90B", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
