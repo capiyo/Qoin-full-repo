@@ -353,8 +353,8 @@ impl HistoricalStream for BinanceUsdMHistoricalStream {
                 let _ = self.load_page().await?;
                 continue;
             }
-            let trade_key = self.pending.front().map(|event| (event.ts_ms, event.event_id.as_str()));
-            let funding_key = self.auxiliary_events.front().map(|event| (event.ts_ms, event.event_id.as_str()));
+            let trade_key = self.pending.front().map(|event| (event.ts_ms, event.event_id.clone()));
+            let funding_key = self.auxiliary_events.front().map(|event| (event.ts_ms, event.event_id.clone()));
             match (trade_key, funding_key) {
                 (Some(trade), Some(funding)) if funding <= trade => {
                     return Ok(self.auxiliary_events.pop_front());
