@@ -623,7 +623,10 @@ fn spawn_scanner_worker(state: AppState) {
                             doc! {
                                 "owner_uid": &owner_uid,
                                 "signal_snapshot_id": signal_id.clone(),
-                                "evidence_state": "pending"
+                                "$or": [
+                                    { "evidence_state": "pending" },
+                                    { "expires_at_ms": { "$lte": promotion_now_ms } }
+                                ]
                             },
                             doc! {
                                 "$set": pending,
