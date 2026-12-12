@@ -171,8 +171,8 @@ const styles=StyleSheet.create({
  accountActive:{borderColor:"#F0B90B",backgroundColor:"#1E2329"},accountName:{color: "#EAECEF",fontSize:11,fontWeight:"800"},accountMeta:{color: "#848E9C",fontSize:8,marginTop:3},accountPermission:{color: "#848E9C",fontSize:8,fontWeight:"900"},
  sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},sideActive:{backgroundColor:"#1E2329",borderColor:"#F0B90B"},sideText:{color: "#F0B90B",fontWeight:"900",fontSize:10},
  input:{padding:11,borderRadius:9,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",color: "#EAECEF",fontSize:12},
- readiness:{gap:5,padding:11,borderRadius:10,backgroundColor: "#181A20"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#B7BDC6",fontSize:9,lineHeight:14},
- review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},
+ readiness:{gap:5,padding:11,borderRadius:0,backgroundColor:"transparent"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#B7BDC6",fontSize:9,lineHeight:14},
+ review:{gap:8,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},
  primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor: "#F0B90B"},primaryText:{color:"#0B0E11",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
- error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#1E2329"}
+ error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:0,backgroundColor:"transparent"}
 });
