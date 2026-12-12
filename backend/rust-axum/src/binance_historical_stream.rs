@@ -10,6 +10,7 @@ use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEF
     state_paced_backtest::{HistoricalStream, StreamingHistoricalWindowSource, WindowSourceMetadata}};
 
 const BINANCE_FUTURES_AGG_TRADES: &str = "https://fapi.binance.com/fapi/v1/aggTrades";
+const BINANCE_FUTURES_FUNDING: &str = "https://fapi.binance.com/fapi/v1/fundingRate";
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
 
@@ -21,6 +22,8 @@ pub(crate) struct BinanceUsdMHistoricalStream {
     next_from_id: Option<u64>,
     previous_ts_ms: Option<i64>,
     pending: VecDeque<MarketEvent>,
+    funding_events: VecDeque<MarketEvent>,
+    funding_loaded: bool,
     finished: bool,
 }
 
@@ -41,8 +44,80 @@ impl BinanceUsdMHistoricalStream {
             .map_err(|_| "could not initialize Binance historical HTTP client")?;
         Ok(Self {
             http, symbol, from_ms, to_ms, next_from_id: None,
-            previous_ts_ms: None, pending: VecDeque::new(), finished: false,
+            previous_ts_ms: None, pending: VecDeque::new(),
+            funding_events: VecDeque::new(), funding_loaded: false, finished: false,
         })
+    }
+
+    async fn load_funding_history(&mut self) -> Result<(), String> {
+        let mut cursor = self.from_ms;
+        let mut funding = Vec::new();
+        loop {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.append_pair("symbol", &self.symbol);
+            query.append_pair("startTime", &cursor.to_string());
+            query.append_pair("endTime", &self.to_ms.to_string());
+            query.append_pair("limit", "1000");
+            let encoded_query = query.finish();
+            let url = format!("{BINANCE_FUTURES_FUNDING}?{encoded_query}");
+            let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
+                .send().await.map_err(|error| format!("Binance funding history request failed: {error}"))?;
+            let status = response.status();
+            let bytes = response.bytes().await
+                .map_err(|error| format!("Binance funding history response read failed: {error}"))?;
+            if bytes.len() > 2_000_000 {
+                return Err("Binance funding history page exceeded the 2 MiB response limit".into());
+            }
+            if !status.is_success() {
+                return Err(format!("Binance funding history API returned HTTP {}", status.as_u16()));
+            }
+            let rows: Vec<Value> = serde_json::from_slice(&bytes)
+                .map_err(|_| "Binance funding history response was not a JSON array")?;
+            if rows.is_empty() { break; }
+            let mut last_timestamp = None;
+            for (index, row) in rows.iter().enumerate() {
+                let timestamp = row.get("fundingTime").and_then(Value::as_i64)
+                    .ok_or_else(|| format!("Binance funding row {index} omitted fundingTime"))?;
+                last_timestamp = Some(last_timestamp.map_or(timestamp, |last: i64| last.max(timestamp)));
+                if timestamp < self.from_ms || timestamp > self.to_ms { continue; }
+                let funding_rate = row.get("fundingRate").and_then(|value| {
+                    value.as_f64().or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok()))
+                }).filter(|value| value.is_finite())
+                    .ok_or_else(|| format!("Binance funding row {index} omitted a finite fundingRate"))?;
+                let mark_price = row.get("markPrice").and_then(|value| {
+                    value.as_f64().or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok()))
+                }).filter(|value| value.is_finite() && *value > 0.0);
+                funding.push(MarketEvent {
+                    event_id: format!("funding:{timestamp:020}"),
+                    venue: "binance_usdm".into(),
+                    symbol: self.symbol.clone(),
+                    event_type: "funding".into(),
+                    ts_ms: timestamp,
+                    price: mark_price,
+                    size: None,
+                    side: None,
+                    bid: None,
+                    ask: None,
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: Some(funding_rate),
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+            let Some(last_timestamp) = last_timestamp else { break; };
+            if rows.len() < 1_000 || last_timestamp >= self.to_ms { break; }
+            let next_cursor = last_timestamp.saturating_add(1);
+            if next_cursor <= cursor {
+                return Err("Binance funding history pagination did not advance".into());
+            }
+            cursor = next_cursor;
+        }
+        funding.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
+            .then_with(|| left.event_id.cmp(&right.event_id)));
+        self.funding_events.extend(funding);
+        self.funding_loaded = true;
+        Ok(())
     }
 
     async fn load_page(&mut self) -> Result<bool, String> {
@@ -110,12 +185,23 @@ impl BinanceUsdMHistoricalStream {
 #[async_trait]
 impl HistoricalStream for BinanceUsdMHistoricalStream {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        if !self.funding_loaded {
+            self.load_funding_history().await?;
+        }
         loop {
-            if let Some(event) = self.pending.pop_front() {
-                return Ok(Some(event));
+            if self.pending.is_empty() && !self.finished {
+                let _ = self.load_page().await?;
+                continue;
             }
-            if !self.load_page().await? {
-                return Ok(None);
+            let trade_key = self.pending.front().map(|event| (event.ts_ms, event.event_id.as_str()));
+            let funding_key = self.funding_events.front().map(|event| (event.ts_ms, event.event_id.as_str()));
+            match (trade_key, funding_key) {
+                (Some(trade), Some(funding)) if funding <= trade => {
+                    return Ok(self.funding_events.pop_front());
+                }
+                (Some(_), Some(_)) | (Some(_), None) => return Ok(self.pending.pop_front()),
+                (None, Some(_)) => return Ok(self.funding_events.pop_front()),
+                (None, None) => return Ok(None),
             }
         }
     }
