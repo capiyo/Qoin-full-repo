@@ -1413,6 +1413,14 @@ pub(crate) async fn connect_exness_credentials(
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
     }
+    let prior_mapping=match state.broker_accounts.find_one(doc!{"broker_id":"exness","account_id":&account_id},None).await {
+        Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness account ownership lookup failed"}))),
+    };
+    if prior_mapping.as_ref().is_some_and(|record|record.get_str("owner_uid").ok().is_some_and(|uid|uid!=owner_uid)) {
+        let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
+            doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
+        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Funspot user"})));
+    }
     let account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
         "account_name":account_name,"account_type":account_type,"base_currency":currency,
         "status":"active","trading_enabled":account_type=="live","credential_connection":"owner_encrypted",
@@ -1607,6 +1615,9 @@ pub(crate) async fn get_internal_transfer_status(
         Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer lookup failed"}))),
     };
     let account_id=record.get_str("destination_account").unwrap_or_default();
+    if query.account_id != account_id {
+        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"transfer account does not match the recorded destination"})));
+    }
     let client=match authorized_client(&state,&headers,account_id).await {
         Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
     };
