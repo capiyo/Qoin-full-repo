@@ -998,9 +998,9 @@ export default function App() {
   const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (cardModeBySymbol[selected.symbol] || "live") : "live";
-  const exploreStocks = useMemo(() => buildExploreStockItems(instruments.filter(item => stockRegistrySymbols.includes(item.engineSymbol.toUpperCase()))), [instruments, stockRegistrySymbols]);
+  const exploreStocks = useMemo(() => buildExploreStockItems(instruments.filter(item => stockRegistrySymbols.includes(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(String(item.market)))), [instruments, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
-  const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap/i.test(String(item.market) + " " + item.symbol)), [instruments]);
+  const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap|index|indices|commodity/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
