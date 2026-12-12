@@ -709,7 +709,8 @@ impl ExnessHistoricalCandleStream {
     fn close_value(row: &serde_json::Value, side: &str) -> Option<f64> {
         let value = row.get(side);
         Self::candle_number(value.and_then(|item| {
-            item.get("close").or_else(|| item.get("c")).or(Some(item))
+            item.get("close").or_else(|| item.get("c"))
+                .or_else(|| item.as_array().and_then(|values| values.last())).or(Some(item))
         }))
     }
 
@@ -729,7 +730,7 @@ impl ExnessHistoricalCandleStream {
                 let timestamp = Self::candle_timestamp(row)
                     .ok_or_else(|| format!("Exness candle {index} omitted a valid timestamp"))?;
                 if timestamp < from_ms || timestamp > to_ms {
-                    return Err("Exness provider returned a candle outside the requested page interval".into());
+                    continue;
                 }
                 let bid = Self::close_value(row, "bid")
                     .or_else(|| Self::candle_number(row.get("bid_close")));
