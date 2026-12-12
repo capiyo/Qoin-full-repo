@@ -507,7 +507,11 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
             "market_data":"aggregate trades, 1h mark-price closes, historical funding rates and 1h open interest where retained; liquidation events are unavailable",
-            "open_interest_available_from_ms":open_interest_available_from_ms
+            "open_interest_available_from_ms":open_interest_available_from_ms,
+            "position_quantity_unit":"base_asset_units",
+            "simulated_capital_currency":"instrument_quote_asset",
+            "margin_model":"1x fully-funded long-only cash-equivalent; leverage, liquidation and short positions are not modeled",
+            "live_orders_submitted":false
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
