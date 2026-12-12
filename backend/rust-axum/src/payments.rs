@@ -122,12 +122,27 @@ async fn ensure_wallet(s: &AppState, uid: &str) -> Result<(), StatusCode> {
 }
 async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
     ensure_wallet(s, uid).await?;
+    let transaction = transaction_collection(s).find_one(
+        doc!{"_id":transaction_id,"user_id":uid,"type":"deposit","status":"succeeded"}, None
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let verified_phone = transaction.get_str("phone_number")
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.to_owned();
     wallet_collection(s).update_one(
         doc!{"_id":uid,"applied_transactions":{"$ne":transaction_id}},
         doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_applied":true}},None)
         .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    // A successful STK confirmation proves control of this M-Pesa number at
+    // payment time. Bind withdrawals to that server-recorded number instead
+    // of trusting a client-supplied payout destination.
+    let user_update = s.users.update_one(
+        doc!{"_id":uid,"status":"active"},
+        doc!{"$set":{"verified_mpesa_phone":verified_phone,"mpesa_phone_verified_at":DateTime::now()}},
+        None
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if user_update.matched_count == 0 { return Err(StatusCode::UNAUTHORIZED); }
     Ok(())
 }
 async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
@@ -350,6 +365,11 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let uid = authenticated_user(&headers, &s).await?;
     validate_amount(input.amount_kes)?;
     let phone = normalize_phone(&input.phone_number)?;
+    let user = s.users.find_one(doc!{"_id":&uid,"status":"active"},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+    if user.get_str("verified_mpesa_phone").ok() != Some(phone.as_str()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
         .filter(|v| !v.trim().is_empty() && v.len() <= 128).ok_or(StatusCode::BAD_REQUEST)?;
     let token = access_token(&s).await?;
