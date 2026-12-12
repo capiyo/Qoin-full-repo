@@ -6943,6 +6943,7 @@ pub(crate) async fn get_scanner_opportunities(
     let now_ms = chrono::Utc::now().timestamp_millis();
     let fresh_cutoff_ms = now_ms.saturating_sub(120_000);
     let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
+    let signal_history: Collection<Document> = s.database.collection("market_signal_history");
     let mut cursor = match opportunities.find(
         doc! {
             "owner_uid": &owner_uid,
@@ -6981,7 +6982,7 @@ pub(crate) async fn get_scanner_opportunities(
                         continue;
                     }
                 };
-                let mut signal = match signal_snapshots.find_one(doc! { "_id": signal_id }, None).await {
+                let mut signal = match signal_history.find_one(doc! { "_id": signal_id }, None).await {
                     Ok(Some(value)) => value,
                     Ok(None) => {
                         tracing::warn!(owner_uid=%owner_uid, signal_id=%signal_id,
