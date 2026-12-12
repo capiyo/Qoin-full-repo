@@ -10,7 +10,7 @@ export function FeedBanner({ status }: { status: FeedStatus }) {
     <View
       style={[
         styles.banner,
-        { borderColor: isStale ? colors.warning : colors.bearish, backgroundColor: isStale ? "#F4F6FA" : "#EEF3FF" },
+        { borderColor: isStale ? colors.warning : colors.bearish, backgroundColor: isStale ? "#181A20" : "rgba(240,185,11,0.12)" },
       ]}
     >
       <Text style={{ color: isStale ? colors.warning : colors.bearish, fontSize: 12, fontWeight: "600" }}>
