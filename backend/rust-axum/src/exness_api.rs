@@ -797,6 +797,7 @@ pub(crate) struct ExnessStatePacedBacktestRequest {
     pub(crate) from_ms: i64,
     pub(crate) to_ms: i64,
     pub(crate) max_events: Option<i64>,
+    pub(crate) window_minutes: Option<u32>,
     pub(crate) initial_capital: Option<f64>,
     pub(crate) fee_bps: Option<f64>,
     pub(crate) slippage_bps: Option<f64>,
@@ -814,6 +815,22 @@ pub(crate) async fn run_exness_state_paced_backtest(
     let instrument = request.instrument.trim().to_ascii_uppercase();
     let timeframe = request.timeframe.as_deref().unwrap_or("M1").trim().to_ascii_uppercase();
     let max_events = request.max_events.unwrap_or(250_000);
+    let interval_ms = match timeframe.as_str() {
+        "M1" => 60_000_i64, "M5" => 300_000, "M15" => 900_000,
+        "M30" => 1_800_000, "H1" => 3_600_000, "H4" => 14_400_000,
+        "D1" => 86_400_000, _ => 60_000,
+    };
+    let minimum_window_ms = interval_ms.saturating_mul(state.state_paced_config.min_observations as i64);
+    let minimum_window_minutes = ((minimum_window_ms + 59_999) / 60_000) as u32;
+    let window_minutes = request.window_minutes.unwrap_or(minimum_window_minutes);
+    if i64::from(window_minutes) * 60_000 < minimum_window_ms || window_minutes > 43_200 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":format!("decision window must contain at least {} candles for this timeframe", state.state_paced_config.min_observations),
+            "minimum_window_minutes":minimum_window_minutes
+        })));
+    }
+    let mut state_paced_config = state.state_paced_config.clone();
+    state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
     if asset_class != "forex" || instrument.is_empty() || instrument.len() > 11
         || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         || request.from_ms <= 0 || request.to_ms <= request.from_ms
@@ -853,7 +870,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
-        &mut source, &state.state_paced_config, &state.signal_config,
+        &mut source, &state_paced_config, &state.signal_config,
         crate::state_paced::DEFAULT_MODEL_VERSION,
     ).await {
         Ok(result) => result,
@@ -894,6 +911,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
         config.insert("asset_class".into(), serde_json::json!("forex"));
+        config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("broker_id".into(), serde_json::json!("exness"));
         config.insert("account_id".into(), serde_json::json!(request.account_id));
         config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
