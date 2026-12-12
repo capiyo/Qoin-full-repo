@@ -281,7 +281,7 @@ pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Re
     use futures_util::TryStreamExt;
     let mut cursor = transaction_collection(&s).find(
         doc!{"user_id":&uid,"type":"withdrawal","status":{"$in":["reserving","pending","processing"]},"wallet_refunded":{"$ne":true}},
-        Some(mongodb::options::FindOptions::builder().projection(doc!{"amount_kes":1}).limit(500).build())
+        Some(mongodb::options::FindOptions::builder().projection(doc!{"amount_kes":1}).build())
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let mut reserved_kes = 0_i64;
     while let Some(transaction) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
