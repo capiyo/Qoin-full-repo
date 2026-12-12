@@ -492,6 +492,7 @@ fn validate_source_event(
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) struct StatePacedBacktestDecision {
     pub decision_at_ms: i64,
+    pub decision_event_id: String,
     pub window_start_ms: i64,
     pub window_end_ms: i64,
     pub valid_windows: usize,
@@ -566,6 +567,7 @@ fn decision_from_boundary(
     if let Some(reason) = hold_reason {
         return Ok(StatePacedBacktestDecision {
             decision_at_ms: event.ts_ms,
+            decision_event_id: event.event_id.clone(),
             window_start_ms,
             window_end_ms,
             valid_windows,
@@ -600,6 +602,7 @@ fn decision_from_boundary(
         .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
     Ok(StatePacedBacktestDecision {
         decision_at_ms: event.ts_ms,
+        decision_event_id: event.event_id.clone(),
         window_start_ms,
         window_end_ms,
         valid_windows,
