@@ -138,8 +138,10 @@ impl Mt5BridgeAdapter {
         if commission_type == "undefined" || commission_type.is_empty() {
             return Ok(None);
         }
-        if !matches!(commission_type, "per_lot_per_side" | "per_lot_per_trade" | "per_million_usd") {
-            return Err(ContractError::Broker("MT5 bridge returned an unsupported commission calculation type".into()));
+        if commission_type.len() > 64
+            || !commission_type.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        {
+            return Err(ContractError::Broker("MT5 bridge returned an invalid commission calculation type".into()));
         }
         let value = settings.get("commission_value")
             .ok_or_else(|| ContractError::Broker("MT5 bridge commission settings omitted commission_value".into()))?;
