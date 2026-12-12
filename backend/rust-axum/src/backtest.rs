@@ -2825,7 +2825,7 @@ mod signed_position_backtest_tests {
             "spot-test".into(),
             "spot-test-v1".into(),
             |_symbol, _state, event| Ok(ReplayDecision {
-                action: if event.event_id == "sell-signal" { "sell" } else { "wait" }.into(),
+                action: (if event.event_id == "sell-signal" { "sell" } else { "wait" }).into(),
                 reason: "long-only policy test".into(),
                 score: None,
                 alignment: None,
