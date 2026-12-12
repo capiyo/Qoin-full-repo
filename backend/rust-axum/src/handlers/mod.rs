@@ -1730,12 +1730,14 @@ pub(crate) async fn reconcile_live_order(
             let now_ms = chrono::Utc::now().timestamp_millis();
             let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
                 .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
-            let execution_reports = match adapter.execution_reports(
+            let (execution_reports, execution_reports_complete) = match adapter.execution_reports(
                 &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
                 from_ms, now_ms,
             ).await {
-                Ok(reports) => reports,
-                Err(broker_contract::ContractError::Unsupported(_)) => Vec::new(),
+                Ok(reports) => (reports, true),
+                // A broker receipt proves acknowledgement, not the absence of
+                // partial fills. Keep reconciliation open if fill history is unavailable.
+                Err(broker_contract::ContractError::Unsupported(_)) => (Vec::new(), false),
                 Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
                     "error":error.to_string(),"client_order_id":client_order_id,
                     "reconciliation_required":true
@@ -1772,7 +1774,8 @@ pub(crate) async fn reconcile_live_order(
                 "status":broker_receipt_ledger_status(&receipt.status),
                 "broker_status":&receipt.status,
                 "broker_receipt":receipt_document,
-                "reconciliation_required":false,
+                "reconciliation_required":!execution_reports_complete,
+                "execution_reports_complete":execution_reports_complete,
                 "reconciled_at":mongodb::bson::DateTime::now(),
                 "updated_at":mongodb::bson::DateTime::now()
             };
