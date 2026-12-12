@@ -542,6 +542,8 @@ export type QoinNormalizedOrder = {
   reduce_only: boolean;
 };
 export type QoinOrderSubmission = {
+  /** Exact persisted state-paced vector decision authorizing this live order. */
+  decision_id: string;
   broker_id: string;
   order: QoinNormalizedOrder;
   preflight: {
