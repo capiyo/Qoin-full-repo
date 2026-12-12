@@ -456,3 +456,42 @@
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
   isolation: auto !important;
 }
+
+/* Mechanics charts are content on the page surface, not independently themed cards. */
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-panel,
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading,
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame,
+.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame,
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet,
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header,
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-content {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading {
+  border-bottom: 0 !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading strong,
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header strong {
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading span,
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading small,
+.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-meta,
+.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-note,
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header span {
+  color: var(--fs-muted, #848E9C) !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame svg {
+  background: transparent !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame iframe {
+  border: 0 !important;
+  background: var(--fs-bg, #0B0E11) !important;
+}
