@@ -348,11 +348,14 @@ type HistoricalBacktestAdapter = {
   run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
 };
 
-function normalizeHistoricalAssetClass(value: string): HistoricalBacktestAssetClass {
-  if (/deriv/i.test(value)) return "derivatives";
+function normalizeHistoricalAssetClass(value: string, providerId = ""): HistoricalBacktestAssetClass | null {
+  if (/deriv|index|indices|commodit|future|option|swap|perpetual/i.test(value)) return "derivatives";
   if (/stock|equity|etf/i.test(value)) return "stocks";
-  if (/crypto/i.test(value)) return "crypto_spot";
-  return "forex";
+  if (/forex|foreign exchange|^fx$/i.test(value)) return "forex";
+  if (/crypto|digital asset/i.test(value)) {
+    return providerId.toLowerCase().includes("binance_usdm") ? "derivatives" : "crypto_spot";
+  }
+  return null;
 }
 
 const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = {
@@ -458,10 +461,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     }
     setBusy(true);setStatus("");setResult(null);
     try{
-      const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass);
+      const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
       const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
       if(!adapter){
         setStatus("No historical stream adapter is registered for this provider. Select a supported provider for the chosen asset class; stored Mongo history is not used as a fallback.");
+        return;
+      }
+      if(!normalizedAssetClass){
+        setStatus("The selected instrument has no supported backtest asset-class mapping. Choose Forex, derivatives or stocks explicitly.");
         return;
       }
       if(!adapter.assetClasses.includes(normalizedAssetClass)){
