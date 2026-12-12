@@ -424,7 +424,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
   const [viewModesReady, setViewModesReady] = useState(false);
-  const selectedMode = selected ? (viewModeBySymbol[selected.symbol] || "live") : "live";
+  const selectedMode = selected ? (selected.demo ? "live" : viewModeBySymbol[selected.symbol] || "live") : "live";
   useEffect(() => {
     let active = true;
     void AsyncStorage.getItem("qoin:archive-card-modes").then((raw) => {
