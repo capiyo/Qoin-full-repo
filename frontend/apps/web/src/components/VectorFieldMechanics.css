@@ -776,3 +776,49 @@
   border: 0 !important;
   box-shadow: none !important;
 }
+
+
+/* Seven mainstream variables are presented as a compact live numeric table. */
+#root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
+  display: grid !important;
+  grid-template-columns: minmax(150px, .72fr) minmax(0, 2fr) auto;
+  align-items: start !important;
+  gap: 18px !important;
+  width: 100%;
+}
+.qoin-mainstream-table-wrap { min-width: 0; width: 100%; overflow-x: auto; }
+.qoin-mainstream-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
+.qoin-mainstream-table th {
+  padding: 0 10px 8px;
+  color: #848E9C;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.qoin-mainstream-table td {
+  padding: 6px 10px;
+  border-top: 1px solid rgba(132,142,156,.13);
+  color: #EAECEF;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.qoin-mainstream-table td:first-child { width: 55%; font-weight: 600; }
+.qoin-mainstream-table td:not(:first-child) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.qoin-mainstream-index { display: inline-block; width: 24px; color: #848E9C; font-size: 8px; }
+.qoin-mainstream-table .is-positive { color: #0ECB81; }
+.qoin-mainstream-table .is-negative { color: #F6465D; }
+.qoin-mainstream-table .is-unavailable { color: #848E9C; }
+.qoin-mechanics-decision-total { display:flex; flex-direction:column; gap:3px; margin-top:8px; }
+.qoin-mechanics-decision-total span { color:#848E9C; font-size:9px; }
+.qoin-mechanics-decision-total b { color:#EAECEF; font:600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (max-width: 680px) {
+  #root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px !important;
+  }
+  .qoin-mainstream-table th { font-size:8px; padding-left:5px; padding-right:5px; }
+  .qoin-mainstream-table td { font-size:9px; padding:6px 5px; }
+  .qoin-mainstream-table td:first-child { width: auto; }
+  .qoin-mainstream-index { width:20px; }
+  .qoin-mechanics-decision-metrics { justify-content:flex-start; }
+}
