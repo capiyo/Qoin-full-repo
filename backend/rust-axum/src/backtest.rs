@@ -2711,3 +2711,71 @@ mod state_paced_decision_tests {
         assert_eq!(event_execution_price(&quote, "sell"), Some(1.0999));
     }
 }
+
+
+#[cfg(test)]
+mod signed_position_backtest_tests {
+    use super::*;
+
+    fn book_event(event_id: &str, ts_ms: i64, price: f64) -> ReplayEvent {
+        ReplayEvent {
+            event_id: event_id.to_owned(),
+            venue: "TEST".to_owned(),
+            symbol: "EURUSD".to_owned(),
+            event_type: "book".to_owned(),
+            ts_ms,
+            price: Some(price),
+            size: None,
+            side: None,
+            bid: Some(price),
+            ask: Some(price),
+            bid_size: Some(1_000.0),
+            ask_size: Some(1_000.0),
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
+    }
+
+    #[test]
+    fn sell_opens_short_and_buy_covers_it_causally() {
+        let events = vec![
+            book_event("short-signal", 1_000, 100.0),
+            book_event("cover-signal", 2_000, 90.0),
+            book_event("cover-fill", 3_000, 80.0),
+        ];
+        let result = replay_with_decider(
+            events,
+            "test".into(),
+            "test-v1".into(),
+            |_symbol, _state, event| Ok(ReplayDecision {
+                action: match event.event_id.as_str() {
+                    "short-signal" => "sell",
+                    "cover-signal" => "buy",
+                    _ => "wait",
+                }.into(),
+                reason: "test directional signal".into(),
+                score: None,
+                alignment: None,
+                angle_radians: None,
+                feature_trace: None,
+                measure_trace: None,
+                engine_mechanics: None,
+            }),
+            10_000.0, 0.0, 0.0, 0, 1.0, 0.0,
+            &mut |_, _| Ok(()),
+        ).expect("short replay should succeed");
+
+        assert_eq!(result.fills.len(), 2);
+        assert_eq!(result.fills[0].action, "SELL_SHORT");
+        assert_eq!(result.fills[1].action, "BUY_TO_COVER");
+        assert!((result.final_equity - 11_000.0).abs() < 1e-8);
+        assert!((result.net_pnl - 1_000.0).abs() < 1e-8);
+    }
+
+    #[test]
+    fn positive_funding_rate_credits_short_positions() {
+        assert!((funding_cashflow(-100.0, 90.0, 0.001) - 9.0).abs() < 1e-10);
+        assert!((funding_cashflow(100.0, 90.0, 0.001) + 9.0).abs() < 1e-10);
+    }
+}
