@@ -630,7 +630,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         Ok(uid) => uid,
         Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
     };
-    let instrument = request.instrument.trim().to_owned();
+    let instrument = request.instrument.trim().to_ascii_uppercase();
     let asset_class = request.asset_class.trim().to_ascii_lowercase();
     let max_events = request.max_events.unwrap_or(250_000);
     if instrument.is_empty() || instrument.len() > 64
