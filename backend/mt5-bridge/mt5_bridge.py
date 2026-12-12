@@ -253,10 +253,12 @@ def instrument_spec(broker_id: str, account_id: str, symbol: str):
         asset_class = "commodity"
     elif "crypto" in path or "cryptocurrency" in path:
         asset_class = "crypto"
-    elif "stock" in path or "equity" in path:
+    elif "stock" in path or "equity" in path or "etf" in path:
         asset_class = "equity"
     elif "index" in path:
         asset_class = "index"
+    elif "future" in path or "derivative" in path or "option" in path:
+        asset_class = "derivative"
     else:
         asset_class = "forex"
     quote_currency = info.currency_profit or account.currency
