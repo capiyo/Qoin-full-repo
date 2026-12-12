@@ -87,11 +87,14 @@ impl BinanceUsdMHistoricalStream {
                 let mark_price = row.get("markPrice").and_then(|value| {
                     value.as_f64().or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok()))
                 }).filter(|value| value.is_finite() && *value > 0.0);
+                if funding.len() >= 100_000 {
+                    return Err("Binance funding history exceeded the 100,000-observation safety ceiling".into());
+                }
                 funding.push(MarketEvent {
                     event_id: format!("funding:{timestamp:020}"),
                     venue: "binance_usdm".into(),
                     symbol: self.symbol.clone(),
-                    event_type: "funding".into(),
+                    event_type: if mark_price.is_some() { "mark_price" } else { "funding" }.into(),
                     ts_ms: timestamp,
                     price: mark_price,
                     size: None,
