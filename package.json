@@ -16,7 +16,7 @@
     "test:api": "cargo test --workspace",
     "build": "turbo run build",
     "lint": "turbo run lint",
-    "deploy:netlify": "bash scripts/deploy-qoin-netlify.sh"
+    "deploy:netlify": "node scripts/deploy-qoin-netlify.mjs"
   },
   "devDependencies": {
     "turbo": "^2.1.3",
