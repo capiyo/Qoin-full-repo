@@ -1194,7 +1194,7 @@ mod tests {
             broker_id:"selected-broker".into(), account_id:"acct".into(),
             account_currency:"USD".into(), account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"),
             gross_exposure:Decimal::ZERO, daily_realized_pnl:Decimal::ZERO,
-            daily_unrealized_pnl:Decimal::ZERO, open_positions:0, observed_at_ms:10_000
+            daily_unrealized_pnl:Decimal::ZERO, open_positions:0, pending_orders:0, observed_at_ms:10_000
         };
         let order = NormalizedOrder {
             client_order_id:"equity-order-1".into(), account_id:"acct".into(),
