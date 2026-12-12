@@ -950,6 +950,20 @@ pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: Head
     (StatusCode::OK, Json(serde_json::json!({"items":items})))
 }
 
+fn broker_receipt_ledger_status(status: &str) -> &'static str {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "accepted" | "open" | "working" | "pending" => "accepted",
+        "partially_filled" => "partially_filled",
+        "filled" => "filled",
+        "cancel_requested" => "cancel_pending",
+        "cancelled" | "canceled" | "expired" => "cancelled",
+        "rejected" => "rejected",
+        "failed" => "failed",
+        "confirmed" => "confirmed",
+        _ => "reconciled_unknown",
+    }
+}
+
 fn broker_receipt_lifecycle(
     receipt: &broker_contract::BrokerOrderReceipt,
     requested_quantity: rust_decimal::Decimal,
@@ -994,6 +1008,17 @@ mod broker_receipt_lifecycle_tests {
             accepted_at_ms: 1_700_000_000_000,
             raw_status: None,
         }
+    }
+
+    #[test]
+    fn broker_statuses_remain_distinct_after_reconciliation() {
+        assert_eq!(broker_receipt_ledger_status("accepted"), "accepted");
+        assert_eq!(broker_receipt_ledger_status("partially_filled"), "partially_filled");
+        assert_eq!(broker_receipt_ledger_status("filled"), "filled");
+        assert_eq!(broker_receipt_ledger_status("cancelled"), "cancelled");
+        assert_eq!(broker_receipt_ledger_status("rejected"), "rejected");
+        assert_eq!(broker_receipt_ledger_status("failed"), "failed");
+        assert_eq!(broker_receipt_ledger_status("provider_new_state"), "reconciled_unknown");
     }
 
     #[test]
@@ -1323,9 +1348,8 @@ pub(crate) async fn submit_live_order(
                 }
             };
             let mut fields = doc!{
-                "status":if receipt.status.eq_ignore_ascii_case("rejected") { "rejected" }
-                    else if receipt.status.eq_ignore_ascii_case("failed") { "failed" }
-                    else { "accepted" },
+                "status":broker_receipt_ledger_status(&receipt.status),
+                "broker_status":receipt.status,
                 "broker_receipt":stored,
                 "reconciliation_required":false,
                 "updated_at":mongodb::bson::DateTime::now()
@@ -1441,9 +1465,7 @@ pub(crate) async fn reconcile_live_order(
                         // The Exness operation-status endpoint is keyed by operation_id;
                         // preserve Qoin's original client ID from the durable order ledger.
                         updated.client_order_id = receipt.client_order_id.clone();
-                        let status = if matches!(updated.status.as_str(), "confirmed" | "rejected" | "failed") {
-                            "reconciled"
-                        } else { "accepted" };
+                        let status = broker_receipt_ledger_status(&updated.status);
                         let updated_receipt = match mongodb::bson::to_bson(&updated) {
                             Ok(value) => value,
                             Err(error) => {
@@ -1458,8 +1480,8 @@ pub(crate) async fn reconcile_live_order(
                         };
                         if let Err(error) = s.orders.update_one(
                             doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                            doc!{"$set":{"status":status,"broker_receipt":updated_receipt,
-                                "reconciliation_required":false,
+                            doc!{"$set":{"status":status,"broker_status":updated.status,
+                                "broker_receipt":updated_receipt,"reconciliation_required":false,
                                 "reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
                             None
                         ).await {
@@ -1498,8 +1520,10 @@ pub(crate) async fn reconcile_live_order(
             };
             if let Err(error) = s.orders.update_one(
                 doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                doc!{"$set":{"status":"reconciled","broker_receipt":receipt_document,
-                    "reconciliation_required":false,"reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
+                doc!{"$set":{"status":broker_receipt_ledger_status(&receipt.status),
+                    "broker_status":&receipt.status,"broker_receipt":receipt_document,
+                    "reconciliation_required":false,"reconciled_at":mongodb::bson::DateTime::now(),
+                    "updated_at":mongodb::bson::DateTime::now()}},
                 None
             ).await {
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
