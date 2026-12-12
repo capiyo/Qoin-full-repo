@@ -263,11 +263,11 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
             "execution_pass_hash":execution_pass_hash
         })));
     }
-    let execution = match crate::backtest::replay_with_state_paced_decisions(
+    let execution = match crate::backtest::replay_with_state_paced_decisions_with_policy(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
         request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
         request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
-        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0),
+        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0), false,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
