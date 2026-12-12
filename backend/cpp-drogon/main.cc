@@ -640,6 +640,13 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mongo");
     }, {drogon::Post});
 
+    // Provider-backed historical streaming replay. Raw ticks are fetched in
+    // bounded pages by Axum and are never appended to the Mongo event archive.
+    drogon::app().registerHandler("/api/v1/backtest/state-paced/mt5-stream", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mt5-stream");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
