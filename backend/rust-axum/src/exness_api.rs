@@ -1464,6 +1464,11 @@ pub(super) struct ExnessTransferStatusQuery {
     transfer_id: String,
 }
 
+fn transfer_destination_account(record: &mongodb::bson::Document) -> Option<&str> {
+    record.get_str("destination_account").ok()
+        .filter(|account_id| !account_id.trim().is_empty())
+}
+
 async fn authorize_exness_account_for_owner(
     state: &crate::models::AppState,
     owner_uid: &str,
@@ -1612,7 +1617,10 @@ pub(crate) async fn get_internal_transfer_status(
         Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer lookup failed"}))),
     };
     let source_account=record.get_str("source_account").unwrap_or_default();
-    let destination_account=record.get_str("destination_account").unwrap_or_default();
+    let destination_account=match transfer_destination_account(&record) {
+        Some(account_id)=>account_id,
+        None=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"recorded transfer destination is unavailable; broker balance remains unverified"}))),
+    };
     if query.account_id != source_account {
         return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"transfer account does not match the recorded source"})));
     }
@@ -1815,4 +1823,16 @@ mod exness_stream_currency_tests {
         });
         assert_eq!(exness_candle_limits(&limits), Some((500, 2_000)));
     }
+    
+    #[test]
+    fn transfer_balance_verification_targets_the_recorded_destination() {
+        let record = doc! {
+            "source_account": "10001",
+            "destination_account": "20002"
+        };
+        assert_eq!(transfer_destination_account(&record), Some("20002"));
+        assert_eq!(transfer_destination_account(&doc!{"source_account":"10001"}), None);
+        assert_eq!(transfer_destination_account(&doc!{"destination_account":""}), None);
+    }
+
 }
