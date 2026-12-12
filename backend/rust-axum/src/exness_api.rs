@@ -1552,7 +1552,7 @@ pub(crate) async fn create_internal_transfer(
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key is already bound to a different transfer request"})));
         }
         if let Ok(transfer_id)=record.get_str("transfer_id") {
-            let client=match authorized_client(&state,&headers,&input.destination_account).await {
+            let client=match authorized_client(&state,&headers,&input.source_account).await {
                 Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
             };
             return match client.get_internal_transfer_status(transfer_id).await {
@@ -1614,9 +1614,9 @@ pub(crate) async fn get_internal_transfer_status(
         Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"transfer not found for this user"}))),
         Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer lookup failed"}))),
     };
-    let account_id=record.get_str("destination_account").unwrap_or_default();
+    let account_id=record.get_str("source_account").unwrap_or_default();
     if query.account_id != account_id {
-        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"transfer account does not match the recorded destination"})));
+        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"transfer account does not match the recorded source"})));
     }
     let client=match authorized_client(&state,&headers,account_id).await {
         Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
