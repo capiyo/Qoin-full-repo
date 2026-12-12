@@ -476,7 +476,6 @@
 .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading,
 .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame,
 .qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame,
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet,
 .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header,
 .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-content {
   background: transparent !important;
@@ -490,6 +489,18 @@
 }
 .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading {
   border-bottom: 0 !important;
+}
+/* Keep the chart dialog as a true sheet while its chart content stays borderless. */
+.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet {
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
+  border: 0 !important;
+  border-radius: 18px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet {
+    border-radius: 22px 22px 0 0 !important;
+  }
 }
 .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading strong,
 .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header strong {
