@@ -46,7 +46,11 @@ pub use features::{
     FeaturePoint, MarketFeatureVector, MarketKind, OptionExposure, SwingDirection, ValueArea,
     VolumeAtPrice,
 };
-pub use market_profiles::{evaluate_market_snapshot, profile_variables, MarketMechanicsConfig, MarketMechanicsDecision, MarketMechanicsError, MarketMechanicsSnapshot, MarketProfile, VariableDefinition, VariableObservation};
+pub use market_profiles::{
+    evaluate_market_snapshot, profile_variables, MarketMechanicsConfig, MarketMechanicsDecision,
+    MarketMechanicsError, MarketMechanicsSnapshot, MarketProfile, VariableDefinition,
+    VariableObservation,
+};
 pub use portfolio::{
     calculate_correlation_matrix, calculate_covariance_matrix, calculate_portfolio_metrics,
     calculate_portfolio_returns, PortfolioMetrics,
@@ -656,19 +660,28 @@ mod tests {
         assert_eq!(result.active_force_count, 7);
         assert_eq!(result.feature_trace.len(), 7);
         assert!(result.feature_trace.iter().all(|trace| trace.selected));
-        assert!(result.feature_trace.iter().all(|trace| trace.attended_value.abs() > f64::EPSILON));
+        assert!(result
+            .feature_trace
+            .iter()
+            .all(|trace| trace.attended_value.abs() > f64::EPSILON));
 
         // Volatility is a collective dampener and open interest feeds the
         // OFI×OI interaction; neither is represented by a direct blade weight.
         let mut without_volatility = input;
         without_volatility.volatility = 0.0;
-        let volatility_removed = decide(without_volatility, &EngineConfig::default(), false).unwrap();
+        let volatility_removed =
+            decide(without_volatility, &EngineConfig::default(), false).unwrap();
         assert!((result.score - volatility_removed.score).abs() > f64::EPSILON);
 
         let mut without_open_interest = input;
         without_open_interest.open_interest_change = 0.0;
-        let open_interest_removed = decide(without_open_interest, &EngineConfig::default(), false).unwrap();
-        assert!((result.interaction_contribution - open_interest_removed.interaction_contribution).abs() > f64::EPSILON);
+        let open_interest_removed =
+            decide(without_open_interest, &EngineConfig::default(), false).unwrap();
+        assert!(
+            (result.interaction_contribution - open_interest_removed.interaction_contribution)
+                .abs()
+                > f64::EPSILON
+        );
     }
 
     #[test]

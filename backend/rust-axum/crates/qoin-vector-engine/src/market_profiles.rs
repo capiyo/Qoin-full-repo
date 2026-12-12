@@ -23,33 +23,285 @@ pub struct VariableDefinition {
 }
 
 const FOREX: [VariableDefinition; 7] = [
-    VariableDefinition { key:"order_flow_imbalance", label:"Order Flow Imbalance", feeders:["Aggressor buy volume","Aggressor sell volume","Signed tick volume","Trade-size imbalance","Quote-side pressure","Cumulative tick delta"], directional_weight:0.22 },
-    VariableDefinition { key:"liquidity_spread", label:"Liquidity & Spread", feeders:["Bid depth","Ask depth","Bid-ask spread","Spread widening","Quote replenishment","Quote withdrawal"], directional_weight:0.12 },
-    VariableDefinition { key:"realized_volatility", label:"Realized Volatility", feeders:["EWMA returns","Average true range","Intraday range","Return dispersion","Volatility regime","Volatility shock"], directional_weight:0.00 },
-    VariableDefinition { key:"rate_differential", label:"Rate Differential", feeders:["Base policy rate","Quote policy rate","Rate spread","Rate-spread change","Short-term yield spread","Forward-rate repricing"], directional_weight:0.18 },
-    VariableDefinition { key:"macro_divergence", label:"Macro Divergence", feeders:["Inflation surprise gap","Growth surprise gap","Employment surprise gap","Central-bank repricing","Risk sentiment","Macro event shock"], directional_weight:0.16 },
-    VariableDefinition { key:"session_momentum", label:"Session Momentum", feeders:["Asia session return","London session return","New York session return","Session range expansion","Session overlap flow","Time-of-day liquidity"], directional_weight:0.14 },
-    VariableDefinition { key:"currency_risk_pressure", label:"Currency & Risk Pressure", feeders:["Currency basket strength","Cross-pair confirmation","Safe-haven demand","Risk-on/risk-off shift","Correlated pair flow","Carry unwind pressure"], directional_weight:0.18 },
+    VariableDefinition {
+        key: "order_flow_imbalance",
+        label: "Order Flow Imbalance",
+        feeders: [
+            "Aggressor buy volume",
+            "Aggressor sell volume",
+            "Signed tick volume",
+            "Trade-size imbalance",
+            "Quote-side pressure",
+            "Cumulative tick delta",
+        ],
+        directional_weight: 0.22,
+    },
+    VariableDefinition {
+        key: "liquidity_spread",
+        label: "Liquidity & Spread",
+        feeders: [
+            "Bid depth",
+            "Ask depth",
+            "Bid-ask spread",
+            "Spread widening",
+            "Quote replenishment",
+            "Quote withdrawal",
+        ],
+        directional_weight: 0.12,
+    },
+    VariableDefinition {
+        key: "realized_volatility",
+        label: "Realized Volatility",
+        feeders: [
+            "EWMA returns",
+            "Average true range",
+            "Intraday range",
+            "Return dispersion",
+            "Volatility regime",
+            "Volatility shock",
+        ],
+        directional_weight: 0.00,
+    },
+    VariableDefinition {
+        key: "rate_differential",
+        label: "Rate Differential",
+        feeders: [
+            "Base policy rate",
+            "Quote policy rate",
+            "Rate spread",
+            "Rate-spread change",
+            "Short-term yield spread",
+            "Forward-rate repricing",
+        ],
+        directional_weight: 0.18,
+    },
+    VariableDefinition {
+        key: "macro_divergence",
+        label: "Macro Divergence",
+        feeders: [
+            "Inflation surprise gap",
+            "Growth surprise gap",
+            "Employment surprise gap",
+            "Central-bank repricing",
+            "Risk sentiment",
+            "Macro event shock",
+        ],
+        directional_weight: 0.16,
+    },
+    VariableDefinition {
+        key: "session_momentum",
+        label: "Session Momentum",
+        feeders: [
+            "Asia session return",
+            "London session return",
+            "New York session return",
+            "Session range expansion",
+            "Session overlap flow",
+            "Time-of-day liquidity",
+        ],
+        directional_weight: 0.14,
+    },
+    VariableDefinition {
+        key: "currency_risk_pressure",
+        label: "Currency & Risk Pressure",
+        feeders: [
+            "Currency basket strength",
+            "Cross-pair confirmation",
+            "Safe-haven demand",
+            "Risk-on/risk-off shift",
+            "Correlated pair flow",
+            "Carry unwind pressure",
+        ],
+        directional_weight: 0.18,
+    },
 ];
 
 const STOCKS: [VariableDefinition; 7] = [
-    VariableDefinition { key:"equity_order_flow", label:"Equity Order Flow", feeders:["Aggressor buy volume","Aggressor sell volume","Signed share volume","Trade-size imbalance","Block trade activity","Cumulative volume delta"], directional_weight:0.22 },
-    VariableDefinition { key:"market_depth_liquidity", label:"Market Depth & Liquidity", feeders:["Bid depth","Ask depth","Quoted spread","Effective spread","Depth replenishment","Liquidity withdrawal"], directional_weight:0.14 },
-    VariableDefinition { key:"realized_volatility", label:"Realized Volatility", feeders:["EWMA returns","Intraday range","Overnight gap","Return dispersion","Volatility regime","Volatility shock"], directional_weight:0.00 },
-    VariableDefinition { key:"earnings_revisions", label:"Earnings & Revisions", feeders:["EPS surprise","Revenue surprise","Forward EPS revisions","Guidance revisions","Estimate dispersion","Earnings drift"], directional_weight:0.20 },
-    VariableDefinition { key:"valuation_pressure", label:"Valuation Pressure", feeders:["Forward P/E deviation","Price-to-sales deviation","Free-cash-flow yield","Valuation percentile","Multiple expansion","Multiple compression"], directional_weight:0.12 },
-    VariableDefinition { key:"sector_relative_strength", label:"Sector Relative Strength", feeders:["Stock versus sector return","Sector breadth","Industry momentum","Benchmark-relative return","Relative volume","Leadership rotation"], directional_weight:0.16 },
-    VariableDefinition { key:"institutional_short_flow", label:"Institutional & Short Flow", feeders:["Institutional net flow","ETF creation/redemption","Short interest change","Borrow utilization","Insider transaction flow","Ownership concentration"], directional_weight:0.16 },
+    VariableDefinition {
+        key: "equity_order_flow",
+        label: "Equity Order Flow",
+        feeders: [
+            "Aggressor buy volume",
+            "Aggressor sell volume",
+            "Signed share volume",
+            "Trade-size imbalance",
+            "Block trade activity",
+            "Cumulative volume delta",
+        ],
+        directional_weight: 0.22,
+    },
+    VariableDefinition {
+        key: "market_depth_liquidity",
+        label: "Market Depth & Liquidity",
+        feeders: [
+            "Bid depth",
+            "Ask depth",
+            "Quoted spread",
+            "Effective spread",
+            "Depth replenishment",
+            "Liquidity withdrawal",
+        ],
+        directional_weight: 0.14,
+    },
+    VariableDefinition {
+        key: "realized_volatility",
+        label: "Realized Volatility",
+        feeders: [
+            "EWMA returns",
+            "Intraday range",
+            "Overnight gap",
+            "Return dispersion",
+            "Volatility regime",
+            "Volatility shock",
+        ],
+        directional_weight: 0.00,
+    },
+    VariableDefinition {
+        key: "earnings_revisions",
+        label: "Earnings & Revisions",
+        feeders: [
+            "EPS surprise",
+            "Revenue surprise",
+            "Forward EPS revisions",
+            "Guidance revisions",
+            "Estimate dispersion",
+            "Earnings drift",
+        ],
+        directional_weight: 0.20,
+    },
+    VariableDefinition {
+        key: "valuation_pressure",
+        label: "Valuation Pressure",
+        feeders: [
+            "Forward P/E deviation",
+            "Price-to-sales deviation",
+            "Free-cash-flow yield",
+            "Valuation percentile",
+            "Multiple expansion",
+            "Multiple compression",
+        ],
+        directional_weight: 0.12,
+    },
+    VariableDefinition {
+        key: "sector_relative_strength",
+        label: "Sector Relative Strength",
+        feeders: [
+            "Stock versus sector return",
+            "Sector breadth",
+            "Industry momentum",
+            "Benchmark-relative return",
+            "Relative volume",
+            "Leadership rotation",
+        ],
+        directional_weight: 0.16,
+    },
+    VariableDefinition {
+        key: "institutional_short_flow",
+        label: "Institutional & Short Flow",
+        feeders: [
+            "Institutional net flow",
+            "ETF creation/redemption",
+            "Short interest change",
+            "Borrow utilization",
+            "Insider transaction flow",
+            "Ownership concentration",
+        ],
+        directional_weight: 0.16,
+    },
 ];
 
 const DERIVATIVES: [VariableDefinition; 7] = [
-    VariableDefinition { key:"open_interest_change", label:"Open Interest Change", feeders:["Current open interest","Absolute OI change","Relative OI change","Price-OI divergence","Position build-up","Position reduction"], directional_weight:0.16 },
-    VariableDefinition { key:"funding_pressure", label:"Funding Pressure", feeders:["Current funding rate","Funding acceleration","Funding persistence","Long-side carry","Short-side carry","Funding divergence"], directional_weight:0.12 },
-    VariableDefinition { key:"liquidation_pressure", label:"Liquidation Pressure", feeders:["Long liquidations","Short liquidations","Liquidation intensity","Long-side cascade","Short-side cascade","Forced-flow imbalance"], directional_weight:0.18 },
-    VariableDefinition { key:"options_implied_volatility", label:"Options Implied Volatility", feeders:["At-the-money IV","IV term structure","IV skew","Volatility-of-volatility","IV versus realized vol","Volatility risk premium"], directional_weight:0.00 },
-    VariableDefinition { key:"put_call_pressure", label:"Put/Call Pressure", feeders:["Put-call volume ratio","Put-call OI ratio","Call-side demand","Put-side demand","25-delta risk reversal","Options volume imbalance"], directional_weight:0.16 },
-    VariableDefinition { key:"futures_basis_carry", label:"Futures Basis & Carry", feeders:["Spot-futures basis","Annualized basis","Basis change","Calendar spread","Perpetual premium","Cross-venue basis"], directional_weight:0.14 },
-    VariableDefinition { key:"derivative_order_flow", label:"Derivative Order Flow", feeders:["Aggressor buy volume","Aggressor sell volume","Signed contract volume","Trade-size imbalance","Quote-side pressure","Cumulative volume delta"], directional_weight:0.24 },
+    VariableDefinition {
+        key: "open_interest_change",
+        label: "Open Interest Change",
+        feeders: [
+            "Current open interest",
+            "Absolute OI change",
+            "Relative OI change",
+            "Price-OI divergence",
+            "Position build-up",
+            "Position reduction",
+        ],
+        directional_weight: 0.16,
+    },
+    VariableDefinition {
+        key: "funding_pressure",
+        label: "Funding Pressure",
+        feeders: [
+            "Current funding rate",
+            "Funding acceleration",
+            "Funding persistence",
+            "Long-side carry",
+            "Short-side carry",
+            "Funding divergence",
+        ],
+        directional_weight: 0.12,
+    },
+    VariableDefinition {
+        key: "liquidation_pressure",
+        label: "Liquidation Pressure",
+        feeders: [
+            "Long liquidations",
+            "Short liquidations",
+            "Liquidation intensity",
+            "Long-side cascade",
+            "Short-side cascade",
+            "Forced-flow imbalance",
+        ],
+        directional_weight: 0.18,
+    },
+    VariableDefinition {
+        key: "options_implied_volatility",
+        label: "Options Implied Volatility",
+        feeders: [
+            "At-the-money IV",
+            "IV term structure",
+            "IV skew",
+            "Volatility-of-volatility",
+            "IV versus realized vol",
+            "Volatility risk premium",
+        ],
+        directional_weight: 0.00,
+    },
+    VariableDefinition {
+        key: "put_call_pressure",
+        label: "Put/Call Pressure",
+        feeders: [
+            "Put-call volume ratio",
+            "Put-call OI ratio",
+            "Call-side demand",
+            "Put-side demand",
+            "25-delta risk reversal",
+            "Options volume imbalance",
+        ],
+        directional_weight: 0.16,
+    },
+    VariableDefinition {
+        key: "futures_basis_carry",
+        label: "Futures Basis & Carry",
+        feeders: [
+            "Spot-futures basis",
+            "Annualized basis",
+            "Basis change",
+            "Calendar spread",
+            "Perpetual premium",
+            "Cross-venue basis",
+        ],
+        directional_weight: 0.14,
+    },
+    VariableDefinition {
+        key: "derivative_order_flow",
+        label: "Derivative Order Flow",
+        feeders: [
+            "Aggressor buy volume",
+            "Aggressor sell volume",
+            "Signed contract volume",
+            "Trade-size imbalance",
+            "Quote-side pressure",
+            "Cumulative volume delta",
+        ],
+        directional_weight: 0.24,
+    },
 ];
 
 pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition; 7] {
@@ -135,7 +387,9 @@ impl std::fmt::Display for MarketMechanicsError {
             Self::InvalidIdentity => write!(f, "instrument and venue identifiers are required"),
             Self::InvalidTimestamp => write!(f, "snapshot timestamps are invalid or non-causal"),
             Self::InvalidConfig => write!(f, "market mechanics configuration is invalid"),
-            Self::UnknownVariable(key) => write!(f, "variable is not part of selected market profile: {key}"),
+            Self::UnknownVariable(key) => {
+                write!(f, "variable is not part of selected market profile: {key}")
+            }
             Self::DuplicateVariable(key) => write!(f, "duplicate market variable: {key}"),
             Self::InvalidObservation(key) => write!(f, "invalid normalized observation: {key}"),
         }
@@ -144,11 +398,18 @@ impl std::fmt::Display for MarketMechanicsError {
 impl std::error::Error for MarketMechanicsError {}
 
 fn softmax(values: &[f64]) -> Vec<f64> {
-    if values.is_empty() { return Vec::new(); }
+    if values.is_empty() {
+        return Vec::new();
+    }
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let exps = values.iter().map(|value| (value - max).exp()).collect::<Vec<_>>();
+    let exps = values
+        .iter()
+        .map(|value| (value - max).exp())
+        .collect::<Vec<_>>();
     let sum = exps.iter().sum::<f64>();
-    if !sum.is_finite() || sum <= 0.0 { return vec![1.0 / values.len() as f64; values.len()]; }
+    if !sum.is_finite() || sum <= 0.0 {
+        return vec![1.0 / values.len() as f64; values.len()];
+    }
     exps.into_iter().map(|value| value / sum).collect()
 }
 
@@ -163,35 +424,63 @@ pub fn evaluate_market_snapshot(
     }
     if snapshot.event_time_cutoff_ms <= 0
         || snapshot.variables.iter().any(|item| {
-            item.event_time_ms.is_some_and(|time| time > snapshot.event_time_cutoff_ms)
-                || item.available_at_ms.is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
-        }) {
+            item.event_time_ms
+                .is_some_and(|time| time > snapshot.event_time_cutoff_ms)
+                || item
+                    .available_at_ms
+                    .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
+        })
+    {
         return Err(MarketMechanicsError::InvalidTimestamp);
     }
-    if !config.minimum_coverage.is_finite() || !(0.0..=1.0).contains(&config.minimum_coverage)
-        || !config.signal_threshold.is_finite() || config.signal_threshold <= 0.0
-        || !config.maximum_spread_bps.is_finite() || config.maximum_spread_bps <= 0.0
+    if !config.minimum_coverage.is_finite()
+        || !(0.0..=1.0).contains(&config.minimum_coverage)
+        || !config.signal_threshold.is_finite()
+        || config.signal_threshold <= 0.0
+        || !config.maximum_spread_bps.is_finite()
+        || config.maximum_spread_bps <= 0.0
         || config.maximum_spread_age_ms <= 0
-        || !config.interaction_strength.is_finite() || config.interaction_strength.abs() > 0.25 {
+        || !config.interaction_strength.is_finite()
+        || config.interaction_strength.abs() > 0.25
+    {
         return Err(MarketMechanicsError::InvalidConfig);
     }
 
     let definitions = profile_variables(snapshot.profile);
     let mut supplied = std::collections::BTreeMap::new();
     for observation in &snapshot.variables {
-        if !definitions.iter().any(|definition| definition.key == observation.key) {
-            return Err(MarketMechanicsError::UnknownVariable(observation.key.clone()));
+        if !definitions
+            .iter()
+            .any(|definition| definition.key == observation.key)
+        {
+            return Err(MarketMechanicsError::UnknownVariable(
+                observation.key.clone(),
+            ));
         }
-        if supplied.insert(observation.key.as_str(), observation).is_some() {
-            return Err(MarketMechanicsError::DuplicateVariable(observation.key.clone()));
+        if supplied
+            .insert(observation.key.as_str(), observation)
+            .is_some()
+        {
+            return Err(MarketMechanicsError::DuplicateVariable(
+                observation.key.clone(),
+            ));
         }
-        if !observation.quality.is_finite() || !(0.0..=1.0).contains(&observation.quality)
-            || observation.value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value)) {
-            return Err(MarketMechanicsError::InvalidObservation(observation.key.clone()));
+        if !observation.quality.is_finite()
+            || !(0.0..=1.0).contains(&observation.quality)
+            || observation
+                .value
+                .is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+        {
+            return Err(MarketMechanicsError::InvalidObservation(
+                observation.key.clone(),
+            ));
         }
     }
 
-    let names = definitions.iter().map(|item| item.key.to_string()).collect::<Vec<_>>();
+    let names = definitions
+        .iter()
+        .map(|item| item.key.to_string())
+        .collect::<Vec<_>>();
     let mut values = [None; 7];
     let mut qualities = [0.0; 7];
     let mut unavailable = Vec::new();
@@ -212,44 +501,85 @@ pub fn evaluate_market_snapshot(
     if observed > 0 {
         for row in 0..7 {
             if let Some(row_value) = values[row] {
-                let active_indices = (0..7).filter(|index| values[*index].is_some()).collect::<Vec<_>>();
-                let scores = active_indices.iter().map(|column| row_value * values[*column].unwrap()).collect::<Vec<_>>();
+                let active_indices = (0..7)
+                    .filter(|index| values[*index].is_some())
+                    .collect::<Vec<_>>();
+                let scores = active_indices
+                    .iter()
+                    .map(|column| row_value * values[*column].unwrap())
+                    .collect::<Vec<_>>();
                 let weights = softmax(&scores);
                 for (offset, column) in active_indices.iter().enumerate() {
                     attention[row][*column] = weights[offset];
                 }
-                attended[row] = row_value + active_indices.iter()
-                    .map(|column| attention[row][*column] * values[*column].unwrap()).sum::<f64>();
+                attended[row] = row_value
+                    + active_indices
+                        .iter()
+                        .map(|column| attention[row][*column] * values[*column].unwrap())
+                        .sum::<f64>();
             }
         }
     }
 
-    let weighted = definitions.iter().enumerate().map(|(index, definition)| {
-        attended[index] * definition.directional_weight * qualities[index]
-    }).collect::<Vec<_>>();
-    let interaction = config.interaction_strength * (0..7).flat_map(|left| (left + 1..7).map(move |right| (left, right)))
-        .filter(|(left, right)| values[*left].is_some() && values[*right].is_some())
-        .map(|(left, right)| attended[left] * attended[right] * 0.5)
-        .sum::<f64>();
+    let weighted = definitions
+        .iter()
+        .enumerate()
+        .map(|(index, definition)| {
+            attended[index] * definition.directional_weight * qualities[index]
+        })
+        .collect::<Vec<_>>();
+    let interaction = config.interaction_strength
+        * (0..7)
+            .flat_map(|left| (left + 1..7).map(move |right| (left, right)))
+            .filter(|(left, right)| values[*left].is_some() && values[*right].is_some())
+            .map(|(left, right)| attended[left] * attended[right] * 0.5)
+            .sum::<f64>();
     let score = (weighted.iter().sum::<f64>() + interaction).clamp(-1.0, 1.0);
-    let observed_norm = attended.iter().map(|value| value * value).sum::<f64>().sqrt();
-    let weight_norm = definitions.iter().map(|item| item.directional_weight.powi(2)).sum::<f64>().sqrt();
-    let dot = definitions.iter().enumerate().map(|(index, item)| attended[index] * item.directional_weight * qualities[index]).sum::<f64>();
-    let alignment = if observed_norm <= f64::EPSILON || weight_norm <= f64::EPSILON { 0.0 }
-        else { (dot / (observed_norm * weight_norm)).clamp(-1.0, 1.0) };
+    let observed_norm = attended
+        .iter()
+        .map(|value| value * value)
+        .sum::<f64>()
+        .sqrt();
+    let weight_norm = definitions
+        .iter()
+        .map(|item| item.directional_weight.powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let dot = definitions
+        .iter()
+        .enumerate()
+        .map(|(index, item)| attended[index] * item.directional_weight * qualities[index])
+        .sum::<f64>();
+    let alignment = if observed_norm <= f64::EPSILON || weight_norm <= f64::EPSILON {
+        0.0
+    } else {
+        (dot / (observed_norm * weight_norm)).clamp(-1.0, 1.0)
+    };
 
-    let spread_ok = snapshot.spread_bps.is_some_and(|value| value.is_finite() && value >= 0.0 && value <= config.maximum_spread_bps)
-        && snapshot.spread_age_ms.is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
+    let spread_ok = snapshot.spread_bps.is_some_and(|value| {
+        value.is_finite() && value >= 0.0 && value <= config.maximum_spread_bps
+    }) && snapshot
+        .spread_age_ms
+        .is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
     let (decision, rationale) = if coverage < config.minimum_coverage {
-        ("WAIT", "insufficient observed market-variable coverage; missing sources were not imputed")
+        (
+            "WAIT",
+            "insufficient observed market-variable coverage; missing sources were not imputed",
+        )
     } else if !spread_ok {
-        ("WAIT", "spread evidence is missing, stale, or outside the configured market-quality limit")
+        (
+            "WAIT",
+            "spread evidence is missing, stale, or outside the configured market-quality limit",
+        )
     } else if score >= config.signal_threshold && alignment > 0.0 {
         ("BUY", "market-specific seven-variable force passed coverage, spread, score and alignment gates")
     } else if score <= -config.signal_threshold && alignment < 0.0 {
         ("SELL", "market-specific seven-variable force passed coverage, spread, score and alignment gates")
     } else {
-        ("NEUTRAL", "market-specific force did not clear the directional decision threshold")
+        (
+            "NEUTRAL",
+            "market-specific force did not clear the directional decision threshold",
+        )
     };
 
     Ok(MarketMechanicsDecision {
@@ -278,14 +608,18 @@ mod tests {
             instrument_id: "instrument-1".into(),
             venue_id: "test-venue".into(),
             event_time_cutoff_ms: 10_000,
-            variables: definitions.iter().enumerate().map(|(index, definition)| VariableObservation {
-                key: definition.key.into(),
-                value: Some(if index == 0 { 0.8 } else { 0.2 }),
-                quality: 1.0,
-                source: Some("test".into()),
-                event_time_ms: Some(9_000),
-                available_at_ms: Some(9_100),
-            }).collect(),
+            variables: definitions
+                .iter()
+                .enumerate()
+                .map(|(index, definition)| VariableObservation {
+                    key: definition.key.into(),
+                    value: Some(if index == 0 { 0.8 } else { 0.2 }),
+                    quality: 1.0,
+                    source: Some("test".into()),
+                    event_time_ms: Some(9_000),
+                    available_at_ms: Some(9_100),
+                })
+                .collect(),
             spread_bps: Some(2.0),
             spread_age_ms: Some(100),
         }
@@ -306,9 +640,16 @@ mod tests {
 
     #[test]
     fn all_observed_variables_are_connected_in_seven_by_seven_attention() {
-        let result = evaluate_market_snapshot(&snapshot(MarketProfile::Derivatives), &MarketMechanicsConfig::default()).unwrap();
+        let result = evaluate_market_snapshot(
+            &snapshot(MarketProfile::Derivatives),
+            &MarketMechanicsConfig::default(),
+        )
+        .unwrap();
         assert_eq!(result.attention.len(), 7);
-        assert!(result.attention.iter().all(|row| row.len() == 7 && (row.iter().sum::<f64>() - 1.0).abs() < 1e-9));
+        assert!(result
+            .attention
+            .iter()
+            .all(|row| row.len() == 7 && (row.iter().sum::<f64>() - 1.0).abs() < 1e-9));
     }
 
     #[test]
@@ -325,6 +666,9 @@ mod tests {
     fn profile_mismatch_is_rejected_instead_of_relabelled() {
         let mut input = snapshot(MarketProfile::Stocks);
         input.variables[0].key = "open_interest_change".into();
-        assert!(matches!(evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()), Err(MarketMechanicsError::UnknownVariable(_))));
+        assert!(matches!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::UnknownVariable(_))
+        ));
     }
 }
