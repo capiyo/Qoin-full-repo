@@ -24,6 +24,8 @@ type Instrument = {
   tint: string;
   demo?: boolean;
   demoPrice?: number;
+  validatedDecision?: "BUY" | "SELL";
+  validatedNetEdgeBps?: number;
 };
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
@@ -605,7 +607,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       && item.engineSymbol.length > 0
     );
     const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
-    if (instrument) return { ...instrument, archived: true, detail: opportunityDetail };
+    if (instrument) return { ...instrument, archived: true, detail: opportunityDetail, validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps };
     return {
       symbol: opportunity.native_symbol,
       engineSymbol: opportunity.native_symbol,
@@ -618,6 +620,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       providerStatus: "Validated scanner opportunity",
       archived: true,
       tint: "#F0B90B",
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
     };
   }), [items, validatedOpportunities]);
   const instruments = items;
@@ -803,6 +807,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
+            const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
+            const archiveEdge = item.validatedNetEdgeBps;
             return <View key={item.engineVenue + ":" + item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 9, padding: 13, borderWidth: 0, borderColor: "transparent", borderRadius: 0, backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 }]}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
@@ -824,9 +830,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
                 <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
                 <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>LATEST OBSERVATION</Text>
-                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—")}</Text>
-                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA"}</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>{mode === "Archive" ? "VALIDATED NET EDGE" : "LATEST OBSERVATION"}</Text>
+                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{mode === "Archive" ? (archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
+                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{mode === "Archive" ? (archiveAction || "VALIDATION UNAVAILABLE") : (decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA")}</Text>
                 </View>
               </Pressable>
               <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#F0B90B" }}>
