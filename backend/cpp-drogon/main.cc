@@ -569,6 +569,26 @@ int main() {
     // Authenticated live order requests are proxied through the gateway. The
     // operator token is injected from the gateway environment and is never
     // accepted from or exposed to browser/mobile clients.
+    // Provider-neutral, authenticated live quote route. Axum validates the
+    // mapped account, fetches its fresh quote and feeds that observation into
+    // the shared state-paced engine before reporting the quote as ready.
+    drogon::app().registerHandler("/api/v1/brokers/{1}/quote", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& brokerId) {
+        const auto accountId = req->getParameter("account_id");
+        const auto instrumentId = req->getParameter("instrument_id");
+        if (brokerId.empty() || brokerId.size() > 64 || accountId.empty() || accountId.size() > 256
+            || instrumentId.empty() || instrumentId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id, account_id and instrument_id are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        const auto path = "/internal/brokers/" + drogon::utils::urlEncode(brokerId)
+            + "/quote?account_id=" + drogon::utils::urlEncode(accountId)
+            + "&instrument_id=" + drogon::utils::urlEncode(instrumentId);
+        proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/orders", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/orders", true);
