@@ -394,6 +394,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       const isBinanceCoinM=sourceProvider.includes("binance_coinm");
       const isBinanceSpot=sourceProvider.includes("binance_spot");
       const isBinance=isBinanceUsdM||isBinanceCoinM||isBinanceSpot;
+      if(isBinanceCoinM){setStatus("Binance COIN-M backtesting is temporarily disabled: inverse-contract quantities, base-asset settlement, and funding accounting are not yet modeled. Use Binance USD-M or Spot until that execution model is verified.");return;}
       if(!isMt5&&!isExness&&!isBinance){
         setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance Spot/USD-M/COIN-M for crypto markets, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
         return;
