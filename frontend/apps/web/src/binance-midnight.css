@@ -533,3 +533,44 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell .qoin-workspace > .desktop-profile-column,
 #root .qoin-shell .qoin-workspace > .desktop-archive-column,
 #root .qoin-shell .qoin-workspace > .desktop-mechanics-dock { background: var(--fs-bg) !important; }
+
+/* Legacy mechanics workspace (.qm-*) also uses the same Binance system. */
+#root .qoin-shell .qm-screen { background: var(--fs-bg) !important; color: var(--fs-text) !important; }
+#root .qoin-shell .qm-title strong,
+#root .qoin-shell .qm-decision,
+#root .qoin-shell .qm-metrics b,
+#root .qoin-shell .qm-live-grid b,
+#root .qoin-shell .qm-detail-grid b,
+#root .qoin-shell .qm-detail-row b { color: var(--fs-text) !important; }
+#root .qoin-shell .qm-title span,
+#root .qoin-shell .qm-metrics>span,
+#root .qoin-shell .qm-live-grid>span,
+#root .qoin-shell .qm-detail-grid>span,
+#root .qoin-shell .qm-detail-row { color: var(--fs-muted) !important; }
+#root .qoin-shell .qm-round,
+#root .qoin-shell .qm-sheet,
+#root .qoin-shell .qm-chart,
+#root .qoin-shell .qm-live-grid>span,
+#root .qoin-shell .qm-detail-grid>span,
+#root .qoin-shell .qm-detail-row,
+#root .qoin-shell .qm-setting { background: var(--fs-surface) !important; color: var(--fs-text) !important; }
+#root .qoin-shell .qm-round { border: 1px solid var(--fs-border) !important; box-shadow: none !important; }
+#root .qoin-shell .qm-pill { background: var(--fs-yellow) !important; color: var(--fs-bg) !important; box-shadow: none !important; }
+#root .qoin-shell .qm-decision { background: rgba(24,26,32,.96) !important; color: var(--fs-text) !important; box-shadow: var(--fs-shadow) !important; border: 1px solid var(--fs-border) !important; }
+#root .qoin-shell .qm-decision[data-state="BUY"] .qm-decision-state { color: var(--fs-green) !important; }
+#root .qoin-shell .qm-decision[data-state="SELL"] .qm-decision-state { color: var(--fs-red) !important; }
+#root .qoin-shell .qm-decision[data-state="CLOSE"] .qm-decision-state { color: var(--fs-yellow) !important; }
+#root .qoin-shell .qm-stale { background: var(--fs-yellow-soft) !important; color: var(--fs-yellow) !important; }
+#root .qoin-shell .qm-backdrop { background: rgba(0,0,0,.76) !important; }
+#root .qoin-shell .qm-sheet { border: 1px solid var(--fs-border) !important; box-shadow: var(--fs-shadow) !important; }
+#root .qoin-shell .qm-handle { background: var(--fs-surface-3) !important; }
+#root .qoin-shell .qm-setting input { accent-color: var(--fs-yellow) !important; }
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card:hover {
+  background: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+  border-color: var(--fs-border) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+#root .qoin-shell .qoin-workspace > .desktop-mechanics-dock { background: var(--fs-bg) !important; }
