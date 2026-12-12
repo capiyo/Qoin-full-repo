@@ -1697,7 +1697,41 @@ pub(crate) async fn reconcile_live_order(
                         // The Exness operation-status endpoint is keyed by operation_id;
                         // preserve Qoin's original client ID from the durable order ledger.
                         updated.client_order_id = receipt.client_order_id.clone();
-                        let status = broker_receipt_ledger_status(&updated.status);
+                        let now_ms = chrono::Utc::now().timestamp_millis();
+                        let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                            .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
+                        let execution_reports = match adapter.execution_reports(
+                            &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
+                            from_ms, now_ms,
+                        ).await {
+                            Ok(reports) => Some(reports),
+                            Err(broker_contract::ContractError::Unsupported(_)) => None,
+                            Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
+                                "error":error.to_string(),"client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            }))),
+                        };
+                        let terminal_without_fills = matches!(
+                            updated.status.trim().to_ascii_lowercase().as_str(),
+                            "rejected" | "failed"
+                        );
+                        let execution_reports_complete = execution_reports.is_some() || terminal_without_fills;
+                        let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                            .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+                        let lifecycle = match apply_broker_execution_reports(
+                            existing_lifecycle, &updated, submission.order.quantity,
+                            execution_reports.as_deref().unwrap_or(&[]),
+                        ) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,client_order_id=%client_order_id,
+                                    "Exness execution reports failed lifecycle validation");
+                                return (StatusCode::CONFLICT,Json(serde_json::json!({
+                                    "error":error,"client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        };
                         let updated_receipt = match mongodb::bson::to_bson(&updated) {
                             Ok(value) => value,
                             Err(error) => {
@@ -1710,17 +1744,41 @@ pub(crate) async fn reconcile_live_order(
                                 })));
                             }
                         };
+                        let mut fields = doc!{
+                            "status":broker_receipt_ledger_status(&updated.status),
+                            "broker_status":&updated.status,
+                            "broker_receipt":updated_receipt,
+                            "reconciliation_required":!execution_reports_complete,
+                            "execution_reports_complete":execution_reports_complete,
+                            "reconciled_at":mongodb::bson::DateTime::now(),
+                            "updated_at":mongodb::bson::DateTime::now()
+                        };
+                        if let Some(lifecycle) = lifecycle {
+                            match mongodb::bson::to_bson(&lifecycle) {
+                                Ok(value) => { fields.insert("execution_lifecycle", value); }
+                                Err(error) => return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                    "error":format!("execution lifecycle serialization failed: {error}"),
+                                    "client_order_id":client_order_id,"reconciliation_required":true
+                                }))),
+                            }
+                        }
                         if let Err(error) = s.orders.update_one(
                             doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                            doc!{"$set":{"status":status,"broker_status":updated.status,
-                                "broker_receipt":updated_receipt,"reconciliation_required":false,
-                                "reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
+                            doc!{"$set":fields},
                             None
                         ).await {
                             tracing::error!(error=%error,client_order_id=%client_order_id,"Exness operation status persistence failed");
-                            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"operation status retrieved but ledger update failed","client_order_id":client_order_id})));
+                            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":"operation status retrieved but ledger update failed",
+                                "client_order_id":client_order_id,"reconciliation_required":true
+                            })));
                         }
-                        return (StatusCode::OK,Json(serde_json::to_value(updated).unwrap_or_default()));
+                        let response_status = if execution_reports_complete { StatusCode::OK } else { StatusCode::ACCEPTED };
+                        return (response_status,Json(serde_json::json!({
+                            "receipt":updated,
+                            "execution_reports_complete":execution_reports_complete,
+                            "reconciliation_required":!execution_reports_complete
+                        })));
                     }
                     Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
                         "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
@@ -1731,7 +1789,7 @@ pub(crate) async fn reconcile_live_order(
         return (StatusCode::CONFLICT,Json(serde_json::json!({
             "status":"manual_reconciliation_required",
             "client_order_id":client_order_id,
-            "message":"No Exness operation ID was durably recorded. Qoin will not resend a real-money order. Inspect the Exness account snapshot and provider transaction history before taking any further action."
+            "message":"No Exness operation ID was durably recorded. Qoin will not resend a real-money request. Inspect the Exness account snapshot and provider transaction history before taking any further action."
         })));
     }
     match broker_contract::lookup_order_by_client_order_id(
