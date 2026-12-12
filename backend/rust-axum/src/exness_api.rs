@@ -864,6 +864,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
     }
     let mut state_paced_config = state.state_paced_config.clone();
     state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
+    state_paced_config.max_feed_gap_ms = interval_ms.saturating_mul(2);
     if asset_class != "forex" || instrument.is_empty() || instrument.len() > 11
         || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         || request.from_ms <= 0 || request.to_ms <= request.from_ms
