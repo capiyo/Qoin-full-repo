@@ -32,6 +32,7 @@ pub use multi_horizon::{
 // change the authoritative seven-force V1 decision function or grant execution authority.
 pub mod confluence;
 pub mod features;
+pub mod market_profiles;
 pub mod portfolio;
 
 pub use confluence::{calculate_confluence, ConfluenceConfig, ConfluenceResult, PairInteraction};
@@ -45,6 +46,7 @@ pub use features::{
     FeaturePoint, MarketFeatureVector, MarketKind, OptionExposure, SwingDirection, ValueArea,
     VolumeAtPrice,
 };
+pub use market_profiles::{evaluate_market_snapshot, profile_variables, MarketMechanicsConfig, MarketMechanicsDecision, MarketMechanicsError, MarketMechanicsSnapshot, MarketProfile, VariableDefinition, VariableObservation};
 pub use portfolio::{
     calculate_correlation_matrix, calculate_covariance_matrix, calculate_portfolio_metrics,
     calculate_portfolio_returns, PortfolioMetrics,
