@@ -117,6 +117,27 @@ impl ConcurrentWeightBook {
     }
 }
 
+
+/// Persist the latest instrument weight state. The compound key is stable across
+/// process restarts and isolates identical symbols listed on different venues/classes.
+pub async fn persist_weight_state(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    state: &InstrumentWeightState,
+) -> Result<(), String> {
+    let filter = mongodb::bson::doc! {
+        "asset_class": mongodb::bson::to_bson(&state.key.asset_class)
+            .map_err(|error| format!("asset class serialization failed: {error}"))?,
+        "venue": &state.key.venue,
+        "symbol": &state.key.symbol,
+    };
+    let document = mongodb::bson::to_document(state)
+        .map_err(|error| format!("weight state serialization failed: {error}"))?;
+    let options = mongodb::options::ReplaceOptions::builder().upsert(true).build();
+    collection.replace_one(filter, document, options).await
+        .map(|_| ())
+        .map_err(|error| format!("weight state persistence failed: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
