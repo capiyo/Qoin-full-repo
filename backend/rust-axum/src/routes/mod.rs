@@ -41,6 +41,23 @@ fn spawn_scanner_worker(state: AppState) {
                 }
             };
 
+            let fresh_cutoff_ms = now_ms - 120_000_i64;
+            let observed = if requests.is_empty() {
+                0_i64
+            } else {
+                match weights.count_documents(doc! {
+                    "updated_at_ms": { "$gte": fresh_cutoff_ms },
+                    "evidence_quality": { "$gte": 0.8 },
+                    "observations": { "$gte": 30_i64 }
+                }, None).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, "scanner instrument coverage query failed");
+                        0_i64
+                    }
+                }
+            };
+
             for request in requests {
                 let owner_uid = match request.get_str("owner_uid") {
                     Ok(value) if !value.is_empty() => value.to_owned(),
@@ -75,18 +92,6 @@ fn spawn_scanner_worker(state: AppState) {
 
                 // This is an instrument-coverage count, not an edge/opportunity count.
                 // A candidate still requires a separate cost, execution and risk validator.
-                let fresh_cutoff_ms = now_ms - 120_000_i64;
-                let observed = match weights.count_documents(doc! {
-                    "updated_at_ms": { "$gte": fresh_cutoff_ms },
-                    "evidence_quality": { "$gte": 0.8 },
-                    "observations": { "$gte": 30_i64 }
-                }, None).await {
-                    Ok(count) => count as i64,
-                    Err(error) => {
-                        tracing::warn!(error=%error, "scanner instrument coverage query failed");
-                        0_i64
-                    }
-                };
                 if let Err(error) = controls.update_one(
                     doc! {
                         "owner_uid": &owner_uid,
