@@ -34,7 +34,7 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
             {tab === "Archive" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             ) : tab === "Forex" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
@@ -98,7 +98,7 @@ export default function App() {
     <QoinQueryProvider persister={nativeQoinPersister}>
       <SafeAreaProvider>
         <NavigationContainer>
-          <StatusBar style="dark" backgroundColor="#FFFFFF" />
+          <StatusBar style="light" backgroundColor="#0B0E11" />
           {authReady ? (
             <Stack.Navigator screenOptions={{ headerShown: false }}>
               {authenticatedUser ? <Stack.Screen name="Dashboard" component={MainTabs} /> : <Stack.Screen name="Login" component={LoginScreen} />}
@@ -111,9 +111,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  main: { flex: 1, backgroundColor: "#FFFFFF" },
+  main: { flex: 1, backgroundColor: "#0B0E11" },
   screen: { flex: 1 },
-  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E5EAF2", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#181A20", borderWidth: 1, borderColor: "#2B3139", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
-  tabItemActive: { backgroundColor: "#EEF3FF" },
+  tabItemActive: { backgroundColor: "rgba(240,185,11,0.12)" },
 });
