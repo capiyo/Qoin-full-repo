@@ -352,7 +352,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:{fills:unknown[];final_equity:number;net_pnl:number;net_return_pct:number;max_drawdown_pct:number;trade_count:number;win_rate_pct:number|null;profit_factor:number|null;fees_paid:number;slippage_paid:number;assumptions:string[]}})|null>(null);
+  const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:{fills:unknown[];fills_total:number;fills_truncated:boolean;final_equity:number;net_pnl:number;net_return_pct:number;max_drawdown_pct:number;trade_count:number;win_rate_pct:number|null;profit_factor:number|null;fees_paid:number;slippage_paid:number;assumptions:string[]}})|null>(null);
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
@@ -430,7 +430,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         {result.decisions.slice(-100).map((item,index)=><tr key={item.decision_at_ms+"-"+index}><td>{new Date(item.decision_at_ms).toLocaleString()}</td><td>{new Date(item.window_start_ms).toLocaleTimeString()}–{new Date(item.window_end_ms).toLocaleTimeString()}</td><td>{item.valid_windows}</td><td>{item.action.toUpperCase()}</td><td>{item.score==null?"—":item.score.toFixed(5)}</td><td>{item.reason||"—"}</td></tr>)}
       </tbody></table></div>
       {result.execution?<div className="backtest-metrics">
-        <div><span>Simulated fills</span><strong>{result.execution.fills.length.toLocaleString()}</strong></div>
+        <div><span>Simulated fills</span><strong>{result.execution.fills_total.toLocaleString()}</strong></div>
         <div><span>Final equity</span><strong>{result.execution.final_equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
         <div><span>Net P/L</span><strong>{result.execution.net_pnl.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
         <div><span>Return / drawdown</span><strong>{result.execution.net_return_pct.toFixed(2)}% / {result.execution.max_drawdown_pct.toFixed(2)}%</strong></div>
