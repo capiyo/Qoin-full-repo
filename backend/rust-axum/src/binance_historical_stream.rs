@@ -125,6 +125,10 @@ impl BinanceUsdMHistoricalStream {
 
         // Mark-price klines are timestamped at candle close, never candle open,
         // so the replay does not see a future close price at the start of its bar.
+        let funding_mark_times: std::collections::HashSet<i64> = self.auxiliary_events.iter()
+            .filter(|event| event.event_type == "mark_price")
+            .map(|event| event.ts_ms)
+            .collect();
         let mut cursor = self.from_ms;
         let mut mark_count = 0usize;
         loop {
@@ -160,7 +164,8 @@ impl BinanceUsdMHistoricalStream {
                 let timestamp = values[6].as_i64()
                     .ok_or_else(|| format!("Binance mark-price row {index} omitted closeTime"))?;
                 last_timestamp = Some(last_timestamp.map_or(timestamp, |last: i64| last.max(timestamp)));
-                if timestamp < self.from_ms || timestamp > self.to_ms { continue; }
+                if timestamp < self.from_ms || timestamp > self.to_ms
+                    || funding_mark_times.contains(&timestamp) { continue; }
                 let mark_price = values[4].as_f64().or_else(|| {
                     values[4].as_str().and_then(|raw| raw.parse::<f64>().ok())
                 }).filter(|value| value.is_finite() && *value > 0.0)
