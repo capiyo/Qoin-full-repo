@@ -499,6 +499,21 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   const result = terminalOutcome(visibleDecision);
   const decisionAction = String(visibleDecision?.decision ?? visibleDecision?.action ?? "").toUpperCase();
   const collectiveOutcome = decisionAction === "BUY" || decisionAction === "SELL" ? decisionAction : "NEUTRAL";
+  const mainstreamMetrics = domains.map((domain, index) => {
+    const influence = visibleDecision?.attended_features?.[index];
+    const attentionRow = visibleDecision?.attention?.[index];
+    const attentionValues = Array.isArray(attentionRow)
+      ? attentionRow.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+      : [];
+    const peerAttention = attentionValues.length
+      ? attentionValues.reduce((sum, value) => sum + value, 0) / attentionValues.length
+      : undefined;
+    return {
+      name: domain.name,
+      influence: typeof influence === "number" && Number.isFinite(influence) ? influence : undefined,
+      attention: peerAttention,
+    };
+  });
   const activeDomain = selectedDomain == null ? null : domains[selectedDomain];
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
@@ -557,15 +572,25 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <section className="qoin-mechanics-decision-card" aria-label="Mechanics decision summary">
+    <section className="qoin-mechanics-decision-card" aria-label="Seven mainstream variable readings and combined outcome">
       <div className="qoin-mechanics-decision-copy">
         <span>{mechanicsMarket.toUpperCase()} · COMBINED VARIABLE OUTCOME</span>
         <strong>{collectiveOutcome}</strong>
-        <small>All seven {mechanicsMarket} variables interact through the market-specific connected vector field.</small>
+        <small>Live readings for all seven connected mainstream variables.</small>
+        {typeof visibleDecision?.score === "number" && Number.isFinite(visibleDecision.score)
+          ? <div className="qoin-mechanics-decision-total"><span>Combined score</span><b>{visibleDecision.score.toFixed(4)}</b></div> : null}
+      </div>
+      <div className="qoin-mainstream-table-wrap">
+        <table className="qoin-mainstream-table" aria-label="Mainstream variable values">
+          <thead><tr><th>Mainstream variable</th><th>Influence</th><th>Avg. attention</th></tr></thead>
+          <tbody>{mainstreamMetrics.map((item, index) => <tr key={item.name}>
+            <td><span className="qoin-mainstream-index">{String(index + 1).padStart(2, "0")}</span>{item.name}</td>
+            <td className={item.influence == null ? "is-unavailable" : item.influence > 0 ? "is-positive" : item.influence < 0 ? "is-negative" : ""}>{item.influence == null ? "—" : item.influence.toFixed(4)}</td>
+            <td>{item.attention == null ? "—" : item.attention.toFixed(4)}</td>
+          </tr>)}</tbody>
+        </table>
       </div>
       <div className="qoin-mechanics-decision-metrics">
-        {typeof visibleDecision?.score === "number" && Number.isFinite(visibleDecision.score)
-          ? <div><span>Score</span><strong>{visibleDecision.score.toFixed(4)}</strong></div> : null}
         {typeof visibleDecision?.alignment === "number" && Number.isFinite(visibleDecision.alignment)
           ? <div><span>Alignment</span><strong>{visibleDecision.alignment.toFixed(4)}</strong></div> : null}
       </div>
