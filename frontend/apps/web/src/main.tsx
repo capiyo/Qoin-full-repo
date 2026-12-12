@@ -10,8 +10,8 @@ import "./qoin-funspot-surfaces.css";
 import "./qoin-fade-surfaces.css";
 import "./qoin-olympiad.css";
 import "./binance-midnight.css";
-import "./funspot-no-card-surfaces.css";
 import "./transparent-page-cards.css";
+import "./funspot-no-card-surfaces.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
