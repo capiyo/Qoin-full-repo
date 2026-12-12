@@ -834,6 +834,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "risk_approved": true,
                     "net_edge_bps": { "$gt": 0.0 },
                     "signal_ts_ms": { "$gte": status_fresh_cutoff_ms, "$lte": status_now_ms + 5_000_i64 },
+                    "expires_at_ms": { "$gt": status_now_ms },
                     "execution_authorized": false
                 }, None).await {
                     Ok(count) => count as i64,
