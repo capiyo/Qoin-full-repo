@@ -47,6 +47,8 @@ pub(crate) async fn run(){
     let notifications:Collection<Document>=db.collection("notifications");
     let market_vectors:Collection<Document>=db.collection("market_vectors");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
+    let scanner_controls:Collection<Document>=db.collection("scanner_controls");
+    scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
     let market_instrument_definitions:Collection<Document>=db.collection("market_instrument_definitions");
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
@@ -288,6 +290,9 @@ pub(crate) async fn run(){
         .route("/internal/events",post(ingest))
         .route("/internal/instrument-definitions",post(put_market_instrument_definition))
         .route("/internal/asset-universe/weights",get(get_asset_universe_weights))
+        .route("/internal/scanner",get(get_scanner_state))
+        .route("/internal/scanner/start",post(start_scanner))
+        .route("/internal/scanner/stop",post(stop_scanner))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
         // Read-only historical metadata; manifest creation and import routes stay retired.
