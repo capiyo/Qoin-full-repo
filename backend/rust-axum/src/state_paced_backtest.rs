@@ -981,17 +981,17 @@ mod tests {
             .find(|event| event.event_type == "trade")
             .unwrap();
         assert_eq!(
-            validate_mongo_event_mode(&trade, BacktestDataMode::TradeLevel),
+            validate_event_mode(&trade, BacktestDataMode::TradeLevel),
             Ok((true, true))
         );
 
         let mut missing_side = trade.clone();
         missing_side.side = None;
-        assert!(validate_mongo_event_mode(&missing_side, BacktestDataMode::TradeLevel).is_err());
+        assert!(validate_event_mode(&missing_side, BacktestDataMode::TradeLevel).is_err());
 
         let mut zero_size = trade;
         zero_size.size = Some(0.0);
-        assert!(validate_mongo_event_mode(&zero_size, BacktestDataMode::TradeLevel).is_err());
+        assert!(validate_event_mode(&zero_size, BacktestDataMode::TradeLevel).is_err());
     }
 
     #[test]
@@ -1001,10 +1001,58 @@ mod tests {
             .find(|event| event.event_type == "book")
             .unwrap();
         assert_eq!(
-            validate_mongo_event_mode(&quote, BacktestDataMode::Proxy),
+            validate_event_mode(&quote, BacktestDataMode::Proxy),
             Ok((true, false))
         );
-        assert!(validate_mongo_event_mode(&quote, BacktestDataMode::Synthetic).is_err());
+        assert!(validate_event_mode(&quote, BacktestDataMode::Synthetic).is_err());
+    }
+
+    struct FixtureHistoricalStream {
+        events: VecDeque<MarketEvent>,
+    }
+
+    #[async_trait]
+    impl HistoricalStream for FixtureHistoricalStream {
+        async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+            Ok(self.events.pop_front())
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_historical_stream_adapter_is_bounded_and_ordered() {
+        let events = synthetic_fixture_events("EURUSD", "exness", 300_000, 2, 2);
+        let from_ms = events.first().unwrap().ts_ms;
+        let to_ms = events.last().unwrap().ts_ms;
+        let metadata = WindowSourceMetadata {
+            provider: "exness_public_tick_history".to_owned(),
+            dataset_id: None,
+            symbol: "EURUSD".to_owned(),
+            venue: "exness".to_owned(),
+            data_mode: BacktestDataMode::Proxy,
+            range_start_ms: Some(from_ms),
+            range_end_ms: Some(to_ms),
+        };
+        let stream = FixtureHistoricalStream { events: events.clone().into() };
+        let mut source = StreamingHistoricalWindowSource::new(metadata, stream, events.len() as i64).unwrap();
+        let mut returned = 0usize;
+        while source.next_event().await.unwrap().is_some() {
+            returned += 1;
+        }
+        assert_eq!(returned, events.len());
+
+        let metadata = WindowSourceMetadata {
+            provider: "exness_public_tick_history".to_owned(),
+            dataset_id: None,
+            symbol: "EURUSD".to_owned(),
+            venue: "exness".to_owned(),
+            data_mode: BacktestDataMode::Proxy,
+            range_start_ms: Some(from_ms),
+            range_end_ms: Some(to_ms),
+        };
+        let stream = FixtureHistoricalStream { events: events.into() };
+        let mut bounded = StreamingHistoricalWindowSource::new(metadata, stream, 1).unwrap();
+        assert!(bounded.next_event().await.unwrap().is_some());
+        assert!(bounded.next_event().await.is_err());
     }
 
     struct FixtureLiveStream {
