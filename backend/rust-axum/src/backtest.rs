@@ -1112,7 +1112,12 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     pending.target_quantity = Some(target_quantity);
                     let remaining_before = (target_quantity - pending.filled_quantity).max(0.0);
                     let observed_liquidity = event_available_liquidity(event, &pending.action);
-                    let quote_only = observed_liquidity.is_none() && event.event_type == "book";
+                    let quote_size_missing = event.event_type == "book" && match pending.action.as_str() {
+                        "buy" => event.ask_size.is_none(),
+                        "sell" => event.bid_size.is_none(),
+                        _ => false,
+                    };
+                    let quote_only = observed_liquidity.is_none() && quote_size_missing;
                     // When the provider supplies only a top-of-book quote, use a
                     // bounded per-observation participation cadence rather than
                     // inventing unlimited displayed depth.
