@@ -43,6 +43,11 @@ type Instrument = {
   provider: string;
   providerStatus?: string;
   quoteCurrency?: string;
+  underlying?: string;
+  expiryTsMs?: number;
+  strikePrice?: string;
+  optionRight?: "CALL" | "PUT";
+  contractType?: string;
   archived: boolean;
   color: string;
   demo?: boolean;
@@ -1306,6 +1311,8 @@ export default function App() {
         symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
         market: item.asset_class, description: item.description, venue: item.venue, engineVenue: item.venue_id,
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
+        underlying: item.underlying, expiryTsMs: item.expiry_ts_ms, strikePrice: item.strike_price,
+        optionRight: item.option_right, contractType: item.contract_type,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length], demo: false,
       }));
       let equities: Instrument[] = [];
