@@ -73,8 +73,8 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     nodes.push({ id: "force", label: "force", point: [0, 0.18, 0], kind: "center", radius: 20 });
     const buyIndex = nodes.length, sellIndex = nodes.length + 1;
     nodes.push(
-      { id: "buy", label: "buy", point: [-1.25, 3.15, 0.65], kind: "terminal-buy", radius: 18 },
-      { id: "sell", label: "sell", point: [1.25, 3.15, -0.65], kind: "terminal-sell", radius: 18 },
+      { id: "buy", label: "buy", point: [-1.25, 2.05, 0.65], kind: "terminal-buy", radius: 18 },
+      { id: "sell", label: "sell", point: [1.25, 2.05, -0.65], kind: "terminal-sell", radius: 18 },
     );
     const edges: SceneEdge[] = [];
     for (let index = 0; index < 7; index++) {
@@ -340,7 +340,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       currentScene.nodes.forEach((node, index) => {
         const label = labelRefs.current[index]; if (!label) return;
         const point = project3(node.point, viewProjection, width, height);
-        label.style.transform = `translate3d(${point.x}px,${point.y + node.radius + 8}px,0) translate(-50%,-50%)`;
+        const labelX = node.kind === "terminal-buy" || node.kind === "terminal-sell" ? Math.max(52, Math.min(width - 52, point.x)) : point.x;\n        const labelY = node.kind === "terminal-buy" || node.kind === "terminal-sell" ? 28 : point.y + node.radius + 8;\n        label.style.transform = `translate3d(${labelX}px,${labelY}px,0) translate(-50%,-50%)`;
         label.style.opacity = String(Math.max(0.35, Math.min(1, 1.05 - Math.max(0, point.z) * 0.35)));
       });
     };
