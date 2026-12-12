@@ -571,6 +571,10 @@ int main() {
     // accepted from or exposed to browser/mobile clients.
     drogon::app().registerHandler("/api/v1/orders", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/orders", true);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/orders", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/orders", true);
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/orders/{1}/reconcile", [](const drogon::HttpRequestPtr& req,

@@ -566,6 +566,38 @@ export type QoinBrokerOrderReceipt = {
     raw_status?: string | null;
   };
 };
+export type QoinReconciledOrderReceipt = QoinBrokerOrderReceipt["broker_receipt"] & {
+  reconciliation_required?: boolean;
+  execution_reports_complete?: boolean;
+};
+export type QoinOrderHistoryItem = {
+  client_order_id: string;
+  broker_id: string;
+  account_id: string;
+  status: string;
+  broker_status?: string;
+  dispatch_started?: boolean;
+  reconciliation_required?: boolean;
+  request?: QoinOrderSubmission;
+  execution_lifecycle?: {
+    status: string;
+    requested_quantity: string;
+    filled_quantity: string;
+    average_fill_price?: string | null;
+    total_fees?: string;
+    fee_currency?: string | null;
+  };
+  risk_approval?: Record<string, unknown>;
+  created_at?: unknown;
+  updated_at?: unknown;
+};
+export async function getQoinOrderHistory(): Promise<{ items: QoinOrderHistoryItem[]; limit: number }> {
+  const idToken = await getQoinSessionTokenAsync();
+  return request<{ items: QoinOrderHistoryItem[]; limit: number }>("/api/v1/orders", {
+    headers: { authorization: `Bearer ${idToken}` },
+  });
+}
+
 /** Submit through the shared broker-neutral adapter route using the signed-in Qoin session. */
 export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<QoinBrokerOrderReceipt> {
   const idToken = await getQoinSessionTokenAsync();
@@ -577,9 +609,9 @@ export async function submitQoinOrder(submission: QoinOrderSubmission): Promise<
 }
 
 /** Reconciliation is owner-scoped on the server and uses the original broker adapter. */
-export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinBrokerOrderReceipt["broker_receipt"]> {
+export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinReconciledOrderReceipt> {
   const idToken = await getQoinSessionTokenAsync();
-  return request<QoinBrokerOrderReceipt["broker_receipt"]>(
+  return request<QoinReconciledOrderReceipt>(
     "/api/v1/orders/" + encodeURIComponent(clientOrderId) + "/reconcile",
     { headers: { authorization: `Bearer ${idToken}` } },
   );
