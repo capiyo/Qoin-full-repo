@@ -11,6 +11,7 @@ struct HistoricalStrategyEvidence {
     horizon_ms: i64,
     first_sample_ts_ms: i64,
     last_sample_ts_ms: i64,
+    sample_event_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,6 +106,7 @@ async fn load_historical_strategy_evidence(
     let mut samples = Vec::new();
     let mut first_observed = i64::MAX;
     let mut last_observed = 0_i64;
+    let mut sample_event_ids = Vec::new();
     while let Some(signal) = history.try_next().await.map_err(|error| error.to_string())? {
         let event_id = signal.get_str("event_id").unwrap_or_default();
         let signal_ts_ms = signal.get_i64("event_ts_ms").unwrap_or_default();
@@ -158,12 +160,17 @@ async fn load_historical_strategy_evidence(
             },
             Some(FindOptions::builder()
                 .projection(doc! { "price": 1 })
-                .limit(2_000)
+                .limit(2_001)
                 .build()),
         ).await.map_err(|error| error.to_string())?;
         let mut min_price = entry_price.min(exit_price);
         let mut max_price = entry_price.max(exit_price);
+        let mut path_observations = 0_usize;
         while let Some(observation) = path.try_next().await.map_err(|error| error.to_string())? {
+            path_observations += 1;
+            if path_observations > 2_000 {
+                break;
+            }
             if let Some(price) = bson_number(&observation, "price")
                 .filter(|value| value.is_finite() && *value > 0.0)
             {
@@ -171,6 +178,9 @@ async fn load_historical_strategy_evidence(
                 max_price = max_price.max(price);
             }
         }
+        // Do not calculate a stop from a truncated price path: the omitted
+        // observation could contain the true adverse excursion.
+        if path_observations > 2_000 { continue; }
         let raw_return_bps = (exit_price / entry_price - 1.0) * 10_000.0;
         let (signed_return_bps, adverse_excursion_bps) = if decision == "BUY" {
             (raw_return_bps, ((entry_price - min_price).max(0.0) / entry_price) * 10_000.0)
@@ -183,6 +193,7 @@ async fn load_historical_strategy_evidence(
         samples.push(HistoricalOutcomeSample { signed_return_bps, adverse_excursion_bps });
         first_observed = first_observed.min(signal_ts_ms);
         last_observed = last_observed.max(exit_ts_ms);
+        sample_event_ids.push(format!("{}:{}", event_id, exit.get_str("event_id").unwrap_or_default()));
         if samples.len() >= MAX_SAMPLES as usize { break; }
     }
 
@@ -198,6 +209,7 @@ async fn load_historical_strategy_evidence(
         horizon_ms,
         first_sample_ts_ms: first_observed,
         last_sample_ts_ms: last_observed,
+        sample_event_ids,
     }))
 }
 
