@@ -12,6 +12,7 @@ import "./qoin-olympiad.css";
 import "./binance-midnight.css";
 import "./transparent-page-cards.css";
 import "./funspot-no-card-surfaces.css";
+// Keep the transparent card contract last; Binance theme tokens and controls remain intact.
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
