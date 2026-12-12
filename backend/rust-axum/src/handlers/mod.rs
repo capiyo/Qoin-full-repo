@@ -6789,9 +6789,21 @@ fn scanner_lease_expired(document: &Document, now_ms: i64) -> bool {
     document.get_i64("lease_expires_at_ms").unwrap_or(0) <= now_ms
 }
 
+/// Suppress the live opportunity count whenever a worker that had entered an
+/// active lifecycle state loses its lease. Workers in the initial "requested"
+/// state have not acquired a lease yet and must remain visibly pending.
+fn scanner_lease_should_suppress_live_count(document: &Document, now_ms: i64) -> bool {
+    document.get_str("desired_state").ok() == Some("running")
+        && matches!(
+            document.get_str("status").unwrap_or_default(),
+            "starting" | "running" | "scanning" | "active"
+        )
+        && scanner_lease_expired(document, now_ms)
+}
+
 #[cfg(test)]
 mod scanner_lease_tests {
-    use super::scanner_lease_expired;
+    use super::{scanner_lease_expired, scanner_lease_should_suppress_live_count};
     use mongodb::bson::doc;
 
     #[test]
@@ -6803,6 +6815,34 @@ mod scanner_lease_tests {
     #[test]
     fn unexpired_lease_remains_live() {
         assert!(!scanner_lease_expired(&doc! { "lease_expires_at_ms": 101_i64 }, 100));
+    }
+
+    #[test]
+    fn expired_lease_suppresses_live_count_for_every_active_worker_state() {
+        for status in ["starting", "running", "scanning", "active"] {
+            let state = doc! {
+                "desired_state": "running",
+                "status": status,
+                "lease_expires_at_ms": 99_i64
+            };
+            assert!(scanner_lease_should_suppress_live_count(&state, 100), "{status}");
+        }
+    }
+
+    #[test]
+    fn requested_or_stopped_scanner_is_not_misreported_as_a_crashed_worker() {
+        let requested = doc! {
+            "desired_state": "running",
+            "status": "requested",
+            "lease_expires_at_ms": 0_i64
+        };
+        let stopped = doc! {
+            "desired_state": "stopped",
+            "status": "stopped",
+            "lease_expires_at_ms": 0_i64
+        };
+        assert!(!scanner_lease_should_suppress_live_count(&requested, 100));
+        assert!(!scanner_lease_should_suppress_live_count(&stopped, 100));
     }
 }
 
@@ -6825,10 +6865,11 @@ pub(crate) async fn get_scanner_state(
             // A crashed or disconnected worker must never leave a stale Live N
             // visible indefinitely. Keep desired_state intact so a recovered
             // supervisor can reclaim the generation, but suppress live counts.
-            if lease_expired
-                && state.get("desired_state").and_then(serde_json::Value::as_str) == Some("running")
-                && state.get("status").and_then(serde_json::Value::as_str) == Some("scanning")
-            {
+            if scanner_lease_should_suppress_live_count(&mongodb::bson::doc! {
+                "desired_state": state.get("desired_state").and_then(serde_json::Value::as_str).unwrap_or_default(),
+                "status": state.get("status").and_then(serde_json::Value::as_str).unwrap_or_default(),
+                "lease_expires_at_ms": document.get("lease_expires_at_ms").and_then(mongodb::bson::Bson::as_i64).unwrap_or_default()
+            }, now_ms) {
                 if let Some(object) = state.as_object_mut() {
                     object.insert("status".into(), serde_json::Value::String("stale".into()));
                     object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
