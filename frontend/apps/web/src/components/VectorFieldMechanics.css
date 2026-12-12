@@ -227,3 +227,21 @@
   border-color: rgba(246, 70, 93, .45) !important;
   background: transparent !important;
 }
+
+/* The lowercase BUY/SELL labels sit above the variable network. */
+.qoin-shell .qoin-vector-webgl-label {
+  color: var(--qoin-text, #1D4ED8) !important;
+  text-shadow: none !important;
+}
+.qoin-shell .qoin-vector-webgl-label.terminal-buy {
+  color: #0ECB81 !important;
+  font-size: 14px !important;
+  font-weight: 900 !important;
+  letter-spacing: .08em;
+}
+.qoin-shell .qoin-vector-webgl-label.terminal-sell {
+  color: #F6465D !important;
+  font-size: 14px !important;
+  font-weight: 900 !important;
+  letter-spacing: .08em;
+}
