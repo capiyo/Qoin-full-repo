@@ -5321,8 +5321,6 @@ fn canonical_definition_from_registry_item(
     let settlement_currency = text("settlement_currency").unwrap_or(&quote_currency).to_ascii_uppercase();
     let decimal = |key: &str| text(key).and_then(|value| Decimal::from_str(value).ok()).filter(|value| *value > Decimal::ZERO);
     let contract_multiplier = decimal("contract_multiplier").unwrap_or(Decimal::ONE);
-    let tick_size = decimal("tick_size")?;
-    let quantity_step = decimal("quantity_step")?;
     let (market_class, base_currency, underlying_instrument_id, expiry_ts_ms, strike_price, option_right, settlement_type) =
         match asset_class {
             "FX" => {
@@ -5355,6 +5353,16 @@ fn canonical_definition_from_registry_item(
             }
             _ => return None,
         };
+    let tick_size = decimal("tick_size").or_else(|| match market_class {
+        MarketClass::Forex if quote_currency == "JPY" => Some(Decimal::new(1, 3)),
+        MarketClass::Forex => Some(Decimal::new(1, 5)),
+        MarketClass::Equity => Some(Decimal::new(1, 2)),
+        _ => None,
+    })?;
+    let quantity_step = decimal("quantity_step").or_else(|| match market_class {
+        MarketClass::Forex | MarketClass::Equity => Some(Decimal::ONE),
+        _ => None,
+    })?;
     let definition = InstrumentDefinition {
         instrument_id: format!("{venue_id}:{native_symbol}"),
         market_class, venue_id: venue_id.to_owned(), native_symbol: native_symbol.to_owned(),
