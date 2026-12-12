@@ -63,6 +63,39 @@ impl ExnessBrokerAdapter {
             .map_err(ContractError::Broker)
     }
 
+    async fn persist_deal_history(
+        &self, owner_uid: &str, account_id: &str, deals: &[Value],
+    ) -> Result<(), ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("owner and broker account are required for deal evidence".into()));
+        }
+        let collection = self.database.collection::<mongodb::bson::Document>("broker_execution_deals");
+        collection.create_index(mongodb::IndexModel::builder()
+            .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_order_id": 1 })
+            .build(), None).await.map_err(|_| ContractError::Broker("Exness deal evidence index is unavailable".into()))?;
+        for deal in deals {
+            if deal.get("type").and_then(Value::as_str) == Some("balance") { continue; }
+            let scalar_id = |value: Option<&Value>| value.and_then(|raw| raw.as_str().map(str::to_owned)
+                .or_else(|| raw.as_i64().map(|number| number.to_string())));
+            let deal_id = scalar_id(deal.get("deal_id").or_else(|| deal.get("id")));
+            let Some(deal_id) = deal_id.filter(|value| !value.trim().is_empty()) else { continue; };
+            let order_id = scalar_id(deal.get("order_id"));
+            let raw = mongodb::bson::to_bson(deal)
+                .map_err(|_| ContractError::Broker("Exness deal payload could not be preserved".into()))?;
+            let id = format!("exness:{}:{}:{}", owner_uid, account_id, deal_id);
+            collection.update_one(
+                doc! { "_id": &id },
+                doc! { "$setOnInsert": {
+                    "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+                    "provider_deal_id": &deal_id, "provider_order_id": order_id,
+                    "raw_provider_deal": raw, "source": "exness_deals_history"
+                } },
+                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+            ).await.map_err(|_| ContractError::Broker("MongoDB could not persist Exness deal history; execution evidence remains unavailable".into()))?;
+        }
+        Ok(())
+    }
+
     fn decimal(value: Option<&Value>, field: &str) -> Result<Decimal, ContractError> {
         let raw = value.and_then(Value::as_str)
             .map(str::to_owned)
@@ -342,6 +375,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         }
         let deals = client.get_deals_since(midnight_ms, now_ms).await
             .map_err(ContractError::Broker)?;
+        self.persist_deal_history(owner_uid, account_id, &deals).await?;
         let mut realized_from_deals = Decimal::ZERO;
         for deal in &deals {
             if deal.get("type").and_then(Value::as_str) == Some("balance") { continue; }
