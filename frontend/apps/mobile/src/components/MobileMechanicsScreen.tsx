@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from "react-native";
+import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from "react-native";
 import Svg, { Circle, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
@@ -9,6 +9,8 @@ import {
 } from "@qoin/core";
 import { simulateQoinMechanics3D, type QoinParticle3DOutput } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
+import { getQoinHistoricalCandles, type Candle } from "@qoin/core";
+import { CandleChart } from "./CandleChart";
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
@@ -69,7 +71,8 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
   </View>;
 }
 export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,demo=false,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack,onSwitchMode}:Props){
-  const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
+  const [chartOpen,setChartOpen]=useState(false),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
   const visibleDecision=useMemo(()=>{
@@ -78,6 +81,17 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return {symbol,...(source.engine_mechanics??{}),action:source.action,decision:source.action as QoinVectorDecision["decision"],score:source.score??undefined,alignment:source.alignment??undefined,angle_radians:source.angle_radians??undefined,feature_trace:source.feature_trace??[]} as QoinVectorDecision;
   },[decision,replayFrame,symbol]);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
+  useEffect(()=>{
+    if(!chartOpen)return;
+    let active=true;
+    setChartLoading(true);setChartError("");setChartCandles([]);
+    getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,50000)
+      .then(history=>{if(active)setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));})
+      .catch(reason=>{if(active)setChartError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
+      .finally(()=>{if(active)setChartLoading(false);});
+    return()=>{active=false;};
+  },[chartOpen,symbol]);
+
   const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]),stale=!historicalReplay&&streamStatus!=="connected";
   const [simulatedPositions,setSimulatedPositions]=useState<Record<number,QoinParticle3DOutput>|undefined>(undefined);
   const latestSimulationInput=useRef<{frame:typeof frame;decision:QoinVectorDecision;marketState?:QoinMarketState|null}|null>(null);
@@ -151,8 +165,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
   const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
   return <View style={styles.screen}>
-    {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",gap:8}}><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
-    {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor: "#0B0E11"}}><View><Text style={{color: "#848E9C",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor: "rgba(240,185,11,0.12)"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor: "#F0B90B"}}><Text style={{color:"#0B0E11",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color: "#F0B90B",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View>:null}
+    {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
+    {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor: "#0B0E11"}}><View><Text style={{color: "#848E9C",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",alignItems:"center",gap:7}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor: "rgba(240,185,11,0.12)"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor: "#F0B90B"}}><Text style={{color:"#0B0E11",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color: "#F0B90B",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View></View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)} replayPositions={replayFrame?.mechanics_3d} simulatedPositions={simulatedPositions}/>
     </View>
@@ -186,6 +200,21 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </Pressable>
     {historicalReplay || demo ? <Text style={styles.detailLabel}>{demo ? "Demo instrument · sample archive data only. Broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : <OrderTicket symbol={symbol} />}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
+      <View style={styles.chartBackdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
+        <View style={styles.chartSheet}>
+          <View style={styles.chartHeader}>
+            <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
+            <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{paddingHorizontal:14,paddingBottom:Math.max(20,30)}} showsVerticalScrollIndicator={false}>
+            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(280,width-28)} height={300}/>}
+            <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
     <View style={styles.nav}>
       {(["Archive","Forex","Stocks","Derivatives"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}>
         <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke={mode===tab?"#F0B90B":"#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
@@ -202,6 +231,13 @@ const styles=StyleSheet.create({
   sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor: "#2B3139",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor: "#0B0E11"},
   handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor: "#2B3139"},
   sheetTitle:{color: "#EAECEF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color: "#848E9C",fontSize:9},detailValue:{color: "#EAECEF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color: "#F0B90B",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2B3139"},
+  chartTrigger:{width:34,height:34,alignItems:"center",justifyContent:"center",borderRadius:17},
+  chartBackdrop:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.38)"},
+  chartSheet:{maxHeight:"82%",borderTopLeftRadius:22,borderTopRightRadius:22,overflow:"hidden",paddingTop:13,paddingBottom:0,backgroundColor:"#FFFFFF"},
+  chartHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:16,paddingBottom:12},
+  chartEyebrow:{color:"#7B8494",fontSize:8,fontWeight:"900",letterSpacing:1.2},chartTitle:{color:"#1D4ED8",fontSize:15,fontWeight:"800",marginTop:3},
+  chartClose:{width:32,height:32,borderRadius:16,backgroundColor:"#F4F6FA",alignItems:"center",justifyContent:"center"},chartCloseText:{color:"#1D4ED8",fontSize:23,lineHeight:26},
+  chartMessage:{minHeight:180,textAlign:"center",textAlignVertical:"center",color:"#7B8494",fontSize:11},chartFootnote:{marginTop:10,color:"#7B8494",fontSize:9},
   nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",elevation:9},
   navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor: "#181A20"},navText:{color: "#848E9C",fontSize:17},navTextActive:{color: "#F0B90B"},
 });
