@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -413,6 +413,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [scannerBusy, setScannerBusy] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
@@ -539,12 +541,44 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
   const unreadNotifications = notifications.filter((item) => !item.read).length;
+  const activeLiveCount = scannerSnapshot?.active_opportunities ?? 0;
+  const marketScanning = scannerSnapshot?.status === "scanning";
+  const toggleMarketScanner = async () => {
+    if (!qoinUser) { onAuthRequested(); return; }
+    if (scannerBusy) return;
+    setScannerBusy(true);
+    try {
+      const next = scannerSnapshot?.desired_state === "running"
+        ? await stopQoinScanner()
+        : await startQoinScanner();
+      setScannerSnapshot(next);
+    } catch (error) {
+      Alert.alert("Scanner unavailable", error instanceof Error ? error.message : "Scanner control could not be saved.");
+    } finally {
+      setScannerBusy(false);
+    }
+  };
   const addNotification = (notification: QoinNotification) => {
     setNotifications((current) => current.some((item) => item.id === notification.id) ? current : [notification, ...current].slice(0, 100));
     void recordQoinNotification({ event_id: notification.id, symbol: notification.symbol, title: notification.title, body: notification.body, kind: notification.kind, details: notification.details })
       .then((stored) => setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, id: stored.id } : item)))
       .catch(() => { /* Keep the local live alert available during API outages. */ });
   };
+  useEffect(() => {
+    if (!qoinUser) { setScannerSnapshot(null); return; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const snapshot = await getQoinScannerState();
+        if (active) setScannerSnapshot(snapshot);
+      } catch {
+        // Retain the last confirmed scanner state during temporary network loss.
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 5_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [qoinUser?.uid]);
   useEffect(() => {
     if (!qoinUser) { setNotifications([]); return; }
     let active = true;
@@ -782,7 +816,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
-        <View style={styles.topline}><Text style={styles.brand}>qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
+        <View style={styles.topline}><Text style={styles.brand}>Funspot</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>♧</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy }} disabled={scannerBusy} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
                 
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {data.length ? <View style={styles.instrumentList}>
