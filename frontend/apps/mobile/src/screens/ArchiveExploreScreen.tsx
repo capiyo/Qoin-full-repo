@@ -179,7 +179,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
       </>:<Text style={styles.coverageDisclaimer}>{coverageError||"Checking stored historical coverage…"}</Text>}
       {coverage?<Text style={styles.coverageDisclaimer}>Live ticks remain memory-first and are not archived in MongoDB.</Text>:null}
       {datasetManifests.length?<><Text style={styles.engineLabel}>AVAILABLE DATASETS</Text>
-        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#2B3139":"#FFFFFF"}}>
+        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#2B3139":"#1E2329"}}>
           <Text style={styles.engineValue}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events</Text>
           <Text style={styles.coverageDisclaimer}>{item.quality_status} · {new Date(item.from_ts_ms).toLocaleDateString()} – {new Date(item.to_ts_ms).toLocaleDateString()}</Text>
         </Pressable>)}
@@ -189,7 +189,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
       {[["Start · YYYY-MM-DDTHH:mm",from,setFrom],["End · YYYY-MM-DDTHH:mm",to,setTo],["Historical provider ID",sourceProvider,setSourceProvider],["Dataset ID · optional",datasetId,setDatasetId]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput}/></View>)}
     </View>
     <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
-      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#F0B90B":"#1E2329"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#FFFFFF":"#F0B90B"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
+      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#F0B90B":"#1E2329"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#0B0E11":"#F0B90B"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
     </View>
     <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running state-paced replay…":"Run state-paced replay"}</Text></Pressable>
     {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
@@ -792,8 +792,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
                 <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#F0B90B" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#FFFFFF" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#F0B90B" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#FFFFFF" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#F0B90B" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#0B0E11" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#F0B90B" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#0B0E11" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
                 </View>
               </View>
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
@@ -806,8 +806,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 </View>
               </Pressable>
               <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#F0B90B" }}>
-                <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "900", letterSpacing: .5 }}>OPEN MECHANICS</Text>
-                <Text style={{ color: "#FFFFFF", fontSize: 20, fontWeight: "800" }}>›</Text>
+                <Text style={{ color: "#0B0E11", fontSize: 10, fontWeight: "900", letterSpacing: .5 }}>OPEN MECHANICS</Text>
+                <Text style={{ color: "#0B0E11", fontSize: 20, fontWeight: "800" }}>›</Text>
               </Pressable>
             </View>;
           })}
@@ -848,7 +848,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               ["market_alerts","Market research updates","Changes affecting saved instruments"],
               ["security_alerts","Security alerts","Important account and access events"],
               ["system_alerts","System updates","Service availability and platform notices"],
-            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#2B3139"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#F0B90B":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#2B3139"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#F0B90B":"#848E9C",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
             {notificationPreferences ? <Text style={{color: "#848E9C",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
           </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
@@ -863,7 +863,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} symbol={selected.engineSymbol} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
             <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#0B0E11", gap: 8 }}>
               <Text style={styles.kicker}>UNDERSTAND THIS INSTRUMENT</Text>
@@ -907,7 +907,7 @@ const styles = StyleSheet.create({
   backtestInput: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#181A20", fontSize: 12 },
   backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 22, backgroundColor: "#F0B90B" },
   backtestDisabled: { opacity: 0.55 },
-  backtestRunText: { color: "#FFFFFF", fontWeight: "800", fontSize: 11 },
+  backtestRunText: { color: "#0B0E11", fontWeight: "800", fontSize: 11 },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "transparent" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
@@ -1084,7 +1084,7 @@ const styles = StyleSheet.create({
   closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#181A20" },
   closeActionText: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
   saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#F0B90B" },
-  saveActionText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  saveActionText: { color: "#0B0E11", fontSize: 11, fontWeight: "700" },
 
   cardMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginLeft: 48, marginTop: 9, marginBottom: 9 },
   cardMetaChip: { overflow: "hidden", color: "#848E9C", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
