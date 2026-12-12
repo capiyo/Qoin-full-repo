@@ -34,3 +34,52 @@
 .qoin-live-order-history-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .qoin-live-order-history-heading>strong{color:#1D4ED8;font-size:11px}
 .qoin-live-order-history>p{margin:0;color:#7B8494;font-size:9px;line-height:1.5}
+
+
+.qoin-exness-connect {
+  display: grid;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(132, 142, 156, .18);
+}
+.qoin-exness-connect-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.qoin-exness-connect-heading > div { display: grid; gap: 4px; }
+.qoin-exness-connect-heading small,
+.qoin-exness-connect-form > small {
+  color: var(--qoin-muted, #848e9c);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.qoin-exness-connect-form { display: grid; gap: 12px; }
+.qoin-exness-connect-form label { display: grid; gap: 6px; }
+.qoin-exness-connect-form input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: inherit;
+  background: rgba(132, 142, 156, .08);
+  border: 1px solid rgba(132, 142, 156, .24);
+  border-radius: 8px;
+  padding: 11px 12px;
+}
+.qoin-exness-connect-security {
+  margin: 0;
+  color: var(--qoin-muted, #848e9c);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qoin-exness-connect-form > button {
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: #0b0e11;
+  background: #f0b90b;
+  font-weight: 700;
+}
+.qoin-exness-connect-form > button:disabled { opacity: .5; cursor: not-allowed; }
+.qoin-exness-connect-success { color: #0ecb81; font-size: 13px; }
