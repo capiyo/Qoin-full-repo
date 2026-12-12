@@ -1571,7 +1571,9 @@ pub(crate) async fn create_internal_transfer(
         tracing::error!(error=%error,"Exness transfer intent persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"could not durably record transfer intent; no transfer was sent"})));
     }
-    let client=match authorized_client(&state,&headers,&input.destination_account).await {
+    // The source account is the account debited by this transfer; use its
+    // authenticated connection for the provider-side mutation.
+    let client=match authorized_client(&state,&headers,&input.source_account).await {
         Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
     };
     let result=client.create_internal_transfer(
