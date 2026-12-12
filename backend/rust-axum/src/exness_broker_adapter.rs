@@ -658,6 +658,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         if let Some(stop) = protective_stop_price {
             body["stop_loss_price"] = Value::String(stop.normalize().to_string());
         }
+        // Establish the account transaction stream before crossing the broker boundary.
+        // Without a live event channel, this adapter cannot safely reconcile an async ACK.
+        client.ensure_transaction_stream().await.map_err(ContractError::Broker)?;
         let ack = client.open_position(body, &order.client_order_id).await
             .map_err(ContractError::Broker)?;
         let operation_id = ack.get("operation_id")
