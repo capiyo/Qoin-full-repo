@@ -1581,6 +1581,7 @@ export default function App() {
       {selected && selectedMode === "live" ? <LiveFundingStatus authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to view your Funspot wallet and live account eligibility.")} /> : null}
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
+          <div className="qoin-auth-sheet-handle" aria-hidden="true" />
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-brand" aria-hidden="true">Q</div>
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
