@@ -198,6 +198,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
   replayPositions?: QoinReplayFrame["mechanics_3d"];
+  domains: Domain[];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
