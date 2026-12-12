@@ -1337,6 +1337,193 @@ async fn authorized_client(
         })
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct ExnessTransferRequest {
+    source_account: String,
+    destination_account: String,
+    amount: String,
+    idempotency_key: String,
+    confirm_transfer: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ExnessTransferStatusQuery {
+    account_id: String,
+    transfer_id: String,
+}
+
+async fn authorize_exness_account_for_owner(
+    state: &crate::models::AppState,
+    owner_uid: &str,
+    account_id: &str,
+) -> Result<(), (StatusCode, &'static str)> {
+    if !state.broker_environment.account_authorized("exness", account_id) {
+        return Err((StatusCode::FORBIDDEN, "Exness account is not in the server-side account allowlist"));
+    }
+    let mapped = state.broker_accounts.find_one(
+        doc! {"owner_uid":owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},
+        None
+    ).await.map_err(|error| {
+        tracing::error!(error=%error,"Exness transfer account ownership lookup failed");
+        (StatusCode::SERVICE_UNAVAILABLE,"Exness account ownership lookup is unavailable")
+    })?;
+    if mapped.is_none() {
+        return Err((StatusCode::FORBIDDEN,"Both Exness transfer accounts must be linked to this signed-in user"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn create_internal_transfer(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ExnessTransferRequest>,
+) -> impl IntoResponse {
+    if !input.confirm_transfer {
+        return (StatusCode::PRECONDITION_REQUIRED, Json(serde_json::json!({
+            "error":"explicit transfer confirmation is required",
+            "transfer_created":false
+        })));
+    }
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Funspot account is unavailable"})));
+    }
+    if input.source_account == input.destination_account
+        || input.source_account.is_empty() || input.destination_account.is_empty()
+        || input.source_account.len() > 32 || input.destination_account.len() > 32
+        || !input.source_account.bytes().all(|b|b.is_ascii_digit())
+        || !input.destination_account.bytes().all(|b|b.is_ascii_digit()) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid, different Exness platform source and destination account numbers are required"})));
+    }
+    if !input.idempotency_key.is_ascii() || input.idempotency_key.len()!=36
+        || !input.idempotency_key.bytes().enumerate().all(|(i,b)| {
+            if matches!(i,8|13|18|23) { b==b'-' } else { b.is_ascii_hexdigit() }
+        }) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"idempotency_key must be a UUID"})));
+    }
+    if let Err((status,message)) = authorize_exness_account_for_owner(&state,&owner_uid,&input.source_account).await {
+        return (status,Json(serde_json::json!({"error":message})));
+    }
+    if let Err((status,message)) = authorize_exness_account_for_owner(&state,&owner_uid,&input.destination_account).await {
+        return (status,Json(serde_json::json!({"error":message})));
+    }
+    let amount = match rust_decimal::Decimal::from_str_exact(input.amount.trim()) {
+        Ok(value) if value > rust_decimal::Decimal::ZERO && value.scale()<=8 => value.normalize().to_string(),
+        _ => return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"amount must be a positive decimal with at most 8 decimal places"}))),
+    };
+    let transfers = state.database.collection::<mongodb::bson::Document>("exness_internal_transfers");
+    if let Err(error)=transfers.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
+            .options(mongodb::options::IndexOptions::builder().unique(true).build()).build(),None
+    ).await {
+        tracing::error!(error=%error,"Exness transfer idempotency index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer safety controls are unavailable"})));
+    }
+    let existing = match transfers.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":&input.idempotency_key},None).await {
+        Ok(value)=>value,
+        Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer idempotency lookup failed"}))),
+    };
+    if let Some(record)=existing {
+        let same=record.get_str("source_account").ok()==Some(input.source_account.as_str())
+            && record.get_str("destination_account").ok()==Some(input.destination_account.as_str())
+            && record.get_str("amount").ok()==Some(amount.as_str());
+        if !same {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key is already bound to a different transfer request"})));
+        }
+        if let Ok(transfer_id)=record.get_str("transfer_id") {
+            let client=match authorized_client(&state,&headers,&input.destination_account).await {
+                Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
+            };
+            return match client.get_internal_transfer_status(transfer_id).await {
+                Ok(status)=> (StatusCode::OK,Json(serde_json::json!({"transfer":status,"replayed":true}))),
+                Err(_)=>(StatusCode::ACCEPTED,Json(serde_json::json!({"status":"unknown","transfer_id":transfer_id,"replayed":true,"message":"Check the Exness Personal Area before retrying; do not create a new transfer key."}))),
+            };
+        }
+    } else if let Err(error)=transfers.insert_one(doc!{
+        "owner_uid":&owner_uid,"broker_id":"exness","source_account":&input.source_account,
+        "destination_account":&input.destination_account,"amount":&amount,
+        "idempotency_key":&input.idempotency_key,"status":"submitting",
+        "created_at":mongodb::bson::DateTime::now()
+    },None).await {
+        tracing::error!(error=%error,"Exness transfer intent persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"could not durably record transfer intent; no transfer was sent"})));
+    }
+    let client=match authorized_client(&state,&headers,&input.destination_account).await {
+        Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
+    };
+    let result=client.create_internal_transfer(
+        &input.source_account,&input.destination_account,&amount,&input.idempotency_key
+    ).await;
+    match result {
+        Ok(receipt)=>{
+            let transfer_id=receipt.get("transfer_id").and_then(Value::as_str).unwrap_or_default();
+            let status=if transfer_id.is_empty(){"unknown"}else{"processing"};
+            let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"idempotency_key":&input.idempotency_key},
+                doc!{"$set":{"status":status,"transfer_id":transfer_id,"provider_receipt":receipt,"updated_at":mongodb::bson::DateTime::now()}},None).await;
+            (StatusCode::ACCEPTED,Json(serde_json::json!({
+                "broker_id":"exness","source_account":input.source_account,
+                "destination_account":input.destination_account,"amount":amount,
+                "transfer_id":transfer_id,"status":status,
+                "message":"Transfer created by Exness; funds are not considered available for trading until Exness reports done and the destination balance is verified."
+            })))
+        }
+        Err(error)=>{
+            tracing::warn!(error=%error,owner_uid=%owner_uid,"Exness internal transfer outcome requires reconciliation");
+            let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"idempotency_key":&input.idempotency_key},
+                doc!{"$set":{"status":"unknown","updated_at":mongodb::bson::DateTime::now()}},None).await;
+            (StatusCode::ACCEPTED,Json(serde_json::json!({
+                "status":"unknown","idempotency_key":input.idempotency_key,
+                "message":"Exness transfer outcome is not confirmed. Retry only with this same idempotency key and identical details, or reconcile in the Exness Personal Area."
+            })))
+        }
+    }
+}
+
+pub(crate) async fn get_internal_transfer_status(
+    State(state): State<crate::models::AppState>,
+    Query(query): Query<ExnessTransferStatusQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await {
+        Ok(uid)=>uid,Err(_)=>return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    let transfers=state.database.collection::<mongodb::bson::Document>("exness_internal_transfers");
+    let record=match transfers.find_one(doc!{"owner_uid":&owner_uid,"transfer_id":&query.transfer_id},None).await {
+        Ok(Some(value))=>value,
+        Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"transfer not found for this user"}))),
+        Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer lookup failed"}))),
+    };
+    let account_id=record.get_str("destination_account").unwrap_or_default();
+    let client=match authorized_client(&state,&headers,account_id).await {
+        Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
+    };
+    match client.get_internal_transfer_status(&query.transfer_id).await {
+        Ok(provider_status)=>{
+            let status=provider_status.get("status").and_then(Value::as_str).unwrap_or("unknown");
+            let mut set=doc!{"status":status,"provider_status":provider_status.clone(),"updated_at":mongodb::bson::DateTime::now()};
+            if status=="done" {
+                match client.get_payment_account_balance(account_id).await {
+                    Ok(balance)=>{
+                        set.insert("broker_balance_verified",true);
+                        set.insert("destination_balance",mongodb::bson::to_bson(&balance).unwrap_or(mongodb::bson::Bson::Null));
+                    }
+                    Err(error)=>{
+                        tracing::warn!(error=%error,"Exness transfer completed but destination balance check failed");
+                        set.insert("broker_balance_verified",false);
+                    }
+                }
+            }
+            let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"transfer_id":&query.transfer_id},
+                doc!{"$set":set},None).await;
+            (StatusCode::OK,Json(serde_json::json!({"transfer":provider_status})))
+        }
+        Err(_)=>(StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Exness transfer status could not be verified"}))),
+    }
+}
+
 pub(crate) async fn get_connection(
     State(state): State<crate::models::AppState>,
     Query(query): Query<ExnessAccountQuery>,
