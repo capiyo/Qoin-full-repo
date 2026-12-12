@@ -526,6 +526,11 @@ fn spawn_scanner_worker(state: AppState) {
                         }
                     }
 
+                    // Re-check signal/evidence freshness after the provider calls;
+                    // a large account scan may outlive the timestamp captured at
+                    // the start of this supervisor cycle.
+                    let promotion_now_ms = chrono::Utc::now().timestamp_millis();
+                    let promotion_fresh_cutoff_ms = promotion_now_ms - 120_000_i64;
                     // Never attach one user's approval to another user's signal.
                     // The evidence record is keyed by the immutable shared snapshot id
                     // and the authenticated scanner owner.
@@ -533,7 +538,7 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     };
                     let owner_evidence = match validation_evidence.find_one(
-                        owner_validation_evidence_filter(&owner_uid, signal_id, now_ms),
+                        owner_validation_evidence_filter(&owner_uid, signal_id, promotion_now_ms),
                         None,
                     ).await {
                         Ok(Some(evidence)) => evidence,
@@ -566,7 +571,7 @@ fn spawn_scanner_worker(state: AppState) {
                     };
                     let strategy_version = candidate.get_str("strategy_version").unwrap_or("baseline-v2").to_owned();
                     let signal_ts_ms = candidate.get_i64("event_ts_ms").unwrap_or_default();
-                    if signal_ts_ms < fresh_cutoff_ms || signal_ts_ms > now_ms + 5_000_i64 {
+                    if signal_ts_ms < promotion_fresh_cutoff_ms || signal_ts_ms > promotion_now_ms + 5_000_i64 {
                         continue;
                     }
                     let opportunity = doc! {
@@ -590,7 +595,7 @@ fn spawn_scanner_worker(state: AppState) {
                         "validation_state": "validated",
                         "status": "active",
                         "execution_authorized": false,
-                        "validated_at_ms": now_ms,
+                        "validated_at_ms": promotion_now_ms,
                         "expires_at_ms": signal_ts_ms + 120_000_i64
                     };
                     let opportunity_filter = doc! {
@@ -601,7 +606,7 @@ fn spawn_scanner_worker(state: AppState) {
                     };
                     if let Err(error) = opportunities.update_one(
                         opportunity_filter,
-                        doc! { "$set": opportunity, "$setOnInsert": { "created_at_ms": now_ms } },
+                        doc! { "$set": opportunity, "$setOnInsert": { "created_at_ms": promotion_now_ms } },
                         Some(UpdateOptions::builder().upsert(true).build())
                     ).await {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, instrument_id=%instrument_id,
@@ -609,7 +614,7 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                     candidate.insert("validation_state", "validated");
-                    candidate.insert("validated_at_ms", now_ms);
+                    candidate.insert("validated_at_ms", promotion_now_ms);
                     candidate.insert("validation_owner_uid", &owner_uid);
                     candidate.insert("validation_reason", "positive_net_edge_and_portfolio_risk_approved");
                     if let Err(error) = signal_snapshots.replace_one(
@@ -622,6 +627,10 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 }
 
+                // Use the post-scan clock for cleanup; the scan may have taken
+                // longer than the original cycle timestamp.
+                let cleanup_cleanup_now_ms = chrono::Utc::now().timestamp_millis();
+                let cleanup_cleanup_fresh_cutoff_ms = cleanup_cleanup_now_ms - 120_000_i64;
                 // Expire opportunities as soon as either their explicit TTL or the
                 // originating signal freshness window elapses. This prevents old
                 // validated records remaining active in Archive or Live N.
@@ -630,15 +639,15 @@ fn spawn_scanner_worker(state: AppState) {
                         "owner_uid": &owner_uid,
                         "status": "active",
                         "$or": [
-                            { "expires_at_ms": { "$lte": now_ms } },
-                            { "signal_ts_ms": { "$lt": fresh_cutoff_ms } }
+                            { "expires_at_ms": { "$lte": cleanup_now_ms } },
+                            { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } }
                         ]
                     },
                     doc! { "$set": {
                         "status": "expired",
                         "validation_state": "expired",
                         "execution_authorized": false,
-                        "expired_at_ms": now_ms,
+                        "expired_at_ms": cleanup_now_ms,
                         "expiry_reason": "signal_ttl_or_freshness_elapsed"
                     }},
                     None,
@@ -652,7 +661,7 @@ fn spawn_scanner_worker(state: AppState) {
                 if let Err(error) = validation_evidence.delete_many(
                     doc! {
                         "owner_uid": &owner_uid,
-                        "expires_at_ms": { "$lte": now_ms }
+                        "expires_at_ms": { "$lte": cleanup_now_ms }
                     },
                     None,
                 ).await {
@@ -662,7 +671,7 @@ fn spawn_scanner_worker(state: AppState) {
                 if let Err(error) = market_checks.delete_many(
                     doc! {
                         "owner_uid": &owner_uid,
-                        "expires_at_ms": { "$lte": now_ms }
+                        "expires_at_ms": { "$lte": cleanup_now_ms }
                     },
                     None,
                 ).await {
