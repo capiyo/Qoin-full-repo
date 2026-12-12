@@ -83,7 +83,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         const reverse = attention(to, from);
         const strength = forward != null && reverse != null
           ? (forward + reverse) / 2
-          : forward ?? reverse ?? 0.18;
+          : forward ?? reverse ?? 0;
         edges.push({ from, to, strength });
       }
     }
