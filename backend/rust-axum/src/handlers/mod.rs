@@ -1265,8 +1265,8 @@ pub(crate) async fn submit_live_order(
         }
         Err(error) => {
             if let Err(ledger_error) = s.orders.update_one(
-                doc!{"client_order_id":&submission.order.client_order_id},
-                doc!{"$set":{"status":"reconciliation_required","execution_error":error.to_string(),"updated_at":mongodb::bson::DateTime::now()}},
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                doc!{"$set":{"status":"reconciliation_required","execution_error":error.to_string(),"reconciliation_required":true,"updated_at":mongodb::bson::DateTime::now()}},
                 None
             ).await {
                 tracing::error!(error=%ledger_error, client_order_id=%submission.order.client_order_id,
@@ -1356,9 +1356,9 @@ pub(crate) async fn reconcile_live_order(
     ).await {
         Ok(Some(receipt)) => {
             if let Err(error) = s.orders.update_one(
-                doc!{"client_order_id":&client_order_id},
+                doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
                 doc!{"$set":{"status":"reconciled","broker_receipt":mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null),
-                    "reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
+                    "reconciliation_required":false,"reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
                 None
             ).await {
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
