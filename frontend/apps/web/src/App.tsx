@@ -1041,6 +1041,7 @@ export default function App() {
         previousUserId = nextUserId;
         if (accountChanged) {
           setQoinUser(null);
+          setScannerSnapshot(null);
           await clearQoinPrivateCache();
         }
         if (requestGeneration !== generation) return;
