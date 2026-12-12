@@ -980,6 +980,50 @@ fn broker_receipt_lifecycle(
     Ok(Some(lifecycle))
 }
 
+#[cfg(test)]
+mod broker_receipt_lifecycle_tests {
+    use super::*;
+
+    fn receipt(status: &str) -> broker_contract::BrokerOrderReceipt {
+        broker_contract::BrokerOrderReceipt {
+            broker_id: "mock".to_owned(),
+            account_id: "account-1".to_owned(),
+            client_order_id: "client-1".to_owned(),
+            broker_order_id: "broker-1".to_owned(),
+            status: status.to_owned(),
+            accepted_at_ms: 1_700_000_000_000,
+            raw_status: None,
+        }
+    }
+
+    #[test]
+    fn accepted_receipt_creates_a_pending_fill_lifecycle() {
+        let lifecycle = broker_receipt_lifecycle(&receipt("accepted"), rust_decimal::Decimal::from(2))
+            .expect("valid receipt")
+            .expect("accepted lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Accepted);
+        assert_eq!(lifecycle.broker_order_id.as_deref(), Some("broker-1"));
+        assert_eq!(lifecycle.requested_quantity, rust_decimal::Decimal::from(2));
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::ZERO);
+    }
+
+    #[test]
+    fn rejected_receipt_is_terminal_without_fabricating_a_fill() {
+        let lifecycle = broker_receipt_lifecycle(&receipt("rejected"), rust_decimal::Decimal::from(2))
+            .expect("valid receipt")
+            .expect("rejected lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Rejected);
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::ZERO);
+    }
+
+    #[test]
+    fn unknown_terminal_labels_do_not_fabricate_execution_details() {
+        assert!(broker_receipt_lifecycle(&receipt("filled"), rust_decimal::Decimal::from(2))
+            .expect("unknown status is not a parsing failure")
+            .is_none());
+    }
+}
+
 pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
     headers: HeaderMap,
