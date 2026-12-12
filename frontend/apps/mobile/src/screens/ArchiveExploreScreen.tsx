@@ -171,7 +171,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
   return <View style={styles.mobileBacktest}>
     <View style={styles.liveHeading}><Text style={styles.attentionTitle}>State-paced historical replay</Text><Text style={styles.attentionCaption}>{symbol} · {mode} · decision only</Text></View>
     <Text style={styles.disclaimer}>Same rolling-window engine as live ingestion. Historical source is read-only; MongoDB retains compact run metadata only. No fills or broker orders are simulated.</Text>
-    <View style={{gap:7,padding:10,borderRadius:10,backgroundColor:"#F4F6FA"}}>
+    <View style={{gap:7,padding:10,borderRadius:10,backgroundColor: "#181A20"}}>
       <Text style={styles.engineLabel}>HISTORICAL SOURCE COVERAGE</Text>
       {coverage?<><Text style={styles.engineValue}>{coverage.historical_event_count.toLocaleString()} stored historical events · {coverage.status}</Text>
         <Text style={styles.coverageDisclaimer}>{coverage.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleString():"No start timestamp"} — {coverage.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleString():"No end timestamp"}</Text>
@@ -254,22 +254,22 @@ function MobileBrokerCollectionPanel() {
   },[selected]);
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
-  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor:"#FFFFFF"}}>
+  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor: "#0B0E11"}}>
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
     {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#DCE4EF"}}>
-      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color:"#1D4ED8",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color:"#7B8494",fontSize:8}}>{broker.kind}</Text></View>
-        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EEF3FF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#2563EB":"#2563EB",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color:"#7B8494",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
+        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EEF3FF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#2563EB":"#2563EB",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
-      <Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>{broker.status}</Text>
-      {broker.minimumDeposit?<Text style={{color:"#7B8494",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
-      {broker.fundingStatus?<Text style={{color:"#7B8494",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
+      <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{broker.status}</Text>
+      {broker.minimumDeposit?<Text style={{color: "#848E9C",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
+      {broker.fundingStatus?<Text style={{color: "#848E9C",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
     </View>)}
-    <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor:"#F4F6FA"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
-    <View style={{gap:7,padding:11,borderRadius:11,backgroundColor:"#FFFFFF"}}>
+    <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor: "#181A20"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
+    <View style={{gap:7,padding:11,borderRadius:11,backgroundColor: "#0B0E11"}}>
       <Text style={styles.engineLabel}>PORTFOLIO BASE CURRENCY</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#F4F6FA":"#FFFFFF",borderWidth:1,borderColor:currency===value?"#9AB8F1":"#E1E8F1"}}><Text style={{color:currency===value?"#2563EB":"#8794A7",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
       <Text style={styles.engineLabel}>EQUAL TARGET NOTIONAL · {currency} · PREVIEW</Text>
-      <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={[styles.backtestInput,{backgroundColor:"#FFFFFF"}]} placeholder="Portfolio notional"/>
+      <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={[styles.backtestInput,{backgroundColor: "#0B0E11"}]} placeholder="Portfolio notional"/>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Selected venue preferences</Text><Text style={styles.engineValue}>{selected.length}</Text></View>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Illustrative target per selected venue · {currency}</Text><Text style={styles.engineValue}>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</Text></View>
     </View>
@@ -346,15 +346,15 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 
 function DemoMechanicsChatLibrary() {
   const [expanded,setExpanded]=useState<string|null>(null);
-  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor:"#F4F6FA",borderWidth:1,borderColor:"#DCE4EF",gap:8}}>
-    <Text style={{color:"#2563EB",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
-    <Text style={{color:"#1D4ED8",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
-    <Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
-    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:10,backgroundColor:"#FFFFFF",overflow:"hidden"}}>
-      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color:"#2563EB",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color:"#1D4ED8",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color:"#7B8494",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color:"#2563EB",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
-      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:8,backgroundColor:"#F4F6FA"}}><Text style={{color:"#2563EB",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color:"#7B8494",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:8,backgroundColor:"#F4F6FA"}}><Text style={{color:"#2563EB",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color:"#1D4ED8",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color:"#2563EB",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color:"#7B8494",fontSize:8}}>{chat.method}</Text></View>:null}
+  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor: "#181A20",borderWidth:1,borderColor: "#2B3139",gap:8}}>
+    <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
+    <Text style={{color: "#EAECEF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
+    <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
+    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:10,backgroundColor: "#0B0E11",overflow:"hidden"}}>
+      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color: "#F0B90B",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
+      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:8,backgroundColor: "#181A20"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:8,backgroundColor: "#181A20"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
     </View>)}
-    <Text style={{color:"#7B8494",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+    <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
   </View>;
 }
 
@@ -778,34 +778,34 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
-            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 1, borderColor: "#DCE4EF", borderRadius: 16, backgroundColor: "#FFFFFF" }]}>
+            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 1, borderColor: "#2B3139", borderRadius: 16, backgroundColor: "#0B0E11" }]}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
-                  <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#F4F6FA" }]}><Text style={[styles.assetMarkText, { color: "#2563EB", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
+                  <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#181A20" }]}><Text style={[styles.assetMarkText, { color: "#F0B90B", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
                   <View style={styles.instrumentListCopy}>
                     <Text numberOfLines={2} style={[styles.assetName, { fontSize: 16 }]}>{item.name}</Text>
                     <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
                   </View>
                 </View>
-                {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#F4F6FA" }]}><Text style={[styles.addText, { color: "#2563EB" }]}>＋</Text></Pressable> : null}
+                {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#181A20" }]}><Text style={[styles.addText, { color: "#F0B90B" }]}>＋</Text></Pressable> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
-                <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
-                <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "#EEF3FF" }}>
+                <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
+                <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}>
                   <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#2563EB" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#2563EB" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
                 </View>
               </View>
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
-                <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
-                <Text style={{ color: "#1D4ED8", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
-                <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#FFFFFF", gap: 7 }}>
-                  <Text style={{ color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>LATEST OBSERVATION</Text>
-                  <Text style={{ color: "#1D4ED8", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
-                  <Text style={{ color: "#2563EB", fontSize: 9, fontWeight: "800" }}>{decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA"}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
+                <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
+                <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 }}>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>LATEST OBSERVATION</Text>
+                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
+                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA"}</Text>
                 </View>
               </Pressable>
-              <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#2563EB" }}>
+              <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#F0B90B" }}>
                 <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "900", letterSpacing: .5 }}>OPEN MECHANICS</Text>
                 <Text style={{ color: "#FFFFFF", fontSize: 20, fontWeight: "800" }}>›</Text>
               </Pressable>
@@ -834,22 +834,22 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
-          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:12,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#F4F6FA",gap:9}}>
-            <Text style={{color:"#2563EB",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color:"#1D4ED8",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
-            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor:"#FFFFFF"}}><Text style={{color:"#2563EB",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color:"#7B8494",fontSize:7}}>{item.label}</Text></View>)}</View>
-            <Text style={{color:"#1D4ED8",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color:"#7B8494",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
-            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#DCE4EF",gap:2}}><Text style={{color:"#2563EB",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color:"#1D4ED8",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color:"#7B8494",fontSize:8}}>{item.detail}</Text></View>)}
-            <Text style={{color:"#7B8494",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:12,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#181A20",gap:9}}>
+            <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
+            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor: "#0B0E11"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
+            <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
+            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#DCE4EF",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
+            <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
           </View>
-          <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#F4F6FA",gap:8}}>
-            <Text style={{color:"#2563EB",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
-            <Text style={{color:"#1D4ED8",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
+          <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#181A20",gap:8}}>
+            <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
+            <Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
             {notificationPreferences ? ([
               ["market_alerts","Market research updates","Changes affecting saved instruments"],
               ["security_alerts","Security alerts","Important account and access events"],
               ["system_alerts","System updates","Service availability and platform notices"],
-            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#DCE4EF"}}><View style={{flex:1,gap:2}}><Text style={{color:"#7B8494",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color:"#7B8494",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#2563EB":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color:"#7B8494",fontSize:9}}>{notificationPreferencesStatus}</Text>}
-            {notificationPreferences ? <Text style={{color:"#7B8494",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#DCE4EF"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#2563EB":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            {notificationPreferences ? <Text style={{color: "#848E9C",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
           </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
         </View></View>
@@ -863,17 +863,17 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} symbol={selected.engineSymbol} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "#EEF3FF" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#2563EB", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#2563EB" }}><Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
-            <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#DCE4EF", backgroundColor: "#FFFFFF", gap: 8 }}>
+            <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#0B0E11", gap: 8 }}>
               <Text style={styles.kicker}>UNDERSTAND THIS INSTRUMENT</Text>
-              <Text style={{ color: "#1D4ED8", fontSize: 12, lineHeight: 18 }}>{selected.detail || "A plain-language description has not been published in the instrument registry yet."}</Text>
+              <Text style={{ color: "#EAECEF", fontSize: 12, lineHeight: 18 }}>{selected.detail || "A plain-language description has not been published in the instrument registry yet."}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LATEST OBSERVED PRICE</Text><Text style={{ color: "#1D4ED8", fontSize: 12, fontWeight: "800" }}>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text></View>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>PROVIDER STATE</Text><Text style={{ color: "#1D4ED8", fontSize: 12, fontWeight: "800" }}>{selected.providerStatus || "Not reported"}</Text></View>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LAST SOURCE EVENT</Text><Text style={{ color: "#1D4ED8", fontSize: 11 }}>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</Text></View>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LATEST OBSERVED PRICE</Text><Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "800" }}>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text></View>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>PROVIDER STATE</Text><Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "800" }}>{selected.providerStatus || "Not reported"}</Text></View>
+                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LAST SOURCE EVENT</Text><Text style={{ color: "#EAECEF", fontSize: 11 }}>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</Text></View>
               </View>
-              <Text style={{ color: "#7B8494", fontSize: 9, lineHeight: 14 }}>Market observations and algorithm interpretation are separate. A research assessment is not an order or a promise of performance.</Text>
+              <Text style={{ color: "#848E9C", fontSize: 9, lineHeight: 14 }}>Market observations and algorithm interpretation are separate. A research assessment is not an order or a promise of performance.</Text>
             </View>
 
 
@@ -891,169 +891,169 @@ const styles = StyleSheet.create({
   mechanicsTabs: { flexDirection: "row", gap: 6, padding: 6, marginBottom: 12, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   mechanicsTab: { flex: 1, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 9 },
   mechanicsTabActive: { backgroundColor: "transparent" },
-  mechanicsTabText: { color: "#7B8494", fontSize: 10, fontWeight: "700" },
-  mechanicsTabTextActive: { color: "#2563EB" },
+  mechanicsTabText: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  mechanicsTabTextActive: { color: "#F0B90B" },
   mechanicsSetView: { gap: 13 },
   setOverlap: { flexDirection: "row", alignItems: "center", gap: 7, padding: 12, borderRadius: 11, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   setVenn: { alignItems: "center", gap: 5, padding: 10, borderRadius: 11, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   setVennUnion: { flexDirection: "row", alignItems: "center", gap: 8 },
   setOverlapSide: { flex: 1, alignItems: "center", gap: 4 },
   setOverlapMiddle: { flex: 1.1, alignItems: "center", gap: 4, paddingHorizontal: 6, borderLeftWidth: 1, borderRightWidth: 1, borderColor: "transparent" },
-  setOverlapCount: { color: "#2563EB", fontSize: 18, fontWeight: "800" },
+  setOverlapCount: { color: "#F0B90B", fontSize: 18, fontWeight: "800" },
   vectorOutputBridge: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent" },
   mobileBacktest: { gap: 11, padding: 13, borderRadius: 15, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   backtestInputs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   backtestInputWrap: { flexGrow: 1, flexBasis: "30%", minWidth: 85, gap: 5 },
-  backtestInput: { borderWidth: 1, borderColor: "#DCE4EF", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: "#1D4ED8", backgroundColor: "#F4F6FA", fontSize: 12 },
-  backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 22, backgroundColor: "#2563EB" },
+  backtestInput: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#181A20", fontSize: 12 },
+  backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 22, backgroundColor: "#F0B90B" },
   backtestDisabled: { opacity: 0.55 },
   backtestRunText: { color: "#FFFFFF", fontWeight: "800", fontSize: 11 },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "transparent" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
   traceSource: { gap: 4, padding: 10, borderRadius: 10, backgroundColor: "transparent" },
-  traceValue: { color: "#1D4ED8", fontSize: 10, fontWeight: "700" },
+  traceValue: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
   traceTableRow: { flexDirection: "row", borderBottomWidth: 0, borderBottomColor: "transparent" },
-  traceCell: { width: 104, paddingHorizontal: 7, paddingVertical: 8, color: "#7B8494", fontSize: 8 },
-  traceHead: { color: "#1D4ED8", fontWeight: "800", backgroundColor: "transparent" },
+  traceCell: { width: 104, paddingHorizontal: 7, paddingVertical: 8, color: "#848E9C", fontSize: 8 },
+  traceHead: { color: "#EAECEF", fontWeight: "800", backgroundColor: "transparent" },
   traceGateGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   traceGate: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "transparent" },
-  traceSubhead: { color: "#1D4ED8", fontSize: 10, fontWeight: "800", marginTop: 5 },
-  traceJson: { color: "#7B8494", backgroundColor: "transparent", padding: 9, borderRadius: 9, fontSize: 8, lineHeight: 12 },
+  traceSubhead: { color: "#EAECEF", fontSize: 10, fontWeight: "800", marginTop: 5 },
+  traceJson: { color: "#848E9C", backgroundColor: "transparent", padding: 9, borderRadius: 9, fontSize: 8, lineHeight: 12 },
 
-  screen: { flex: 1, backgroundColor: "#FFFFFF" },
+  screen: { flex: 1, backgroundColor: "#0B0E11" },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   notificationButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
-  notificationGlyph: { color: "#2563EB", fontSize: 18 },
-  notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#2563EB", alignItems: "center", justifyContent: "center" },
+  notificationGlyph: { color: "#F0B90B", fontSize: 18 },
+  notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
   notificationBadgeText: { color: "#FFFFFF", fontSize: 7, fontWeight: "800" },
-  notificationModal: { maxHeight: "88%", backgroundColor: "#FFFFFF", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden" },
+  notificationModal: { maxHeight: "88%", backgroundColor: "#0B0E11", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden" },
   notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
-  notificationActionText: { color: "#2563EB", fontSize: 10, fontWeight: "700" },
+  notificationActionText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
   notificationContent: { padding: 14 },
   notificationItem: { paddingVertical: 12, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationRead: { opacity: 0.6 },
-  notificationMeta: { color: "#7B8494", fontSize: 8, fontWeight: "800" },
-  notificationTitle: { color: "#1D4ED8", fontSize: 11, fontWeight: "800", marginTop: 6 },
-  notificationBody: { color: "#7B8494", fontSize: 9, lineHeight: 14, marginTop: 4 },
-  notificationPayload: { color: "#7B8494", fontSize: 7, lineHeight: 11, marginTop: 7 },
+  notificationMeta: { color: "#848E9C", fontSize: 8, fontWeight: "800" },
+  notificationTitle: { color: "#EAECEF", fontSize: 11, fontWeight: "800", marginTop: 6 },
+  notificationBody: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
+  notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
   content: { paddingHorizontal: 12, paddingTop: 48, paddingBottom: 88 },
-  topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFFFFF" },
-  marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "#F4F6FA" },
+  topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
+  marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "#181A20" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
   marketChipActive: { borderBottomColor: "#2563EB", backgroundColor: "transparent" },
-  marketChipText: { color: "#7B8494", fontSize: 10, fontWeight: "500" },
-  marketChipTextActive: { color: "#2563EB" },
-  brand: { color: "#2563EB", fontSize: 15, fontWeight: "700", letterSpacing: -0.3 },
-  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" },
-  avatarText: { color: "#2563EB", fontWeight: "800" },
+  marketChipText: { color: "#848E9C", fontSize: 10, fontWeight: "500" },
+  marketChipTextActive: { color: "#F0B90B" },
+  brand: { color: "#F0B90B", fontSize: 15, fontWeight: "700", letterSpacing: -0.3 },
+  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#F0B90B", fontWeight: "800" },
   avatarImage: { width: 28, height: 28, borderRadius: 14 },
   accountShade: { flex: 1, justifyContent: "flex-start", alignItems: "flex-end", paddingTop: 58, paddingHorizontal: 16, backgroundColor: "rgba(100,116,139,0.16)" },
-  accountSheet: { width: 270, padding: 12, borderRadius: 12, backgroundColor: "#FFFFFF" },
+  accountSheet: { width: 270, padding: 12, borderRadius: 12, backgroundColor: "#0B0E11" },
   accountIdentity: { flexDirection: "row", alignItems: "center", gap: 10, padding: 9, marginBottom: 4 },
-  accountAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  accountAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   accountAvatarImage: { width: 38, height: 38, borderRadius: 19 },
-  accountName: { color: "#1D4ED8", fontSize: 12, fontWeight: "800" },
-  accountEmail: { color: "#7B8494", fontSize: 9, marginTop: 3 },
+  accountName: { color: "#EAECEF", fontSize: 12, fontWeight: "800" },
+  accountEmail: { color: "#848E9C", fontSize: 9, marginTop: 3 },
   accountAction: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 11 },
-  accountActionText: { color: "#7B8494", fontSize: 11, fontWeight: "600" },
-  profileModal: { width: "100%", paddingBottom: 20, borderTopLeftRadius: 21, borderTopRightRadius: 21, backgroundColor: "#FFFFFF", overflow: "hidden" },
+  accountActionText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
+  profileModal: { width: "100%", paddingBottom: 20, borderTopLeftRadius: 21, borderTopRightRadius: 21, backgroundColor: "#0B0E11", overflow: "hidden" },
   profileIdentity: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingVertical: 16 },
-  profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  profileUidLabel: { color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
-  profileUid: { color: "#7B8494", fontSize: 9, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 15 },
+  profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  profileUidLabel: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
+  profileUid: { color: "#848E9C", fontSize: 9, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 15 },
   hero: { paddingTop: 24, paddingBottom: 25 },
-  kicker: { color: "#2563EB", fontSize: 9, fontWeight: "800", letterSpacing: 1.5, marginBottom: 7 },
-  heroTitle: { color: "#1D4ED8", fontSize: 42, lineHeight: 46, fontWeight: "800", letterSpacing: -1.7 },
-  blue: { color: "#2563EB" },
-  heroCopy: { color: "#7B8494", fontSize: 12, lineHeight: 18, marginTop: 10, maxWidth: 300 },
+  kicker: { color: "#F0B90B", fontSize: 9, fontWeight: "800", letterSpacing: 1.5, marginBottom: 7 },
+  heroTitle: { color: "#EAECEF", fontSize: 42, lineHeight: 46, fontWeight: "800", letterSpacing: -1.7 },
+  blue: { color: "#F0B90B" },
+  heroCopy: { color: "#848E9C", fontSize: 12, lineHeight: 18, marginTop: 10, maxWidth: 300 },
   headingRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 16 },
-  heading: { color: "#1D4ED8", fontSize: 24, fontWeight: "800", letterSpacing: -.5 },
-  subheading: { color: "#7B8494", fontSize: 10, marginTop: 4 },
-  count: { color: "#7B8494", fontSize: 8, fontWeight: "800", letterSpacing: 1 },
-  exchangePicker: { marginBottom: 12, padding: 11, borderWidth: 0, borderRadius: 12, backgroundColor: "#FFFFFF", gap: 7 },
+  heading: { color: "#EAECEF", fontSize: 24, fontWeight: "800", letterSpacing: -.5 },
+  subheading: { color: "#848E9C", fontSize: 10, marginTop: 4 },
+  count: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 },
+  exchangePicker: { marginBottom: 12, padding: 11, borderWidth: 0, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 },
   exchangeChips: { flexDirection: "row", gap: 6, paddingVertical: 4 },
-  exchangeChip: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: "#DCE4EF", borderRadius: 18, backgroundColor: "#F4F6FA" },
-  exchangeChipActive: { borderColor: "#2563EB", backgroundColor: "#FFFFFF" },
-  exchangeChipText: { color: "#7B8494", fontSize: 9, fontWeight: "600" },
-  exchangeChipTextActive: { color: "#2563EB" },
-  exchangeReset: { alignSelf: "flex-end", color: "#2563EB", fontSize: 9, fontWeight: "700", paddingVertical: 3 },
-  search: { height: 42, flexDirection: "row", alignItems: "center", borderWidth: 0, borderColor: "transparent", borderRadius: 8, backgroundColor: "#FFFFFF", paddingHorizontal: 12, marginBottom: 12 },
-  searchIcon: { color: "#7B8494", fontSize: 21, marginRight: 8 },
-  searchInput: { flex: 1, color: "#1D4ED8", fontSize: 12, paddingVertical: 0 },
+  exchangeChip: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: "#2B3139", borderRadius: 18, backgroundColor: "#181A20" },
+  exchangeChipActive: { borderColor: "#2563EB", backgroundColor: "#0B0E11" },
+  exchangeChipText: { color: "#848E9C", fontSize: 9, fontWeight: "600" },
+  exchangeChipTextActive: { color: "#F0B90B" },
+  exchangeReset: { alignSelf: "flex-end", color: "#F0B90B", fontSize: 9, fontWeight: "700", paddingVertical: 3 },
+  search: { height: 42, flexDirection: "row", alignItems: "center", borderWidth: 0, borderColor: "transparent", borderRadius: 8, backgroundColor: "#0B0E11", paddingHorizontal: 12, marginBottom: 12 },
+  searchIcon: { color: "#848E9C", fontSize: 21, marginRight: 8 },
+  searchInput: { flex: 1, color: "#EAECEF", fontSize: 12, paddingVertical: 0 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 14 },
-  filter: { borderWidth: 0, borderColor: "transparent", borderRadius: 18, paddingVertical: 6, paddingHorizontal: 11, backgroundColor: "#FFFFFF" },
-  filterActive: { borderColor: "transparent", backgroundColor: "#FFFFFF" },
-  filterText: { color: "#7B8494", fontSize: 10, fontWeight: "600" },
-  filterTextActive: { color: "#2563EB" },
+  filter: { borderWidth: 0, borderColor: "transparent", borderRadius: 18, paddingVertical: 6, paddingHorizontal: 11, backgroundColor: "#0B0E11" },
+  filterActive: { borderColor: "transparent", backgroundColor: "#0B0E11" },
+  filterText: { color: "#848E9C", fontSize: 10, fontWeight: "600" },
+  filterTextActive: { color: "#F0B90B" },
   coverageSection: { marginTop: 8, marginBottom: 18, paddingTop: 15, borderTopWidth: 0, borderTopColor: "transparent", borderBottomWidth: 0, borderBottomColor: "transparent", paddingBottom: 14 },
   coverageHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 11 },
   coverageHeadingCopy: { flex: 1 },
-  coverageSubheading: { color: "#7B8494", fontSize: 9, lineHeight: 14, marginTop: 3 },
-  coverageStatus: { color: "#2563EB", backgroundColor: "#FFFFFF", borderRadius: 14, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5, fontSize: 8, fontWeight: "800" },
+  coverageSubheading: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 3 },
+  coverageStatus: { color: "#F0B90B", backgroundColor: "#0B0E11", borderRadius: 14, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5, fontSize: 8, fontWeight: "800" },
   coverageCard: { padding: 12, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, marginBottom: 8 },
   coverageCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  coverageName: { color: "#1D4ED8", fontSize: 12, fontWeight: "800" },
-  coverageTag: { color: "#7B8494", fontSize: 8, textTransform: "uppercase" },
-  coveragePrimary: { color: "#2563EB", fontSize: 23, fontWeight: "800", marginVertical: 8 },
-  coverageUnit: { color: "#7B8494", fontSize: 9, fontWeight: "500" },
-  coverageLine: { color: "#7B8494", fontSize: 9, lineHeight: 14, marginTop: 4 },
-  coverageNote: { color: "#7B8494", fontSize: 9, lineHeight: 14, marginTop: 8 },
-  coverageDisclaimer: { color: "#7B8494", fontSize: 9, lineHeight: 14, marginTop: 5 },
+  coverageName: { color: "#EAECEF", fontSize: 12, fontWeight: "800" },
+  coverageTag: { color: "#848E9C", fontSize: 8, textTransform: "uppercase" },
+  coveragePrimary: { color: "#F0B90B", fontSize: 23, fontWeight: "800", marginVertical: 8 },
+  coverageUnit: { color: "#848E9C", fontSize: 9, fontWeight: "500" },
+  coverageLine: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
+  coverageNote: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 8 },
+  coverageDisclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 5 },
   card: { padding: 14, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 8, marginBottom: 9, shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   cardMain: { flexDirection: "row", alignItems: "center" },
   assetMark: { width: 37, height: 37, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   assetMarkText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
   assetCopy: { flex: 1, marginLeft: 11 },
-  assetName: { color: "#1D4ED8", fontSize: 13, fontWeight: "700" },
-  assetMeta: { color: "#7B8494", fontSize: 10, marginTop: 4 },
-  arrow: { color: "#7B8494", fontSize: 17 },
-  detail: { color: "#7B8494", fontSize: 10, marginTop: 12 },
-  providerLine: { color: "#7B8494", fontSize: 8, marginTop: 4 },
+  assetName: { color: "#EAECEF", fontSize: 13, fontWeight: "700" },
+  assetMeta: { color: "#848E9C", fontSize: 10, marginTop: 4 },
+  arrow: { color: "#848E9C", fontSize: 17 },
+  detail: { color: "#848E9C", fontSize: 10, marginTop: 12 },
+  providerLine: { color: "#848E9C", fontSize: 8, marginTop: 4 },
   cardLiveRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 8 },
-  cardLivePrice: { color: "#1D4ED8", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  cardLiveDecision: { color: "#2563EB", fontSize: 8, fontWeight: "800" },
+  cardLivePrice: { color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  cardLiveDecision: { color: "#F0B90B", fontSize: 8, fontWeight: "800" },
   addButton: { marginTop: 12, alignSelf: "flex-start", paddingVertical: 5 },
-  addText: { color: "#2563EB", fontSize: 10, fontWeight: "700" },
+  addText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
   empty: { padding: 28, borderWidth: 0, borderStyle: "dashed", borderColor: "transparent", borderRadius: 14, alignItems: "center" },
-  emptyTitle: { color: "#1D4ED8", fontSize: 13, fontWeight: "700" },
-  emptyCopy: { color: "#7B8494", fontSize: 10, textAlign: "center", marginTop: 6 },
+  emptyTitle: { color: "#EAECEF", fontSize: 13, fontWeight: "700" },
+  emptyCopy: { color: "#848E9C", fontSize: 10, textAlign: "center", marginTop: 6 },
   note: { marginTop: 15, padding: 14, borderWidth: 0, borderColor: "transparent", borderRadius: 12, backgroundColor: "transparent" },
   newsSection: { marginTop: 23, paddingTop: 18, borderTopWidth: 0, borderTopColor: "transparent" },
   macroSection: { marginTop: 20, paddingTop: 17, borderTopWidth: 0, borderTopColor: "transparent" },
   macroItem: { padding: 11, borderWidth: 0, borderColor: "transparent", borderRadius: 10, backgroundColor: "transparent", marginBottom: 7 },
   macroValues: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 7 },
-  newsTitle: { color: "#1D4ED8", fontSize: 19, fontWeight: "800", marginBottom: 5 },
+  newsTitle: { color: "#EAECEF", fontSize: 19, fontWeight: "800", marginBottom: 5 },
   newsItem: { padding: 12, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 11, marginBottom: 8 },
-  newsMeta: { color: "#7B8494", fontSize: 8 },
-  newsHeadline: { color: "#1D4ED8", fontSize: 12, fontWeight: "700", lineHeight: 17, marginTop: 7 },
-  newsSummary: { color: "#7B8494", fontSize: 10, lineHeight: 15, marginTop: 5 },
-  noteTitle: { color: "#7B8494", fontSize: 11, fontWeight: "700" },
-  noteCopy: { color: "#7B8494", fontSize: 10, lineHeight: 15, marginTop: 5 },
-  footer: { color: "#7B8494", fontSize: 8, fontWeight: "700", letterSpacing: 1, textAlign: "center", marginTop: 25 },
+  newsMeta: { color: "#848E9C", fontSize: 8 },
+  newsHeadline: { color: "#EAECEF", fontSize: 12, fontWeight: "700", lineHeight: 17, marginTop: 7 },
+  newsSummary: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
+  noteTitle: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  noteCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
+  footer: { color: "#848E9C", fontSize: 8, fontWeight: "700", letterSpacing: 1, textAlign: "center", marginTop: 25 },
   modalShade: { flex: 1, justifyContent: "flex-start", backgroundColor: "transparent" },
   modalCard: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "transparent", borderRadius: 0, overflow: "hidden" },
   modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 19, borderBottomWidth: 0, borderBottomColor: "transparent" },
-  modalTitle: { color: "#1D4ED8", fontSize: 22, fontWeight: "800" },
-  close: { width: 31, height: 31, borderRadius: 16, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" },
-  closeText: { color: "#7B8494", fontSize: 20 },
+  modalTitle: { color: "#EAECEF", fontSize: 22, fontWeight: "800" },
+  close: { width: 31, height: 31, borderRadius: 16, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
+  closeText: { color: "#848E9C", fontSize: 20 },
   modalContent: { paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18 },
-  mapTitle: { color: "#7B8494", fontSize: 12, fontWeight: "700" },
-  mapCopy: { color: "#7B8494", fontSize: 10, marginTop: 4 },
+  mapTitle: { color: "#848E9C", fontSize: 12, fontWeight: "700" },
+  mapCopy: { color: "#848E9C", fontSize: 10, marginTop: 4 },
   mapWrap: { width: "100%", marginTop: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 12, overflow: "hidden" },
   legend: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12, marginVertical: 14 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendDot: { width: 7, height: 7, borderRadius: 4 },
-  legendText: { color: "#7B8494", fontSize: 9 },
+  legendText: { color: "#848E9C", fontSize: 9 },
   metric: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 0, borderBottomColor: "transparent" },
-  metricLabel: { color: "#7B8494", fontSize: 10, textTransform: "capitalize" },
-  metricValue: { color: "#7B8494", fontSize: 10, fontWeight: "700" },
+  metricLabel: { color: "#848E9C", fontSize: 10, textTransform: "capitalize" },
+  metricValue: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
   engineMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginVertical: 12 },
-  engineLabel: { color: "#7B8494", fontSize: 8, textTransform: "uppercase", letterSpacing: .5 },
-  engineValue: { color: "#1D4ED8", fontSize: 12, fontWeight: "700", marginTop: 4 },
-  attentionHint: { color: "#7B8494", fontSize: 8, marginTop: 5 },
+  engineLabel: { color: "#848E9C", fontSize: 8, textTransform: "uppercase", letterSpacing: .5 },
+  engineValue: { color: "#EAECEF", fontSize: 12, fontWeight: "700", marginTop: 4 },
+  attentionHint: { color: "#848E9C", fontSize: 8, marginTop: 5 },
   attentionPanel: { marginTop: 14, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
   livePanel: { marginTop: 12, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
   liveHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 9 },
@@ -1072,39 +1072,39 @@ const styles = StyleSheet.create({
   featureValues: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 7 },
   featureValue: { width: "30%", flexDirection: "row", justifyContent: "space-between" },
   attentionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 9 },
-  attentionTitle: { color: "#7B8494", fontSize: 10, fontWeight: "700" },
-  attentionCaption: { color: "#7B8494", fontSize: 8 },
+  attentionTitle: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  attentionCaption: { color: "#848E9C", fontSize: 8 },
   attentionRow: { flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 3 },
-  attentionRowLabel: { width: 36, color: "#7B8494", fontSize: 8, fontWeight: "700" },
-  attentionAxis: { flex: 1, color: "#7B8494", fontSize: 7, fontWeight: "700", textAlign: "center" },
+  attentionRowLabel: { width: 36, color: "#848E9C", fontSize: 8, fontWeight: "700" },
+  attentionAxis: { flex: 1, color: "#848E9C", fontSize: 7, fontWeight: "700", textAlign: "center" },
   attentionCell: { flex: 1, minWidth: 0, height: 25, borderRadius: 4, alignItems: "center", justifyContent: "center" },
   attentionValue: { fontSize: 8, fontVariant: ["tabular-nums"] },
-  disclaimer: { color: "#7B8494", fontSize: 9, lineHeight: 14, padding: 11, backgroundColor: "transparent", borderRadius: 9, marginTop: 15 },
+  disclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, padding: 11, backgroundColor: "transparent", borderRadius: 9, marginTop: 15 },
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, padding: 14, borderTopWidth: 0, borderTopColor: "transparent" },
-  closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#F4F6FA" },
-  closeActionText: { color: "#7B8494", fontSize: 11, fontWeight: "700" },
-  saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#2563EB" },
+  closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#181A20" },
+  closeActionText: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#F0B90B" },
   saveActionText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
 
   cardMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginLeft: 48, marginTop: 9, marginBottom: 9 },
-  cardMetaChip: { overflow: "hidden", color: "#7B8494", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
-  cardMetaLive: { color: "#2563EB", borderColor: "transparent", backgroundColor: "transparent" },
+  cardMetaChip: { overflow: "hidden", color: "#848E9C", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
+  cardMetaLive: { color: "#F0B90B", borderColor: "transparent", backgroundColor: "transparent" },
   cardPager: { flexDirection: "row", minHeight: 90, gap: 10, padding: 10, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   cardPagerPrimary: { flex: 1, justifyContent: "center", gap: 5, minWidth: 0 },
-  cardKicker: { color: "#7B8494", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
-  cardPagerValue: { color: "#1D4ED8", fontSize: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  cardPagerStatus: { color: "#2563EB", fontSize: 7, fontWeight: "900", letterSpacing: 0.8 },
-  cardPagerNegative: { color: "#7B8494" },
+  cardKicker: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
+  cardPagerValue: { color: "#EAECEF", fontSize: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  cardPagerStatus: { color: "#F0B90B", fontSize: 7, fontWeight: "900", letterSpacing: 0.8 },
+  cardPagerNegative: { color: "#848E9C" },
   cardPagerSecondary: { width: "39%", justifyContent: "center", gap: 4, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
-  cardMetaLabel: { color: "#7B8494", fontSize: 7, fontWeight: "800" },
-  cardMetaValue: { color: "#7B8494", fontSize: 9, fontWeight: "700" },
+  cardMetaLabel: { color: "#848E9C", fontSize: 7, fontWeight: "800" },
+  cardMetaValue: { color: "#848E9C", fontSize: 9, fontWeight: "700" },
   cardPagerReason: { flex: 1, justifyContent: "center", gap: 5, minWidth: 0, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
-  cardReasonText: { color: "#7B8494", fontSize: 8, lineHeight: 12 },
+  cardReasonText: { color: "#848E9C", fontSize: 8, lineHeight: 12 },
   cardPagerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 48, marginTop: 8 },
   cardPagerDots: { flexDirection: "row", alignItems: "center", gap: 5 },
-  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#DCE4EF" },
-  cardPagerDotActive: { width: 18, backgroundColor: "#2563EB" },
-  cardSwipeHint: { color: "#7B8494", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
+  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#2B3139" },
+  cardPagerDotActive: { width: 18, backgroundColor: "#F0B90B" },
+  cardSwipeHint: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
 
 
   instrumentList: { width: "100%", gap: 0 },
