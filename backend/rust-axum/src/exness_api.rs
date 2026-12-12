@@ -403,7 +403,7 @@ impl ExnessApiClient {
         ticks.create_index(mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! { "received_at": 1 })
             .options(mongodb::options::IndexOptions::builder()
-                .expire_after(std::time::Duration::from_secs(30 * 24 * 60 * 60)).build())
+                .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60))).build())
             .build(), None).await.map_err(|_| "could not create Exness tick retention index".to_string())?;
         let (sender, mut receiver) = mpsc::channel(32);
         let persistence_client = self.clone();
