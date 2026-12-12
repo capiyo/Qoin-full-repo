@@ -30,3 +30,27 @@
 .qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-labels{position:relative;inset:auto;display:flex;align-content:center;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:24px;overflow:auto;pointer-events:none}
 .qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-label{position:relative;top:auto;left:auto;max-width:220px;transform:none!important;opacity:1!important;padding:7px 10px;border:1px solid rgba(104,169,255,.18);border-radius:999px;background:rgba(13,31,54,.78);color:#dcecff;text-shadow:none}
 .qoin-vector-field-canvas[data-renderer-status="unavailable"]::after{content:"WebGL is unavailable · showing the engine feature list";position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#8ca3c1;font-size:9px;white-space:nowrap}
+
+
+/* Keep the market chart visually continuous with the Mechanics field. */
+.qoin-vector-market-modal,
+.qoin-vector-market-modal .qoin-vector-modal-header,
+.qoin-vector-market-modal .qoin-trading-chart-panel,
+.qoin-vector-market-modal .qoin-trading-chart-heading,
+.qoin-vector-market-modal .qoin-trading-chart-frame,
+.qoin-vector-market-modal .qoin-historical-chart-frame {
+  background: #070b16 !important;
+  background-color: #070b16 !important;
+  color: #eaf2ff !important;
+  border-color: rgba(87,143,210,.17) !important;
+  box-shadow: none !important;
+}
+.qoin-vector-market-modal .qoin-trading-chart-panel { border: 0 !important; border-radius: 0 !important; }
+.qoin-vector-market-modal .qoin-trading-chart-heading { border-bottom-color: rgba(91,145,205,.12) !important; }
+.qoin-vector-market-modal .qoin-trading-chart-heading strong { color: #eef5ff !important; }
+.qoin-vector-market-modal .qoin-trading-chart-heading span,
+.qoin-vector-market-modal .qoin-trading-chart-heading > small,
+.qoin-vector-market-modal .qoin-historical-chart-meta,
+.qoin-vector-market-modal .qoin-historical-chart-note { color: #8199b8 !important; }
+.qoin-vector-market-modal .qoin-historical-chart-frame { border: 0 !important; border-radius: 0 !important; }
+.qoin-vector-market-modal .qoin-historical-chart-frame svg { background: transparent !important; }
