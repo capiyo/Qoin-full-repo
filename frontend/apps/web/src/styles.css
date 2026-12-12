@@ -3476,3 +3476,11 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
 .qoin-vector-header-actions .instrument-mode-switch button{color:#9ab1cf}
 .qoin-vector-header-actions .instrument-mode-switch button.active{background:#1d4ed8;color:#f4f8ff}
 @media(max-width:650px){.archive-card-mode-switch button{padding:7px 9px;font-size:8px}.archive-card-algorithm-label{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+/* Header market scanner controls */
+.qoin-shell>.topbar .header-notifications{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--qoin-muted,#8b93a1);font-size:17px}
+.qoin-shell>.topbar .market-scan-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:68px;height:34px;padding:0 12px;border:0;border-radius:999px;background:#F0B90B;color:#111;font-size:11px;font-weight:800;white-space:nowrap}
+.qoin-shell>.topbar .market-scan-toggle.is-live{background:#0ECB81;color:#07130e}
+.qoin-shell>.topbar .market-scan-toggle strong{font-variant-numeric:tabular-nums}
+.qoin-shell>.topbar .header-notifications:focus-visible,.qoin-shell>.topbar .market-scan-toggle:focus-visible{outline:2px solid #F0B90B;outline-offset:3px}
+@media(max-width:650px){.qoin-shell>.topbar .topbar-right{gap:6px}.qoin-shell>.topbar .market-scan-toggle{min-width:62px;height:32px;padding:0 10px;font-size:10px}.qoin-shell>.topbar .header-notifications{width:30px;height:30px;flex-basis:30px}.qoin-shell>.topbar .avatar{margin-left:0}}
