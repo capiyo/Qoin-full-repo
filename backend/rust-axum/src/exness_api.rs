@@ -23,7 +23,7 @@ use zeroize::Zeroize;
 use crate::broker_env::BrokerCredentials;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String), ExnessTick>>> = OnceLock::new();
+static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String, String), ExnessTick>>> = OnceLock::new();
 static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
 
 #[derive(Serialize)]
@@ -221,6 +221,7 @@ impl ExnessApiClient {
             "_id": source_hash, "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
             "instrument": &tick.instrument, "bid": tick.bid, "ask": tick.ask,
             "provider_timestamp_ms": tick.observed_at_ms, "received_at_ms": received_at_ms,
+            "received_at": mongodb::bson::DateTime::from_millis(received_at_ms),
             "source_identity": source, "source": "exness_trader_api_websocket"
         };
         collection.insert_one(document, None).await.map_err(|_| "MongoDB failed to persist an Exness tick; live quote evidence is unavailable".to_string())?;
@@ -360,8 +361,9 @@ impl ExnessApiClient {
     pub fn latest_cached_tick(&self, instrument: &str, max_age_ms: i64) -> Result<ExnessTick, String> {
         validate_instrument(instrument)?;
         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let owner_uid = self.tick_persistence.as_ref().map(|(_, owner)| owner.as_str()).unwrap_or("unscoped");
         let tick = cache.read().map_err(|_| "Exness tick cache lock is poisoned")?
-            .get(&(self.account_id.clone(), instrument.to_owned())).cloned()
+            .get(&(owner_uid.to_owned(), self.account_id.clone(), instrument.to_owned())).cloned()
             .ok_or_else(|| "no streamed Exness quote is available for this instrument".to_string())?;
         let age = timestamp_ms()?.saturating_sub(tick.observed_at_ms);
         if age < 0 || age > max_age_ms {
@@ -374,7 +376,9 @@ impl ExnessApiClient {
     /// The stream task is shared by quote requests; callers only wait for its cache.
     pub async fn ensure_tick_stream(&self, instrument: &str) -> Result<(), String> {
         validate_instrument(instrument)?;
-        let key = format!("{}:{}", self.account_id, instrument);
+        let owner_uid = self.tick_persistence.as_ref().map(|(_, owner)| owner.as_str())
+            .ok_or_else(|| "Exness tick stream requires authenticated owner-scoped persistence".to_string())?;
+        let key = format!("{}:{}:{}", owner_uid, self.account_id, instrument);
         let streams = EXNESS_TICK_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
         let mut streams = streams.lock().await;
         if streams.get(&key).is_some_and(|task| !task.is_finished()) {
@@ -387,6 +391,16 @@ impl ExnessApiClient {
             task.abort();
         }
         if self.tick_persistence.is_none() { return Err("Exness live tick stream requires owner-scoped MongoDB persistence".into()); }
+        let (database, _) = self.tick_persistence.as_ref().expect("persistence checked above");
+        let ticks = database.collection::<mongodb::bson::Document>("broker_market_ticks");
+        ticks.create_index(mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "instrument": 1, "provider_timestamp_ms": -1 })
+            .build(), None).await.map_err(|_| "could not create Exness tick history lookup index".to_string())?;
+        ticks.create_index(mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! { "received_at": 1 })
+            .options(mongodb::options::IndexOptions::builder()
+                .expire_after(std::time::Duration::from_secs(30 * 24 * 60 * 60)).build())
+            .build(), None).await.map_err(|_| "could not create Exness tick retention index".to_string())?;
         let (sender, mut receiver) = mpsc::channel(32);
         let persistence_client = self.clone();
         let drain = tokio::spawn(async move {
@@ -773,9 +787,11 @@ impl ExnessApiClient {
                         return Err("Exness tick stream returned a subscription error".into());
                     }
                     if let Some(tick) = parse_exness_tick(&value) {
+                        if !instruments.iter().any(|instrument| instrument == &tick.instrument) { continue; }
                         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+                        let owner_uid = self.tick_persistence.as_ref().map(|(_, owner)| owner.as_str()).unwrap_or("unscoped");
                         cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
-                            .insert((self.account_id.clone(), tick.instrument.clone()), tick.clone());
+                            .insert((owner_uid.to_owned(), self.account_id.clone(), tick.instrument.clone()), tick.clone());
                         sender.send(tick).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
                     }
                 }
