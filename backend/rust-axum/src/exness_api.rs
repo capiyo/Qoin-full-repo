@@ -333,6 +333,9 @@ impl ExnessApiClient {
         if streams.get(&key).is_some_and(|task| !task.is_finished()) {
             return Ok(());
         }
+        if streams.len() >= 100 && !streams.contains_key(&key) {
+            return Err("Exness live tick stream capacity reached".into());
+        }
         if let Some(task) = streams.remove(&key) {
             task.abort();
         }
