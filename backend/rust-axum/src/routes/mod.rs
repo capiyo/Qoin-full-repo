@@ -81,6 +81,11 @@ pub(crate) async fn run(){
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("durable live order idempotency index");
     orders.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"owner_uid":1,"request.decision_id":1})
+        .options(IndexOptions::builder().unique(true)
+            .partial_filter_expression(doc!{"request.decision_id":{"$type":"string","$gt":""}}).build()).build(),None).await
+        .expect("one live order per owner and authoritative state-paced decision");
+    orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
     orders.create_index(mongodb::IndexModel::builder()
