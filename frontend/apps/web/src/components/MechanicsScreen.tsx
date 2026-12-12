@@ -156,7 +156,7 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketState, replayPositions }: {
+function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
   resolving: boolean;
@@ -415,7 +415,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, symbol, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, symbol, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
