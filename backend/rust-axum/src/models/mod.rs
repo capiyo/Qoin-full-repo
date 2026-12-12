@@ -106,6 +106,8 @@ pub(crate) struct AppState {
     pub(crate) notifications: Collection<Document>,
     pub(crate) market_vectors: Collection<Document>,
     pub(crate) instrument_weight_states: Collection<Document>,
+    pub(crate) market_instrument_definitions: Collection<Document>,
+    pub(crate) weight_book: crate::asset_universe::ConcurrentWeightBook,
     pub(crate) algorithm_selections: Collection<Document>,
     pub(crate) broker_accounts: Collection<Document>,
     pub(crate) broker_registry: broker_contract::BrokerRegistry,
