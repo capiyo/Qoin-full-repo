@@ -451,7 +451,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         <div><span>Events</span><strong>{result.events_processed.toLocaleString()}</strong></div>
         <div><span>Windows</span><strong>{result.windows_processed.toLocaleString()}</strong></div>
         <div><span>Valid windows</span><strong>{result.valid_windows.toLocaleString()}</strong></div>
-        <div><span>BUY / SELL / WAIT</span><strong>{String(result.run.aggregate_metrics.buy_count??0)} / {String(result.run.aggregate_metrics.sell_count??0)} / {String(result.run.aggregate_metrics.wait_count??0)}</strong></div>
+        <div><span>BUY / SELL / CLOSE / WAIT</span><strong>{String(result.run.aggregate_metrics.buy_count??0)} / {String(result.run.aggregate_metrics.sell_count??0)} / {String(result.run.aggregate_metrics.close_count??0)} / {String(result.run.aggregate_metrics.wait_count??0)}</strong></div>
       </div>
       <div className="backtest-results-scroll"><table><thead><tr><th>Decision time</th><th>Window</th><th>Valid</th><th>Action</th><th>Score</th><th>Reason</th></tr></thead><tbody>
         {result.decisions.slice(-100).map((item,index)=><tr key={item.decision_at_ms+"-"+index}><td>{new Date(item.decision_at_ms).toLocaleString()}</td><td>{new Date(item.window_start_ms).toLocaleTimeString()}–{new Date(item.window_end_ms).toLocaleTimeString()}</td><td>{item.valid_windows}</td><td>{item.action.toUpperCase()}</td><td>{item.score==null?"—":item.score.toFixed(5)}</td><td>{item.reason||"—"}</td></tr>)}
