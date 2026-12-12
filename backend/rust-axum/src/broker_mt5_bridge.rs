@@ -1,11 +1,11 @@
 //! Shared authenticated transport adapter for broker accounts hosted on MT5.
 use crate::broker_contract::{
-    BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
+    AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
     BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
 };
 use crate::broker_env::BrokerEnvironment;
 use async_trait::async_trait;
-use rust_decimal::Decimal;
+use rust_decimal::{prelude::ToPrimitive, Decimal};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -654,6 +654,45 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         range_end_ms: Some(request.to_ms),
     };
     let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
+    let instrument_spec = match adapter.instrument_spec(&owner_uid, &request.account_id, &instrument).await {
+        Ok(spec) => spec,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":format!("MT5 instrument specification is unavailable: {error}")
+        }))),
+    };
+    let actual_asset_class = match instrument_spec.asset_class {
+        AssetClass::Forex => "forex",
+        AssetClass::Equity | AssetClass::Etf => "stocks",
+        AssetClass::Derivative | AssetClass::Commodity | AssetClass::Crypto | AssetClass::Index => "derivatives",
+        AssetClass::FixedIncome | AssetClass::Other => "unsupported",
+    };
+    if actual_asset_class != asset_class {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"requested asset class does not match the broker's instrument specification",
+            "requested_asset_class":asset_class,
+            "provider_asset_class":actual_asset_class
+        })));
+    }
+    let account_snapshot = match adapter.account_snapshot(&owner_uid, &request.account_id).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+            "error":format!("MT5 account currency could not be verified: {error}")
+        }))),
+    };
+    if instrument_spec.quote_currency != account_snapshot.account_currency {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"historical FX conversion is unavailable for this backtest; instrument quote currency must match the broker account currency",
+            "instrument_quote_currency":instrument_spec.quote_currency,
+            "account_currency":account_snapshot.account_currency
+        })));
+    }
+    let contract_multiplier = match instrument_spec.contract_multiplier.to_f64()
+        .filter(|value| value.is_finite() && *value > 0.0) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"broker instrument contract multiplier is invalid"
+        }))),
+    };
     let first_stream = match Mt5HistoricalTickStream::new(
         Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone()),
         owner_uid.clone(), request.account_id.clone(), instrument.clone(),
@@ -700,11 +739,11 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             symbol: event.symbol,
             event_type: event.event_type,
             ts_ms: event.ts_ms,
-            price: event.price,
+            price: event.price.map(|value| value * contract_multiplier),
             size: event.size,
             side: event.side,
-            bid: event.bid,
-            ask: event.ask,
+            bid: event.bid.map(|value| value * contract_multiplier),
+            ask: event.ask.map(|value| value * contract_multiplier),
             bid_size: event.bid_size,
             ask_size: event.ask_size,
             funding_rate: event.funding_rate,
@@ -712,7 +751,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             liquidation_side: event.liquidation_side,
         });
     }
-    let execution = match crate::backtest::replay_with_state_paced_decisions(
+    let mut execution = match crate::backtest::replay_with_state_paced_decisions(
         replay_events,
         &result.decisions,
         crate::state_paced::DEFAULT_MODEL_VERSION,
@@ -726,6 +765,20 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
+    for fill in &mut execution.fills {
+        fill.price /= contract_multiplier;
+    }
+    for point in &mut execution.equity_curve {
+        point.mark_price /= contract_multiplier;
+    }
+    execution.assumptions.push(format!(
+        "MT5 broker contract multiplier {} applied to notional and PnL; returned prices are normalized back to provider quote units.",
+        instrument_spec.contract_multiplier
+    ));
+    execution.assumptions.push(format!(
+        "Broker quantity unit {:?}, minimum quantity {}, and quantity step {} are recorded but minimum/step rounding is not yet enforced.",
+        instrument_spec.quantity_unit, instrument_spec.minimum_quantity, instrument_spec.quantity_step
+    ));
 
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
@@ -733,6 +786,9 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         config.insert("asset_class".into(), serde_json::json!(asset_class));
         config.insert("broker_id".into(), serde_json::json!(broker_id));
         config.insert("account_id".into(), serde_json::json!(request.account_id));
+        config.insert("account_currency".into(), serde_json::json!(account_snapshot.account_currency));
+        config.insert("instrument_spec".into(), serde_json::to_value(&instrument_spec).unwrap_or_default());
+        config.insert("contract_multiplier".into(), serde_json::json!(contract_multiplier));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
             "fee_bps":request.fee_bps.unwrap_or(10.0),
@@ -740,7 +796,11 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "quote_only_fill_assumption":"top_of_book_quote_is_sufficient_when_provider_omits_depth"
+            "quote_only_fill_assumption":"top_of_book_quote_is_sufficient_when_provider_omits_depth",
+            "contract_multiplier":contract_multiplier,
+            "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
+            "minimum_quantity_enforced":false,
+            "quantity_step_enforced":false
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
