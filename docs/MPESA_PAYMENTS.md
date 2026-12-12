@@ -13,7 +13,7 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 - Transaction requests require an `Idempotency-Key`. The database enforces one transaction per Qoin user and key.
 - Safaricom callbacks require the configured random callback token in their URL query string.
 
-Amounts are integer Kenyan shillings. STK passwords use the Nairobi UTC+3 clock. Configure `QOIN_MPESA_TRANSACTION_TYPE=CustomerPayBillOnline` for a PayBill or `CustomerBuyGoodsOnline` for a Till. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it.
+Amounts are integer Kenyan shillings. STK passwords use the Nairobi UTC+3 clock. Configure `QOIN_MPESA_TRANSACTION_TYPE=CustomerPayBillOnline` for a PayBill or `CustomerBuyGoodsOnline` for a Till. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it. A successful STK-confirmed deposit also records the phone as the user's verified M-Pesa payout destination (`verified_mpesa_phone` and `mpesa_phone_verified_at`).
 
 ## Configure Daraja
 
@@ -38,7 +38,7 @@ Authenticated routes (Bearer Qoin session):
 - `GET /api/v1/payments/balance`
 - `GET /api/v1/payments/transactions`
 - `POST /api/v1/payments/deposit` with `{ "amount_kes": 500, "phone_number": "0712345678" }`
-- `POST /api/v1/payments/withdraw` with the same body and a unique `Idempotency-Key` header.
+- `POST /api/v1/payments/withdraw` with the same body and a unique `Idempotency-Key` header. The phone must match a number previously confirmed by a successful STK deposit for that user; a new number must first complete an STK deposit.
 
 Provider callback routes are public gateway routes protected by the callback URL token. The callbacks correlate provider IDs to pending transactions; they never accept a user ID or amount from the caller as authority.
 
