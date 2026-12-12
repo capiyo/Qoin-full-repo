@@ -459,6 +459,43 @@ fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEcon
 }
 
 #[cfg(test)]
+mod historical_strategy_evidence_tests {
+    use super::{calibrate_historical_strategy_edge, HistoricalOutcomeSample};
+
+    #[test]
+    fn historical_edge_requires_thirty_realized_outcomes_and_positive_lower_bound() {
+        let samples = (0..30).map(|_| HistoricalOutcomeSample {
+            signed_return_bps: 8.0,
+            adverse_excursion_bps: 4.0,
+        }).collect::<Vec<_>>();
+        let (edge, stop_distance) =
+            calibrate_historical_strategy_edge(&samples, 30).expect("positive historical edge");
+        assert_eq!(edge, 8.0);
+        assert_eq!(stop_distance, 4.0);
+        assert!(calibrate_historical_strategy_edge(&samples[..29], 30).is_none());
+    }
+
+    #[test]
+    fn historical_edge_rejects_negative_uncertain_or_incomplete_evidence() {
+        let negative = (0..30).map(|_| HistoricalOutcomeSample {
+            signed_return_bps: -2.0,
+            adverse_excursion_bps: 3.0,
+        }).collect::<Vec<_>>();
+        assert!(calibrate_historical_strategy_edge(&negative, 30).is_none());
+
+        let no_stop = (0..30).map(|_| HistoricalOutcomeSample {
+            signed_return_bps: 4.0,
+            adverse_excursion_bps: 0.0,
+        }).collect::<Vec<_>>();
+        assert!(calibrate_historical_strategy_edge(&no_stop, 30).is_none());
+
+        let mut invalid = negative;
+        invalid[0].signed_return_bps = f64::NAN;
+        assert!(calibrate_historical_strategy_edge(&invalid, 30).is_none());
+    }
+}
+
+#[cfg(test)]
 mod opportunity_economics_tests {
     use super::validate_opportunity_economics;
     use mongodb::bson::doc;
@@ -482,9 +519,9 @@ mod opportunity_economics_tests {
 
     #[test]
     fn pending_blockers_distinguish_missing_market_checks_from_later_cost_and_risk_work() {
-        let no_market = super::pending_validation_blockers(0);
+        let no_market = super::pending_validation_blockers(0, None);
         assert!(no_market.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
-        let market_verified = super::pending_validation_blockers(2);
+        let market_verified = super::pending_validation_blockers(2, None);
         assert!(!market_verified.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
         assert!(market_verified.iter().any(|reason| reason == "expected_edge_not_calibrated_from_verified_strategy_evidence"));
         assert!(market_verified.iter().any(|reason| reason == "portfolio_risk_not_approved"));
