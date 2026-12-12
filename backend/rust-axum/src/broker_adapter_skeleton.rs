@@ -119,7 +119,7 @@ mod tests {
     fn skeleton_directory_covers_all_twenty_seven_catalogue_ids_without_claiming_readiness() {
         assert_eq!(PROVIDER_ADAPTER_IDS.len(), 27);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
-        assert_eq!(unique.len(), 25);
+        assert_eq!(unique.len(), 27);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
     }
 
