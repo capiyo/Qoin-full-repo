@@ -54,6 +54,11 @@ type Instrument = {
   demoPrice?: number;
   validatedDecision?: "BUY" | "SELL";
   validatedNetEdgeBps?: number;
+  signalSnapshotId?: string;
+  validationEvidenceId?: string;
+  validationEvidenceObservedAtMs?: number;
+  validationEvidenceExpiresAtMs?: number;
+  portfolioRiskSnapshotId?: string;
 };
 
 
@@ -1525,7 +1530,18 @@ export default function App() {
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
     );
     const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
-    if (instrument) return { ...instrument, archived: true, description: detail, validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps };
+    if (instrument) return {
+      ...instrument,
+      archived: true,
+      description: detail,
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+    };
     return {
       symbol: opportunity.native_symbol,
       name: opportunity.native_symbol,
@@ -1541,6 +1557,11 @@ export default function App() {
       demo: false,
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
     } satisfies Instrument;
   }), [instruments, validatedOpportunities]);
 
