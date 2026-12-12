@@ -6741,7 +6741,7 @@ pub(crate) async fn get_scanner_state(
     State(s): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
@@ -6771,7 +6771,7 @@ pub(crate) async fn start_scanner(
     State(s): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
@@ -6813,7 +6813,7 @@ pub(crate) async fn stop_scanner(
     State(s): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
