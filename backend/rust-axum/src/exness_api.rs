@@ -74,7 +74,8 @@ fn parse_exness_tick(value: &Value) -> Option<ExnessTick> {
             .or_else(|| payload.get("time")).or_else(|| payload.get("timestamp_ms"))
             .or_else(|| payload.get("time_ms"))
     )?;
-    if instrument.is_empty() || bid <= 0.0 || ask < bid || observed_at_ms <= 0 {
+    if validate_instrument(instrument).is_err() || !bid.is_finite() || !ask.is_finite()
+        || bid <= 0.0 || ask < bid || observed_at_ms <= 0 {
         return None;
     }
     Some(ExnessTick { instrument: instrument.to_owned(), bid, ask, observed_at_ms })
@@ -1889,6 +1890,32 @@ mod exness_stream_currency_tests {
         assert_eq!(exness_candle_limits(&limits), Some((500, 2_000)));
     }
     
+    #[test]
+    fn parses_valid_exness_tick_and_preserves_provider_timestamp() {
+        let payload = serde_json::json!({"data":{"instrument":"EURUSD","bid":"1.08450","ask":"1.08462","timestamp_ms":1_800_000_000_000_i64}});
+        let tick = parse_exness_tick(&payload).expect("valid provider tick");
+        assert_eq!(tick.instrument, "EURUSD");
+        assert_eq!(tick.bid, 1.08450);
+        assert_eq!(tick.ask, 1.08462);
+        assert_eq!(tick.observed_at_ms, 1_800_000_000_000_i64);
+    }
+
+    #[test]
+    fn rejects_invalid_exness_tick_prices_and_symbols() {
+        let crossed = serde_json::json!({"instrument":"EURUSD","bid":1.2,"ask":1.1,"timestamp_ms":1_800_000_000_000_i64});
+        let nan = serde_json::json!({"instrument":"EURUSD","bid":"NaN","ask":1.1,"timestamp_ms":1_800_000_000_000_i64});
+        let invalid_symbol = serde_json::json!({"instrument":"EUR/USD","bid":1.0,"ask":1.1,"timestamp_ms":1_800_000_000_000_i64});
+        assert!(parse_exness_tick(&crossed).is_none());
+        assert!(parse_exness_tick(&nan).is_none());
+        assert!(parse_exness_tick(&invalid_symbol).is_none());
+    }
+
+    #[test]
+    fn rejects_exness_tick_without_provider_timestamp() {
+        let payload = serde_json::json!({"instrument":"EURUSD","bid":1.0,"ask":1.1});
+        assert!(parse_exness_tick(&payload).is_none());
+    }
+
     #[test]
     fn transfer_balance_verification_targets_the_recorded_destination() {
         let record = doc! {
