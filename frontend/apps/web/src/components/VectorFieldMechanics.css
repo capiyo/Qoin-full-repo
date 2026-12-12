@@ -408,3 +408,19 @@
 .qoin-shell .qoin-replay-timeline {
   padding: 8px 0;
 }
+
+
+/* Mechanics inherits the page surface: no nested cards, panel fills or borders. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{background:var(--fs-bg, #0B0E11)!important}
+.qoin-vector-field-header{background:transparent!important;border:0!important;box-shadow:none!important}
+.qoin-vector-header-outcome{margin-left:auto;color:#F0B90B;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:lowercase}
+.qoin-vector-field-stage{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;overflow:visible!important}
+.qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas{filter:none!important}
+.qoin-vector-webgl-mode{display:none!important}
+.qoin-replay-timeline,.qoin-replay-timeline.empty{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
+.qoin-replay-timeline-actions button,.qoin-replay-timeline-actions select{border-color:rgba(240,185,11,.22)!important;border-radius:8px!important;background:transparent!important;color:inherit!important}
+.qoin-replay-timeline-actions button.primary{border-color:rgba(240,185,11,.45)!important;background:transparent!important;color:#F0B90B!important}
+.qoin-vector-modal{border:0!important;border-radius:0!important;background:var(--fs-bg, #0B0E11)!important;box-shadow:none!important}
+.qoin-vector-modal-header,.qoin-vector-modal-foot{border:0!important;background:transparent!important}
+.qoin-vector-modal-header{padding-left:0!important;padding-right:0!important}
+.qoin-vector-modal-foot{padding-left:0!important;padding-right:0!important}
