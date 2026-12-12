@@ -865,6 +865,18 @@ pub trait BrokerAdapter: Send + Sync {
             "adapter does not support authoritative client-order-id lookup".into()
         ))
     }
+    /// Return provider execution fills for this broker order in event-time order.
+    /// Adapters without a complete, authoritative fill history must return Unsupported.
+    async fn execution_reports(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+        _broker_order_id: &str,
+        _from_ms: i64,
+        _to_ms: i64,
+    ) -> Result<Vec<BrokerExecutionReport>, ContractError> {
+        Err(ContractError::Unsupported("adapter does not expose authoritative execution reports".into()))
+    }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
 }

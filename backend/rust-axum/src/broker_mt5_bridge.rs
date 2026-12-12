@@ -312,6 +312,24 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Broker("MT5 order status missing".into()))
     }
 
+    async fn execution_reports(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        broker_order_id: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<crate::broker_contract::BrokerExecutionReport>, ContractError> {
+        if broker_order_id.is_empty() || !broker_order_id.bytes().all(|b| b.is_ascii_digit())
+            || from_ms <= 0 || to_ms <= from_ms || to_ms - from_ms > 90 * 24 * 60 * 60 * 1000
+        {
+            return Err(ContractError::InvalidOrder("invalid MT5 execution report range or order ID".into()));
+        }
+        let suffix = format!("orders/{broker_order_id}/executions?from_ms={from_ms}&to_ms={to_ms}");
+        self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 execution report response missing".into()))
+    }
+
     async fn cancel_order(
         &self, owner_uid: &str, account_id: &str, broker_order_id: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
