@@ -629,8 +629,8 @@ fn spawn_scanner_worker(state: AppState) {
 
                 // Use the post-scan clock for cleanup; the scan may have taken
                 // longer than the original cycle timestamp.
-                let cleanup_cleanup_now_ms = chrono::Utc::now().timestamp_millis();
-                let cleanup_cleanup_fresh_cutoff_ms = cleanup_cleanup_now_ms - 120_000_i64;
+                let cleanup_now_ms = chrono::Utc::now().timestamp_millis();
+                let cleanup_fresh_cutoff_ms = cleanup_now_ms - 120_000_i64;
                 // Expire opportunities as soon as either their explicit TTL or the
                 // originating signal freshness window elapses. This prevents old
                 // validated records remaining active in Archive or Live N.
