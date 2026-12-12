@@ -220,7 +220,27 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       setReceipt(result);
       setReview(false);
     } catch (reason) {
-      setError((reason instanceof Error ? reason.message : "The broker request did not return a confirmed acknowledgement.") + " Reconcile this original client order ID before attempting another trade.");
+      const message = reason instanceof Error ? reason.message : "The broker request did not return a confirmed acknowledgement.";
+      let safeToStartAnotherOrder = false;
+      try {
+        const history = await getQoinOrderHistory();
+        setOrderHistory(history.items);
+        const existing = history.items.find(item => item.client_order_id === orderId);
+        safeToStartAnotherOrder = !!existing
+          && existing.reconciliation_required !== true
+          && (
+            existing.dispatch_started !== true
+            || ["rejected", "failed", "rejected_preflight"].includes(existing.status)
+          );
+      } catch {
+        // If the durable ledger cannot be checked, keep the original order locked for reconciliation.
+      }
+      if (safeToStartAnotherOrder) {
+        setLastClientOrderId("");
+        setError(message);
+      } else {
+        setError(message + " Reconcile this original client order ID before attempting another trade.");
+      }
     } finally {
       setBusy(false);
     }
@@ -303,7 +323,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
           const order = item.request?.order;
           const lifecycle = item.execution_lifecycle;
           const needsReconciliation = item.reconciliation_required === true
-            || !["filled", "rejected", "failed", "cancelled", "canceled", "expired"].includes(item.status);
+            || (item.dispatch_started === true
+              && !["filled", "rejected", "failed", "rejected_preflight", "cancelled", "canceled", "expired"].includes(item.status));
           return <div className="qoin-live-receipt" key={item.client_order_id}>
             <strong>{item.broker_id.toUpperCase()} · {order?.instrument_id ?? item.account_id}</strong>
             <span>{item.status} · {order?.side?.toUpperCase() ?? "ORDER"} {order?.quantity ?? ""}</span>
