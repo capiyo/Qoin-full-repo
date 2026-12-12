@@ -1336,12 +1336,6 @@ async fn authorized_client(
         return ExnessApiClient::from_credentials(&credentials,account_id)
             .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration is invalid"));
     }
-    if state.broker_environment.account_authorized("exness",account_id) {
-        if let Some(credentials)=state.broker_environment.credentials("exness") {
-            return ExnessApiClient::from_credentials(credentials,account_id)
-                .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration is incomplete or invalid"));
-        }
-    }
     Err((StatusCode::SERVICE_UNAVAILABLE,"connect and validate your own Exness API credentials first"))
 }
 
