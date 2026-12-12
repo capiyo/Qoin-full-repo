@@ -1003,6 +1003,8 @@ pub(crate) async fn run_exness_state_paced_backtest(
         config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("broker_id".into(), serde_json::json!("exness"));
         config.insert("account_id".into(), serde_json::json!(request.account_id));
+        config.insert("account_currency".into(), serde_json::json!(account_currency));
+        config.insert("instrument_quote_currency".into(), serde_json::json!(quote_currency));
         config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
