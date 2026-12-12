@@ -426,12 +426,17 @@ pub fn evaluate_market_snapshot(
         || snapshot.variables.iter().any(|item| {
             item.event_time_ms
                 .is_some_and(|time| time <= 0 || time > snapshot.event_time_cutoff_ms)
-                || item.available_at_ms
+                || item
+                    .available_at_ms
                     .is_some_and(|time| time <= 0 || time > snapshot.event_time_cutoff_ms)
-                || item.available_at_ms
+                || item
+                    .available_at_ms
                     .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
                 || (item.value.is_some()
-                    && (item.source.as_deref().map_or(true, |source| source.trim().is_empty())
+                    && (item
+                        .source
+                        .as_deref()
+                        .map_or(true, |source| source.trim().is_empty())
                         || item.event_time_ms.is_none()
                         || item.available_at_ms.is_none()))
         })
@@ -655,7 +660,10 @@ mod tests {
             .attention
             .iter()
             .all(|row| row.len() == 7 && (row.iter().sum::<f64>() - 1.0).abs() < 1e-9));
-        assert!(result.attention.iter().all(|row| row.iter().all(|weight| *weight > 0.0)));
+        assert!(result
+            .attention
+            .iter()
+            .all(|row| row.iter().all(|weight| *weight > 0.0)));
         assert_eq!(result.attended_features.len(), 7);
         assert!(result.attended_features.iter().all(|value| *value > 0.0));
     }
@@ -674,7 +682,10 @@ mod tests {
     fn six_of_seven_variables_must_wait_even_if_a_lower_coverage_override_is_supplied() {
         let mut input = snapshot(MarketProfile::Forex);
         input.variables.truncate(6);
-        let config = MarketMechanicsConfig { minimum_coverage: 0.70, ..MarketMechanicsConfig::default() };
+        let config = MarketMechanicsConfig {
+            minimum_coverage: 0.70,
+            ..MarketMechanicsConfig::default()
+        };
         let result = evaluate_market_snapshot(&input, &config).unwrap();
         assert_eq!(result.decision, "WAIT");
         assert!((result.coverage - 6.0 / 7.0).abs() < 1e-12);
