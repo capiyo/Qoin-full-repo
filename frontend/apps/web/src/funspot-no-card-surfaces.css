@@ -1245,3 +1245,52 @@
   background: transparent !important;
   padding: 0 !important;
 }
+
+
+/* Backtest route: override legacy white research surfaces with the Funspot canvas. */
+#root .qoin-shell .backtest-arena,
+#root .qoin-shell .backtest-arena > .vector-intro,
+#root .qoin-shell .backtest-arena > .backtest-method-panel,
+#root .qoin-shell .backtest-arena > .backtest-state-paced,
+#root .qoin-shell .backtest-arena .backtest-state-paced,
+#root .qoin-shell .backtest-arena .backtest-metrics,
+#root .qoin-shell .backtest-arena .backtest-metrics > div,
+#root .qoin-shell .backtest-arena .backtest-results-scroll,
+#root .qoin-shell .backtest-arena .backtest-panel,
+#root .qoin-shell .backtest-arena .disclaimer {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena :is(h3,strong,th) {
+  color: var(--fs-text, #EAECEF) !important;
+}
+#root .qoin-shell .backtest-arena :is(p,span,label,small,td,li) {
+  color: var(--fs-secondary, #B7BDC6) !important;
+}
+#root .qoin-shell .backtest-arena .backtest-fields input,
+#root .qoin-shell .backtest-arena .backtest-fields select {
+  color: var(--fs-text, #EAECEF) !important;
+  background: var(--fs-surface, #181A20) !important;
+  border: 1px solid var(--fs-border, #2B3139) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena .backtest-state-paced > button,
+#root .qoin-shell .backtest-arena .backtest-state-paced > .primary-button {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena .backtest-results-scroll table {
+  background: transparent !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+#root .qoin-shell .backtest-arena .backtest-results-scroll :is(th,td) {
+  background: transparent !important;
+  color: var(--fs-secondary, #B7BDC6) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+}
