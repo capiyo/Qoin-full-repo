@@ -90,6 +90,78 @@ pub fn futures_fair_value(i:FuturesFairValueInput)->Result<f64,DerivativesError>
     Ok(value)
 }
 
+/// Position direction for linear and inverse futures cash-flow calculations.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FuturesSide { Long, Short }
+
+/// Contract-level cash-flow inputs for an inverse (coin-margined) future.
+/// contract_value_quote is the fixed quote-currency face value of one contract.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct InverseFuturesCashflowInput {
+    pub side: FuturesSide,
+    pub contracts: f64,
+    pub contract_value_quote: f64,
+    pub entry_price: f64,
+    pub exit_price: f64,
+    pub entry_fee_rate: f64,
+    pub exit_fee_rate: f64,
+    pub funding_rate: f64,
+    pub funding_mark_price: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct InverseFuturesCashflows {
+    /// Realized trading P&L, settled in the base asset.
+    pub realized_pnl_base: f64,
+    /// Entry and exit commissions, settled in the base asset.
+    pub fees_base: f64,
+    /// Funding cash flow; negative means paid by the position.
+    pub funding_base: f64,
+    /// Net cash flow converted to quote currency at the funding mark.
+    pub net_quote_at_funding_mark: f64,
+}
+
+/// Calculates inverse-contract P&L using the reciprocal-price settlement
+/// formula. This is a pure accounting primitive; callers must supply the
+/// exchange's verified contract face value and settlement convention.
+pub fn inverse_futures_cashflows(
+    input: InverseFuturesCashflowInput,
+) -> Result<InverseFuturesCashflows, DerivativesError> {
+    let values = [
+        input.contracts, input.contract_value_quote, input.entry_price, input.exit_price,
+        input.entry_fee_rate, input.exit_fee_rate, input.funding_rate, input.funding_mark_price,
+    ];
+    if !finite(&values) { return Err(DerivativesError::NonFinite); }
+    if input.contracts <= 0.0 || input.contract_value_quote <= 0.0
+        || input.entry_price <= 0.0 || input.exit_price <= 0.0
+        || input.funding_mark_price <= 0.0 {
+        return Err(DerivativesError::NonPositiveInput);
+    }
+    if input.entry_fee_rate < 0.0 || input.exit_fee_rate < 0.0
+        || input.entry_fee_rate >= 1.0 || input.exit_fee_rate >= 1.0
+        || input.funding_rate.abs() > 1.0 {
+        return Err(DerivativesError::InvalidParameter);
+    }
+    let direction = match input.side { FuturesSide::Long => 1.0, FuturesSide::Short => -1.0 };
+    let face_value = input.contracts * input.contract_value_quote;
+    let realized_pnl_base = direction * face_value
+        * (1.0 / input.entry_price - 1.0 / input.exit_price);
+    let fees_base = face_value * (
+        input.entry_fee_rate / input.entry_price
+        + input.exit_fee_rate / input.exit_price
+    );
+    let funding_base = -direction * face_value * input.funding_rate / input.funding_mark_price;
+    let net_base = realized_pnl_base - fees_base + funding_base;
+    let net_quote_at_funding_mark = net_base * input.funding_mark_price;
+    if !finite(&[realized_pnl_base, fees_base, funding_base, net_quote_at_funding_mark]) {
+        return Err(DerivativesError::NonFinite);
+    }
+    Ok(InverseFuturesCashflows {
+        realized_pnl_base, fees_base, funding_base, net_quote_at_funding_mark,
+    })
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct ForwardInput { pub spot:f64,pub risk_free_rate:f64,pub dividend_yield:f64,pub time_years:f64 }
 pub fn forward_value(i:ForwardInput)->Result<f64,DerivativesError>{
@@ -186,6 +258,50 @@ mod tests {
         assert_eq!(black_scholes(BlackScholesInput { multiplier: 0.0, ..option(OptionKind::Call) }).unwrap_err(), DerivativesError::InvalidMultiplier);
         assert_eq!(black_scholes(BlackScholesInput { volatility: 11.0, ..option(OptionKind::Call) }).unwrap_err(), DerivativesError::InvalidParameter);
         assert_eq!(black_scholes(BlackScholesInput { risk_free_rate: -1.0, ..option(OptionKind::Call) }).unwrap_err(), DerivativesError::InvalidParameter);
+    }
+
+    #[test]
+    fn inverse_futures_settle_pnl_fees_and_funding_in_base_asset() {
+        let long = inverse_futures_cashflows(InverseFuturesCashflowInput {
+            side: FuturesSide::Long, contracts: 1.0, contract_value_quote: 100.0,
+            entry_price: 50_000.0, exit_price: 60_000.0,
+            entry_fee_rate: 0.0005, exit_fee_rate: 0.0005,
+            funding_rate: 0.01, funding_mark_price: 50_000.0,
+        }).unwrap();
+        let expected_pnl = 100.0 * (1.0 / 50_000.0 - 1.0 / 60_000.0);
+        assert!((long.realized_pnl_base - expected_pnl).abs() < 1e-12);
+        assert!(long.fees_base > 0.0);
+        assert!(long.funding_base < 0.0);
+        assert!((long.net_quote_at_funding_mark
+            - (long.realized_pnl_base - long.fees_base + long.funding_base) * 50_000.0).abs() < 1e-10);
+
+        let short = inverse_futures_cashflows(InverseFuturesCashflowInput {
+            side: FuturesSide::Short, contracts: 1.0, contract_value_quote: 100.0,
+            entry_price: 50_000.0, exit_price: 60_000.0,
+            entry_fee_rate: 0.0, exit_fee_rate: 0.0,
+            funding_rate: 0.01, funding_mark_price: 50_000.0,
+        }).unwrap();
+        assert!(short.realized_pnl_base < 0.0);
+        assert!(short.funding_base > 0.0);
+    }
+
+    #[test]
+    fn inverse_futures_cashflows_reject_invalid_contract_inputs() {
+        let input = InverseFuturesCashflowInput {
+            side: FuturesSide::Long, contracts: 1.0, contract_value_quote: 100.0,
+            entry_price: 50_000.0, exit_price: 60_000.0,
+            entry_fee_rate: 0.0005, exit_fee_rate: 0.0005,
+            funding_rate: 0.01, funding_mark_price: 50_000.0,
+        };
+        assert_eq!(inverse_futures_cashflows(InverseFuturesCashflowInput {
+            contract_value_quote: 0.0, ..input
+        }).unwrap_err(), DerivativesError::NonPositiveInput);
+        assert_eq!(inverse_futures_cashflows(InverseFuturesCashflowInput {
+            entry_price: f64::NAN, ..input
+        }).unwrap_err(), DerivativesError::NonFinite);
+        assert_eq!(inverse_futures_cashflows(InverseFuturesCashflowInput {
+            entry_fee_rate: -0.01, ..input
+        }).unwrap_err(), DerivativesError::InvalidParameter);
     }
 
     #[test]
