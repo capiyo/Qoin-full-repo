@@ -574,3 +574,33 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
   transform: none !important;
 }
 #root .qoin-shell .qoin-workspace > .desktop-mechanics-dock { background: var(--fs-bg) !important; }
+
+/* Binance's compact 6–8px component geometry; preserve intentionally round avatars/nav. */
+#root .qoin-shell .instrument-card,
+#root .qoin-shell .qoin-instrument-card,
+#root .qoin-shell .archive-market-summary,
+#root .qoin-shell .archive-broker-section,
+#root .qoin-shell .archive-card-discussion,
+#root .qoin-shell .qoin-trading-chart-panel,
+#root .qoin-shell .qoin-live-trading,
+#root .qoin-shell .qoin-derivatives-panel,
+#root .qoin-shell .qoin-market-coverage,
+#root .qoin-shell .qoin-payments-page,
+#root .qoin-shell .qm-sheet,
+#root .qoin-shell .qm-decision,
+#root .qoin-shell .qm-chart,
+#root .qoin-shell .qm-live-grid>span,
+#root .qoin-shell .qm-detail-grid>span,
+#root .qoin-shell .qm-detail-row,
+#root .qoin-shell .qm-setting { border-radius: 8px !important; }
+#root .qoin-shell button:not(.floating-nav-item):not(.qm-round):not(.avatar),
+#root .qoin-shell .archive-open-link,
+#root .qoin-shell .archive-backtest-more,
+#root .qoin-shell .archive-comment-send,
+#root .qoin-shell input:not([type="checkbox"]):not([type="radio"]),
+#root .qoin-shell textarea,
+#root .qoin-shell select { border-radius: 6px !important; }
+#root .qoin-shell .floating-navigation { border-radius: 999px !important; }
+#root .qoin-shell .floating-nav-item,
+#root .qoin-shell .avatar,
+#root .qoin-shell .desktop-funspot-avatar { border-radius: 999px !important; }
