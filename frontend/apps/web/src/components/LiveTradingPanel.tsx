@@ -30,6 +30,10 @@ function forexPairFor(symbol: string): string | null {
   return /^[A-Z]{6}$/.test(pair) && pair.slice(0, 3) !== pair.slice(3) ? pair : null;
 }
 
+function statePacedSymbolFor(symbol: string): string {
+  return symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
+}
+
 export default function LiveTradingPanel({ symbol, name }: Props) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<QoinBrokerAccount[]>([]);
@@ -60,27 +64,6 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
 
   useEffect(() => {
-    if (!open) {
-      setLiveDecision(null);
-      setDecisionLoading(false);
-      return;
-    }
-    let active = true;
-    setLiveDecision(null);
-    setDecisionLoading(true);
-    getQoinAlgorithmDecision(fxPair ?? symbol)
-      .then((decision) => {
-        if (!active) return;
-        setLiveDecision(decision);
-      })
-      .catch((reason) => {
-        if (active) setError(reason instanceof Error ? reason.message : "The state-paced vector decision could not be loaded.");
-      })
-      .finally(() => { if (active) setDecisionLoading(false); });
-    return () => { active = false; };
-  }, [open, fxPair, symbol]);
-
-  useEffect(() => {
     if (!open) return;
     let active = true;
     setAccounts([]); setAccountKey("");
@@ -107,47 +90,78 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     [accounts, accountKey],
   );
 
+  // While the live panel is open, poll the selected provider's fresh quote.
+  // The quote endpoint admits each observation into the same state-paced
+  // engine, then this panel reads that venue's persisted vector decision.
   useEffect(() => {
     if (!open || !selectedAccount) {
-      setReadiness(null); setQuoteReady(false); setQuoteStatus("");
+      setQuoteReady(false);
+      setLiveDecision(null);
+      setDecisionLoading(false);
       return;
     }
     let active = true;
-    setReadiness(null); setQuoteReady(false);
-    setQuoteStatus(fxPair ? "Checking selected broker against fresh FX routes…" : "Checking fresh broker quote…");
+    let inFlight = false;
+    const refreshLiveState = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      setDecisionLoading(true);
+      try {
+        const quote = await getQoinBrokerQuote(
+          selectedAccount.broker_id,
+          selectedAccount.account_id,
+          orderInstrumentId,
+        );
+        if (!active) return;
+        if (!quote.quote_ready || !quote.quote) {
+          throw new Error("Selected broker has no fresh quote admitted to the state-paced engine.");
+        }
+        setQuoteReady(true);
+        setQuoteStatus(
+          "Fresh " + selectedAccount.broker_id.toUpperCase() + " quote · "
+          + quote.quote.bid + " / " + quote.quote.ask
+          + " · state-paced feed connected",
+        );
+        const decision = await getQoinAlgorithmDecision(
+          statePacedSymbolFor(symbol),
+          selectedAccount.broker_id,
+        );
+        if (active) setLiveDecision(decision);
+      } catch (reason) {
+        if (active) {
+          setQuoteReady(false);
+          setLiveDecision(null);
+          setQuoteStatus(reason instanceof Error
+            ? reason.message
+            : "Live quote or state-paced decision is unavailable.");
+        }
+      } finally {
+        inFlight = false;
+        if (active) setDecisionLoading(false);
+      }
+    };
+    void refreshLiveState();
+    const interval = window.setInterval(() => { void refreshLiveState(); }, 5_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, symbol, orderInstrumentId]);
+
+  useEffect(() => {
+    if (!open || !selectedAccount) {
+      setReadiness(null);
+      return;
+    }
+    let active = true;
+    setReadiness(null);
     getQoinBrokerReadiness([selectedAccount.broker_id])
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
       });
-    if (fxPair) {
-      const match = routePreview?.routes.find(route =>
-        route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id
-      );
-      setQuoteReady(!!match);
-      setQuoteStatus(match
-        ? "Fresh FX quote · " + match.bid + " / " + match.ask + " · " + match.spread_bps + " bps"
-        : "Selected account has no fresh quote for " + fxPair + ".");
-    } else {
-      getQoinBrokerQuote(selectedAccount.broker_id, selectedAccount.account_id, orderInstrumentId)
-        .then((result) => {
-          if (!active) return;
-          if (result.quote_ready && result.quote) {
-            setQuoteReady(true);
-            setQuoteStatus("Fresh " + selectedAccount.broker_id.toUpperCase() + " quote · " + result.quote.bid + " / " + result.quote.ask);
-          } else {
-            setQuoteReady(false);
-            setQuoteStatus("Selected broker has no fresh quote for this instrument.");
-          }
-        })
-        .catch(() => {
-          if (!active) return;
-          setQuoteReady(false);
-          setQuoteStatus("Waiting for a fresh quote from the selected broker adapter.");
-        });
-    }
     return () => { active = false; };
-  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, symbol, fxPair, routePreview]);
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
 
   useEffect(() => {
     if (!open || !fxPair) { setRoutePreview(null); setRouteLoading(false); return; }
