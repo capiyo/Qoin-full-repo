@@ -278,7 +278,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "active_force_count": { "$gte": 5_i64 },
                     "validation_state": "awaiting_cost_and_risk_validation",
                     "execution_authorized": false
-                }, Some(FindOptions::builder().limit(500).build())).await {
+                }, Some(FindOptions::builder().limit(50).build())).await {
                     Ok(cursor) => cursor,
                     Err(error) => {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate query failed");
@@ -331,6 +331,25 @@ fn spawn_scanner_worker(state: AppState) {
                             let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
                             let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
                             if broker_id.is_empty() || account_id.is_empty() { continue; }
+                            let already_fresh = market_checks.find_one(
+                                doc! {
+                                    "owner_uid": &owner_uid,
+                                    "signal_snapshot_id": signal_id_for_check.clone(),
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id,
+                                    "expires_at_ms": { "$gt": now_ms }
+                                },
+                                None,
+                            ).await;
+                            match already_fresh {
+                                Ok(Some(_)) => continue,
+                                Ok(None) => {},
+                                Err(error) => {
+                                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                        "scanner market evidence cache lookup failed");
+                                    continue;
+                                }
+                            }
                             let adapter = match state.broker_registry.resolve(&broker_id) {
                                 Ok(adapter) => adapter,
                                 Err(_) => continue,
@@ -566,6 +585,16 @@ fn spawn_scanner_worker(state: AppState) {
                 ).await {
                     tracing::warn!(error=%error, owner_uid=%owner_uid,
                         "expired owner validation evidence cleanup failed");
+                }
+                if let Err(error) = market_checks.delete_many(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "expires_at_ms": { "$lte": now_ms }
+                    },
+                    None,
+                ).await {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                        "expired owner market evidence cleanup failed");
                 }
 
                 // Only fully validated, fresh, cost-verified and risk-approved records
