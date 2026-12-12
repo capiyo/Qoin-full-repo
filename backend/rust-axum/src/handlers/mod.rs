@@ -2605,6 +2605,7 @@ pub(crate) async fn ingest(
     let mut new_position: Option<crate::state_paced::PositionRecord<7>> = None;
     let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
     let mut market_vector_value: Option<serde_json::Value> = None;
+    let mut market_vector_persisted = false;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
     let mut combined_state = Vec::new();
 
@@ -2807,6 +2808,24 @@ pub(crate) async fn ingest(
                             "adaptive V2 in-memory update unavailable; state-paced live decision remains authoritative");
                         adaptive_v2 = serde_json::json!({"status":"shadow_unavailable","mode":"checkpoint_memory"});
                     }
+                }
+                match mongodb::bson::to_document(&vector) {
+                    Ok(mut vector_document) => {
+                        vector_document.insert("stored_at", mongodb::bson::DateTime::from_millis(received_at_ms));
+                        let vector_id = vector.vector_id.clone();
+                        match s.market_vectors.update_one(
+                            doc! { "vector_id": &vector_id },
+                            doc! { "$setOnInsert": vector_document },
+                            Some(UpdateOptions::builder().upsert(true).build()),
+                        ).await {
+                            Ok(_) => market_vector_persisted = true,
+                            Err(error) => tracing::error!(error=%error, venue=%event.venue,
+                                symbol=%event.symbol, vector_id=%vector_id,
+                                "market vector MongoDB persistence failed"),
+                        }
+                    }
+                    Err(error) => tracing::error!(error=%error, venue=%event.venue,
+                        symbol=%event.symbol, "market vector BSON serialization failed"),
                 }
                 market_vector_value = serde_json::to_value(vector).ok();
             }
@@ -3194,7 +3213,7 @@ pub(crate) async fn ingest(
         "state":snapshot,
         "decision":decision_json,
         "market_vector":market_vector_value,
-        "market_vector_persisted":false,
+        "market_vector_persisted":market_vector_persisted,
         "checkpoint_persisted":checkpoint_persisted,
         "v2_relationship_discovery":{
             "status":"explicit_request_required",
@@ -3210,7 +3229,7 @@ pub(crate) async fn ingest(
         "status":"accepted",
         "state":snapshot,
         "decision":decision_json,
-        "market_vector_persisted":false,
+        "market_vector_persisted":market_vector_persisted,
         "event_persisted":false,
         "state_persisted":true,
         "checkpoint_persisted":checkpoint_persisted,
