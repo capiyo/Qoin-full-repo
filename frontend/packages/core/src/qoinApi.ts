@@ -1249,6 +1249,7 @@ export type QoinScannerSnapshot = {
   desired_state: "running" | "stopped";
   status: "requested" | "running" | "stop_requested" | "stopped" | string;
   active_opportunities: number;
+  instruments_observed?: number;
   execution_enabled: false;
   execution_mode: "disabled";
   generation?: number;
