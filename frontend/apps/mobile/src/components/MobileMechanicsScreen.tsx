@@ -34,8 +34,8 @@ function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:
       <Line x1={500} y1={350} x2={365} y2={105} stroke="#F0B90B" strokeWidth={3}/>
       <Line x1={500} y1={350} x2={635} y2={105} stroke="#F0B90B" strokeWidth={3}/>
       <Circle cx={500} cy={350} r={15} fill="#F0B90B"/><SvgText x={500} y={379} fill="#F0B90B" fontSize="15" fontWeight="800" textAnchor="middle">force</SvgText>
-      <Circle cx={365} cy={105} r={10} fill="#F0B90B"/><SvgText x={365} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">BUY</SvgText>
-      <Circle cx={635} cy={105} r={10} fill="#F0B90B"/><SvgText x={635} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">SELL</SvgText>
+      <Circle cx={365} cy={105} r={11} fill="#F0B90B"/><Polygon points="365,98 359,109 371,109" fill="#0B0E11"/><SvgText x={365} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">BUY</SvgText>
+      <Circle cx={635} cy={105} r={11} fill="#F0B90B"/><Polygon points="635,112 629,101 641,101" fill="#0B0E11"/><SvgText x={635} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">SELL</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="rgba(240,185,11,0.12)"/>
