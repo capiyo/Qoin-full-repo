@@ -115,7 +115,7 @@ export function OrderTicket({ symbol }: Props) {
             <Pressable onPress={()=>setOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
           </View>
           <Text style={styles.note}>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</Text>
-          {loading?<ActivityIndicator color="#F0B90B"/>:accounts.length===0?<Text style={styles.note}>No broker accounts are mapped to this Qoin user yet. An operator must verify and map a live account before orders can be sent.</Text>:<>
+          {loading?<ActivityIndicator color="#F0B90B"/>:accounts.length===0?<Text style={styles.note}>No eligible live account is connected. Secure Exness credential entry is currently available in the web app's Live Trading panel; native-app credential entry is not available yet.</Text>:<>
             <Text style={styles.label}>Select broker account</Text>
             {accounts.map(account=>{
               const key=account.broker_id+":"+account.account_id,active=key===accountKey;
