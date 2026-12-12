@@ -610,6 +610,7 @@ pub(crate) struct Mt5StatePacedBacktestRequest {
     pub(crate) from_ms: i64,
     pub(crate) to_ms: i64,
     pub(crate) max_events: Option<i64>,
+    pub(crate) window_minutes: Option<u32>,
     pub(crate) initial_capital: Option<f64>,
     pub(crate) fee_bps: Option<f64>,
     pub(crate) slippage_bps: Option<f64>,
@@ -633,6 +634,12 @@ pub(crate) async fn run_mt5_state_paced_backtest(
     let instrument = request.instrument.trim().to_ascii_uppercase();
     let asset_class = request.asset_class.trim().to_ascii_lowercase();
     let max_events = request.max_events.unwrap_or(250_000);
+    let window_minutes = request.window_minutes.unwrap_or(5);
+    if !(1..=1_440).contains(&window_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"window_minutes must be between 1 and 1440"})));
+    }
+    let mut state_paced_config = state.state_paced_config.clone();
+    state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
     if instrument.is_empty() || instrument.len() > 64
         || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
         || !matches!(asset_class.as_str(), "forex" | "derivatives" | "stocks")
@@ -710,7 +717,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
-        &mut source, &state.state_paced_config, &state.signal_config,
+        &mut source, &state_paced_config, &state.signal_config,
         crate::state_paced::DEFAULT_MODEL_VERSION,
     ).await {
         Ok(result) => result,
@@ -786,6 +793,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
         config.insert("asset_class".into(), serde_json::json!(asset_class));
+        config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("broker_id".into(), serde_json::json!(broker_id));
         config.insert("account_id".into(), serde_json::json!(request.account_id));
         config.insert("account_currency".into(), serde_json::json!(account_snapshot.account_currency));
