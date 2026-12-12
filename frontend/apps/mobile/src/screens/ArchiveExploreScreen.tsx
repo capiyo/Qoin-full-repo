@@ -34,7 +34,7 @@ function Text(props: TextProps) {
 }
 
 function TextInput(props: TextInputProps) {
-  return <NativeTextInput {...props} selectionColor={props.selectionColor ?? "#2563EB"} style={[{ fontFamily: "DMSans_400Regular" }, props.style]} />;
+  return <NativeTextInput {...props} selectionColor={props.selectionColor ?? "#F0B90B"} style={[{ fontFamily: "DMSans_400Regular" }, props.style]} />;
 }
 type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
 const QOIN_FEATURE_SHORT_NAMES = ["OFI", "LQTY", "VOL", "FUND", "OIΔ", "LIQ", "BASIS"] as const;
@@ -71,9 +71,9 @@ function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
     <Text style={styles.attentionTitle}>Seven-force feature space</Text>
     <Text style={styles.attentionCaption}>Normalized engine inputs · not a learned embedding</Text>
     <Svg viewBox="0 0 100 100" width="100%" height={190}>
-      {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#DCE4EF" strokeWidth=".5" />)}
-      {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#DCE4EF" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#7F8DA1" fontSize="4.5" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
-      {completeProfile ? <Polygon points={coordinates.join(" ")} fill="#2563EB" fillOpacity=".16" stroke="#2563EB" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#7D8BA1" fontSize="5" textAnchor="middle">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</SvgText>}
+      {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#2B3139" strokeWidth=".5" />)}
+      {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#2B3139" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#848E9C" fontSize="4.5" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
+      {completeProfile ? <Polygon points={coordinates.join(" ")} fill="#F0B90B" fillOpacity=".16" stroke="#F0B90B" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#848E9C" fontSize="5" textAnchor="middle">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</SvgText>}
     </Svg>
     <View style={styles.featureValues}>{QOIN_FEATURE_NAMES.map((name,index) => <View key={name} style={styles.featureValue}><Text style={styles.metricLabel}>{labels[index]}</Text><Text style={styles.metricValue}>{rawValues[index]?.toFixed(3) ?? "—"}</Text></View>)}</View>
     <Text style={styles.disclaimer}>OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</Text>
@@ -179,7 +179,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
       </>:<Text style={styles.coverageDisclaimer}>{coverageError||"Checking stored historical coverage…"}</Text>}
       {coverage?<Text style={styles.coverageDisclaimer}>Live ticks remain memory-first and are not archived in MongoDB.</Text>:null}
       {datasetManifests.length?<><Text style={styles.engineLabel}>AVAILABLE DATASETS</Text>
-        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#DCE8FF":"#FFFFFF"}}>
+        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#2B3139":"#FFFFFF"}}>
           <Text style={styles.engineValue}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events</Text>
           <Text style={styles.coverageDisclaimer}>{item.quality_status} · {new Date(item.from_ts_ms).toLocaleDateString()} – {new Date(item.to_ts_ms).toLocaleDateString()}</Text>
         </Pressable>)}
@@ -189,7 +189,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
       {[["Start · YYYY-MM-DDTHH:mm",from,setFrom],["End · YYYY-MM-DDTHH:mm",to,setTo],["Historical provider ID",sourceProvider,setSourceProvider],["Dataset ID · optional",datasetId,setDatasetId]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput}/></View>)}
     </View>
     <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
-      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#2563EB":"#F4F6FA"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#FFFFFF":"#2563EB"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
+      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#F0B90B":"#1E2329"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#FFFFFF":"#F0B90B"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
     </View>
     <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running state-paced replay…":"Run state-paced replay"}</Text></Pressable>
     {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
@@ -254,11 +254,11 @@ function MobileBrokerCollectionPanel() {
   },[selected]);
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
-  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#E4EAF3",borderRadius:15,backgroundColor: "#0B0E11"}}>
+  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#2B3139",borderRadius:15,backgroundColor: "#0B0E11"}}>
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
-    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#DCE4EF"}}>
+    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#2B3139"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
-        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"#EEF3FF":"#EDF3FF"}}><Text style={{color:selected.includes(broker.id)?"#2563EB":"#2563EB",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
+        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"rgba(240,185,11,0.12)":"rgba(240,185,11,0.08)"}}><Text style={{color:selected.includes(broker.id)?"#F0B90B":"#F0B90B",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
       <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{broker.status}</Text>
       {broker.minimumDeposit?<Text style={{color: "#848E9C",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
@@ -267,7 +267,7 @@ function MobileBrokerCollectionPanel() {
     <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor: "#181A20"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
     <View style={{gap:7,padding:11,borderRadius:11,backgroundColor: "#0B0E11"}}>
       <Text style={styles.engineLabel}>PORTFOLIO BASE CURRENCY</Text>
-      <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#F4F6FA":"#FFFFFF",borderWidth:1,borderColor:currency===value?"#9AB8F1":"#E1E8F1"}}><Text style={{color:currency===value?"#2563EB":"#8794A7",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#1E2329":"#FFFFFF",borderWidth:1,borderColor:currency===value?"#F0B90B":"#2B3139"}}><Text style={{color:currency===value?"#F0B90B":"#848E9C",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
       <Text style={styles.engineLabel}>EQUAL TARGET NOTIONAL · {currency} · PREVIEW</Text>
       <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={[styles.backtestInput,{backgroundColor: "#0B0E11"}]} placeholder="Portfolio notional"/>
       <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Selected venue preferences</Text><Text style={styles.engineValue}>{selected.length}</Text></View>
@@ -616,7 +616,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#2563EB", "#3B82F6", "#60A5FA", "#93C5FD", "#64748B", "#94A3B8"];
+      const colors = ["#F0B90B", "#F0B90B", "#F8D12F", "#B7BDC6", "#F6465D", "#848E9C"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       const missingVenueCount = items.length - canonicalItems.length;
@@ -792,8 +792,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
                 <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#2563EB" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#2563EB" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#FFFFFF" : "#2563EB", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#F0B90B" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#FFFFFF" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#F0B90B" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#FFFFFF" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
                 </View>
               </View>
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
@@ -838,7 +838,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
             <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor: "#0B0E11"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
             <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
-            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#DCE4EF",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
+            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#2B3139",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
             <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
           </View>
           <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#181A20",gap:8}}>
@@ -848,7 +848,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               ["market_alerts","Market research updates","Changes affecting saved instruments"],
               ["security_alerts","Security alerts","Important account and access events"],
               ["system_alerts","System updates","Service availability and platform notices"],
-            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#DCE4EF"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#2563EB":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#2B3139"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#F0B90B":"#7B8494",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
             {notificationPreferences ? <Text style={{color: "#848E9C",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
           </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
@@ -943,7 +943,7 @@ const styles = StyleSheet.create({
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "#181A20" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
-  marketChipActive: { borderBottomColor: "#2563EB", backgroundColor: "transparent" },
+  marketChipActive: { borderBottomColor: "#F0B90B", backgroundColor: "transparent" },
   marketChipText: { color: "#848E9C", fontSize: 10, fontWeight: "500" },
   marketChipTextActive: { color: "#F0B90B" },
   brand: { color: "#F0B90B", fontSize: 15, fontWeight: "700", letterSpacing: -0.3 },
@@ -976,7 +976,7 @@ const styles = StyleSheet.create({
   exchangePicker: { marginBottom: 12, padding: 11, borderWidth: 0, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 },
   exchangeChips: { flexDirection: "row", gap: 6, paddingVertical: 4 },
   exchangeChip: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: "#2B3139", borderRadius: 18, backgroundColor: "#181A20" },
-  exchangeChipActive: { borderColor: "#2563EB", backgroundColor: "#0B0E11" },
+  exchangeChipActive: { borderColor: "#F0B90B", backgroundColor: "#0B0E11" },
   exchangeChipText: { color: "#848E9C", fontSize: 9, fontWeight: "600" },
   exchangeChipTextActive: { color: "#F0B90B" },
   exchangeReset: { alignSelf: "flex-end", color: "#F0B90B", fontSize: 9, fontWeight: "700", paddingVertical: 3 },
