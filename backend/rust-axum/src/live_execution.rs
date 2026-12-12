@@ -182,9 +182,27 @@ pub(crate) async fn submit_state_paced_live_order(
             }))).into_response();
         }
     }
-    if !state.broker_environment.account_authorized(&broker_id, account_id) {
+    let credentials_authorized = if broker_id == "exness" {
+        let connections=state.database.collection::<Document>("broker_connections");
+        match connections.find_one(doc!{
+            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
+        },None).await {
+            Ok(Some(_))=>true,
+            Ok(None)=>false,
+            Err(error)=>{
+                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before live dispatch");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                    "error":"Exness credential ownership could not be verified",
+                    "dispatch_started":false
+                }))).into_response();
+            }
+        }
+    } else {
+        state.broker_environment.account_authorized(&broker_id,account_id)
+    };
+    if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"selected live account is not allowlisted by the server",
+            "error":"selected live broker account has no active credential connection for this user",
             "dispatch_started":false
         }))).into_response();
     }
