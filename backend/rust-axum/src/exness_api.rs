@@ -443,8 +443,14 @@ impl ExnessApiClient {
         if parsed_amount <= rust_decimal::Decimal::ZERO || parsed_amount.scale() > 8 {
             return Err("Exness transfer amount must be positive with at most 8 decimal places".into());
         }
-        let uuid = uuid::Uuid::parse_str(idempotency_key)
-            .map_err(|_| "Exness transfer idempotency key must be a UUID".to_string())?;
+        let uuid_shape = idempotency_key.len() == 36
+            && idempotency_key.bytes().enumerate().all(|(index, byte)| {
+                if matches!(index, 8 | 13 | 18 | 23) { byte == b'-' }
+                else { byte.is_ascii_hexdigit() }
+            });
+        if !uuid_shape {
+            return Err("Exness transfer idempotency key must be a UUID".into());
+        }
         let body = serde_json::json!({
             "destination_type":"own_account",
             "source_account":source_account,
@@ -457,7 +463,7 @@ impl ExnessApiClient {
             reqwest::Method::POST,
             "/v1/transfers",
             Some(body),
-            &uuid.to_string(),
+            idempotency_key,
         ).await
     }
 
