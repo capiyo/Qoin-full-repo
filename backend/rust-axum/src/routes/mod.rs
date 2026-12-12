@@ -210,16 +210,31 @@ struct OpportunityEconomics {
     net_edge_bps: f64,
 }
 
-fn pending_validation_blockers(fresh_market_checks: i64) -> Vec<String> {
-    let mut reasons = vec![
-        "expected_edge_not_calibrated_from_verified_strategy_evidence".to_owned(),
-        "commission_cost_not_normalized_for_order_size".to_owned(),
-        "slippage_not_verified_for_order_size".to_owned(),
-        "protective_stop_and_position_size_not_verified".to_owned(),
-        "portfolio_risk_not_approved".to_owned(),
-    ];
-    if fresh_market_checks <= 0 {
+fn pending_validation_blockers(
+    fresh_market_checks: i64,
+    market_check: Option<&Document>,
+) -> Vec<String> {
+    let verified = |key: &str| market_check
+        .and_then(|document| document.get_bool(key).ok())
+        .unwrap_or(false);
+    let mut reasons = Vec::new();
+    if fresh_market_checks <= 0 || !verified("market_inputs_verified") {
         reasons.push("market_inputs_not_verified_for_a_complete_order".to_owned());
+    }
+    if !verified("expected_edge_verified") {
+        reasons.push("expected_edge_not_calibrated_from_verified_strategy_evidence".to_owned());
+    }
+    if !verified("commission_inputs_verified") {
+        reasons.push("commission_cost_not_normalized_for_order_size".to_owned());
+    }
+    if !verified("slippage_inputs_verified") {
+        reasons.push("authoritative_broker_fill_slippage_history_unavailable".to_owned());
+    }
+    if !verified("protective_stop_sizing_verified") {
+        reasons.push("protective_stop_and_position_size_not_verified".to_owned());
+    }
+    if !verified("portfolio_risk_approved") {
+        reasons.push("portfolio_risk_not_approved".to_owned());
     }
     reasons
 }
@@ -1278,24 +1293,80 @@ fn spawn_scanner_worker(state: AppState) {
                                 continue;
                             }
                         };
-                        let blocking_reasons = pending_validation_blockers(fresh_checks);
+                        let latest_market_check = match market_checks.find_one(
+                            doc! {
+                                "owner_uid": &owner_uid,
+                                "signal_snapshot_id": signal_id.clone(),
+                                "expires_at_ms": { "$gt": promotion_now_ms }
+                            },
+                            Some(FindOneOptions::builder()
+                                .sort(doc! { "observed_at_ms": -1 })
+                                .build()),
+                        ).await {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                    "latest owner market-check lookup failed");
+                                continue;
+                            }
+                        };
+                        let check = latest_market_check.as_ref();
+                        let market_inputs_verified = fresh_checks > 0;
+                        let expected_edge_verified = check
+                            .and_then(|value| value.get_bool("expected_edge_verified").ok())
+                            .unwrap_or(false);
+                        let commission_inputs_verified = check
+                            .and_then(|value| value.get_bool("commission_inputs_verified").ok())
+                            .unwrap_or(false);
+                        let slippage_inputs_verified = check
+                            .and_then(|value| value.get_bool("slippage_inputs_verified").ok())
+                            .unwrap_or(false);
+                        let protective_stop_sizing_verified = check
+                            .and_then(|value| value.get_bool("protective_stop_sizing_verified").ok())
+                            .unwrap_or(false);
+                        let portfolio_risk_approved = check
+                            .and_then(|value| value.get_bool("portfolio_risk_approved").ok())
+                            .unwrap_or(false);
+                        let cost_inputs_verified = check
+                            .and_then(|value| value.get_bool("cost_inputs_verified").ok())
+                            .unwrap_or(false);
+                        let blocking_reasons = pending_validation_blockers(fresh_checks, check);
+                        let evidence_expiry = check
+                            .and_then(|value| value.get_i64("expires_at_ms").ok())
+                            .unwrap_or(promotion_now_ms + 15_000_i64)
+                            .min(promotion_now_ms + 15_000_i64);
                         let pending = doc! {
                             "owner_uid": &owner_uid,
                             "signal_snapshot_id": signal_id.clone(),
                             "evidence_state": "pending",
-                            "validation_state": "awaiting_expected_edge_order_sizing_slippage_and_portfolio_risk",
+                            "validation_state": check
+                                .and_then(|value| value.get_str("validation_state").ok())
+                                .unwrap_or("awaiting_historical_edge_order_risk_or_execution_slippage_evidence"),
+                            "market_check_id": check.and_then(|value| value.get("_id").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "market_checks_observed": fresh_checks,
-                            "market_inputs_verified": fresh_checks > 0,
-                            "expected_edge_verified": false,
-                            "commission_inputs_verified": false,
-                            "slippage_inputs_verified": false,
-                            "protective_stop_sizing_verified": false,
-                            "portfolio_risk_approved": false,
-                            "cost_inputs_verified": false,
+                            "market_inputs_verified": market_inputs_verified,
+                            "expected_edge_verified": expected_edge_verified,
+                            "expected_edge_bps": check.and_then(|value| value.get("expected_edge_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "expected_edge_sample_count": check.and_then(|value| value.get("expected_edge_sample_count").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "expected_edge_horizon_ms": check.and_then(|value| value.get("expected_edge_horizon_ms").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "commission_inputs_verified": commission_inputs_verified,
+                            "spread_cost_bps": check.and_then(|value| value.get("spread_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "commission_cost_bps": check.and_then(|value| value.get("commission_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "slippage_inputs_verified": slippage_inputs_verified,
+                            "slippage_cost_bps": check.and_then(|value| value.get("slippage_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "slippage_block_reason": check.and_then(|value| value.get("slippage_block_reason").cloned()).unwrap_or(mongodb::bson::Bson::String("authoritative_broker_fill_slippage_history_unavailable".into())),
+                            "protective_stop_sizing_verified": protective_stop_sizing_verified,
+                            "portfolio_risk_approved": portfolio_risk_approved,
+                            "portfolio_risk_snapshot_id": check.and_then(|value| value.get("portfolio_risk_snapshot_id").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "risk_sized_quantity": check.and_then(|value| value.get("risk_sized_quantity").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "protective_stop_price": check.and_then(|value| value.get("protective_stop_price").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "risk_notional_account_currency": check.and_then(|value| value.get("risk_notional_account_currency").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "required_margin_account_currency": check.and_then(|value| value.get("required_margin_account_currency").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "cost_inputs_verified": cost_inputs_verified,
                             "blocking_reasons": blocking_reasons,
                             "execution_authorized": false,
                             "observed_at_ms": promotion_now_ms,
-                            "expires_at_ms": promotion_now_ms + 15_000_i64
+                            "expires_at_ms": evidence_expiry
                         };
                         if let Err(error) = validation_evidence.update_one(
                             doc! {
