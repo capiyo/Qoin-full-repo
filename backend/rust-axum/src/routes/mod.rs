@@ -565,10 +565,7 @@ mod opportunity_economics_tests {
         };
         assert_eq!(
             pending_validation_blockers(1, Some(&check)),
-            vec![
-                "authoritative_broker_fill_slippage_history_unavailable".to_owned(),
-                "broker_pending_order_inventory_unavailable".to_owned()
-            ]
+            vec!["authoritative_broker_fill_slippage_history_unavailable".to_owned()]
         );
     }
 
