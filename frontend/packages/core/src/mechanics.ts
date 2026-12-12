@@ -114,7 +114,8 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const decision = input as MechanicsDecision;
   const names = payloadNames(decision);
   const fallbackPositions = deterministicPositions(names);
-  const traces = new Map((decision.feature_trace ?? []).map((item) => [item.name, item]));
+  const featureTrace = decision.feature_trace ?? [];
+  const traces = new Map(featureTrace.map((item) => [item.name, item]));
   const vectors = names.map((name, index): MechanicsVector => {
     const trace = traces.get(name);
     const traceRaw = trace?.raw_value;
@@ -160,8 +161,8 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   // not the merged/sorted presentation-name list. Preserve that mapping and
   // expose every matrix cell (including self-links and weak links) so the
   // mechanics graph cannot hide mathematically active relationships.
-  const traceNames = (decision.feature_trace ?? []).map((item) => item.name);
-  const matrixNames = decision.feature_names && decision.feature_names.length === matrix?.length
+  const traceNames = featureTrace.map((item) => item.name);
+  const matrixNames: string[] = decision.feature_names && decision.feature_names.length === matrix?.length
     ? decision.feature_names
     : (traceNames.length === matrix?.length
       ? traceNames
