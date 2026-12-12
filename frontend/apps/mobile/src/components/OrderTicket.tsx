@@ -115,7 +115,7 @@ export function OrderTicket({ symbol }: Props) {
             <Pressable onPress={()=>setOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
           </View>
           <Text style={styles.note}>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</Text>
-          {loading?<ActivityIndicator color="#2563EB"/>:accounts.length===0?<Text style={styles.note}>No broker accounts are mapped to this Qoin user yet. An operator must verify and map a live account before orders can be sent.</Text>:<>
+          {loading?<ActivityIndicator color="#F0B90B"/>:accounts.length===0?<Text style={styles.note}>No broker accounts are mapped to this Qoin user yet. An operator must verify and map a live account before orders can be sent.</Text>:<>
             <Text style={styles.label}>Select broker account</Text>
             {accounts.map(account=>{
               const key=account.broker_id+":"+account.account_id,active=key===accountKey;
@@ -137,7 +137,7 @@ export function OrderTicket({ symbol }: Props) {
               <Pressable style={[styles.side,side==="sell"&&styles.sideActive]} onPress={()=>{setSide("sell");setReview(false);}}><Text style={styles.sideText}>SELL</Text></Pressable>
             </View>
             <Text style={styles.label}>Quantity</Text><TextInput value={quantity} onChangeText={value=>{setQuantity(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input}/>
-            <Text style={styles.label}>Protective stop price</Text><TextInput value={stop} onChangeText={value=>{setStop(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input} placeholder="Required for a new position" placeholderTextColor="#7B8494"/>
+            <Text style={styles.label}>Protective stop price</Text><TextInput value={stop} onChangeText={value=>{setStop(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input} placeholder="Required for a new position" placeholderTextColor="#848E9C"/>
             {readiness?<View style={styles.readiness}><Text style={styles.readinessTitle}>{readiness.can_submit?"Live account ready":"Live execution blocked"}</Text>{readiness.blockers.map(item=><Text key={item} style={styles.blocker}>{item}</Text>)}</View>:<Text style={styles.note}>Checking broker account and operator release gates…</Text>}
             {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
               <Text style={styles.note}>This sends a real-money order. Server-side quote, margin, instrument and risk checks run before dispatch.</Text>
@@ -157,7 +157,7 @@ export function OrderTicket({ symbol }: Props) {
 }
 
 const styles=StyleSheet.create({
- trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#E8EEF8",borderWidth:1,borderColor: "#2B3139",elevation:8},
+ trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#1E2329",borderWidth:1,borderColor: "#2B3139",elevation:8},
  triggerText:{color: "#F0B90B",fontSize:10,fontWeight:"900"},
  overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(100,116,139,0.16)"},
  sheet:{maxHeight:"88%",borderTopLeftRadius:22,borderTopRightRadius:22,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},
@@ -165,13 +165,13 @@ const styles=StyleSheet.create({
  header:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
  eyebrow:{color: "#F0B90B",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color: "#EAECEF",fontSize:18,fontWeight:"800",marginTop:4},
  close:{width:34,height:34,borderRadius:17,alignItems:"center",justifyContent:"center",backgroundColor: "#181A20"},closeText:{color: "#EAECEF",fontSize:22},
- note:{color:"#A8B4C5",fontSize:10,lineHeight:16},label:{color:"#A8B4C5",fontSize:10,fontWeight:"800",marginTop:4},
+ note:{color:"#B7BDC6",fontSize:10,lineHeight:16},label:{color:"#B7BDC6",fontSize:10,fontWeight:"800",marginTop:4},
  account:{flexDirection:"row",alignItems:"center",gap:8,padding:11,borderRadius:10,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11"},
- accountActive:{borderColor:"#2563EB",backgroundColor:"#E8EEF8"},accountName:{color: "#EAECEF",fontSize:11,fontWeight:"800"},accountMeta:{color: "#848E9C",fontSize:8,marginTop:3},accountPermission:{color: "#848E9C",fontSize:8,fontWeight:"900"},
- sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},sideActive:{backgroundColor:"#E8EEF8",borderColor:"#2563EB"},sideText:{color: "#F0B90B",fontWeight:"900",fontSize:10},
+ accountActive:{borderColor:"#F0B90B",backgroundColor:"#1E2329"},accountName:{color: "#EAECEF",fontSize:11,fontWeight:"800"},accountMeta:{color: "#848E9C",fontSize:8,marginTop:3},accountPermission:{color: "#848E9C",fontSize:8,fontWeight:"900"},
+ sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},sideActive:{backgroundColor:"#1E2329",borderColor:"#F0B90B"},sideText:{color: "#F0B90B",fontWeight:"900",fontSize:10},
  input:{padding:11,borderRadius:9,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",color: "#EAECEF",fontSize:12},
- readiness:{gap:5,padding:11,borderRadius:10,backgroundColor: "#181A20"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
- review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#E8EEF8"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#E8EEF8"},
+ readiness:{gap:5,padding:11,borderRadius:10,backgroundColor: "#181A20"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#B7BDC6",fontSize:9,lineHeight:14},
+ review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#1E2329"},
  primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor: "#F0B90B"},primaryText:{color:"#FFFFFF",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
- error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#E8EEF8"}
+ error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#1E2329"}
 });
