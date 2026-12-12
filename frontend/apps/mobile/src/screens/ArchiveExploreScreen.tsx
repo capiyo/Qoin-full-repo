@@ -22,7 +22,18 @@ type Instrument = {
   quoteCurrency?: string;
   archived: boolean;
   tint: string;
+  demo?: boolean;
+  demoPrice?: number;
 };
+
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
+  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "EUR/USD", market: "FX" as Market, detail: "Sample archive instrument · public Forex market research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "GBP/USD", market: "FX" as Market, detail: "Sample archive instrument · public Forex market research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Sample archive instrument · stock research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Sample archive instrument · stock research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold", market: "Derivatives" as Market, detail: "Sample archive instrument · derivative/CFD research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+  { symbol: "NAS100", engineSymbol: "NAS100", name: "Nasdaq 100", market: "Derivatives" as Market, detail: "Sample archive instrument · index CFD research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true } as Instrument,
+];
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
@@ -566,12 +577,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
     }
   };
-  const archived = useMemo(() => items.filter((item) => item.archived), [items]);
+  const archived = useMemo(() => [...DEMO_ARCHIVE_INSTRUMENTS, ...items.filter((item) => item.archived && !DEMO_ARCHIVE_INSTRUMENTS.some((demo) => demo.symbol === item.symbol))], [items]);
   const instruments = items;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
-  const stockInstruments = useMemo(() => items.filter((item) => !item.archived && stockRegistrySymbols.has(item.engineSymbol.toUpperCase())), [items, stockRegistrySymbols]);
+  const stockInstruments = useMemo(() => items.filter((item) => !item.archived && (stockRegistrySymbols.has(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(item.market))), [items, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => items.filter((item) => !item.archived && /forex|foreign.?exchange|currency|\bfx\b/i.test(item.market + " " + item.symbol)), [items]);
-  const derivativeInstruments = useMemo(() => items.filter((item) => !item.archived && /derivative|future|option|perpetual|swap/i.test(item.market + " " + item.symbol)), [items]);
+  const derivativeInstruments = useMemo(() => items.filter((item) => !item.archived && /derivative|future|option|perpetual|swap|index|indices|commodity/i.test(item.market + " " + item.symbol)), [items]);
   const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
     setAccountOpen(false);
     onAuthRequested();
@@ -801,7 +812,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
                 <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 }}>
                   <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>LATEST OBSERVATION</Text>
-                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text>
+                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—")}</Text>
                   <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA"}</Text>
                 </View>
               </Pressable>
@@ -862,7 +873,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         </View></View>
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
-        {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} symbol={selected.engineSymbol} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
+        {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
             <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#0B0E11", gap: 8 }}>
