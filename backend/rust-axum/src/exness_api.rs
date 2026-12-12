@@ -643,6 +643,7 @@ pub(crate) struct ExnessHistoricalCandleStream {
     client: ExnessApiClient,
     instrument: String,
     timeframe: String,
+    bar_interval_ms: i64,
     intervals: std::collections::VecDeque<(i64, i64)>,
     pending: std::collections::VecDeque<crate::models::MarketEvent>,
 }
@@ -679,6 +680,7 @@ impl ExnessHistoricalCandleStream {
             client,
             instrument,
             timeframe,
+            bar_interval_ms: interval_ms,
             intervals,
             pending: std::collections::VecDeque::new(),
         })
@@ -716,10 +718,15 @@ impl ExnessHistoricalCandleStream {
 
     async fn load_next_page(&mut self) -> Result<bool, String> {
         while let Some((from_ms, to_ms)) = self.intervals.pop_front() {
-            let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(from_ms)
+            // Provider candle timestamps identify bar opens. Shift the requested
+            // open-time interval back one bar and timestamp each observation at
+            // its close so the engine never consumes a candle before it completed.
+            let request_from_ms = from_ms.saturating_sub(self.bar_interval_ms);
+            let request_to_ms = to_ms.saturating_sub(self.bar_interval_ms);
+            let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(request_from_ms)
                 .ok_or_else(|| "Exness page start timestamp is invalid".to_owned())?
                 .to_rfc3339();
-            let to = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(to_ms)
+            let to = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(request_to_ms)
                 .ok_or_else(|| "Exness page end timestamp is invalid".to_owned())?
                 .to_rfc3339();
             let rows = self.client.get_candles(
@@ -727,8 +734,9 @@ impl ExnessHistoricalCandleStream {
             ).await?;
             let mut events = Vec::with_capacity(rows.len());
             for (index, row) in rows.iter().enumerate() {
-                let timestamp = Self::candle_timestamp(row)
+                let open_timestamp = Self::candle_timestamp(row)
                     .ok_or_else(|| format!("Exness candle {index} omitted a valid timestamp"))?;
+                let timestamp = open_timestamp.saturating_add(self.bar_interval_ms);
                 if timestamp < from_ms || timestamp > to_ms {
                     continue;
                 }
