@@ -5459,6 +5459,35 @@ pub(crate) async fn put_market_instrument_definition(
     }
 }
 
+
+pub(crate) async fn get_asset_universe_weights(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    match state.weight_book.snapshot() {
+        Ok(mut snapshot) => {
+            let total_instruments = snapshot.instruments.len();
+            snapshot.instruments.truncate(100);
+            (StatusCode::OK, Json(serde_json::json!({
+                "status":"ok",
+                "total_instruments":total_instruments,
+                "returned_instruments":snapshot.instruments.len(),
+                "active_weighted_instruments":snapshot.active_weighted_instruments,
+                "counts_by_asset":snapshot.counts_by_asset,
+                "instruments":snapshot.instruments,
+                "persistence":"mongodb"
+            })))
+        }
+        Err(error) => {
+            tracing::error!(error=%error, "asset universe weight snapshot failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"weight_snapshot_unavailable"})))
+        }
+    }
+}
+
 pub(crate) async fn get_instruments(State(state): State<AppState>) -> impl IntoResponse {
     let payload = build_instrument_registry().await;
     let (registered, skipped) = sync_registry_definitions(&state, &payload).await;
