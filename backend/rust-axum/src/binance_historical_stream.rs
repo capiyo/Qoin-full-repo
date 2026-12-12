@@ -12,6 +12,7 @@ use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEF
 const BINANCE_FUTURES_AGG_TRADES: &str = "https://fapi.binance.com/fapi/v1/aggTrades";
 const BINANCE_FUTURES_FUNDING: &str = "https://fapi.binance.com/fapi/v1/fundingRate";
 const BINANCE_FUTURES_OPEN_INTEREST: &str = "https://fapi.binance.com/futures/data/openInterestHist";
+const BINANCE_FUTURES_MARK_PRICE_KLINES: &str = "https://fapi.binance.com/fapi/v1/markPriceKlines";
 const OPEN_INTEREST_HISTORY_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
@@ -121,6 +122,79 @@ impl BinanceUsdMHistoricalStream {
         funding.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
             .then_with(|| left.event_id.cmp(&right.event_id)));
         self.auxiliary_events.extend(funding);
+
+        // Mark-price klines are timestamped at candle close, never candle open,
+        // so the replay does not see a future close price at the start of its bar.
+        let mut cursor = self.from_ms;
+        let mut mark_count = 0usize;
+        loop {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.append_pair("symbol", &self.symbol);
+            query.append_pair("interval", "1h");
+            query.append_pair("startTime", &cursor.to_string());
+            query.append_pair("endTime", &self.to_ms.to_string());
+            query.append_pair("limit", "1000");
+            let encoded_query = query.finish();
+            let url = format!("{BINANCE_FUTURES_MARK_PRICE_KLINES}?{encoded_query}");
+            let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
+                .send().await.map_err(|error| format!("Binance mark-price history request failed: {error}"))?;
+            let status = response.status();
+            let bytes = response.bytes().await
+                .map_err(|error| format!("Binance mark-price response read failed: {error}"))?;
+            if bytes.len() > 4_000_000 {
+                return Err("Binance mark-price page exceeded the 4 MiB response limit".into());
+            }
+            if !status.is_success() {
+                return Err(format!("Binance mark-price history API returned HTTP {}", status.as_u16()));
+            }
+            let rows: Vec<Value> = serde_json::from_slice(&bytes)
+                .map_err(|_| "Binance mark-price response was not a JSON array")?;
+            if rows.is_empty() { break; }
+            let mut last_timestamp = None;
+            for (index, row) in rows.iter().enumerate() {
+                let values = row.as_array()
+                    .ok_or_else(|| format!("Binance mark-price row {index} was not an array"))?;
+                if values.len() < 7 {
+                    return Err(format!("Binance mark-price row {index} omitted closeTime or close"));
+                }
+                let timestamp = values[6].as_i64()
+                    .ok_or_else(|| format!("Binance mark-price row {index} omitted closeTime"))?;
+                last_timestamp = Some(last_timestamp.map_or(timestamp, |last: i64| last.max(timestamp)));
+                if timestamp < self.from_ms || timestamp > self.to_ms { continue; }
+                let mark_price = values[4].as_f64().or_else(|| {
+                    values[4].as_str().and_then(|raw| raw.parse::<f64>().ok())
+                }).filter(|value| value.is_finite() && *value > 0.0)
+                    .ok_or_else(|| format!("Binance mark-price row {index} contained an invalid close"))?;
+                mark_count += 1;
+                if mark_count > 100_000 {
+                    return Err("Binance mark-price history exceeded the 100,000-observation safety ceiling".into());
+                }
+                self.auxiliary_events.push_back(MarketEvent {
+                    event_id: format!("mark_price:{timestamp:020}"),
+                    venue: "binance_usdm".into(),
+                    symbol: self.symbol.clone(),
+                    event_type: "mark_price".into(),
+                    ts_ms: timestamp,
+                    price: Some(mark_price),
+                    size: None,
+                    side: None,
+                    bid: None,
+                    ask: None,
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+            let Some(last_timestamp) = last_timestamp else { break; };
+            if rows.len() < 1_000 || last_timestamp >= self.to_ms { break; }
+            let next_cursor = last_timestamp.saturating_add(1);
+            if next_cursor <= cursor {
+                return Err("Binance mark-price pagination did not advance".into());
+            }
+            cursor = next_cursor;
+        }
 
         // Binance only retains open-interest history for a recent rolling window.
         // Older portions of a requested backtest remain explicitly missing.
