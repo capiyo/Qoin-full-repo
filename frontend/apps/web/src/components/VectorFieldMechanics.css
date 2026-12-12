@@ -601,3 +601,71 @@
   .qoin-mechanics-decision-copy > small { max-width:220px; font-size:9px; }
   .qoin-mechanics-decision-metrics { gap:12px; }
 }
+
+
+/* Backtest instrument Mechanics shares the same dark, borderless surface as live Mechanics. */
+.qoin-shell .instrument-page-shell {
+  background: var(--fs-bg, #0B0E11) !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .instrument-page-shell > .instrument-page.mechanics-modal {
+  background: var(--fs-bg, #0B0E11) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .instrument-page.mechanics-modal .instrument-page-header,
+.qoin-shell .instrument-page.mechanics-modal .instrument-page-body {
+  background: transparent !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .instrument-page.mechanics-modal .instrument-page-header {
+  border: 0 !important;
+}
+.qoin-shell .instrument-page.mechanics-modal .instrument-overview-summary,
+.qoin-shell .instrument-page.mechanics-modal .instrument-overview-facts > div,
+.qoin-shell .instrument-page.mechanics-modal .research-approaches,
+.qoin-shell .instrument-page.mechanics-modal .research-approach-card,
+.qoin-shell .instrument-page.mechanics-modal .backtest-method-panel,
+.qoin-shell .instrument-page.mechanics-modal .backtest-panel,
+.qoin-shell .instrument-page.mechanics-modal .decision-trace-panel,
+.qoin-shell .instrument-page.mechanics-modal .live-state-panel,
+.qoin-shell .instrument-page.mechanics-modal .coverage-card,
+.qoin-shell .instrument-page.mechanics-modal .algorithm-card,
+.qoin-shell .instrument-page.mechanics-modal .qoin-trading-chart-panel,
+.qoin-shell .instrument-page.mechanics-modal .qoin-historical-chart-frame {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .instrument-page.mechanics-modal h1,
+.qoin-shell .instrument-page.mechanics-modal h2,
+.qoin-shell .instrument-page.mechanics-modal h3,
+.qoin-shell .instrument-page.mechanics-modal h4,
+.qoin-shell .instrument-page.mechanics-modal strong,
+.qoin-shell .instrument-page.mechanics-modal dt,
+.qoin-shell .instrument-page.mechanics-modal dd {
+  color: var(--fs-text, #EAECEF) !important;
+}
+.qoin-shell .instrument-page.mechanics-modal p,
+.qoin-shell .instrument-page.mechanics-modal small,
+.qoin-shell .instrument-page.mechanics-modal span,
+.qoin-shell .instrument-page.mechanics-modal li,
+.qoin-shell .instrument-page.mechanics-modal td,
+.qoin-shell .instrument-page.mechanics-modal th {
+  color: var(--fs-muted, #848E9C) !important;
+}
+.qoin-shell .instrument-page.mechanics-modal .eyebrow,
+.qoin-shell .instrument-page.mechanics-modal .preview-tag {
+  color: var(--fs-yellow, #F0B90B) !important;
+}
+.qoin-shell .instrument-page.mechanics-modal input,
+.qoin-shell .instrument-page.mechanics-modal select,
+.qoin-shell .instrument-page.mechanics-modal textarea {
+  background: var(--fs-surface-2, #1E2329) !important;
+  border-color: rgba(132, 142, 156, .24) !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
