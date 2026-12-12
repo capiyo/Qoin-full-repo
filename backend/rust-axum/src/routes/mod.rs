@@ -188,17 +188,11 @@ pub(crate) async fn run(){
             }
         }
     }
-    // Exness uses its native signed Trader API for live market positions.
-    // Credentials alone register the adapter, but fresh streamed quotes,
-    // account checks, the release gate and the operator kill switch remain mandatory.
-    if let Some(credentials) = broker_environment.credentials("exness") {
-        if credentials.api_key().is_some() && credentials.api_secret().is_some()
-            && credentials.base_url().is_some() {
-            broker_registry.register(Arc::new(crate::exness_broker_adapter::ExnessBrokerAdapter::new(
-                broker_environment.clone()
-            ))).expect("Exness broker adapter registration must be unique");
-        }
-    }
+    // Register the Exness adapter independently of deployment-wide secrets.
+    // Each request resolves and decrypts only the signed-in owner's credential record.
+    broker_registry.register(Arc::new(crate::exness_broker_adapter::ExnessBrokerAdapter::new(
+        db.clone()
+    ))).expect("Exness broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
