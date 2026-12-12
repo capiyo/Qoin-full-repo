@@ -629,7 +629,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 "protective_stop_sizing_verified": false,
                                 "portfolio_risk_approved": false,
                                 "cost_inputs_verified": false,
-                                "validation_state": "awaiting_commission_slippage_and_position_sizing",
+                                "validation_state": "awaiting_expected_edge_order_sizing_slippage_and_portfolio_risk",
                                 "observed_at_ms": evidence_now_ms,
                                 "expires_at_ms": evidence_expires_at_ms
                             };
