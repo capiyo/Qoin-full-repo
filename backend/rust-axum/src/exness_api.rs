@@ -510,9 +510,7 @@ impl ExnessApiClient {
                         return Err(message);
                     }
                     let event_type = value.get("event_type").and_then(Value::as_str).unwrap_or_default();
-                    if event_type == "trading_state_snapshot" {
-                        if let Some(sender) = ready.take() { let _ = sender.send(Ok(())); }
-                    }
+                    let subscription_ready = event_type == "trading_state_snapshot";
                     if !matches!(event_type, "transaction_event" | "trading_state_snapshot") { continue; }
                     let client_request_id = value.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
                     let operation_id = value.get("operation_id").and_then(Value::as_str).unwrap_or_default();
@@ -531,6 +529,9 @@ impl ExnessApiClient {
                         "source": "exness_server_events_transactions"
                     } }, mongodb::options::UpdateOptions::builder().upsert(true).build()).await
                         .map_err(|_| "MongoDB could not persist Exness transaction event; fill reconciliation is unavailable".to_string())?;
+                    if subscription_ready {
+                        if let Some(sender) = ready.take() { let _ = sender.send(Ok(())); }
+                    }
                     if event_type == "transaction_event" && !client_request_id.is_empty() {
                         let payload = value.get("payload").cloned().unwrap_or(Value::Null);
                         let payload_bson = mongodb::bson::to_bson(&payload).map_err(|_| "Exness transaction payload could not be encoded".to_string())?;
