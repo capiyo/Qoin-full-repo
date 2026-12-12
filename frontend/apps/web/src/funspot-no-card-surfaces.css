@@ -992,3 +992,60 @@
     font-size: 10px !important;
   }
 }
+
+/* Archive card editorial brief and footer: spacing only, no separators or card chrome. */
+#root .qoin-shell .archive-swipe-card .archive-card-news {
+  display: grid !important;
+  gap: 3px !important;
+  margin: 8px 0 2px 42px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news-label {
+  color: #F0B90B !important;
+  font-size: 8px !important;
+  font-weight: 800 !important;
+  letter-spacing: .08em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news p {
+  display: block !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  color: #B7BDC6 !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 9px 0 0 42px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer-mechanics {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 5px 10px !important;
+  color: #848E9C !important;
+  font-size: 8px !important;
+  font-weight: 700 !important;
+  letter-spacing: .04em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer .archive-like-button {
+  flex: 0 0 auto !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-swipe-card .archive-card-news,
+  #root .qoin-shell .archive-swipe-card .archive-card-footer {
+    margin-left: 42px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-news p {
+    font-size: 9px !important;
+  }
+}
