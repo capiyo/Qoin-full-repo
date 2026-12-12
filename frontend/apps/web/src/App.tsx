@@ -616,7 +616,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <header className="archive-card-topline">
             <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
               <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
-              <button type="button" className={mode === "backtest" ? "active" : ""} aria-pressed={mode === "backtest"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("backtest"); }}>Backtest</button>
+              <button type="button" className={mode === "backtest" ? "active" : ""} aria-pressed={mode === "backtest"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("backtest"); }}>History</button>
             </div>
             <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
           </header>
