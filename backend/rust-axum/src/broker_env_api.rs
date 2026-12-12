@@ -340,6 +340,22 @@ pub(super) async fn get_broker_quote(
             let symbol_leaf = instrument_id.rsplit(':').next().unwrap_or(instrument_id)
                 .trim().to_ascii_uppercase();
             let symbol = symbol_leaf.strip_suffix("_EXNESS").unwrap_or(&symbol_leaf).to_owned();
+            let bid = match quote.bid.to_string().parse::<f64>() {
+                Ok(value) if value.is_finite() && value > 0.0 => value,
+                _ => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider bid could not be represented safely for state-paced ingestion",
+                    "quote_ready":false,
+                    "state_paced_ingested":false
+                }))),
+            };
+            let ask = match quote.ask.to_string().parse::<f64>() {
+                Ok(value) if value.is_finite() && value >= bid => value,
+                _ => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider ask could not be represented safely for state-paced ingestion",
+                    "quote_ready":false,
+                    "state_paced_ingested":false
+                }))),
+            };
             let event = crate::models::MarketEvent {
                 event_id:format!("broker-quote:{}:{}", broker_id, quote.observed_at_ms),
                 venue:broker_id.clone(),
@@ -349,8 +365,8 @@ pub(super) async fn get_broker_quote(
                 price:None,
                 size:None,
                 side:None,
-                bid:quote.bid.to_string().parse::<f64>().ok(),
-                ask:quote.ask.to_string().parse::<f64>().ok(),
+                bid:Some(bid),
+                ask:Some(ask),
                 bid_size:None,
                 ask_size:None,
                 funding_rate:None,
