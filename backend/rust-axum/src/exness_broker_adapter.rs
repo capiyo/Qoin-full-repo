@@ -81,6 +81,61 @@ impl ExnessBrokerAdapter {
             ))
     }
 
+    /// The account snapshot is authoritative for currently active orders.
+    /// A missing or malformed array cannot be interpreted as zero pending orders.
+    fn snapshot_pending_orders(snapshot_payload: &Value) -> Result<usize, ContractError> {
+        let orders = snapshot_payload.get("orders").and_then(Value::as_array)
+            .ok_or_else(|| ContractError::Broker(
+                "Exness account snapshot omitted a valid active-orders array".into()
+            ))?;
+        let mut pending = 0_usize;
+        for order in orders {
+            let order_id = order.get("order_id").and_then(Value::as_str).unwrap_or_default();
+            let order_type = order.get("order_type").and_then(Value::as_str).unwrap_or_default();
+            let state = order.get("state").and_then(Value::as_str).unwrap_or_default();
+            if order_id.is_empty()
+                || !matches!(order_type, "market" | "limit" | "stop" | "sltp")
+            {
+                return Err(ContractError::Broker(
+                    "Exness active-order snapshot contains incomplete order identity".into()
+                ));
+            }
+            match state {
+                "pending_new" | "placed" => {
+                    if order_type == "sltp" {
+                        // Protective SL/TP instructions modify existing position
+                        // protection; they do not add independent entry exposure.
+                        continue;
+                    }
+                    let direction = order.get("direction").and_then(Value::as_str).unwrap_or_default();
+                    let instrument = order.get("instrument").and_then(Value::as_str).unwrap_or_default();
+                    let volume = Self::decimal(order.get("volume"), "pending order volume")?;
+                    if !matches!(direction, "buy" | "sell")
+                        || instrument.is_empty() || volume <= Decimal::ZERO
+                    {
+                        return Err(ContractError::Broker(
+                            "Exness pending order is missing direction, instrument or volume".into()
+                        ));
+                    }
+                    if order_type != "market" {
+                        let price = Self::decimal(order.get("price"), "pending order price")?;
+                        if price <= Decimal::ZERO {
+                            return Err(ContractError::Broker(
+                                "Exness pending order price must be positive".into()
+                            ));
+                        }
+                    }
+                    pending = pending.saturating_add(1);
+                }
+                "filled" | "cancelled" | "rejected" => {}
+                _ => return Err(ContractError::Broker(
+                    "Exness active-order snapshot contains an unknown order state".into()
+                )),
+            }
+        }
+        Ok(pending)
+    }
+
     fn symbol(instrument_id: &str) -> Result<String, ContractError> {
         let mut symbol = instrument_id.trim();
         if let Some((prefix, rest)) = symbol.split_once(':') {
@@ -253,6 +308,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .ok_or_else(||ContractError::Broker("could not construct UTC day boundary".into()))?
             .and_utc().timestamp_millis();
         let positions = Self::snapshot_positions(snapshot_payload)?;
+        let pending_orders = Self::snapshot_pending_orders(snapshot_payload)?;
         let mut gross_exposure = Decimal::ZERO;
         let floating_pnl = equity.checked_sub(balance)
             .ok_or_else(||ContractError::Broker("Exness floating PnL arithmetic overflow".into()))?;
@@ -321,6 +377,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             daily_realized_pnl: daily_realized,
             daily_unrealized_pnl: daily_unrealized,
             open_positions: positions.len(),
+            pending_orders,
             observed_at_ms: now_ms,
         })
     }
@@ -559,6 +616,30 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_snapshot_requires_an_explicit_active_orders_array() {
+        let empty = serde_json::json!({"orders":[]});
+        assert_eq!(ExnessBrokerAdapter::snapshot_pending_orders(&empty).unwrap(), 0);
+        let pending = serde_json::json!({"orders":[{
+            "order_id":"1001","order_type":"limit","state":"placed",
+            "direction":"buy","instrument":"EURUSD","price":"1.0800","volume":"0.1"
+        }]});
+        assert_eq!(ExnessBrokerAdapter::snapshot_pending_orders(&pending).unwrap(), 1);
+        let protective = serde_json::json!({"orders":[{
+            "order_id":"1002","order_type":"sltp","state":"placed"
+        }]});
+        assert_eq!(ExnessBrokerAdapter::snapshot_pending_orders(&protective).unwrap(), 0);
+        for malformed in [
+            serde_json::json!({}),
+            serde_json::json!({"orders":null}),
+            serde_json::json!({"orders":"none"}),
+            serde_json::json!({"orders":[{"order_id":"1003","order_type":"limit","state":"placed","direction":"buy","instrument":"EURUSD","price":"1.08"}]}),
+            serde_json::json!({"orders":[{"order_id":"1004","order_type":"limit","state":"unknown"}]}),
+        ] {
+            assert!(ExnessBrokerAdapter::snapshot_pending_orders(&malformed).is_err());
+        }
+    }
 
     #[test]
     fn account_snapshot_requires_an_explicit_open_positions_array() {
