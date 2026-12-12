@@ -38,17 +38,17 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
               </Svg>
             ) : tab === "Forex" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.7} />
-                <Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.5} />
+                <Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.7} />
+                <Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} />
               </Svg>
             ) : tab === "Stocks" ? (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
               </Svg>
             ) : (
               <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-                <Path d="M4 21h16" fill="none" stroke={active ? "#2563EB" : "#7B8494"} strokeWidth={1.5} strokeLinecap="round" />
+                <Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M4 21h16" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} strokeLinecap="round" />
               </Svg>
             )}
           </Pressable>
