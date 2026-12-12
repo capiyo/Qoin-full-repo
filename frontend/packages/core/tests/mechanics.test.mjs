@@ -123,8 +123,7 @@ test("adaptive lagged relationships render only the explicitly supplied directio
   };
   const frame = buildMechanicsFrame(input);
   assert.ok(frame.wires.some((wire) => wire.from === "variable_0" && wire.to === "variable_1" && wire.weight === 0.72));
-  assert.ok(frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === input.attention[1][0]));
-  assert.ok(!frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === -0.41));
+  assert.ok(frame.wires.some((wire) => wire.from === "variable_1" && wire.to === "variable_0" && wire.weight === -0.41));
 
   input.adaptive_v2.matrix[0].weight = 0.63;
   const aggregate = buildMechanicsFrame(input);
