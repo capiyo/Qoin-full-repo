@@ -13,6 +13,7 @@ type Props = {
   market: string;
   name: string;
   demo?: boolean;
+  demoPrice?: number;
   historicalReplay?: boolean;
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
@@ -465,7 +466,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
+export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, demoPrice, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -489,7 +490,7 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const lastPrice = replayFrame?.state.last_price ?? marketState?.last_price;
+  const lastPrice = replayFrame?.state.last_price ?? marketState?.last_price ?? (demo ? demoPrice : undefined);
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
