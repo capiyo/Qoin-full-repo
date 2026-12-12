@@ -164,8 +164,7 @@
 .qoin-shell .qoin-mechanics-screen .qoin-vector-field-stage,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-terminal,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-market-modal,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal {
+.qoin-shell .qoin-mechanics-screen .qoin-vector-market-modal {
   background: var(--qoin-canvas, #FFFFFF) !important;
   background-color: var(--qoin-canvas, #FFFFFF) !important;
   background-image: none !important;
@@ -212,6 +211,18 @@
 .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-labels {
   background: transparent !important;
   background-color: transparent !important;
+}
+/* Feeder detail inherits the active Mechanics page surface; opening a node must not switch themes. */
+.qoin-shell .qoin-mechanics-screen .qoin-vector-modal {
+  background: inherit !important;
+  background-color: inherit !important;
+  background-image: none !important;
+  color: inherit !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-vector-modal .qoin-vector-webgl-label {
+  color: var(--qoin-text, inherit) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-backdrop {
   background: rgba(0, 0, 0, .48) !important;
