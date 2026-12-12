@@ -2,6 +2,29 @@
 
 # Broker credential encryption
 
+## Implemented Exness connection flow
+
+- `GET /api/v1/broker-credentials/public-key` publishes the server's RSA public key.
+- `POST /api/v1/broker-credentials/exness` requires a verified Funspot session and a browser-encrypted credential envelope.
+- The browser generates a one-time AES-256-GCM key and 96-bit nonce, encrypts the Exness API key, private signing key, account number, Trader API Gateway origin and Payments API origin, then wraps the AES key with RSA-OAEP/SHA-256.
+- The backend decrypts only to validate the Exness account and instruments. MongoDB stores the original encrypted envelope in `broker_connections`, keyed by Funspot owner, broker and account.
+- Each account connection is owner-scoped. A user may connect multiple Exness platform accounts; both sides of an internal transfer must be linked to the same Funspot owner.
+- `POST /api/v1/broker-credentials/exness/disconnect` revokes the user's Exness connections and disables the mapped accounts.
+- Exness MT4/MT5 accounts are not supported by this Payments API transfer connector.
+
+### Required backend secret
+
+Generate a 3072-bit RSA private key in a secure environment:
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out broker-credential-private.pem
+```
+
+Configure the full PKCS#8 PEM value as `QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM` in the backend deployment secret manager. Do not put it in the repository, frontend environment, MongoDB, email or chat. The backend derives the public key from this private key. Use a different keypair for each environment and plan an explicit re-encryption migration before rotating it; existing envelopes cannot be decrypted after replacing the private key.
+
+The Exness user must supply the API key identifier, Ed25519 private signing key, exact account number, assigned Trader API Gateway origin, and assigned Payments API origin. The API key must have the Exness scopes required for account/instrument access and internal transfers. Funspot does not receive the broker password and does not use the Funspot email/password to authenticate with Exness.
+
+
 Qoin uses one credential-transport and storage encryption protocol: **libsodium sealed boxes** (crypto_box_seal / crypto_box_seal_open, X25519 + XSalsa20-Poly1305).
 
 ## Flow
