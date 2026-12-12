@@ -46,6 +46,7 @@ fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEcon
     // positive edge calculation. Each upstream input is independently required.
     for key in [
         "market_inputs_verified",
+        "expected_edge_verified",
         "commission_inputs_verified",
         "slippage_inputs_verified",
         "protective_stop_sizing_verified",
@@ -90,6 +91,7 @@ mod opportunity_economics_tests {
     fn candidate() -> mongodb::bson::Document {
         doc! {
             "market_inputs_verified": true,
+            "expected_edge_verified": true,
             "commission_inputs_verified": true,
             "slippage_inputs_verified": true,
             "protective_stop_sizing_verified": true,
@@ -142,6 +144,7 @@ mod opportunity_economics_tests {
     fn rejects_any_incomplete_upstream_validation_component() {
         for key in [
             "market_inputs_verified",
+            "expected_edge_verified",
             "commission_inputs_verified",
             "slippage_inputs_verified",
             "protective_stop_sizing_verified",
@@ -697,13 +700,21 @@ fn spawn_scanner_worker(state: AppState) {
                             "owner_uid": &owner_uid,
                             "signal_snapshot_id": signal_id.clone(),
                             "evidence_state": "pending",
-                            "validation_state": "awaiting_order_sizing_slippage_and_portfolio_risk",
+                            "validation_state": "awaiting_expected_edge_order_sizing_slippage_and_portfolio_risk",
                             "market_checks_observed": fresh_checks,
+                            "expected_edge_verified": false,
                             "commission_inputs_verified": false,
                             "slippage_inputs_verified": false,
                             "protective_stop_sizing_verified": false,
                             "portfolio_risk_approved": false,
                             "cost_inputs_verified": false,
+                            "blocking_reasons": [
+                                "expected_edge_not_calibrated_from_verified_strategy_evidence",
+                                "commission_cost_not_normalized_for_order_size",
+                                "slippage_not_verified_for_order_size",
+                                "protective_stop_and_position_size_not_verified",
+                                "portfolio_risk_not_approved"
+                            ],
                             "execution_authorized": false,
                             "observed_at_ms": promotion_now_ms,
                             "expires_at_ms": promotion_now_ms + 15_000_i64
@@ -741,6 +752,7 @@ fn spawn_scanner_worker(state: AppState) {
                     };
                     for key in [
                         "market_inputs_verified",
+                        "expected_edge_verified",
                         "commission_inputs_verified",
                         "slippage_inputs_verified",
                         "protective_stop_sizing_verified",
