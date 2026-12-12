@@ -9,6 +9,7 @@ import "./qoin-clean-home.css";
 import "./qoin-funspot-surfaces.css";
 import "./qoin-fade-surfaces.css";
 import "./qoin-olympiad.css";
+import "./binance-midnight.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
