@@ -6168,7 +6168,7 @@ async fn spawn_binance_derivatives_stream(
                         && data.get("a").and_then(|value| value.as_array()).is_some() {
                         let Some((bid, bid_depth)) = depth_side(data.get("b").and_then(|value| value.as_array())) else { continue; };
                         let Some((ask, ask_depth)) = depth_side(data.get("a").and_then(|value| value.as_array())) else { continue; };
-                        let update_id = data.get("lastUpdateId").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+                        let update_id = data.get("u").or_else(|| data.get("lastUpdateId")).map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
                         Some(MarketEvent {
                             event_id: format!("depth20:{symbol}:{update_id}"), venue: venue.into(), symbol: symbol.clone(),
                             event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
