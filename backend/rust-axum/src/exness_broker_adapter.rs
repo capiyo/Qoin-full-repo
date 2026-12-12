@@ -10,32 +10,46 @@ use crate::{
         BrokerOrderReceipt, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
         OrderType, QuantityUnit,
     },
-    broker_env::BrokerEnvironment,
+    broker_env::BrokerCredentials,
+    broker_credentials::{decrypt_exness_credentials, SealedCredentialEnvelope},
     exness_api::ExnessApiClient,
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
 use serde_json::Value;
-use std::{str::FromStr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use mongodb::bson::doc;
+use std::{str::FromStr, time::{SystemTime, UNIX_EPOCH}};
 
 pub struct ExnessBrokerAdapter {
-    environment: Arc<BrokerEnvironment>,
+    database: mongodb::Database,
 }
 
 impl ExnessBrokerAdapter {
-    pub fn new(environment: Arc<BrokerEnvironment>) -> Self { Self { environment } }
+    pub fn new(database: mongodb::Database) -> Self { Self { database } }
 
-    fn client(&self, owner_uid: &str, account_id: &str) -> Result<ExnessApiClient, ContractError> {
-        if owner_uid.trim().is_empty()
-            || !self.environment.account_authorized("exness", account_id) {
-            return Err(ContractError::InvalidAccount(
-                "verified owner and allowlisted Exness account are required".into()
-            ));
+    async fn client(&self, owner_uid: &str, account_id: &str) -> Result<ExnessApiClient, ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner and Exness account are required".into()));
         }
-        let credentials = self.environment.credentials("exness")
-            .ok_or_else(|| ContractError::Unsupported("Exness Trader API credentials are not configured".into()))?;
-        ExnessApiClient::from_credentials(credentials, account_id)
-            .map_err(ContractError::Broker)
+        let connections=self.database.collection::<mongodb::bson::Document>("broker_connections");
+        let record=connections.find_one(doc!{
+            "owner_uid":owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
+        },None).await.map_err(|_|ContractError::Broker("Exness credential connection lookup failed".into()))?
+            .ok_or_else(||ContractError::InvalidAccount("this Exness account has no active encrypted connection for the signed-in owner".into()))?;
+        let envelope_doc=record.get_document("sealed_envelope")
+            .map_err(|_|ContractError::Broker("stored Exness credential envelope is invalid".into()))?;
+        let envelope=mongodb::bson::from_document::<SealedCredentialEnvelope>(envelope_doc.clone())
+            .map_err(|_|ContractError::Broker("stored Exness credential envelope is invalid".into()))?;
+        let payload=decrypt_exness_credentials(&envelope)
+            .map_err(|_|ContractError::Broker("stored Exness credentials cannot be decrypted".into()))?;
+        if payload.account_id!=account_id {
+            return Err(ContractError::InvalidAccount("stored Exness credentials do not match this account".into()));
+        }
+        let credentials=BrokerCredentials::from_user_exness_credentials(
+            payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
+            payload.trader_gateway.clone(),payload.payments_api_host.clone()
+        ).map_err(ContractError::Broker)?;
+        ExnessApiClient::from_credentials(&credentials,account_id).map_err(ContractError::Broker)
     }
 
     fn decimal(value: Option<&Value>, field: &str) -> Result<Decimal, ContractError> {
@@ -108,7 +122,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn capabilities(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerCapabilities, ContractError> {
-        let client = self.client(owner_uid, account_id)?;
+        let client = self.client(owner_uid, account_id).await?;
         let (_, conditions) = Self::conditions(&client, instrument_id).await?;
         let trade_mode = conditions.get("trade_mode").and_then(Value::as_str).unwrap_or_default();
         let execution_mode = conditions.get("exec_mode").and_then(Value::as_str).unwrap_or_default();
@@ -315,7 +329,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn required_margin_account_currency(
         &self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal,
     ) -> Result<Decimal, ContractError> {
-        let client = self.client(owner_uid, &order.account_id)?;
+        let client = self.client(owner_uid, &order.account_id).await?;
         let (_, conditions) = Self::conditions(&client, &order.instrument_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let settings = details.get("settings").unwrap_or(&details);
