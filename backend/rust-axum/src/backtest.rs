@@ -1079,7 +1079,54 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     let liquidity_cap = available_liquidity * max_participation_rate;
                     let quantity = remaining_before.min(liquidity_cap);
                     if quantity > 0.0 {
-                        if pending.action == "buy" && cash > 0.0 {
+                        if pending.action == "buy" && position < -1e-12 {
+                            // Buy-to-cover an existing short position.
+                            let base_execution = price * (1.0 + slippage_bps / 10_000.0);
+                            let max_execution = price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0);
+                            let affordable_quantity = (cash / (max_execution * (1.0 + fee_bps / 10_000.0))).max(0.0);
+                            let quantity = quantity.min(position.abs()).min(affordable_quantity);
+                            if quantity > 0.0 {
+                                let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
+                                let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
+                                let execution = price * (1.0 + (slippage_bps + applied_impact_bps) / 10_000.0);
+                                let fee = quantity * execution * fee_bps / 10_000.0;
+                                let cover_cost = quantity * execution + fee;
+                                let entry_proceeds_portion = (-position_entry_cost) * (quantity / position.abs());
+                                let realized_pnl = entry_proceeds_portion - cover_cost;
+                                let slip = quantity * (base_execution - price);
+                                let impact_cost = quantity * (execution - base_execution);
+                                cash -= cover_cost;
+                                position += quantity;
+                                position_entry_cost += entry_proceeds_portion;
+                                if position.abs() <= 1e-12 {
+                                    position = 0.0;
+                                    position_entry_cost = 0.0;
+                                }
+                                fees += fee;
+                                slippage += slip;
+                                market_impact_paid += impact_cost;
+                                let filled_after = pending.filled_quantity + quantity;
+                                let remaining_after = (target_quantity - filled_after).max(0.0);
+                                let status = if remaining_after <= 1e-12 { ReplayOrderStatus::Filled } else { ReplayOrderStatus::PartiallyFilled };
+                                fills.push(ReplayFill {
+                                    order_id: pending.order_id.clone(), status,
+                                    ts_ms: event.ts_ms, event_id: event.event_id.clone(), action: "BUY_TO_COVER".into(),
+                                    price: execution, quantity, fee, slippage_cost: slip, realized_pnl,
+                                    equity_after: cash + position * mark, reason: pending.reason.clone(),
+                                    decision_ts_ms: pending.decision_ts_ms,
+                                    decision_event_id: pending.decision_event_id.clone(),
+                                    submitted_ts_ms: pending.submitted_ts_ms,
+                                    submitted_event_id: pending.submitted_event_id.clone(),
+                                    target_quantity, filled_quantity: filled_after, remaining_quantity: remaining_after,
+                                    market_impact_bps: applied_impact_bps, market_impact_cost: impact_cost,
+                                });
+                                pending.filled_quantity = filled_after;
+                                pending.remaining_quantity = Some(remaining_after);
+                                pending.status = status;
+                                keep_pending = status != ReplayOrderStatus::Filled;
+                            }
+                        } else if pending.action == "buy" && cash > 0.0 {
+                            // Open or add to a long position.
                             let base_execution = price * (1.0 + slippage_bps / 10_000.0);
                             let max_execution = price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0);
                             let affordable_quantity = (cash / (max_execution * (1.0 + fee_bps / 10_000.0))).max(0.0);
@@ -1117,7 +1164,8 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                                 pending.status = status;
                                 keep_pending = status != ReplayOrderStatus::Filled;
                             }
-                        } else if pending.action == "sell" && position > 0.0 {
+                        } else if pending.action == "sell" && position > 1e-12 {
+                            // Sell to close an existing long position.
                             let quantity = quantity.min(position);
                             let base_execution = price * (1.0 - slippage_bps / 10_000.0);
                             let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
@@ -1146,6 +1194,42 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                                 order_id: pending.order_id.clone(), status,
                                 ts_ms: event.ts_ms, event_id: event.event_id.clone(), action: "SELL".into(),
                                 price: execution, quantity, fee, slippage_cost: slip, realized_pnl,
+                                equity_after: cash + position * mark, reason: pending.reason.clone(),
+                                decision_ts_ms: pending.decision_ts_ms,
+                                decision_event_id: pending.decision_event_id.clone(),
+                                submitted_ts_ms: pending.submitted_ts_ms,
+                                submitted_event_id: pending.submitted_event_id.clone(),
+                                target_quantity, filled_quantity: filled_after, remaining_quantity: remaining_after,
+                                market_impact_bps: applied_impact_bps, market_impact_cost: impact_cost,
+                            });
+                            pending.filled_quantity = filled_after;
+                            pending.remaining_quantity = Some(remaining_after);
+                            pending.status = status;
+                            keep_pending = status != ReplayOrderStatus::Filled;
+                        } else if pending.action == "sell" && position <= 1e-12 {
+                            // Open or add to a short position. Gross short notional
+                            // is capped at current portfolio equity (1x cash-equivalent).
+                            let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
+                            let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
+                            let base_execution = price * (1.0 - slippage_bps / 10_000.0);
+                            let execution = price * (1.0 - (slippage_bps + applied_impact_bps) / 10_000.0);
+                            let fee = quantity * execution * fee_bps / 10_000.0;
+                            let slip = quantity * (price - base_execution);
+                            let impact_cost = quantity * (base_execution - execution);
+                            let proceeds = quantity * execution - fee;
+                            cash += proceeds;
+                            position -= quantity;
+                            position_entry_cost -= proceeds;
+                            fees += fee;
+                            slippage += slip;
+                            market_impact_paid += impact_cost;
+                            let filled_after = pending.filled_quantity + quantity;
+                            let remaining_after = (target_quantity - filled_after).max(0.0);
+                            let status = if remaining_after <= 1e-12 { ReplayOrderStatus::Filled } else { ReplayOrderStatus::PartiallyFilled };
+                            fills.push(ReplayFill {
+                                order_id: pending.order_id.clone(), status,
+                                ts_ms: event.ts_ms, event_id: event.event_id.clone(), action: "SELL_SHORT".into(),
+                                price: execution, quantity, fee, slippage_cost: slip, realized_pnl: 0.0,
                                 equity_after: cash + position * mark, reason: pending.reason.clone(),
                                 decision_ts_ms: pending.decision_ts_ms,
                                 decision_event_id: pending.decision_event_id.clone(),
