@@ -623,6 +623,57 @@ def order_status(broker_id: str, account_id: str, ticket: str):
     raise LookupError("broker order not found in active or retained history")
 
 
+def order_executions(broker_id: str, account_id: str, ticket: str, from_ms: int, to_ms: int):
+    if not ticket.isdigit() or len(ticket) > 24:
+        raise ValueError("invalid MT5 order ticket")
+    if from_ms <= 0 or to_ms <= from_ms or to_ms - from_ms > 90 * 24 * 60 * 60 * 1000:
+        raise ValueError("execution report range must be positive and no longer than 90 days")
+    terminal, account = account_for(broker_id, account_id)
+    start = datetime.fromtimestamp(from_ms / 1000, tz=timezone.utc)
+    end = datetime.fromtimestamp(to_ms / 1000, tz=timezone.utc)
+    deals = terminal.history_deals_get(start, end)
+    if deals is None:
+        raise RuntimeError("MT5 execution history query failed")
+    matching = [
+        deal for deal in deals
+        if str(getattr(deal, "order", "")) == str(ticket)
+        and getattr(deal, "type", None) in (terminal.DEAL_TYPE_BUY, terminal.DEAL_TYPE_SELL)
+    ]
+    matching.sort(key=lambda deal: (
+        int(getattr(deal, "time_msc", 0) or int(getattr(deal, "time", 0)) * 1000),
+        int(getattr(deal, "ticket", 0)),
+    ))
+    cumulative = Decimal("0")
+    reports = []
+    for deal in matching:
+        quantity = Decimal(str(deal.volume))
+        price = Decimal(str(deal.price))
+        if quantity <= 0 or price <= 0:
+            raise RuntimeError("MT5 execution history contains an invalid fill")
+        cumulative += quantity
+        fee = (
+            Decimal(str(getattr(deal, "commission", 0)))
+            + Decimal(str(getattr(deal, "swap", 0)))
+            + Decimal(str(getattr(deal, "fee", 0)))
+        )
+        event_time_ms = int(
+            getattr(deal, "time_msc", 0) or int(getattr(deal, "time", 0)) * 1000
+        )
+        reports.append({
+            "broker_id": broker_id,
+            "account_id": str(account_id),
+            "broker_order_id": str(ticket),
+            "execution_id": str(getattr(deal, "ticket", "")),
+            "cumulative_quantity": decimal_text(cumulative),
+            "last_fill_quantity": decimal_text(quantity),
+            "last_fill_price": decimal_text(price),
+            "fee_amount": decimal_text(fee),
+            "fee_currency": account.currency,
+            "event_time_ms": event_time_ms,
+        })
+    return reports
+
+
 def cancel_order(broker_id: str, account_id: str, ticket: str):
     client_id = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, _ = account_for(broker_id, account_id)
@@ -830,6 +881,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error":"client_order_id_required"}); return
             elif len(parts) == 6 and parts[3:5] == ["orders","by-client-id"] and self.command == "GET":
                 result = order_by_client_id(broker_id, account_id, parts[5])
+            elif len(parts) == 6 and parts[3] == "orders" and parts[5] == "executions" and self.command == "GET":
+                q = parse_qs(parsed.query)
+                result = order_executions(
+                    broker_id, account_id, parts[4],
+                    int(q.get("from_ms", ["0"])[0]),
+                    int(q.get("to_ms", ["0"])[0]),
+                )
             elif len(parts) == 5 and parts[3] == "orders" and self.command == "GET":
                 result = order_status(broker_id, account_id, parts[4])
             elif len(parts) == 5 and parts[3] == "orders" and self.command == "DELETE":

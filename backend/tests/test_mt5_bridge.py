@@ -101,6 +101,12 @@ class FakeTerminal:
         self.request = None
         self.on_send = None
 
+    DEAL_TYPE_BUY = 0
+    DEAL_TYPE_SELL = 1
+
+    def history_deals_get(self, _start, _end):
+        return []
+
     def symbol_info_tick(self, _symbol):
         return SimpleNamespace(ask=100.2, bid=100.0)
 
@@ -133,6 +139,23 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(
             BRIDGE.decimal_text("123456789.12345678"), "123456789.12345678"
         )
+
+    def test_order_executions_are_sorted_and_report_cumulative_quantity(self):
+        terminal = FakeTerminal()
+        terminal.history_deals_get = lambda _start, _end: [
+            SimpleNamespace(order=12345, type=terminal.DEAL_TYPE_BUY, ticket=2,
+                volume=0.4, price=101.0, commission=-0.1, swap=0, fee=0, time_msc=2000),
+            SimpleNamespace(order=12345, type=terminal.DEAL_TYPE_BUY, ticket=1,
+                volume=0.6, price=100.0, commission=-0.2, swap=0, fee=0, time_msc=1000),
+            SimpleNamespace(order=99999, type=terminal.DEAL_TYPE_BUY, ticket=3,
+                volume=5, price=99.0, commission=0, swap=0, fee=0, time_msc=3000),
+        ]
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(currency="USD"))):
+            reports = BRIDGE.order_executions("hfm", "123456", "12345", 1, 5000)
+        self.assertEqual([item["execution_id"] for item in reports], ["1", "2"])
+        self.assertEqual([item["cumulative_quantity"] for item in reports], ["0.6", "1.0"])
+        self.assertEqual(reports[1]["last_fill_quantity"], "0.4")
+        self.assertEqual(reports[0]["fee_amount"], "-0.2")
 
     def test_timestamp_is_positive_milliseconds(self):
         self.assertGreater(BRIDGE.now_ms(), 1_700_000_000_000)
