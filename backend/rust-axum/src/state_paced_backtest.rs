@@ -136,7 +136,9 @@ impl<S: HistoricalStream> StreamingHistoricalWindowSource<S> {
             || to_ms <= from_ms
             || !(1..=1_000_000).contains(&max_events)
         {
-            return Err("streaming historical source metadata or event limit is invalid".to_owned());
+            return Err(
+                "streaming historical source metadata or event limit is invalid".to_owned(),
+            );
         }
         Ok(Self {
             metadata,
@@ -159,10 +161,14 @@ impl<S: HistoricalStream> WindowSource for StreamingHistoricalWindowSource<S> {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
         let Some(event) = self.stream.next_event().await? else {
             if self.metadata.data_mode == BacktestDataMode::TradeLevel && !self.trade_events_seen {
-                return Err("provider stream contains no verified trade-level observations".to_owned());
+                return Err(
+                    "provider stream contains no verified trade-level observations".to_owned(),
+                );
             }
             if !self.usable_events_seen {
-                return Err("provider stream contains no usable price or quote observations".to_owned());
+                return Err(
+                    "provider stream contains no usable price or quote observations".to_owned(),
+                );
             }
             return Ok(None);
         };
