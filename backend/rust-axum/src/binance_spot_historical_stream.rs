@@ -198,14 +198,15 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
     };
-    let digest_scope = crate::state_paced_backtest::dataset_digest_scope(
-        &metadata, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
-    );
+    let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
     let first_stream = match BinanceSpotHistoricalStream::new(symbol.clone(), request.from_ms, request.to_ms, open_interest_available_from_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
-    let mut source = match StreamingHistoricalWindowSource::new(metadata.clone(), first_stream, max_events) {
+    let capturing_stream = crate::state_paced_backtest::CapturingHistoricalStream::new(
+        first_stream, captured_events.clone(),
+    );
+    let mut source = match StreamingHistoricalWindowSource::new(metadata.clone(), capturing_stream, max_events) {
         Ok(source) => source,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
@@ -224,45 +225,21 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         })));
     }
 
-    // Re-fetch bounded pages for the fill pass instead of retaining a second
-    // raw event archive. The simulator input is capped by max_events.
-    let mut execution_stream = match BinanceSpotHistoricalStream::new(symbol, request.from_ms, request.to_ms, open_interest_available_from_ms) {
-        Ok(stream) => stream,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    // The bounded event tape was captured during the same provider pass that
+    // produced the state-paced decisions. Drop the source before unwrapping its
+    // capture buffer; raw events remain memory-only and are never written to Mongo.
+    drop(source);
+    let captured_events = match crate::state_paced_backtest::take_captured_events(captured_events) {
+        Ok(events) => events,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
-    let mut replay_events = Vec::new();
-    let mut execution_digest = crate::market_data_quality::DatasetDigest::new(&digest_scope);
-    while let Some(event) = match execution_stream.next_event().await {
-        Ok(event) => event,
-        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
-    } {
-        if replay_events.len() as i64 >= max_events {
-            return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"Binance history exceeded max_events during execution replay"})));
-        }
-        let encoded = match serde_json::to_vec(&event) {
-            Ok(encoded) => encoded,
-            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":format!("execution event fingerprint failed: {error}")}))),
-        };
-        let mut identity = Vec::with_capacity(encoded.len() + 1);
-        identity.push(1);
-        identity.extend_from_slice(&encoded);
-        execution_digest.update(&identity);
-        replay_events.push(crate::backtest::ReplayEvent {
-            event_id:event.event_id, venue:event.venue, symbol:event.symbol,
-            event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
-            side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
-            ask_size:event.ask_size, funding_rate:event.funding_rate,
-            open_interest:event.open_interest, liquidation_side:event.liquidation_side,
-        });
-    }
-    let execution_pass_hash = execution_digest.finish();
-    if execution_pass_hash != result.run.dataset_hash {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"historical provider data changed between the state-paced and execution passes; rerun the backtest",
-            "signal_pass_hash":result.run.dataset_hash,
-            "execution_pass_hash":execution_pass_hash
-        })));
-    }
+    let replay_events = captured_events.into_iter().map(|event| crate::backtest::ReplayEvent {
+        event_id:event.event_id, venue:event.venue, symbol:event.symbol,
+        event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
+        side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
+        ask_size:event.ask_size, funding_rate:event.funding_rate,
+        open_interest:event.open_interest, liquidation_side:event.liquidation_side,
+    }).collect::<Vec<_>>();
     let execution = match crate::backtest::replay_with_state_paced_decisions_with_policy(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
         request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
