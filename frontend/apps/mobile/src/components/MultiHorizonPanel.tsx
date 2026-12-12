@@ -103,7 +103,7 @@ export function MultiHorizonPanel({ instruments }: Props) {
 }
 
 const styles = StyleSheet.create({
-  panel: { marginTop: 14, padding: 14, borderRadius: 18, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.panel, gap: 12 },
+  panel: { marginTop: 14, padding: 0, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", gap: 12 },
   heading: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
   headingCopy: { flex: 1, gap: 4 },
   eyebrow: { color: palette.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
   summary: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   summaryText: { color: palette.accent, fontSize: 9, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  card: { width: "48%", minWidth: 140, flexGrow: 1, borderRadius: 12, borderWidth: 1, borderColor: palette.border, backgroundColor: "#1E2329", padding: 10, gap: 5 },
+  card: { width: "48%", minWidth: 140, flexGrow: 1, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", padding: 10, gap: 5 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", gap: 4 },
   cardTitle: { color: palette.text, fontSize: 10, fontWeight: "800", textTransform: "capitalize" },
   ready: { fontSize: 8, fontWeight: "900" },
