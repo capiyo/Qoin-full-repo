@@ -1168,3 +1168,36 @@
   fill: none !important;
   -webkit-tap-highlight-color: transparent !important;
 }
+
+
+/* Phone web navigation: keep all four market destinations visible in one row. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .floating-navigation {
+    display: flex !important;
+    width: max-content !important;
+    max-width: calc(100vw - 24px) !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+    overflow: visible !important;
+    gap: 3px !important;
+    padding: 4px !important;
+    box-sizing: border-box !important;
+  }
+  #root .qoin-shell > .floating-navigation > .floating-nav-item {
+    display: grid !important;
+    flex: 0 0 42px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    max-width: 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #root .qoin-shell > .floating-navigation > .floating-nav-item:nth-child(4) {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+}
