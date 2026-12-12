@@ -1132,3 +1132,39 @@
   border: 0 !important;
   color: #EAECEF !important;
 }
+
+/* Floating navigation: selection is communicated by yellow iconography only.
+   Suppress browser tap flashes and every pressed/hover/focus background tint. */
+#root .qoin-shell .floating-navigation .floating-nav-item,
+#root .qoin-shell .floating-navigation .floating-nav-item:hover,
+#root .qoin-shell .floating-navigation .floating-nav-item:active,
+#root .qoin-shell .floating-navigation .floating-nav-item:focus,
+#root .qoin-shell .floating-navigation .floating-nav-item:focus-visible {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  outline: 0 !important;
+  transition: color .14s ease, opacity .14s ease !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item {
+  color: #848E9C !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item.active,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:hover,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:active,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:focus,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:focus-visible {
+  color: #F0B90B !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item svg {
+  color: inherit !important;
+  fill: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
