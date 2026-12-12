@@ -404,7 +404,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
       const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
       if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4) drag.moved = true;
       yaw += dx * 0.008; pitch = Math.max(-1.22, Math.min(1.22, pitch + dy * 0.008));
-      drag.lastX = event.clientX; drag.lastY = event.clientY; draw(performance.now());
+      drag.lastX = event.clientX; drag.lastY = event.clientY; draw();
     };
     const pointerUp = (event: PointerEvent) => {
       if (drag && !drag.moved && mode === "main") {
@@ -415,7 +415,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     };
     const wheel = (event: WheelEvent) => {
       event.preventDefault(); zoom = Math.max(0.68, Math.min(1.55, zoom * (event.deltaY > 0 ? 0.94 : 1.06)));
-      draw(performance.now());
+      draw();
     };
     canvas.addEventListener("pointerdown", pointerDown); canvas.addEventListener("pointermove", pointerMove);
     canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
