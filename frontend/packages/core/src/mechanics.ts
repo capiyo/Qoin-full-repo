@@ -177,8 +177,12 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     }));
   }
   const addAdaptiveWire = (from: string | undefined, to: string | undefined, weight: unknown) => {
-    if (!from || !to || !vectorNames.has(from) || !vectorNames.has(to)
-      || !finite(weight) || wires.some((wire) => wire.from === from && wire.to === to)) return;
+    if (!from || !to || !vectorNames.has(from) || !vectorNames.has(to) || !finite(weight)) return;
+    const existing = wires.findIndex((wire) => wire.from === from && wire.to === to);
+    if (existing >= 0) {
+      wires[existing] = { ...wires[existing], weight };
+      return;
+    }
     wires.push({ from, to, weight });
   };
   for (const relation of decision.adaptive_v2?.matrix ?? []) {
@@ -235,7 +239,10 @@ function interpolateNumber(from: number, to: number, amount: number): number {
 }
 
 export function interpolateMechanicsFrame(from: MechanicsFrame, to: MechanicsFrame, amount: number): MechanicsFrame {
-  const t = easeOutCubic(Math.max(0, Math.min(1, amount)));
+  const progress = Math.max(0, Math.min(1, amount));
+  if (progress >= 1) return to;
+  if (progress <= 0) return from;
+  const t = easeOutCubic(progress);
   const previous = new Map(from.vectors.map((vector) => [vector.name, vector]));
   const vectors = to.vectors.map((target) => {
     const source = previous.get(target.name);
