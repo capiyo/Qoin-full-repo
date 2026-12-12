@@ -461,6 +461,7 @@ export function getQoinExnessQuote(accountId: string, instrument: string): Promi
 
 export type QoinBrokerQuoteResult = {
   quote_ready: boolean;
+  state_paced_ingested?: boolean;
   quote_age_ms?: number;
   spread_bps?: string | number;
   quote?: {
