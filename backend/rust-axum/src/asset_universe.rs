@@ -181,18 +181,44 @@ pub async fn persist_weight_state(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     state: &InstrumentWeightState,
 ) -> Result<(), String> {
-    let filter = mongodb::bson::doc! {
+    let identity = mongodb::bson::doc! {
         "asset_class": mongodb::bson::to_bson(&state.key.asset_class)
             .map_err(|error| format!("asset class serialization failed: {error}"))?,
         "venue": &state.key.venue,
         "symbol": &state.key.symbol,
     };
-    let document = mongodb::bson::to_document(state)
+    let mut document = mongodb::bson::to_document(state)
         .map_err(|error| format!("weight state serialization failed: {error}"))?;
-    let options = mongodb::options::ReplaceOptions::builder().upsert(true).build();
-    collection.replace_one(filter, document, options).await
-        .map(|_| ())
-        .map_err(|error| format!("weight state persistence failed: {error}"))
+    document.remove("_id");
+    let mut filter = identity.clone();
+    filter.insert("$or", mongodb::bson::to_bson(&vec![
+        mongodb::bson::doc!{"updated_at_ms":{"$lt":state.updated_at_ms}},
+        mongodb::bson::doc!{"updated_at_ms":{"$exists":false}},
+    ]).map_err(|error| format!("weight timestamp filter serialization failed: {error}"))?);
+    let update = mongodb::bson::doc!{"$set":document};
+    let options = mongodb::options::UpdateOptions::builder().upsert(true).build();
+    match collection.update_one(filter, update.clone(), options).await {
+        Ok(_) => Ok(()),
+        Err(error) if error.to_string().contains("E11000") => {
+            // A concurrent first writer may win the unique-key upsert. Retry
+            // without upsert; the timestamp predicate still blocks stale writes.
+            collection.update_one(identity_with_freshness(identity, state.updated_at_ms), update, None).await
+                .map(|_| ())
+                .map_err(|retry| format!("weight state persistence retry failed: {retry}"))
+        }
+        Err(error) => Err(format!("weight state persistence failed: {error}")),
+    }
+}
+
+fn identity_with_freshness(
+    mut identity: mongodb::bson::Document,
+    updated_at_ms: i64,
+) -> mongodb::bson::Document {
+    identity.insert("$or", mongodb::bson::to_bson(&vec![
+        mongodb::bson::doc!{"updated_at_ms":{"$lt":updated_at_ms}},
+        mongodb::bson::doc!{"updated_at_ms":{"$exists":false}},
+    ]).unwrap_or(mongodb::bson::Bson::Null));
+    identity
 }
 
 #[cfg(test)]
