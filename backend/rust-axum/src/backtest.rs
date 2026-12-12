@@ -2545,4 +2545,29 @@ mod state_paced_decision_tests {
             10_000.0, 1.0, 0.0, 0, 1.0, 0.0,
         ).is_err());
     }
+
+    #[test]
+    fn quote_only_provider_can_fill_at_observed_bid_ask_without_fabricated_depth() {
+        let quote = ReplayEvent {
+            event_id: "quote-1".into(),
+            venue: "exness".into(),
+            symbol: "EURUSD".into(),
+            event_type: "book".into(),
+            ts_ms: 1_000,
+            price: Some(1.1000),
+            size: None,
+            side: None,
+            bid: Some(1.0999),
+            ask: Some(1.1001),
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        let assumed_liquidity = event_available_liquidity(&quote, "buy").unwrap();
+        assert!(assumed_liquidity.is_finite() && assumed_liquidity > 1.0e300);
+        assert_eq!(event_execution_price(&quote, "buy"), Some(1.1001));
+        assert_eq!(event_execution_price(&quote, "sell"), Some(1.0999));
+    }
 }
