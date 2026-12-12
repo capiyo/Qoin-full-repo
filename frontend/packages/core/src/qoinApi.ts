@@ -716,6 +716,7 @@ export type QoinInstrument = {
   symbol: string; engine_symbol: string; name: string;
   asset_class: "Crypto" | "Equities" | "FX" | "Indices" | "Commodities" | "Derivatives";
   venue: string; venue_id: string; provider: string; provider_status?: string; description: string; quote_currency?: string;
+  underlying?: string; expiry_ts_ms?: number; strike_price?: string; option_right?: "CALL" | "PUT"; contract_type?: string;
 };
 export type QoinVectorHistory = {
   symbol: string; strategy_version?: string; decision_vector: [number, number];
