@@ -39,7 +39,7 @@
 .qoin-vector-market-modal .qoin-trading-chart-heading,
 .qoin-vector-market-modal .qoin-trading-chart-frame,
 .qoin-vector-market-modal .qoin-historical-chart-frame {
-  background: #070b16 !important;
+  background: var(--fs-bg, #0B0E11) !important;
   background-color: #070b16 !important;
   color: #eaf2ff !important;
   border-color: rgba(87,143,210,.17) !important;
@@ -150,10 +150,10 @@
 
 /* Mechanics uses the exact shared Binance-style Funspot canvas and tokens. */
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
-  background: var(--qoin-canvas, #FFFFFF) !important;
-  background-color: var(--qoin-canvas, #FFFFFF) !important;
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
   background-image: none !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: var(--fs-text, #EAECEF) !important;
 }
 .qoin-shell .qoin-mechanics-screen,
 .qoin-shell .qoin-mechanics-screen *,
@@ -165,28 +165,28 @@
 .qoin-shell .qoin-mechanics-screen .qoin-vector-terminal,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-market-modal {
-  background: var(--qoin-canvas, #FFFFFF) !important;
-  background-color: var(--qoin-canvas, #FFFFFF) !important;
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
   background-image: none !important;
   border: 0 !important;
   border-radius: 0 !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: var(--fs-text, #EAECEF) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-back,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-quiet,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions button,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions select,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header > button {
-  background: var(--qoin-control, #F4F6FA) !important;
+  background: var(--fs-surface-2, #1E2329) !important;
   border: 0 !important;
-  color: var(--qoin-blue, #2563EB) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-title strong,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading h1,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-terminal-copy strong,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header h2,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-meta span {
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: var(--fs-text, #EAECEF) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-title span,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading p,
@@ -198,13 +198,13 @@
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions label,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header p,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-foot {
-  color: var(--qoin-muted, #7B8494) !important;
+  color: var(--fs-muted, #848E9C) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading span,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-terminal-copy > span,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header > div > span,
 .qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-meta strong {
-  color: var(--qoin-blue, #2563EB) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
 }
 .qoin-shell .qoin-mechanics-screen .qoin-vector-field-canvas,
 .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-surface,
@@ -241,7 +241,7 @@
 
 /* The lowercase BUY/SELL labels sit above the variable network. */
 .qoin-shell .qoin-vector-webgl-label {
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: var(--fs-text, #EAECEF) !important;
   text-shadow: none !important;
 }
 .qoin-shell .qoin-vector-webgl-label.terminal-buy {
@@ -268,7 +268,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--qoin-text, #1D4ED8);
+  color: var(--fs-text, #EAECEF);
   cursor: pointer;
 }
 .qoin-vector-chart-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -290,9 +290,10 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: 18px;
-  background: var(--qoin-canvas, #FFFFFF);
-  color: var(--qoin-text, #1D4ED8);
-  box-shadow: 0 24px 80px rgba(10, 20, 40, .18);
+  background: var(--fs-surface, #181A20);
+  color: var(--fs-text, #EAECEF);
+  border: 0;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .42);
 }
 .qoin-chart-sheet-header {
   display: flex;
@@ -302,11 +303,11 @@
   padding: 14px 18px;
 }
 .qoin-chart-sheet-header > div { display: flex; flex-direction: column; gap: 3px; }
-.qoin-chart-sheet-header span { color: var(--qoin-muted, #7B8494); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
-.qoin-chart-sheet-header strong { color: var(--qoin-text, #1D4ED8); font-size: 14px; }
+.qoin-chart-sheet-header span { color: var(--fs-muted, #848E9C); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
+.qoin-chart-sheet-header strong { color: var(--fs-text, #EAECEF); font-size: 14px; }
 .qoin-chart-sheet-header button {
   width: 32px; height: 32px; border: 0; border-radius: 50%;
-  background: var(--qoin-control, #F4F6FA); color: var(--qoin-text, #1D4ED8);
+  background: var(--fs-surface-2, #1E2329); color: var(--fs-text, #EAECEF);
   font-size: 22px; cursor: pointer;
 }
 .qoin-chart-sheet-content { min-height: 300px; overflow: auto; padding: 0 14px 16px; }
