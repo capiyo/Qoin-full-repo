@@ -292,6 +292,10 @@ mod tests {
     fn book_imbalance_is_only_observed_for_fresh_binance_book_data() {
         let (event, state, signal) = book_event("binance_usdm", 1_700_000_000_000);
         let vector = build_market_vector(&event, &state, &signal, event.ts_ms, &[]).unwrap();
+        let persisted = mongodb::bson::to_document(&vector).expect("market vector must serialize for MongoDB");
+        let restored = mongodb::bson::from_document::<qoin_market_space::MarketVector>(persisted)
+            .expect("persisted market vector must deserialize");
+        assert_eq!(restored, vector);
         assert_eq!(vector.value(MarketFeature::LiquidityConcentration), Some(0.6));
         for feature in [MarketFeature::FundingPressure, MarketFeature::OpenInterestChange,
             MarketFeature::LiquidationPressure, MarketFeature::Basis] {
