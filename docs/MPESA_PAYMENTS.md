@@ -4,6 +4,9 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 
 ## Flow and ownership
 
+- A cleared Funspot/Qoin wallet balance is not the same as broker margin. The live-order endpoint now requires a matching `broker_funding_transfers` record for the authenticated owner, broker and account with `source: "qoin_wallet"`, `status: "confirmed"`, `broker_balance_verified: true`, and `reconciled: true`. A wallet balance or an existing broker balance alone cannot satisfy this gate.
+- No production wallet-to-broker funding adapter is currently registered. Until a broker-supported funding rail and its reconciliation writer create that confirmation record, live order submission remains locked. Do not manually insert confirmation records or bypass this gate.
+
 - Web and React Native call the shared `@qoin/core` wallet API.
 - Drogon exposes the public `/api/v1/payments/*` gateway and forwards requests to the private Axum service.
 - Axum verifies the existing Qoin signed session and active Qoin account before any wallet operation.
