@@ -1,6 +1,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::handlers::*;
+use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalStrategyEvidence {
@@ -249,6 +250,150 @@ fn owner_validation_evidence_filter(
         },
         "expires_at_ms": { "$gt": now_ms }
     }
+}
+
+#[derive(Debug, Clone)]
+struct ScannerOrderRiskEvidence {
+    quantity: Decimal,
+    stop_price: Decimal,
+    execution_price: Decimal,
+    notional_account_currency: Decimal,
+    required_margin_account_currency: Decimal,
+    commission_cost_bps: Decimal,
+    risk_snapshot_id: String,
+}
+
+fn decimal_from_f64(value: f64) -> Option<Decimal> {
+    if !value.is_finite() || value <= 0.0 { return None; }
+    format!("{value:.10}").parse::<Decimal>().ok()
+}
+
+fn floor_quantity_to_step(value: Decimal, step: Decimal) -> Option<Decimal> {
+    if value <= Decimal::ZERO || step <= Decimal::ZERO { return None; }
+    (value.checked_div(step)?.floor()).checked_mul(step)
+}
+
+async fn verify_scanner_order_risk(
+    adapter: &dyn crate::broker_contract::BrokerAdapter,
+    owner_uid: &str,
+    account: &crate::broker_contract::BrokerAccountSnapshot,
+    instrument: &crate::broker_contract::InstrumentSpec,
+    quote: &crate::broker_contract::BrokerQuote,
+    side: crate::broker_contract::OrderSide,
+    adverse_excursion_bps: f64,
+    commission: &crate::broker_contract::BrokerCommissionSchedule,
+    now_ms: i64,
+    policy: &crate::broker_contract::PortfolioRiskPolicy,
+) -> Result<ScannerOrderRiskEvidence, String> {
+    use crate::broker_contract::{
+        validate_portfolio_order, NormalizedOrder, OrderSide, OrderType, QuantityUnit, RiskCheckInput,
+    };
+    if commission.commission_type != "per_lot_per_side"
+        || commission.currency != account.account_currency
+        || instrument.quantity_unit != QuantityUnit::Lots
+        || commission.amount < Decimal::ZERO
+    {
+        return Err("broker_commission_terms_not_supported_for_exact_account_currency_order_cost".into());
+    }
+    if quote.broker_id != account.broker_id || quote.account_id != account.account_id
+        || quote.instrument_id != instrument.broker_symbol
+    {
+        return Err("broker_quote_account_or_instrument_identity_mismatch".into());
+    }
+    let spread_bps = quote.spread_bps().map_err(|error| error.to_string())?;
+    if spread_bps > policy.max_spread_bps {
+        return Err("broker_spread_exceeds_portfolio_policy".into());
+    }
+    let capabilities = adapter.capabilities(owner_uid, &account.account_id, &instrument.instrument_id)
+        .await.map_err(|error| error.to_string())?;
+    if !capabilities.native_protective_orders {
+        return Err("broker_does_not_support_native_protective_stops".into());
+    }
+    let adverse_bps = decimal_from_f64(adverse_excursion_bps)
+        .ok_or_else(|| "historical_adverse_excursion_is_missing_or_invalid".to_owned())?;
+    let execution_price = quote.execution_price(side).map_err(|error| error.to_string())?;
+    let stop_distance = execution_price.checked_mul(adverse_bps)
+        .and_then(|value| value.checked_div(Decimal::from(10_000)))
+        .ok_or_else(|| "historical_stop_distance_arithmetic_failed".to_owned())?;
+    if stop_distance <= Decimal::ZERO || stop_distance >= execution_price {
+        return Err("historical_adverse_excursion_does_not_produce_a_valid_protective_stop".into());
+    }
+    let raw_stop = match side {
+        OrderSide::Buy => execution_price.checked_sub(stop_distance),
+        OrderSide::Sell => execution_price.checked_add(stop_distance),
+    }.ok_or_else(|| "protective_stop_price_arithmetic_failed".to_owned())?;
+    let stop_ticks = raw_stop.checked_div(instrument.tick_size)
+        .ok_or_else(|| "protective_stop_tick calculation_failed".to_owned())?;
+    let stop_price = match side {
+        OrderSide::Buy => stop_ticks.floor().checked_mul(instrument.tick_size),
+        OrderSide::Sell => stop_ticks.ceil().checked_mul(instrument.tick_size),
+    }.ok_or_else(|| "protective_stop_tick_rounding_failed".to_owned())?;
+    if stop_price <= Decimal::ZERO {
+        return Err("protective_stop_price_is_not_positive".into());
+    }
+    let risk_per_unit = instrument.notional_in_account_currency(Decimal::ONE, execution_price
+        .checked_sub(stop_price).unwrap_or_else(|| stop_price - execution_price))
+        .map_err(|error| error.to_string())?;
+    let notional_per_unit = instrument.notional_in_account_currency(Decimal::ONE, execution_price)
+        .map_err(|error| error.to_string())?;
+    let risk_budget = account.equity.checked_mul(policy.max_risk_fraction)
+        .ok_or_else(|| "portfolio_risk_budget_overflow".to_owned())?;
+    let notional_budget = account.equity.checked_mul(policy.max_order_notional_fraction)
+        .ok_or_else(|| "portfolio_notional_budget_overflow".to_owned())?;
+    let risk_limited_quantity = risk_budget.checked_div(risk_per_unit)
+        .ok_or_else(|| "risk_based_quantity_calculation_failed".to_owned())?;
+    let notional_limited_quantity = notional_budget.checked_div(notional_per_unit)
+        .ok_or_else(|| "notional_based_quantity_calculation_failed".to_owned())?;
+    let quantity = floor_quantity_to_step(
+        risk_limited_quantity.min(notional_limited_quantity),
+        instrument.quantity_step,
+    ).ok_or_else(|| "risk_sized_quantity_is_below_instrument_step".to_owned())?;
+    instrument.validate_quantity(quantity).map_err(|error| error.to_string())?;
+    instrument.validate_price(stop_price).map_err(|error| error.to_string())?;
+
+    let order = NormalizedOrder {
+        client_order_id: format!("scanner-risk:{}:{}", account.account_id, now_ms),
+        account_id: account.account_id.clone(),
+        instrument_id: instrument.instrument_id.clone(),
+        side,
+        order_type: OrderType::Market,
+        quantity,
+        limit_price: None,
+        stop_price: None,
+        time_in_force: None,
+        reduce_only: false,
+    };
+    let required_margin = adapter.required_margin_account_currency(
+        owner_uid, &order, execution_price,
+    ).await.map_err(|error| error.to_string())?;
+    if required_margin < Decimal::ZERO || required_margin > account.available_margin {
+        return Err("broker_required_margin_exceeds_verified_available_margin".into());
+    }
+    let approval = validate_portfolio_order(policy, account, instrument, &order, &RiskCheckInput {
+        reference_price: execution_price,
+        protective_stop_price: Some(stop_price),
+        now_ms,
+        reference_price_observed_at_ms: quote.observed_at_ms,
+        protective_order_supported: capabilities.native_protective_orders,
+        required_margin_account_currency: required_margin,
+    }).map_err(|error| error.to_string())?;
+    let notional = approval.notional_account_currency;
+    let round_trip_commission = commission.amount.checked_mul(quantity)
+        .and_then(|value| value.checked_mul(Decimal::from(2)))
+        .ok_or_else(|| "round_trip_commission_calculation_overflow".to_owned())?;
+    let commission_cost_bps = round_trip_commission.checked_mul(Decimal::from(10_000))
+        .and_then(|value| value.checked_div(notional))
+        .ok_or_else(|| "commission_basis_point_calculation_failed".to_owned())?;
+    let risk_snapshot_id = format!("{}:{}:{}", account.broker_id, account.account_id, account.observed_at_ms);
+    Ok(ScannerOrderRiskEvidence {
+        quantity,
+        stop_price,
+        execution_price,
+        notional_account_currency: notional,
+        required_margin_account_currency: required_margin,
+        commission_cost_bps,
+        risk_snapshot_id,
+    })
 }
 
 /// Fail-closed economics gate. Missing cost inputs or an unverified risk
