@@ -85,7 +85,7 @@ Qoin's finance application is multi-asset, not crypto-centered. Its instrument m
 - **Derivatives:** futures, forwards, options and swaps, with instrument-specific contract and settlement metadata.
 - **Digital assets:** crypto spot and derivatives as one supported market category, not the platform's defining market.
 
-Coverage is deliberately reported by instrument, venue, data type and entitlement. A theoretical pricing model is not a live market feed; an indicative quote is not an execution price; and a broker catalogue entry is not proof that an account can trade the instrument. Current provider coverage, missing history and execution limitations are documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md). Live order submission remains disabled.
+Coverage is deliberately reported by instrument, venue, data type and entitlement. A theoretical pricing model is not a live market feed; an indicative quote is not an execution price; and a broker catalogue entry is not proof that an account can trade the instrument. Current provider coverage, missing history and execution limitations are documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md). Live-money trading is a required, user-enableable platform capability. It must not be permanently disabled or paper-trading-only. Production order dispatch remains fail-closed by default and may be enabled only after verified Qoin wallet funding, explicit user authorization, an execution-ready broker adapter/account, risk controls, reconciliation and operator release approval pass. See [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md).
 
 ## Domain expansion
 
