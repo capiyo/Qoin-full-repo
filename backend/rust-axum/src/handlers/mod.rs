@@ -6659,3 +6659,74 @@ mod finnhub_market_semantics_tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod canonical_registry_mapping_tests {
+    use super::canonical_definition_from_registry_item;
+    use crate::market_instrument::MarketClass;
+
+    #[test]
+    fn provider_catalogue_maps_spot_fx_and_common_equities() {
+        let fx = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"FX","symbol":"EUR/USD","engine_symbol":"OANDA:EUR_USD",
+            "venue_id":"finnhub","quote_currency":"USD"
+        })).unwrap();
+        assert_eq!(fx.market_class, MarketClass::Forex);
+        assert_eq!(fx.base_currency.as_deref(), Some("EUR"));
+        assert!(fx.validate().is_ok());
+
+        let stock = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Equities","symbol":"AAPL","engine_symbol":"AAPL",
+            "venue_id":"finnhub","quote_currency":"USD"
+        })).unwrap();
+        assert_eq!(stock.market_class, MarketClass::Equity);
+        assert!(stock.validate().is_ok());
+    }
+
+    #[test]
+    fn provider_catalogue_maps_contractual_derivatives_only_with_required_terms() {
+        let perpetual = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USDT PERP","engine_symbol":"BTCUSDT",
+            "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","contract_type":"PERPETUAL",
+            "tick_size":"0.1","quantity_step":"0.001","contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(perpetual.market_class, MarketClass::PerpetualSwap);
+        assert!(perpetual.validate().is_ok());
+
+        let future = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_季度",
+            "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","contract_type":"CURRENT_QUARTER",
+            "expiry_ts_ms":1_900_000_000_000_i64,"tick_size":"0.1","quantity_step":"0.001",
+            "contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(future.market_class, MarketClass::Future);
+        assert!(future.validate().is_ok());
+
+        let option = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC-USD-CALL","engine_symbol":"BTC-USD-CALL",
+            "venue_id":"binance_options","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","underlying":"BTCUSDT","contract_type":"CRYPTO_OPTIONS",
+            "expiry_ts_ms":1_900_000_000_000_i64,"strike_price":"50000","option_right":"CALL",
+            "tick_size":"0.00000001","quantity_step":"0.00000001","contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(option.market_class, MarketClass::Option);
+        assert!(option.validate().is_ok());
+    }
+
+    #[test]
+    fn unsupported_catalogue_classes_are_not_guessed_into_the_weight_book() {
+        let crypto = serde_json::json!({
+            "asset_class":"Crypto","symbol":"BTC/USD","engine_symbol":"BTCUSDT",
+            "venue_id":"binance_usdm","quote_currency":"USDT"
+        });
+        assert!(canonical_definition_from_registry_item(&crypto).is_none());
+        let index = serde_json::json!({
+            "asset_class":"Indices","symbol":"SPX500","engine_symbol":"OANDA:SPX500_USD",
+            "venue_id":"finnhub","quote_currency":"USD"
+        });
+        assert!(canonical_definition_from_registry_item(&index).is_none());
+    }
+}
