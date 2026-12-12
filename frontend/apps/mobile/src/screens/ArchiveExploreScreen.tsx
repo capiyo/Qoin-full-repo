@@ -155,16 +155,8 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
-  const [coverageError,setCoverageError]=useState("");
-  const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
-  const [manifestError,setManifestError]=useState("");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
-  useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");setDatasetManifests([]);setManifestError("");
-    void getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical coverage unavailable.");});
-    void getQoinDatasetManifests({symbol,venue,limit:5}).then(value=>{if(active)setDatasetManifests(value.items);}).catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset manifests unavailable.");});
-    return()=>{active=false;};
-  },[symbol,venue]);
+
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -178,36 +170,17 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
     finally{setBusy(false);}
   };
   return <View style={styles.mobileBacktest}>
-    <View style={styles.liveHeading}><Text style={styles.attentionTitle}>State-paced historical replay</Text><Text style={styles.attentionCaption}>{symbol} · {mode} · decision only</Text></View>
-    <Text style={styles.disclaimer}>Same rolling-window engine as live ingestion. Historical source is read-only; MongoDB retains compact run metadata only. No fills or broker orders are simulated.</Text>
-    <View style={{gap:7,padding:10,borderRadius:0,backgroundColor:"transparent"}}>
-      <Text style={styles.engineLabel}>HISTORICAL SOURCE COVERAGE</Text>
-      {coverage?<><Text style={styles.engineValue}>{coverage.historical_event_count.toLocaleString()} stored historical events · {coverage.status}</Text>
-        <Text style={styles.coverageDisclaimer}>{coverage.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleString():"No start timestamp"} — {coverage.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleString():"No end timestamp"}</Text>
-        <Text style={styles.coverageDisclaimer}>Event types: {Object.entries(coverage.event_type_counts||{}).map(([name,count])=>name+" "+count).join(" · ")||"No historical events"}</Text>
-      </>:<Text style={styles.coverageDisclaimer}>{coverageError||"Checking stored historical coverage…"}</Text>}
-      {coverage?<Text style={styles.coverageDisclaimer}>Live ticks remain memory-first and are not archived in MongoDB.</Text>:null}
-      {datasetManifests.length?<><Text style={styles.engineLabel}>AVAILABLE DATASETS</Text>
-        {datasetManifests.map(item=><Pressable key={item.dataset_version} onPress={()=>setDatasetId(item.dataset_version)} style={{paddingVertical:7,paddingHorizontal:9,borderRadius:8,backgroundColor:datasetId===item.dataset_version?"#2B3139":"#1E2329"}}>
-          <Text style={styles.engineValue}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events</Text>
-          <Text style={styles.coverageDisclaimer}>{item.quality_status} · {new Date(item.from_ts_ms).toLocaleDateString()} – {new Date(item.to_ts_ms).toLocaleDateString()}</Text>
-        </Pressable>)}
-      </>:<Text style={styles.coverageDisclaimer}>{manifestError||"No saved dataset manifests. You can still select a provider and bounded date range."}</Text>}
-    </View>
+    <Text style={styles.attentionTitle}>Backtest</Text>
     <View style={styles.backtestInputs}>
-      {[["Start · YYYY-MM-DDTHH:mm",from,setFrom],["End · YYYY-MM-DDTHH:mm",to,setTo],["Historical provider ID",sourceProvider,setSourceProvider],["Dataset ID · optional",datasetId,setDatasetId]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput}/></View>)}
+      {[["Start date · YYYY-MM-DD",from,setFrom],["End date · YYYY-MM-DD",to,setTo]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput} placeholder="YYYY-MM-DD"/></View>)}
     </View>
-    <View style={{flexDirection:"row",gap:7,flexWrap:"wrap"}}>
-      {(["trade_level","proxy"] as const).map(value=><Pressable key={value} onPress={()=>setDataMode(value)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:18,backgroundColor:dataMode===value?"#F0B90B":"#1E2329"}}><Text style={{fontSize:9,fontWeight:"800",color:dataMode===value?"#0B0E11":"#F0B90B"}}>{value==="trade_level"?"Trade-level":"Quote / proxy"}</Text></Pressable>)}
-    </View>
-    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running state-paced replay…":"Run state-paced replay"}</Text></Pressable>
+    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running…":"Run backtest"}</Text></Pressable>
     {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
     {result?<>
       <View style={styles.backtestMetrics}>
-        {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid windows",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+        {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
       </View>
-      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Window {new Date(decision.window_start_ms).toLocaleTimeString()}–{new Date(decision.window_end_ms).toLocaleTimeString()} · {decision.valid_windows} valid · score {decision.score==null?"—":decision.score.toFixed(5)}</Text><Text style={styles.disclaimer}>{decision.reason||"No rejection reason reported."}</Text></View>)}
-      <Text style={styles.disclaimer}>Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · decisions only.</Text>
+      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score==null?"—":decision.score.toFixed(5)}</Text></View>)}
     </>:null}
   </View>;
 }
@@ -914,23 +887,11 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
-            <View style={{ padding: 14, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", gap: 8 }}>
-              <Text style={styles.kicker}>UNDERSTAND THIS INSTRUMENT</Text>
-              <Text style={{ color: "#EAECEF", fontSize: 12, lineHeight: 18 }}>{selected.detail || "A plain-language description has not been published in the instrument registry yet."}</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LATEST OBSERVED PRICE</Text><Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "800" }}>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</Text></View>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>PROVIDER STATE</Text><Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "800" }}>{selected.providerStatus || "Not reported"}</Text></View>
-                <View style={{ flex: 1, minWidth: 125 }}><Text style={styles.cardMetaLabel}>LAST SOURCE EVENT</Text><Text style={{ color: "#EAECEF", fontSize: 11 }}>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</Text></View>
-              </View>
-              <Text style={{ color: "#848E9C", fontSize: 9, lineHeight: 14 }}>Market observations and algorithm interpretation are separate. A research assessment is not an order or a promise of performance.</Text>
-            </View>
-
-
-            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run private state-paced historical replay.")} />
+            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
           </ScrollView>
-          <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable><Pressable style={styles.saveAction} onPress={() => toggle(selected.symbol)}><Text style={styles.saveActionText}>{selected.archived ? "Remove from archive" : "Add to archive"}</Text></Pressable></View>
+          <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable></View>
         </View>}</SafeAreaView> : null}
       </Modal>
     </SafeAreaView>
