@@ -56,7 +56,8 @@ impl BinanceUsdMHistoricalStream {
             query.append_pair("startTime", &self.from_ms.to_string());
             query.append_pair("endTime", &self.to_ms.to_string());
         }
-        let url = format!("{BINANCE_FUTURES_AGG_TRADES}?{}", query.finish());
+        let encoded_query = query.finish();
+        let url = format!("{BINANCE_FUTURES_AGG_TRADES}?{encoded_query}");
         let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
             .send().await.map_err(|error| format!("Binance historical request failed: {error}"))?;
         let status = response.status();
