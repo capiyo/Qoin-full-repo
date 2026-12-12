@@ -63,7 +63,8 @@ impl BinanceCoinMHistoricalStream {
         let mut funding = Vec::new();
         loop {
             let encoded_query = {
-                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                let encoded_query = {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
                 query.append_pair("symbol", &self.symbol);
                 query.append_pair("startTime", &cursor.to_string());
                 query.append_pair("endTime", &self.to_ms.to_string());
@@ -146,7 +147,8 @@ impl BinanceCoinMHistoricalStream {
             query.append_pair("startTime", &cursor.to_string());
             query.append_pair("endTime", &self.to_ms.to_string());
             query.append_pair("limit", "1000");
-            let encoded_query = query.finish();
+            query.finish()
+        };
             let url = format!("{BINANCE_COINM_MARK_PRICE_KLINES}?{encoded_query}");
             let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
                 .send().await.map_err(|error| format!("Binance mark-price history request failed: {error}"))?;
@@ -215,13 +217,15 @@ impl BinanceCoinMHistoricalStream {
             let mut cursor = oi_from_ms;
             let mut open_interest_count = 0usize;
             loop {
-                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                let encoded_query = {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
                 query.append_pair("symbol", &self.symbol);
                 query.append_pair("period", "1h");
                 query.append_pair("startTime", &cursor.to_string());
                 query.append_pair("endTime", &self.to_ms.to_string());
                 query.append_pair("limit", "500");
-                let encoded_query = query.finish();
+                query.finish()
+        };
                 let url = format!("{BINANCE_COINM_OPEN_INTEREST}?{encoded_query}");
                 let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
                     .send().await.map_err(|error| format!("Binance open-interest history request failed: {error}"))?;
@@ -288,7 +292,8 @@ impl BinanceCoinMHistoricalStream {
 
     async fn load_page(&mut self) -> Result<bool, String> {
         if self.finished { return Ok(false); }
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        let encoded_query = {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
         query.append_pair("symbol", &self.symbol);
         query.append_pair("limit", &PAGE_LIMIT.to_string());
         if let Some(from_id) = self.next_from_id {
@@ -297,7 +302,8 @@ impl BinanceCoinMHistoricalStream {
             query.append_pair("startTime", &self.from_ms.to_string());
             query.append_pair("endTime", &self.to_ms.to_string());
         }
-        let encoded_query = query.finish();
+        query.finish()
+        };
         let url = format!("{BINANCE_COINM_AGG_TRADES}?{encoded_query}");
         let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
             .send().await.map_err(|error| format!("Binance historical request failed: {error}"))?;
