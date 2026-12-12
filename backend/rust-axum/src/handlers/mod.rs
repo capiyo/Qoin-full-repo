@@ -6261,7 +6261,8 @@ async fn spawn_binance_derivatives_stream(
                             continue;
                         }
                     };
-                    if let Some(event) = parse_binance_derivatives_message(&envelope, venue) {                        submit_market_event(&client, &endpoint, &event, provider_source).await;
+                    if let Some(event) = parse_binance_derivatives_message(&envelope, venue) {
+                        submit_market_event(&client, &endpoint, &event, provider_source).await;
                     }
                 }
             }
