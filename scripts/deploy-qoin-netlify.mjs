@@ -101,7 +101,7 @@ try {
   writeFileSync(join(DIST_DIR, "_redirects"), "/*    /index.html   200\n", "utf8");
   console.log(`==> Production build verified: ${DIST_DIR}`);
 
-  run(PNPM, ["dlx", "netlify-cli", "deploy", "--prod", "--dir", DIST_DIR, "--site", siteId]);
+  run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", siteId]);
   console.log("==> Netlify production deployment completed.");
 } catch (error) {
   console.error(`ERROR: ${error.message}`);
