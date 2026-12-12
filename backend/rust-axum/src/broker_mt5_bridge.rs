@@ -1,20 +1,21 @@
 //! Shared authenticated transport adapter for broker accounts hosted on MT5.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
+    BrokerCommissionSchedule, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
 };
 use crate::broker_env::BrokerEnvironment;
 use async_trait::async_trait;
 use rust_decimal::{prelude::ToPrimitive, Decimal};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::{collections::HashMap, str::FromStr, sync::Arc};
 use std::time::Duration;
 
 pub struct Mt5BridgeAdapter {
     id: &'static str,
     environment: Arc<BrokerEnvironment>,
     http: reqwest::Client,
+    commission_cache: tokio::sync::Mutex<HashMap<String, (i64, Option<BrokerCommissionSchedule>)>>,
 }
 
 impl Mt5BridgeAdapter {
@@ -27,6 +28,7 @@ impl Mt5BridgeAdapter {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("MT5 bridge HTTP client configuration is valid"),
+            commission_cache: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
 
@@ -99,6 +101,42 @@ impl Mt5BridgeAdapter {
         let value = serde_json::from_slice::<T>(&bytes)
             .map_err(|_| ContractError::Broker("MT5 bridge returned an invalid response shape".into()))?;
         Ok(Some(value))
+    }
+
+    fn parse_commission_schedule(
+        payload: &Value, observed_at_ms: i64,
+    ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
+        let settings = match payload.get("commission_settings") {
+            Some(value) if value.is_object() => value,
+            _ => return Ok(None),
+        };
+        let commission_type = settings.get("commission_type")
+            .and_then(Value::as_str).unwrap_or_default();
+        if commission_type == "undefined" || commission_type.is_empty() {
+            return Ok(None);
+        }
+        if !matches!(commission_type, "per_lot_per_side" | "per_lot_per_trade" | "per_million_usd") {
+            return Err(ContractError::Broker("MT5 bridge returned an unsupported commission calculation type".into()));
+        }
+        let value = settings.get("commission_value")
+            .ok_or_else(|| ContractError::Broker("MT5 bridge commission settings omitted commission_value".into()))?;
+        let amount_raw = value.get("amount").and_then(Value::as_str)
+            .ok_or_else(|| ContractError::Broker("MT5 bridge commission amount is missing".into()))?;
+        let amount = Decimal::from_str(amount_raw)
+            .map_err(|_| ContractError::Broker("MT5 bridge commission amount is invalid".into()))?;
+        let currency = value.get("currency").and_then(Value::as_str).unwrap_or_default();
+        if amount < Decimal::ZERO || currency.len() != 3
+            || !currency.bytes().all(|byte| byte.is_ascii_uppercase())
+            || observed_at_ms <= 0
+        {
+            return Err(ContractError::Broker("MT5 bridge commission schedule amount, currency or timestamp is invalid".into()));
+        }
+        Ok(Some(BrokerCommissionSchedule {
+            commission_type: commission_type.to_owned(),
+            amount,
+            currency: currency.to_owned(),
+            observed_at_ms,
+        }))
     }
 
     fn symbol_from_instrument_id(instrument_id: &str) -> Result<String, ContractError> {
@@ -219,8 +257,16 @@ impl BrokerAdapter for Mt5BridgeAdapter {
     ) -> Result<InstrumentSpec, ContractError> {
         let symbol = Self::symbol_from_instrument_id(instrument_id)?;
         let suffix = Self::symbol_suffix(&symbol, "spec")?;
-        let mut spec: InstrumentSpec = self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
+        let payload: Value = self.request(owner_uid, account_id, reqwest::Method::GET, &suffix, None, false)
             .await?.ok_or_else(|| ContractError::Broker("MT5 instrument specification missing".into()))?;
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let commission_schedule = Self::parse_commission_schedule(&payload, observed_at_ms)?;
+        self.commission_cache.lock().await.insert(
+            format!("{account_id}:{instrument_id}"),
+            (observed_at_ms, commission_schedule),
+        );
+        let mut spec: InstrumentSpec = serde_json::from_value(payload)
+            .map_err(|_| ContractError::Broker("MT5 instrument specification has an invalid response shape".into()))?;
         spec.instrument_id = instrument_id.to_owned();
         Ok(spec)
     }
@@ -234,6 +280,22 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .await?.ok_or_else(|| ContractError::Broker("MT5 quote missing".into()))?;
         quote.instrument_id = instrument_id.to_owned();
         Ok(quote)
+    }
+
+    async fn commission_schedule(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let key = format!("{account_id}:{instrument_id}");
+        if let Some((observed_at_ms, schedule)) = self.commission_cache.lock().await.get(&key).cloned() {
+            if observed_at_ms > 0 && observed_at_ms <= now_ms
+                && now_ms.saturating_sub(observed_at_ms) <= 15_000
+            {
+                return Ok(schedule);
+            }
+        }
+        let _ = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
+        Ok(self.commission_cache.lock().await.get(&key).map(|(_, value)| value.clone()).unwrap_or(None))
     }
 
     async fn required_margin_account_currency(
@@ -352,6 +414,24 @@ mod tests {
         assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EURUSD").unwrap(), "EURUSD");
         assert!(Mt5BridgeAdapter::symbol_suffix("../secret", "quote").is_err());
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD?x=1", "quote").is_err());
+    }
+
+    #[test]
+    fn accepts_only_complete_optional_mt5_commission_terms() {
+        let payload = json!({"commission_settings":{
+            "commission_type":"per_lot_per_trade",
+            "commission_value":{"amount":"2.75","currency":"EUR"}
+        }});
+        let schedule = Mt5BridgeAdapter::parse_commission_schedule(&payload, 12_000).unwrap().unwrap();
+        assert_eq!(schedule.amount, Decimal::new(275, 2));
+        assert_eq!(schedule.currency, "EUR");
+        assert_eq!(schedule.commission_type, "per_lot_per_trade");
+        assert!(Mt5BridgeAdapter::parse_commission_schedule(&json!({}), 12_000).unwrap().is_none());
+        let invalid = json!({"commission_settings":{
+            "commission_type":"per_million_usd",
+            "commission_value":{"amount":"2.75","currency":"EURO"}
+        }});
+        assert!(Mt5BridgeAdapter::parse_commission_schedule(&invalid, 12_000).is_err());
     }
 }
 
