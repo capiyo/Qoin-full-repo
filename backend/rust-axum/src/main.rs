@@ -69,6 +69,7 @@ use qoin_vector_engine::{aggregate_horizon, decide as decide_signal, evaluate_mu
 
 mod models;
 mod handlers;
+mod live_execution;
 mod routes;
 pub(crate) use models::*;
 
