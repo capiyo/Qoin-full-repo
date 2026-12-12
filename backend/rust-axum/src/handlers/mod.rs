@@ -6088,14 +6088,38 @@ pub(crate) async fn spawn_exness_stream(
 
 pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>) {
     spawn_binance_derivatives_stream(
-        axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm",
+        axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm", false,
     ).await;
 }
 
 pub(crate) async fn spawn_binance_coinm_stream(axum_addr: String, symbols: Vec<String>) {
     spawn_binance_derivatives_stream(
-        axum_addr, symbols, "binance_coinm", "wss://dstream.binance.com", "binance_coinm",
+        axum_addr, symbols, "binance_coinm", "wss://dstream.binance.com", "binance_coinm", false,
     ).await;
+}
+
+/// Binance Options can expose thousands of contracts. Keep each combined stream
+/// below the venue's per-connection subscription limit and tie all child tasks to
+/// this future so loss of the distributed worker lease cancels every connection.
+pub(crate) async fn spawn_binance_options_stream(axum_addr: String, symbols: Vec<String>) {
+    if symbols.is_empty() { return; }
+    let chunks = symbols.chunks(100).map(|chunk| chunk.to_vec()).collect::<Vec<_>>();
+    let mut tasks = tokio::task::JoinSet::new();
+    for chunk in chunks {
+        let address = axum_addr.clone();
+        tasks.spawn(async move {
+            spawn_binance_derivatives_stream(
+                address, chunk, "binance_options", "wss://fstream.binance.com/public",
+                "binance_options", true,
+            ).await;
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(error=%error, "Binance Options market stream chunk failed; restarting the leased worker");
+            return;
+        }
+    }
 }
 
 async fn spawn_binance_derivatives_stream(
@@ -6104,18 +6128,21 @@ async fn spawn_binance_derivatives_stream(
     venue: &'static str,
     websocket_base: &'static str,
     provider_source: &'static str,
+    options_market: bool,
 ) {
     if symbols.is_empty() { return; }
-    let streams = symbols.iter().flat_map(|symbol| {
+    let mut stream_names = Vec::new();
+    for symbol in &symbols {
         let symbol = symbol.to_ascii_lowercase();
-        [
-            format!("{symbol}@trade"),
-            format!("{symbol}@bookTicker"),
-            format!("{symbol}@depth20@100ms"),
-            format!("{symbol}@markPrice@1s"),
-            format!("{symbol}@forceOrder"),
-        ]
-    }).collect::<Vec<_>>().join("/");
+        stream_names.push(format!("{symbol}@trade"));
+        stream_names.push(format!("{symbol}@depth20@100ms"));
+        if !options_market {
+            stream_names.push(format!("{symbol}@bookTicker"));
+            stream_names.push(format!("{symbol}@markPrice@1s"));
+            stream_names.push(format!("{symbol}@forceOrder"));
+        }
+    }
+    let streams = stream_names.join("/");
     let url = format!("{websocket_base}/stream?streams={streams}");
     let client = reqwest::Client::new();
     let endpoint = format!("http://{axum_addr}/internal/events");
