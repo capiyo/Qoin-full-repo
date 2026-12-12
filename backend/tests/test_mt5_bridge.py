@@ -175,6 +175,7 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(BRIDGE.asset_class_for_symbol_path("Commodities\\Metals"), "commodity")
         self.assertEqual(BRIDGE.asset_class_for_symbol_path("Crypto"), "crypto")
         self.assertEqual(BRIDGE.asset_class_for_symbol_path("Forex\\Majors"), "forex")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path(""), "other")
 
     def test_depth_rows_are_sorted_and_limited_to_top_twenty(self):
         rows = [
