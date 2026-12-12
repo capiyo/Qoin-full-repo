@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, runQoinBinanceSpotStatePacedBacktest, runQoinBinanceCoinMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -391,29 +391,21 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       const isMt5=sourceProvider.startsWith("mt5_");
       const isExness=sourceProvider.includes("exness");
       const isBinanceUsdM=sourceProvider.includes("binance_usdm");
-      const isBinanceCoinM=sourceProvider.includes("binance_coinm");
-      const isBinanceSpot=sourceProvider.includes("binance_spot");
-      const isBinance=isBinanceUsdM||isBinanceCoinM||isBinanceSpot;
-      if(isBinanceCoinM){setStatus("Binance COIN-M backtesting is temporarily disabled: inverse-contract quantities, base-asset settlement, and funding accounting are not yet modeled. Use Binance Spot for cash-spot simulation. Binance USD-M currently has a simplified 1x long-only cash-equivalent execution model, not full futures margin, shorting, or liquidation accounting.");return;}
+      const isBinance=isBinanceUsdM;
       if(!isMt5&&!isExness&&!isBinance){
-        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance Spot/USD-M/COIN-M for crypto markets, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
+        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance USD-M for derivatives, or a linked MT5 provider for supported Forex, derivative CFDs and stock CFDs. Mongo history fallback is disabled.");
         return;
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":/crypto/i.test(assetClass)?"crypto_spot":"forex";
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:USDM|COINM|SPOT))?|PERP|FUTURE)$/i,"");
+      const normalizedAssetClass=/deriv|crypto/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":"forex";
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_USDM)?|PERP|FUTURE)$/i,"");
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
-      if((isBinanceUsdM||isBinanceCoinM)&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M and COIN-M are derivatives feeds. Choose Binance Spot for crypto spot or a broker for Forex/stocks.");return;}
-      if(isBinanceSpot&&normalizedAssetClass!=="crypto_spot"){setStatus("Binance Spot is for crypto spot instruments. Choose USD-M/COIN-M for futures or a broker for Forex/stocks.");return;}
+      if(isBinanceUsdM&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M is a derivatives feed. Choose a linked MT5 provider for Forex or stock CFDs.");return;}
       const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
       if(!isBinance&&!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
       const maxEvents=isBinance?1_000_000:250_000;
       const output=isBinanceUsdM
         ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
-        : isBinanceCoinM
-          ? await runQoinBinanceCoinMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
-          : isBinanceSpot
-            ? await runQoinBinanceSpotStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
         : isExness
           ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
           : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes});
