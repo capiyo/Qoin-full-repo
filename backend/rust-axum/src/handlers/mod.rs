@@ -1797,7 +1797,9 @@ pub(crate) async fn reconcile_live_order(
                             updated.status.trim().to_ascii_lowercase().as_str(),
                             "rejected" | "failed"
                         );
-                        let execution_reports_complete = execution_reports.is_some() || terminal_without_fills;
+                        let execution_reports_complete = execution_reports.as_ref().is_some_and(|reports| {
+                            reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity)
+                        }) || terminal_without_fills;
                         let existing_lifecycle = record.get_document("execution_lifecycle").ok()
                             .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
                         let lifecycle = match apply_broker_execution_reports(
