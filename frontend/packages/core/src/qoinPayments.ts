@@ -37,6 +37,7 @@ async function paymentRequest<T>(path: string, init: RequestInit = {}): Promise<
   if (!response.ok) {
     const message = typeof body.error === "string" ? body.error
       : response.status === 409 ? "The wallet balance is insufficient or this request was already processed."
+      : response.status === 403 ? "Withdrawals are only allowed to the M-Pesa number confirmed by a successful deposit on this account."
       : response.status === 503 ? "M-Pesa payments are not configured on the Qoin server."
       : "The payment request could not be completed.";
     throw new Error(message);
