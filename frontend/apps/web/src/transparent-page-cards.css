@@ -1,0 +1,42 @@
+
+
+/* Unified transparent cards: Archive, Forex, Stocks and Derivatives inherit
+   the active page canvas. Keep controls and charts functional, not boxed. */
+.qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .empty-state, .archive-card-face, .archive-card-live-face,
+  .archive-card-chart-face, .archive-card-backtest-face,
+  .qoin-card-pager, .archive-card-pager, .archive-broker-section,
+  .archive-broker-item, .archive-chart-placeholder,
+  .qoin-model-primary, .qoin-model-stat-grid > div
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .empty-state
+):hover,
+.qoin-shell :is(.instrument-card, .qoin-instrument-card, .archive-swipe-card, .explore-social-card, .explore-compact-card):focus,
+.qoin-shell :is(.instrument-card, .qoin-instrument-card, .archive-swipe-card, .explore-social-card, .explore-compact-card):active {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.qoin-shell :is(
+  .archive-inline-chart, .archive-card-news-item, .archive-card-news-empty,
+  .explore-comment-preview, .explore-social-description,
+  .explore-social-actions, .qoin-home-columns .qoin-meta-chip
+) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
