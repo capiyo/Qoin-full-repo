@@ -708,7 +708,7 @@ pub fn replay_with_adaptive_v2_from_state(
             }
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))?;
+        max_participation_rate, market_impact_bps, true, &mut |_, _| Ok(()))?;
     result.adaptive_v2_state = state_holder.borrow_mut().take();
     Ok(result)
 }
