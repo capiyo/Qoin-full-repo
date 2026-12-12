@@ -3218,14 +3218,6 @@ pub(crate) async fn get_market_provider_health(
     )
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct BinanceDerivativeBackfillRequest {
-    pub(crate) symbol: String,
-    pub(crate) from_ts_ms: i64,
-    pub(crate) to_ts_ms: i64,
-    pub(crate) oi_period: Option<String>,
-}
-
 pub(crate) async fn backfill_binance_derivatives(
     State(_state): State<AppState>,
     _headers: HeaderMap,
