@@ -451,3 +451,26 @@ button.primary,[data-variant="primary"]) {
 .qoin-vector-modal-foot strong) { color: var(--fs-yellow) !important; }
 #root .qoin-shell :where(.qoin-vector-progress-track) { background: var(--fs-surface-3) !important; }
 #root .qoin-shell :where(.qoin-vector-progress-track i) { background: var(--fs-yellow) !important; }
+
+/* Compatibility aliases consumed by independently-authored panel stylesheets. */
+:root {
+  --surface-1: #181a20;
+  --surface-2: #1e2329;
+  --text-primary: #eaecef;
+  --text-secondary: #b7bdc6;
+  --text-muted: #848e9c;
+  --border-subtle: #2b3139;
+  --accent-primary: #f0b90b;
+  --accent-success: #0ecb81;
+  --accent-danger: #f6465d;
+}
+#root .qoin-shell :where(.qoin-market-coverage-item,.qoin-market-coverage) {
+  background: var(--fs-surface) !important;
+  border: 1px solid var(--fs-border) !important;
+}
+#root .qoin-shell :where(.qoin-market-coverage-item .has-adapter) {
+  color: var(--fs-green) !important;
+}
+#root .qoin-shell :where(.qoin-market-coverage-item .no-adapter) {
+  color: var(--fs-muted) !important;
+}
