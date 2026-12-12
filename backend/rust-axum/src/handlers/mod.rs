@@ -6785,6 +6785,27 @@ mod canonical_registry_mapping_tests {
 
 /// Durable scanner intent is separate from the paper operating cycle.
 /// It controls discovery only; it never authorizes broker orders or moves funds.
+fn scanner_lease_expired(document: &Document, now_ms: i64) -> bool {
+    document.get_i64("lease_expires_at_ms").unwrap_or(0) <= now_ms
+}
+
+#[cfg(test)]
+mod scanner_lease_tests {
+    use super::scanner_lease_expired;
+    use mongodb::bson::doc;
+
+    #[test]
+    fn expired_or_missing_lease_is_not_treated_as_live() {
+        assert!(scanner_lease_expired(&doc! { "lease_expires_at_ms": 99_i64 }, 100));
+        assert!(scanner_lease_expired(&doc! {}, 100));
+    }
+
+    #[test]
+    fn unexpired_lease_remains_live() {
+        assert!(!scanner_lease_expired(&doc! { "lease_expires_at_ms": 101_i64 }, 100));
+    }
+}
+
 pub(crate) async fn get_scanner_state(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -6798,7 +6819,27 @@ pub(crate) async fn get_scanner_state(
         Ok(Some(mut document)) => {
             document.remove("_id");
             document.remove("owner_uid");
-            (StatusCode::OK, Json(serde_json::to_value(document).unwrap_or_default()))
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let lease_expired = scanner_lease_expired(&document, now_ms);
+            let mut state = serde_json::to_value(document).unwrap_or_default();
+            // A crashed or disconnected worker must never leave a stale Live N
+            // visible indefinitely. Keep desired_state intact so a recovered
+            // supervisor can reclaim the generation, but suppress live counts.
+            if lease_expired
+                && state.get("desired_state").and_then(serde_json::Value::as_str) == Some("running")
+                && state.get("status").and_then(serde_json::Value::as_str) == Some("scanning")
+            {
+                if let Some(object) = state.as_object_mut() {
+                    object.insert("status".into(), serde_json::Value::String("stale".into()));
+                    object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
+                    object.insert("active_opportunities".into(), serde_json::Value::from(0));
+                    object.insert("lease_expired".into(), serde_json::Value::Bool(true));
+                    object.insert("message".into(), serde_json::Value::String(
+                        "Scanner heartbeat expired. No active opportunities are being reported until a worker reacquires its lease.".into()
+                    ));
+                }
+            }
+            (StatusCode::OK, Json(state))
         }
         Ok(None) => (StatusCode::OK, Json(serde_json::json!({
             "desired_state":"stopped",
