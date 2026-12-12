@@ -702,6 +702,10 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "error":"broker instrument contract multiplier is invalid"
         }))),
     };
+    let digest_scope = crate::state_paced_backtest::dataset_digest_scope(
+        &metadata, &state_paced_config, &state.signal_config,
+        crate::state_paced::DEFAULT_MODEL_VERSION,
+    );
     let first_stream = match Mt5HistoricalTickStream::new(
         Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone()),
         owner_uid.clone(), request.account_id.clone(), instrument.clone(),
@@ -750,6 +754,14 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         if replay_events.len() as i64 >= max_events {
             return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"historical provider stream exceeded max_events during execution replay"})));
         }
+        let encoded = match serde_json::to_vec(&event) {
+            Ok(encoded) => encoded,
+            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":format!("execution event fingerprint failed: {error}")}))),
+        };
+        let mut identity = Vec::with_capacity(encoded.len() + 1);
+        identity.push(1);
+        identity.extend_from_slice(&encoded);
+        execution_digest.update(&identity);
         replay_events.push(crate::backtest::ReplayEvent {
             event_id: event.event_id,
             venue: event.venue,
@@ -767,6 +779,14 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             open_interest: event.open_interest,
             liquidation_side: event.liquidation_side,
         });
+    }
+    let execution_pass_hash = execution_digest.finish();
+    if execution_pass_hash != result.run.dataset_hash {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"historical provider data changed between the state-paced and execution passes; rerun the backtest",
+            "signal_pass_hash":result.run.dataset_hash,
+            "execution_pass_hash":execution_pass_hash
+        })));
     }
     let mut execution = match crate::backtest::replay_with_state_paced_decisions(
         replay_events,
