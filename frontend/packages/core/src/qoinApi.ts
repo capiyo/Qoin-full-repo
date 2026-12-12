@@ -1247,7 +1247,7 @@ export type QoinPaperSessionSnapshot = {
 };
 export type QoinScannerSnapshot = {
   desired_state: "running" | "stopped";
-  status: "requested" | "scanning" | "running" | "stop_requested" | "stopped";
+  status: "requested" | "scanning" | "running" | "stop_requested" | "stopped" | "stale";
   active_opportunities: number;
   instruments_observed?: number;
   directional_signals_observed?: number;
@@ -1259,6 +1259,7 @@ export type QoinScannerSnapshot = {
   lease_owner?: string | null;
   lease_expires_at_ms?: number;
   heartbeat_at_ms?: number;
+  lease_expired?: boolean;
   message?: string;
 };
 export function getQoinScannerState(): Promise<QoinScannerSnapshot> {
