@@ -499,13 +499,20 @@ impl ExnessApiClient {
             let message = format!("Exness transaction subscription failed: {error}");
             let _ = ready.send(Err(message.clone())); return Err(message);
         }
-        let _ = ready.send(Ok(()));
+        let mut ready = Some(ready);
         while let Some(message) = socket.next().await {
             match message.map_err(|error| format!("Exness transaction stream failed: {error}"))? {
                 Message::Text(text) => {
                     let value: Value = serde_json::from_str(&text).map_err(|_| "Exness transaction stream returned invalid JSON".to_string())?;
-                    if value.get("error_message").is_some() || value.get("error").is_some() { return Err("Exness transaction stream returned a subscription error".into()); }
+                    if value.get("error_message").is_some() || value.get("error").is_some() {
+                        let message = "Exness transaction stream returned a subscription error".to_string();
+                        if let Some(sender) = ready.take() { let _ = sender.send(Err(message.clone())); }
+                        return Err(message);
+                    }
                     let event_type = value.get("event_type").and_then(Value::as_str).unwrap_or_default();
+                    if event_type == "trading_state_snapshot" {
+                        if let Some(sender) = ready.take() { let _ = sender.send(Ok(())); }
+                    }
                     if !matches!(event_type, "transaction_event" | "trading_state_snapshot") { continue; }
                     let client_request_id = value.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
                     let operation_id = value.get("operation_id").and_then(Value::as_str).unwrap_or_default();
