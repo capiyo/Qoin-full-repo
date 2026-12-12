@@ -55,6 +55,7 @@ type Instrument = {
   validatedDecision?: "BUY" | "SELL";
   validatedNetEdgeBps?: number;
   signalSnapshotId?: string;
+  savedDecision?: QoinVectorDecision;
   validationEvidenceId?: string;
   validationEvidenceObservedAtMs?: number;
   validationEvidenceExpiresAtMs?: number;
@@ -1414,6 +1415,12 @@ export default function App() {
       setVectorError("");
       return;
     }
+    if (selected.savedDecision) {
+      setVector(selected.savedDecision);
+      setVectorError("");
+      setVectorLoading(false);
+      return;
+    }
     let current = true;
     setVector(null);
     setVectorError("");
@@ -1432,7 +1439,7 @@ export default function App() {
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
+  }, [selected?.engineSymbol, selected?.signalSnapshotId, selectedAlgorithmId, qoinUser?.uid]);
 
 
   useEffect(() => {
@@ -1486,7 +1493,7 @@ export default function App() {
               ts_ms: update.event?.ts_ms || update.server_ts_ms || Date.now(),
             } as QoinMarketEvent, ...current].slice(0, 1000));
           }
-          if (update.decision && selectedAlgorithmId === "qoin-vector-baseline") {
+          if (update.decision && selectedAlgorithmId === "qoin-vector-baseline" && !selected.signalSnapshotId) {
             setVector(update.decision);
             setVectorHistory(current => [...current.slice(-499), {
               symbol: update.decision!.symbol, decision_vector: update.decision!.decision_vector || [0, 0],
@@ -1506,7 +1513,7 @@ export default function App() {
             getQoinMarketState(selected.engineSymbol, selected.engineVenue),
           ]).then(([decision, history, state]) => {
             if (!active) return;
-            if (decision.action || decision.decision_vector) setVector(decision);
+            if (!selected.signalSnapshotId && (decision.action || decision.decision_vector)) setVector(decision);
             setVectorHistory(history.items);
             setMarketState(state);
           }).catch(() => {
@@ -1537,6 +1544,7 @@ export default function App() {
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
       signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
       validationEvidenceId: opportunity.validation_evidence_id,
       validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
       validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
@@ -1558,6 +1566,7 @@ export default function App() {
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
       signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
       validationEvidenceId: opportunity.validation_evidence_id,
       validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
       validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
