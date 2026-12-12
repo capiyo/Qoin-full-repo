@@ -26,6 +26,11 @@ type Instrument = {
   demoPrice?: number;
   validatedDecision?: "BUY" | "SELL";
   validatedNetEdgeBps?: number;
+  signalSnapshotId?: string;
+  validationEvidenceId?: string;
+  validationEvidenceObservedAtMs?: number;
+  validationEvidenceExpiresAtMs?: number;
+  portfolioRiskSnapshotId?: string;
 };
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
@@ -607,7 +612,18 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       && item.engineSymbol.length > 0
     );
     const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
-    if (instrument) return { ...instrument, archived: true, detail: opportunityDetail, validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps };
+    if (instrument) return {
+      ...instrument,
+      archived: true,
+      detail: opportunityDetail,
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+    };
     return {
       symbol: opportunity.native_symbol,
       engineSymbol: opportunity.native_symbol,
@@ -622,6 +638,11 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       tint: "#F0B90B",
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
     };
   }), [items, validatedOpportunities]);
   const instruments = items;
