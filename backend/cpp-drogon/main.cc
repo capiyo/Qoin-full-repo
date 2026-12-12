@@ -555,9 +555,22 @@ int main() {
     drogon::app().registerHandler("/api/v1/brokers/exness/quote", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         const auto accountId = req->getParameter("account_id");
+        const auto instrumentId = req->getParameter("instrument_id");
         const auto instrument = req->getParameter("instrument");
-        if (accountId.empty() || accountId.size() > 20 || instrument.empty() || instrument.size() > 11) {
+        const auto selectedInstrument = instrumentId.empty() ? instrument : instrumentId;
+        if (accountId.empty() || accountId.size() > 20 || selectedInstrument.empty() || selectedInstrument.size() > 128) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid Exness account_id and instrument are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        if (!instrumentId.empty()) {
+            proxyGet(req, std::move(cb), "/internal/live/brokers/exness/quote?account_id=" +
+                drogon::utils::urlEncode(accountId) + "&instrument_id=" + drogon::utils::urlEncode(instrumentId));
+            return;
+        }
+        if (instrument.size() > 11) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "Exness instrument exceeds its supported symbol length"}});
             error->setStatusCode(drogon::k400BadRequest);
             cb(error);
             return;
@@ -583,7 +596,7 @@ int main() {
             cb(error);
             return;
         }
-        const auto path = "/internal/brokers/" + drogon::utils::urlEncode(brokerId)
+        const auto path = "/internal/live/brokers/" + drogon::utils::urlEncode(brokerId)
             + "/quote?account_id=" + drogon::utils::urlEncode(accountId)
             + "&instrument_id=" + drogon::utils::urlEncode(instrumentId);
         proxyGet(req, std::move(cb), path);
