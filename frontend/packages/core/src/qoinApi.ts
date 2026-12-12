@@ -1245,6 +1245,27 @@ export type QoinPaperSessionSnapshot = {
   cycle_id: string | null; active: boolean; accounts: QoinPaperAccountSnapshot[];
   live_execution_enabled: false; note: string;
 };
+export type QoinScannerSnapshot = {
+  desired_state: "running" | "stopped";
+  status: "requested" | "running" | "stop_requested" | "stopped" | string;
+  active_opportunities: number;
+  execution_enabled: false;
+  execution_mode: "disabled";
+  generation?: number;
+  lease_owner?: string | null;
+  lease_expires_at_ms?: number;
+  heartbeat_at_ms?: number;
+  message?: string;
+};
+export function getQoinScannerState(): Promise<QoinScannerSnapshot> {
+  return authenticatedQoinRequest("/api/v1/scanner");
+}
+export function startQoinScanner(): Promise<QoinScannerSnapshot> {
+  return authenticatedQoinRequest("/api/v1/scanner/start", { method: "POST", body: JSON.stringify({}) });
+}
+export function stopQoinScanner(): Promise<QoinScannerSnapshot> {
+  return authenticatedQoinRequest("/api/v1/scanner/stop", { method: "POST", body: JSON.stringify({}) });
+}
 export function getQoinOperatingCycle(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/operating-cycle");
 }
