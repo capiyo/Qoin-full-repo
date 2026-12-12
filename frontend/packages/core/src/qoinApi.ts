@@ -714,7 +714,7 @@ export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinRec
 
 export type QoinInstrument = {
   symbol: string; engine_symbol: string; name: string;
-  asset_class: "Crypto" | "Equities" | "FX" | "Indices" | "Commodities";
+  asset_class: "Crypto" | "Equities" | "FX" | "Indices" | "Commodities" | "Derivatives";
   venue: string; venue_id: string; provider: string; provider_status?: string; description: string; quote_currency?: string;
 };
 export type QoinVectorHistory = {
