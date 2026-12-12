@@ -225,7 +225,10 @@ fn spawn_scanner_worker(state: AppState) {
 
                 // Promote only signals carrying independently verified economics and
                 // an explicit portfolio-risk approval. Missing inputs remain unpromoted.
+                // Shared market snapshots are not user risk approvals. Require owner-scoped evidence
+                // before promotion so one user cannot inherit another user’s validation.
                 let mut candidates = match signal_snapshots.find(doc! {
+                    "owner_uid": &owner_uid,
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
