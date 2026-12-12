@@ -4,6 +4,12 @@ use crate::broker_contract::BrokerAdapter;
 
 pub(crate) fn venue_state_key(venue:&str,symbol:&str)->String { format!("{}|{}",venue.trim().to_ascii_lowercase(),symbol.trim().to_ascii_uppercase()) }
 
+fn canonical_live_order_instrument(value: &str) -> String {
+    let leaf = value.trim().rsplit(':').next().unwrap_or(value).trim().to_ascii_uppercase();
+    let without_provider_suffix = leaf.strip_suffix("_EXNESS").unwrap_or(&leaf);
+    without_provider_suffix.chars().filter(|character| character.is_ascii_alphanumeric()).collect()
+}
+
 
 
 
@@ -1282,6 +1288,78 @@ pub(crate) async fn submit_live_order(
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
+    }
+    // The browser supplies the decision ID, but the server is authoritative:
+    // never trust a client-side BUY/SELL label or an arbitrary order direction.
+    let decision_id = submission.decision_id.trim();
+    if decision_id.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"a persisted state-paced decision_id is required for live execution",
+            "dispatch_started":false
+        })));
+    }
+    let decision_record = match s.state_paced_decisions.find_one(doc!{"decision_id":decision_id}, None).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"the supplied state-paced decision does not exist; refresh the live signal",
+            "decision_id":decision_id,"dispatch_started":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error,decision_id=%decision_id,"live decision lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"authoritative state-paced decision is unavailable; order rejected",
+                "dispatch_started":false
+            })));
+        }
+    };
+    let decision_label = decision_record.get_str("decision").unwrap_or("").trim().to_ascii_uppercase();
+    let expected_side = match decision_label.as_str() {
+        "BUY" => broker_contract::OrderSide::Buy,
+        "SELL" => broker_contract::OrderSide::Sell,
+        _ => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"the latest state-paced decision is not an executable BUY or SELL",
+            "decision":decision_label,"decision_id":decision_id,"dispatch_started":false
+        }))),
+    };
+    if submission.order.side != expected_side {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"order side does not match the authoritative state-paced vector decision",
+            "decision":decision_label,"decision_id":decision_id,"dispatch_started":false
+        })));
+    }
+    let decision_symbol = decision_record.get_str("symbol").unwrap_or("");
+    if canonical_live_order_instrument(decision_symbol).is_empty()
+        || canonical_live_order_instrument(decision_symbol)
+            != canonical_live_order_instrument(&submission.order.instrument_id)
+    {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"order instrument does not match the instrument evaluated by the state-paced decision",
+            "decision_symbol":decision_symbol,
+            "order_instrument":submission.order.instrument_id,
+            "dispatch_started":false
+        })));
+    }
+    if decision_record.get_str("strategy_key").unwrap_or("") != "qoin-vector-baseline" {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"live execution requires the authoritative qoin-vector-baseline decision",
+            "dispatch_started":false
+        })));
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let decision_window_end_ms = decision_record.get_i64("window_end_ms").unwrap_or(0);
+    let max_decision_age_ms = env::var("QOIN_LIVE_DECISION_MAX_AGE_MS")
+        .ok().and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| (1_000..=600_000).contains(value)).unwrap_or(120_000);
+    if decision_window_end_ms <= 0 || decision_window_end_ms > now_ms.saturating_add(1_000)
+        || now_ms.saturating_sub(decision_window_end_ms) > max_decision_age_ms
+    {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"the state-paced decision is stale; refresh the live signal before submitting",
+            "decision_id":decision_id,
+            "decision_age_ms":now_ms.saturating_sub(decision_window_end_ms),
+            "maximum_decision_age_ms":max_decision_age_ms,
+            "dispatch_started":false
+        })));
     }
     match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
         Ok((true, _, _)) => {}
@@ -5909,6 +5987,14 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
 #[cfg(test)]
 mod state_paced_decision_view_tests {
     use super::*;
+
+    #[test]
+    fn live_order_instrument_matching_normalizes_provider_prefixes_and_exness_suffixes() {
+        assert_eq!(canonical_live_order_instrument("FX:EURUSD"), "EURUSD");
+        assert_eq!(canonical_live_order_instrument("EURUSD_EXNESS"), "EURUSD");
+        assert_eq!(canonical_live_order_instrument("NASDAQ:AAPL"), "AAPL");
+        assert_ne!(canonical_live_order_instrument("EURUSD"), canonical_live_order_instrument("GBPUSD"));
+    }
 
     #[test]
     fn vector_trace_unsigned_counts_are_normalized_before_bson_persistence() {
