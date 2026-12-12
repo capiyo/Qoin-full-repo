@@ -664,8 +664,16 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         <div><span className="archive-data-label">{item.demo ? "STATUS" : archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{item.demo ? "DEMO ONLY" : archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
         <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
       </section>
-      {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
-      <div className="archive-card-social-actions"><button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button></div>
+      <section className="archive-card-news" aria-label={item.name + " market brief"}>
+        <span className="archive-card-news-label">MARKET BRIEF</span>
+        <p>{item.name} · {item.symbol} is listed in the {item.market} market.</p>
+        <p>Latest engine reading: {item.demo ? "Demo sample; no validated live signal." : action ? action.toUpperCase() + " assessment recorded." : "No current engine assessment is available."}</p>
+        <p>{item.demo ? "Sample archive entry; live market data is not connected." : price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "A current market quote has not been received."}</p>
+      </section>
+      <footer className="archive-card-footer">
+        <div className="archive-card-footer-mechanics"><span>7 VARIABLES</span><span>7 × 7 MEASUREMENTS</span></div>
+        <button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button>
+      </footer>
     </section>
     {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
       <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " historical research"}>
