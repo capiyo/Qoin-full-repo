@@ -188,7 +188,8 @@ impl Default for EngineConfig {
             signal_threshold: 0.65,
             input_clip: 3.0,
             score_clip: 1.0,
-            top_k: 5,
+            // All seven forces participate in every authoritative decision.
+            top_k: 7,
             min_alignment: 0.15,
             max_angle_radians: 1.42,
             volatility_dampener: 0.15,
@@ -635,6 +636,21 @@ mod tests {
                 .decision,
             Decision::Buy
         );
+    }
+
+    #[test]
+    fn every_nonzero_force_contributes_under_the_default_configuration() {
+        let mut input = sample();
+        input.basis = 0.4;
+        let result = decide(input, &EngineConfig::default(), false).unwrap();
+
+        assert_eq!(result.active_force_count, 7);
+        assert_eq!(result.feature_trace.len(), 7);
+        assert!(result.feature_trace.iter().all(|trace| trace.selected));
+        assert!(result.feature_trace.iter().all(|trace| {
+            trace.attended_value.abs() > f64::EPSILON
+                && trace.directional_contribution.abs() > f64::EPSILON
+        }));
     }
 
     #[test]
