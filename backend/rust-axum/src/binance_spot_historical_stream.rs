@@ -341,3 +341,28 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
     }
     (StatusCode::OK, Json(payload))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spot_stream_accepts_a_bounded_recent_historical_window() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let stream = BinanceSpotHistoricalStream::new(
+            "btcusdt".into(), now - 60 * 60 * 1_000, now - 10 * 60 * 1_000, None,
+        );
+        assert!(stream.is_ok());
+    }
+
+    #[test]
+    fn spot_stream_rejects_invalid_symbols_and_live_overlapping_ranges() {
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!(BinanceSpotHistoricalStream::new(
+            "BTC/USDT".into(), now - 60 * 60 * 1_000, now - 10 * 60 * 1_000, None,
+        ).is_err());
+        assert!(BinanceSpotHistoricalStream::new(
+            "BTCUSDT".into(), now - 60 * 60 * 1_000, now - 60 * 1_000, None,
+        ).is_err());
+    }
+}
