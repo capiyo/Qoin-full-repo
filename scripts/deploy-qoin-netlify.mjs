@@ -65,9 +65,24 @@ try {
   }
 
   const siteId = resolveSiteId();
-  process.env.VITE_QOIN_API_URL = (
+  const apiUrl = (
     process.env.VITE_QOIN_API_URL || "https://qoin-gateway.onrender.com"
   ).replace(/\/$/, "");
+  let parsedApiUrl;
+  try {
+    parsedApiUrl = new URL(apiUrl);
+  } catch {
+    throw new Error(`VITE_QOIN_API_URL is not a valid absolute URL: ${apiUrl}`);
+  }
+  if (
+    parsedApiUrl.protocol !== "https:" ||
+    ["localhost", "127.0.0.1", "::1"].includes(parsedApiUrl.hostname)
+  ) {
+    throw new Error(
+      `Refusing production build with non-public API URL "${apiUrl}". Set VITE_QOIN_API_URL to the deployed HTTPS gateway.`
+    );
+  }
+  process.env.VITE_QOIN_API_URL = apiUrl;
 
   console.log(`==> Deploying branch: ${currentBranch}`);
   console.log(`==> Netlify site ID: ${siteId}`);
