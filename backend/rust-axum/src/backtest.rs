@@ -1730,7 +1730,7 @@ mod tests {
         ];
         let result = replay_with_execution(events, &strategy, 1_000.0, 10.0, 0.0, 0, 0.5, 5.0).unwrap();
         assert_eq!(result.max_participation_rate, 0.5);
-        assert_eq!(result.fills.len(), 2);
+        assert_eq!(result.fills.len(), 2, "fills={:?}; pending={:?}", result.fills, result.unfilled_pending_order);
         assert!((result.fills[0].quantity - 1.0).abs() < 1e-12);
         assert!((result.fills[1].quantity - 2.0).abs() < 1e-12);
         assert!(matches!(result.fills[0].status, ReplayOrderStatus::PartiallyFilled));
