@@ -17,6 +17,15 @@ const OPEN_INTEREST_HISTORY_MS: i64 = 29 * 24 * 60 * 60 * 1_000;
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
 
+fn funding_history_query(symbol: &str, start_ms: i64, end_ms: i64) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("symbol", symbol);
+    query.append_pair("startTime", &start_ms.to_string());
+    query.append_pair("endTime", &end_ms.to_string());
+    query.append_pair("limit", "1000");
+    query.finish()
+}
+
 pub(crate) struct BinanceCoinMHistoricalStream {
     http: reqwest::Client,
     symbol: String,
@@ -62,14 +71,7 @@ impl BinanceCoinMHistoricalStream {
         let mut cursor = self.from_ms;
         let mut funding = Vec::new();
         loop {
-            let encoded_query = {
-                let mut query = url::form_urlencoded::Serializer::new(String::new());
-                query.append_pair("symbol", &self.symbol);
-                query.append_pair("startTime", &cursor.to_string());
-                query.append_pair("endTime", &self.to_ms.to_string());
-                query.append_pair("limit", "1000");
-                query.finish()
-            };
+            let encoded_query = funding_history_query(&self.symbol, cursor, self.to_ms);
             let url = format!("{BINANCE_COINM_FUNDING}?{encoded_query}");
             let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
                 .send().await.map_err(|error| format!("Binance funding history request failed: {error}"))?;
@@ -413,4 +415,21 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
             "live_orders_submitted": false
         })),
     )
+}
+
+#[cfg(test)]
+mod funding_query_tests {
+    use super::funding_history_query;
+
+    #[test]
+    fn funding_query_contains_bounded_symbol_and_time_range() {
+        let query = funding_history_query("BTCUSD_PERP", 123, 456);
+        let values = url::form_urlencoded::parse(query.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(values.get("symbol").map(String::as_str), Some("BTCUSD_PERP"));
+        assert_eq!(values.get("startTime").map(String::as_str), Some("123"));
+        assert_eq!(values.get("endTime").map(String::as_str), Some("456"));
+        assert_eq!(values.get("limit").map(String::as_str), Some("1000"));
+    }
 }
