@@ -67,7 +67,7 @@ export function SignalScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View>
-            <Text style={styles.kicker}>QOIN / RESEARCH ENGINE</Text>
+            <Text style={styles.kicker}>FUNSPOT / RESEARCH ENGINE</Text>
             <Text style={styles.title}>Force vectors</Text>
           </View>
           <View style={styles.statusPill}>
