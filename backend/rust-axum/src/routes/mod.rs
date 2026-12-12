@@ -697,14 +697,14 @@ fn spawn_scanner_worker(state: AppState) {
                             }
                         };
                         let mut blocking_reasons = vec![
-                            "expected_edge_not_calibrated_from_verified_strategy_evidence",
-                            "commission_cost_not_normalized_for_order_size",
-                            "slippage_not_verified_for_order_size",
-                            "protective_stop_and_position_size_not_verified",
-                            "portfolio_risk_not_approved",
+                            "expected_edge_not_calibrated_from_verified_strategy_evidence".to_owned(),
+                            "commission_cost_not_normalized_for_order_size".to_owned(),
+                            "slippage_not_verified_for_order_size".to_owned(),
+                            "protective_stop_and_position_size_not_verified".to_owned(),
+                            "portfolio_risk_not_approved".to_owned(),
                         ];
                         if fresh_checks == 0 {
-                            blocking_reasons.push("market_inputs_not_verified_for_a_complete_order");
+                            blocking_reasons.push("market_inputs_not_verified_for_a_complete_order".to_owned());
                         }
                         let pending = doc! {
                             "owner_uid": &owner_uid,
