@@ -1266,8 +1266,33 @@ export type QoinScannerSnapshot = {
   lease_expired?: boolean;
   message?: string;
 };
+export type QoinValidatedOpportunity = {
+  instrument_id: string;
+  venue_id: string;
+  native_symbol: string;
+  market_class: string | null;
+  decision: "BUY" | "SELL";
+  strategy_version: string;
+  signal_ts_ms: number;
+  gross_edge_bps: number;
+  spread_cost_bps: number;
+  commission_cost_bps: number;
+  slippage_cost_bps: number;
+  net_edge_bps: number;
+  validated_at_ms: number;
+  expires_at_ms: number;
+  validation_state: "validated";
+};
+export type QoinValidatedOpportunityResponse = {
+  items: QoinValidatedOpportunity[];
+  count: number;
+  as_of_ms: number;
+};
 export function getQoinScannerState(): Promise<QoinScannerSnapshot> {
   return authenticatedQoinRequest("/api/v1/scanner");
+}
+export function getQoinValidatedOpportunities(): Promise<QoinValidatedOpportunityResponse> {
+  return authenticatedQoinRequest("/api/v1/scanner/opportunities");
 }
 export function startQoinScanner(): Promise<QoinScannerSnapshot> {
   return authenticatedQoinRequest("/api/v1/scanner/start", { method: "POST", body: JSON.stringify({}) });
