@@ -3229,7 +3229,6 @@ pub(crate) struct BinanceDerivativeBackfillRequest {
 pub(crate) async fn backfill_binance_derivatives(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<BinanceDerivativeBackfillRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3243,7 +3242,6 @@ pub(crate) async fn backfill_binance_derivatives(
 pub(crate) async fn backfill_mt5_ticks(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<Mt5TickBackfillRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3257,7 +3255,6 @@ pub(crate) async fn backfill_mt5_ticks(
 pub(crate) async fn backfill_binance_usdm_aggregate_trades(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<BinanceAggregateTradeBackfillRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3587,7 +3584,6 @@ pub(crate) async fn get_market_data_coverage(
 pub(crate) async fn run_synthetic_state_paced_backtest(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<SyntheticStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3601,7 +3597,6 @@ pub(crate) async fn run_synthetic_state_paced_backtest(
 pub(crate) async fn run_mongo_state_paced_backtest(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<MongoStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3620,7 +3615,6 @@ pub(crate) async fn run_mongo_state_paced_backtest(
 pub(crate) async fn run_backtest(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Query(_query): Query<BacktestQuery>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3639,7 +3633,6 @@ pub(crate) async fn run_backtest(
 pub(crate) async fn import_exness_historical_ticks(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Json(_request): Json<ExnessHistoricalTickImportRequest>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
@@ -3899,7 +3892,6 @@ pub(crate) async fn list_research_experiments(
 pub(crate) async fn run_walk_forward_backtest(
     State(_state): State<AppState>,
     _headers: HeaderMap,
-    Query(_query): Query<WalkForwardBacktestQuery>,
 ) -> impl IntoResponse {
     (
         StatusCode::GONE,
