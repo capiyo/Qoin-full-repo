@@ -416,7 +416,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
