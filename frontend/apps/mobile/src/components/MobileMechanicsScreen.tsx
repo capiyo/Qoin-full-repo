@@ -12,7 +12,7 @@ import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; onSwitchMode?: (mode: "live" | "backtest") => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -68,7 +68,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack,onSwitchMode}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,demo=false,symbol,onNavigateTab,historicalReplay=false,replayFrames=[],onBack,onSwitchMode}:Props){
   const {height}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
@@ -184,7 +184,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(visibleDecision?.magnitude)}</Text></Text>
       {stale?<Text style={styles.stale}>STALE</Text>:null}
     </Pressable>
-    {historicalReplay?null:<OrderTicket symbol={symbol} />}
+    {historicalReplay || demo ? <Text style={styles.detailLabel}>{demo ? "Demo instrument · sample archive data only. Broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : <OrderTicket symbol={symbol} />}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <View style={styles.nav}>
       {(["Archive","Forex","Stocks","Derivatives"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}>
