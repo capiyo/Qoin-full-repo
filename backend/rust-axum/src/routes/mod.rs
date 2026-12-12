@@ -68,12 +68,11 @@ fn spawn_scanner_worker(state: AppState) {
                     "weight_observations": { "$gte": 30_i64 },
                     "diagnostics.spread_present": true,
                     "diagnostics.spread_within_limit": true,
-                    "diagnostics.event_intensity_positive": true,
+                    "diagnostics.spread_fresh": true,
+                    "diagnostics.alignment_passed": true,
                     "diagnostics.magnitude_passed": true,
-                    "$or": [
-                        { "diagnostics.buy_angle_passed": true },
-                        { "diagnostics.sell_angle_passed": true }
-                    ],
+                    "diagnostics.angle_passed": true,
+                    "active_force_count": { "$gte": 5_i64 },
                     "validation_state": "awaiting_cost_and_risk_validation",
                     "execution_authorized": false
                 }, None).await {
