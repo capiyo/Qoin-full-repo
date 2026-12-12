@@ -326,11 +326,65 @@ pub(super) async fn get_broker_quote(
                     "quote_ready":false
                 })));
             }
+            // Feed the selected provider's fresh live quote into the same
+            // state-paced event path used by all live decisions. The browser
+            // never writes market events directly or receives the ingestion token.
+            let ingestion_token = env::var("QOIN_LEDGER_MAINTENANCE_TOKEN").unwrap_or_default();
+            if ingestion_token.len() < 32 {
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"state-paced live market ingestion is not configured; no executable live signal can be produced",
+                    "quote_ready":false,
+                    "state_paced_ingested":false
+                })));
+            }
+            let symbol_leaf = instrument_id.rsplit(':').next().unwrap_or(instrument_id)
+                .trim().to_ascii_uppercase();
+            let symbol = symbol_leaf.strip_suffix("_EXNESS").unwrap_or(&symbol_leaf).to_owned();
+            let event = crate::models::MarketEvent {
+                event_id:format!("broker-quote:{}:{}", broker_id, quote.observed_at_ms),
+                venue:broker_id.clone(),
+                symbol,
+                event_type:"book".into(),
+                ts_ms:quote.observed_at_ms,
+                price:None,
+                size:None,
+                side:None,
+                bid:quote.bid.to_string().parse::<f64>().ok(),
+                ask:quote.ask.to_string().parse::<f64>().ok(),
+                bid_size:None,
+                ask_size:None,
+                funding_rate:None,
+                open_interest:None,
+                liquidation_side:None,
+            };
+            let mut ingestion_headers = HeaderMap::new();
+            let ingestion_header_value = match ingestion_token.parse() {
+                Ok(value) => value,
+                Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"state-paced live market ingestion token is invalid",
+                    "quote_ready":false,
+                    "state_paced_ingested":false
+                }))),
+            };
+            ingestion_headers.insert("x-qoin-ledger-maintenance-token", ingestion_header_value);
+            let ingestion_response = crate::handlers::ingest(
+                State(s.clone()), ingestion_headers, Json(event)
+            ).await.into_response();
+            if !ingestion_response.status().is_success() {
+                tracing::warn!(broker_id=%broker_id,account_id=%account_id,instrument_id=%instrument_id,
+                    status=%ingestion_response.status(),"live broker quote could not enter the state-paced engine");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"fresh broker quote could not be admitted to the state-paced live engine",
+                    "quote_ready":false,
+                    "state_paced_ingested":false
+                })));
+            }
             (StatusCode::OK, Json(serde_json::json!({
                 "quote":quote,
                 "spread_bps":quote.spread_bps().ok(),
                 "quote_age_ms":now_ms.saturating_sub(quote.observed_at_ms),
-                "quote_ready":true
+                "quote_ready":true,
+                "state_paced_ingested":true
             })))
         }
         Err(error) => {
