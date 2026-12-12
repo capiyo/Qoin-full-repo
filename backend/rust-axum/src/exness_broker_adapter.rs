@@ -256,7 +256,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let mut gross_exposure = Decimal::ZERO;
         let floating_pnl = equity.checked_sub(balance)
             .ok_or_else(||ContractError::Broker("Exness floating PnL arithmetic overflow".into()))?;
-        for position in &positions {
+        for position in positions {
             let instrument = position.get("instrument").and_then(Value::as_str).unwrap_or_default();
             let volume = Self::decimal(position.get("volume"), "position volume")?;
             let open_price = Self::decimal(position.get("open_price"), "position open price")?;
