@@ -2,6 +2,106 @@
 use super::*;
 use crate::handlers::*;
 
+#[derive(Debug, Clone, PartialEq)]
+struct OpportunityEconomics {
+    gross_edge_bps: f64,
+    spread_cost_bps: f64,
+    commission_cost_bps: f64,
+    slippage_cost_bps: f64,
+    net_edge_bps: f64,
+}
+
+fn bson_number(document: &Document, key: &str) -> Option<f64> {
+    match document.get(key)? {
+        mongodb::bson::Bson::Double(value) => Some(*value),
+        mongodb::bson::Bson::Int32(value) => Some(*value as f64),
+        mongodb::bson::Bson::Int64(value) => Some(*value as f64),
+        _ => None,
+    }
+}
+
+/// Fail-closed economics gate. Missing cost inputs or an unverified risk
+/// decision can never be interpreted as a zero cost or an approval.
+fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEconomics> {
+    if document.get_bool("portfolio_risk_approved").ok()? != true
+        || document.get_str("portfolio_risk_snapshot_id").ok()?.is_empty()
+        || document.get_bool("cost_inputs_verified").ok()? != true
+    {
+        return None;
+    }
+    let gross_edge_bps = bson_number(document, "expected_edge_bps")?;
+    let spread_cost_bps = bson_number(document, "spread_cost_bps")?;
+    let commission_cost_bps = bson_number(document, "commission_cost_bps")?;
+    let slippage_cost_bps = bson_number(document, "slippage_cost_bps")?;
+    let values = [gross_edge_bps, spread_cost_bps, commission_cost_bps, slippage_cost_bps];
+    if values.iter().any(|value| !value.is_finite() || *value < 0.0)
+        || gross_edge_bps <= 0.0
+    {
+        return None;
+    }
+    let net_edge_bps = gross_edge_bps - spread_cost_bps - commission_cost_bps - slippage_cost_bps;
+    if !net_edge_bps.is_finite() || net_edge_bps <= 0.0 {
+        return None;
+    }
+    Some(OpportunityEconomics {
+        gross_edge_bps,
+        spread_cost_bps,
+        commission_cost_bps,
+        slippage_cost_bps,
+        net_edge_bps,
+    })
+}
+
+#[cfg(test)]
+mod opportunity_economics_tests {
+    use super::validate_opportunity_economics;
+    use mongodb::bson::doc;
+
+    fn candidate() -> mongodb::bson::Document {
+        doc! {
+            "portfolio_risk_approved": true,
+            "portfolio_risk_snapshot_id": "risk-2026-01",
+            "cost_inputs_verified": true,
+            "expected_edge_bps": 12.0,
+            "spread_cost_bps": 1.0,
+            "commission_cost_bps": 1.0,
+            "slippage_cost_bps": 2.0
+        }
+    }
+
+    #[test]
+    fn accepts_only_positive_net_edge_with_verified_costs_and_risk() {
+        let economics = validate_opportunity_economics(&candidate()).expect("valid economics");
+        assert_eq!(economics.net_edge_bps, 8.0);
+        assert_eq!(economics.gross_edge_bps, 12.0);
+        assert_eq!(economics.spread_cost_bps, 1.0);
+        assert_eq!(economics.commission_cost_bps, 1.0);
+        assert_eq!(economics.slippage_cost_bps, 2.0);
+    }
+
+    #[test]
+    fn rejects_missing_cost_inputs_and_unverified_risk() {
+        let mut missing = candidate();
+        missing.remove("slippage_cost_bps");
+        assert!(validate_opportunity_economics(&missing).is_none());
+
+        let mut unapproved = candidate();
+        unapproved.insert("portfolio_risk_approved", false);
+        assert!(validate_opportunity_economics(&unapproved).is_none());
+    }
+
+    #[test]
+    fn rejects_non_positive_net_edge_and_invalid_costs() {
+        let mut negative = candidate();
+        negative.insert("expected_edge_bps", 3.0);
+        assert!(validate_opportunity_economics(&negative).is_none());
+
+        let mut invalid = candidate();
+        invalid.insert("spread_cost_bps", -1.0);
+        assert!(validate_opportunity_economics(&invalid).is_none());
+    }
+}
+
 /// Server-side scanner supervisor. MongoDB leases prevent two service replicas
 /// from claiming the same user's scanner. This worker reports instrument coverage,
 /// never invents edge opportunities, and never enables broker execution.
@@ -122,6 +222,103 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 };
                 if !acquired { continue; }
+
+                // Promote only signals carrying independently verified economics and
+                // an explicit portfolio-risk approval. Missing inputs remain unpromoted.
+                let mut candidates = match signal_snapshots.find(doc! {
+                    "decision": { "$in": ["BUY", "SELL"] },
+                    "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+                    "data_quality": { "$gte": 0.8 },
+                    "weight_evidence_quality": { "$gte": 0.8 },
+                    "weight_observations": { "$gte": 30_i64 },
+                    "diagnostics.spread_present": true,
+                    "diagnostics.spread_within_limit": true,
+                    "diagnostics.spread_fresh": true,
+                    "diagnostics.alignment_passed": true,
+                    "diagnostics.magnitude_passed": true,
+                    "diagnostics.angle_passed": true,
+                    "active_force_count": { "$gte": 5_i64 },
+                    "validation_state": "awaiting_cost_and_risk_validation",
+                    "execution_authorized": false
+                }, Some(FindOptions::builder().limit(500).build())).await {
+                    Ok(cursor) => cursor,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate query failed");
+                        continue;
+                    }
+                };
+                let candidate_documents: Vec<Document> = match candidates.try_collect().await {
+                    Ok(documents) => documents,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate cursor failed");
+                        continue;
+                    }
+                };
+                for mut candidate in candidate_documents {
+                    let Some(economics) = validate_opportunity_economics(&candidate) else {
+                        continue;
+                    };
+                    let instrument_id = match candidate.get_str("instrument_id") {
+                        Ok(value) if !value.is_empty() => value.to_owned(),
+                        _ => continue,
+                    };
+                    let strategy_version = candidate.get_str("strategy_version").unwrap_or("baseline-v2").to_owned();
+                    let signal_ts_ms = candidate.get_i64("event_ts_ms").unwrap_or_default();
+                    if signal_ts_ms < fresh_cutoff_ms || signal_ts_ms > now_ms + 5_000_i64 {
+                        continue;
+                    }
+                    let opportunity = doc! {
+                        "owner_uid": &owner_uid,
+                        "instrument_id": &instrument_id,
+                        "venue_id": candidate.get_str("venue_id").unwrap_or_default(),
+                        "native_symbol": candidate.get_str("native_symbol").unwrap_or_default(),
+                        "market_class": candidate.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                        "decision": candidate.get_str("decision").unwrap_or_default(),
+                        "strategy_version": &strategy_version,
+                        "signal_ts_ms": signal_ts_ms,
+                        "gross_edge_bps": economics.gross_edge_bps,
+                        "spread_cost_bps": economics.spread_cost_bps,
+                        "commission_cost_bps": economics.commission_cost_bps,
+                        "slippage_cost_bps": economics.slippage_cost_bps,
+                        "net_edge_bps": economics.net_edge_bps,
+                        "cost_model_verified": true,
+                        "edge_validated": true,
+                        "risk_approved": true,
+                        "portfolio_risk_snapshot_id": candidate.get_str("portfolio_risk_snapshot_id").unwrap_or_default(),
+                        "validation_state": "validated",
+                        "status": "active",
+                        "execution_authorized": false,
+                        "validated_at_ms": now_ms,
+                        "expires_at_ms": signal_ts_ms + 120_000_i64
+                    };
+                    let opportunity_filter = doc! {
+                        "owner_uid": &owner_uid,
+                        "instrument_id": &instrument_id,
+                        "strategy_version": &strategy_version,
+                        "signal_ts_ms": signal_ts_ms
+                    };
+                    if let Err(error) = opportunities.update_one(
+                        opportunity_filter,
+                        doc! { "$set": opportunity, "$setOnInsert": { "created_at_ms": now_ms } },
+                        Some(UpdateOptions::builder().upsert(true).build())
+                    ).await {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, instrument_id=%instrument_id,
+                            "validated opportunity persistence failed");
+                        continue;
+                    }
+                    candidate.insert("validation_state", "validated");
+                    candidate.insert("validated_at_ms", now_ms);
+                    candidate.insert("validation_owner_uid", &owner_uid);
+                    candidate.insert("validation_reason", "positive_net_edge_and_portfolio_risk_approved");
+                    if let Err(error) = signal_snapshots.replace_one(
+                        doc! { "_id": candidate.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null) },
+                        candidate,
+                        None
+                    ).await {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "validated signal snapshot update failed");
+                    }
+                }
 
                 // Only fully validated, fresh, cost-verified and risk-approved records
                 // count as active opportunities. Raw directional signals never inflate Live N.
