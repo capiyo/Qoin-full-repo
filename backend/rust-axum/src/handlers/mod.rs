@@ -5180,7 +5180,7 @@ async fn build_instrument_registry() -> serde_json::Value {
                             "asset_class": "Derivatives", "venue": "Binance Options", "venue_id": "binance_options",
                             "provider": "Binance public options exchangeInfo", "provider_status": "catalogue_available",
                             "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
-                            "quote_currency": quote, "underlying": underlying, "expiry_ts_ms",
+                            "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry_ts_ms,
                             "strike_price": strike, "option_right": side, "contract_type": contract_type
                         }));
                         added += 1;
