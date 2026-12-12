@@ -2689,17 +2689,28 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("validation_state", "awaiting_cost_and_risk_validation");
                                                         signal_document.insert("execution_authorized", false);
                                                         let options = UpdateOptions::builder().upsert(true).build();
+                                                        let snapshot_filter = doc! {
+                                                            "venue_id": &definition.venue_id,
+                                                            "native_symbol": &definition.native_symbol,
+                                                            "strategy_version": &shadow.strategy_version
+                                                        };
+                                                        let snapshot_update = doc! { "$set": signal_document };
                                                         if let Err(error) = signal_snapshots.update_one(
-                                                            doc! {
-                                                                "venue_id": &definition.venue_id,
-                                                                "native_symbol": &definition.native_symbol,
-                                                                "strategy_version": &shadow.strategy_version
-                                                            },
-                                                            doc! { "$set": signal_document },
+                                                            snapshot_filter.clone(),
+                                                            snapshot_update.clone(),
                                                             Some(options),
                                                         ).await {
-                                                            tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
-                                                                "market signal snapshot persistence failed");
+                                                            if error.to_string().contains("E11000") {
+                                                                if let Err(retry_error) = signal_snapshots.update_one(
+                                                                    snapshot_filter, snapshot_update, None,
+                                                                ).await {
+                                                                    tracing::warn!(error=%retry_error,venue=%event.venue,symbol=%event.symbol,
+                                                                        "market signal snapshot duplicate-key retry failed");
+                                                                }
+                                                            } else {
+                                                                tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                    "market signal snapshot persistence failed");
+                                                            }
                                                         }
                                                     }
                                                     Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
