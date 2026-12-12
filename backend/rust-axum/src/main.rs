@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Path, Query, State},
     http::{HeaderMap, StatusCode},
