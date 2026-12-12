@@ -7,8 +7,10 @@
 
 use std::collections::HashSet;
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OrderStatus {
     PendingSubmit,
     Accepted,
@@ -26,7 +28,8 @@ impl OrderStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
 pub enum BrokerEvent {
     Accepted { broker_order_id: String },
     PartialFill { execution_id: String, quantity: Decimal, price: Decimal },
@@ -49,7 +52,7 @@ pub enum LifecycleError {
     MissingReason,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderLifecycle {
     pub client_order_id: String,
     pub broker_order_id: Option<String>,
@@ -58,6 +61,8 @@ pub struct OrderLifecycle {
     pub filled_quantity: Decimal,
     pub average_fill_price: Option<Decimal>,
     pub last_reason_code: Option<String>,
+    /// Persist with the order so replayed fills remain idempotent after restart.
+    #[serde(default)]
     seen_execution_ids: HashSet<String>,
 }
 
@@ -83,6 +88,16 @@ impl OrderLifecycle {
 
     /// Apply one broker event. Duplicate execution IDs are harmless no-ops.
     pub fn apply(&mut self, event: BrokerEvent) -> Result<bool, LifecycleError> {
+        // Broker streams and reconciliation polls can replay fills after the
+        // order becomes terminal. Deduplicate before checking terminal status.
+        let replayed_execution = match &event {
+            BrokerEvent::PartialFill { execution_id, .. }
+            | BrokerEvent::Filled { execution_id, .. } => self.seen_execution_ids.contains(execution_id),
+            _ => false,
+        };
+        if replayed_execution {
+            return Ok(false);
+        }
         if self.status.is_terminal() {
             return Err(LifecycleError::TerminalOrder);
         }
@@ -217,6 +232,36 @@ mod tests {
         assert!(!order.apply(event).unwrap());
         assert_eq!(order.filled_quantity, d("4"));
     }
+
+    #[test]
+    fn duplicate_final_fill_is_a_noop_after_order_becomes_terminal() {
+        let mut order = accepted();
+        let event = BrokerEvent::Filled {
+            execution_id: "exec-final".into(),
+            quantity: d("10"),
+            price: d("100"),
+        };
+        assert!(order.apply(event.clone()).unwrap());
+        assert_eq!(order.status, OrderStatus::Filled);
+        assert!(!order.apply(event).unwrap());
+        assert_eq!(order.filled_quantity, d("10"));
+    }
+
+    #[test]
+    fn lifecycle_serialization_preserves_execution_deduplication_across_restart() {
+        let mut order = accepted();
+        let event = BrokerEvent::PartialFill {
+            execution_id: "exec-durable".into(),
+            quantity: d("4"),
+            price: d("100"),
+        };
+        assert!(order.apply(event.clone()).unwrap());
+        let encoded = serde_json::to_vec(&order).expect("serialize lifecycle");
+        let mut restored: OrderLifecycle = serde_json::from_slice(&encoded).expect("restore lifecycle");
+        assert!(!restored.apply(event).unwrap());
+        assert_eq!(restored.filled_quantity, d("4"));
+    }
+
 
     #[test]
     fn rejects_overfill_and_invalid_fill() {
