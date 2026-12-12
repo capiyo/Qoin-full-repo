@@ -20,6 +20,32 @@ pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 
+/// Recursively convert positive JSON u64 numbers to BSON-compatible i64 values.
+/// MongoDB BSON has no unsigned integer representation; preserve the exact value
+/// when it fits rather than allowing a vector trace to fail during persistence.
+pub(crate) fn normalize_bson_json_numbers(value: &mut serde_json::Value) -> Result<(), String> {
+    match value {
+        serde_json::Value::Number(number) if number.is_u64() => {
+            let unsigned = number.as_u64().ok_or_else(|| "invalid unsigned JSON integer".to_owned())?;
+            let signed = i64::try_from(unsigned)
+                .map_err(|_| "unsigned JSON integer exceeds BSON signed 64-bit range".to_owned())?;
+            *number = serde_json::Number::from(signed);
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                normalize_bson_json_numbers(item)?;
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for item in fields.values_mut() {
+                normalize_bson_json_numbers(item)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Atomically admits a new active session while holding the registry write lock.
 /// Existing keys are already admitted; new keys cannot exceed the configured cap.
 pub fn reserve_session_slot<T>(

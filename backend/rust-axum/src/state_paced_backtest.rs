@@ -491,8 +491,10 @@ fn decision_from_boundary(
         .map_err(|error| format!("live-state vector evaluation failed: {error}"))?;
     let (weighted, trace) = weighted_entry_signal(&learned_signal, &live_signal, engine, config)
         .map_err(|error| format!("weighted state-paced evaluation failed: {error}"))?;
-    let vector_trace = serde_json::to_value(&weighted)
+    let mut vector_trace = serde_json::to_value(&weighted)
         .map_err(|error| format!("backtest vector trace serialization failed: {error}"))?;
+    crate::state_paced::normalize_bson_json_numbers(&mut vector_trace)
+        .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
     Ok(StatePacedBacktestDecision {
         decision_at_ms: event.ts_ms,
         window_start_ms,

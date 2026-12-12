@@ -1550,7 +1550,10 @@ async fn evaluate_open_position_model_exit(
         size: position.size,
         trigger_angle: None,
         entry_trace: None,
-        vector_trace: serde_json::to_value(learned_signal).ok(),
+        vector_trace: serde_json::to_value(learned_signal).ok().and_then(|mut value| {
+            crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
+            Some(value)
+        }),
         risk_results: serde_json::json!({
             "status":"position_exit",
             "exit_reason":reason,
@@ -1960,6 +1963,14 @@ pub(crate) async fn ingest(
                             }
                         };
                         decision_json = serde_json::to_value(&signal).unwrap_or_default();
+                        if let Err(error) = crate::state_paced::normalize_bson_json_numbers(&mut decision_json) {
+                            tracing::error!(error=%error,symbol=%event.symbol,
+                                "state-paced vector trace contains an integer outside BSON range");
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                "error":"vector trace is not BSON-compatible",
+                                "event_persisted":false,"checkpoint_persisted":false
+                            })));
+                        }
                         if let Some(object) = decision_json.as_object_mut() {
                             object.insert("window_start_ms".into(), serde_json::json!(window_start_ms));
                             object.insert("window_end_ms".into(), serde_json::json!(window_end_ms));
@@ -2063,7 +2074,10 @@ pub(crate) async fn ingest(
             size: new_position.as_ref().map_or(0.0, |position| position.size),
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
             entry_trace: entry_trace.clone(),
-            vector_trace: actual_signal.as_ref().and_then(|signal| serde_json::to_value(signal).ok()),
+            vector_trace: actual_signal.as_ref().and_then(|signal| serde_json::to_value(signal).ok()).and_then(|mut value| {
+                crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
+                Some(value)
+            }),
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
@@ -6476,6 +6490,28 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
 #[cfg(test)]
 mod state_paced_decision_view_tests {
     use super::*;
+
+    #[test]
+    fn vector_trace_unsigned_counts_are_normalized_before_bson_persistence() {
+        let mut trace = serde_json::json!({
+            "active_force_count": 7_usize,
+            "diagnostics": {"active_force_count": 7_u64},
+            "nested": [{"count": 3_u64}],
+            "decision_vector": [0.7, 0.2]
+        });
+        crate::state_paced::normalize_bson_json_numbers(&mut trace).unwrap();
+        let document = mongodb::bson::to_document(&trace)
+            .expect("normalized vector trace must serialize to BSON");
+        assert_eq!(document.get_i64("active_force_count").unwrap(), 7);
+        assert_eq!(document.get_document("diagnostics").unwrap().get_i64("active_force_count").unwrap(), 7);
+        assert_eq!(document.get_array("nested").unwrap()[0].as_document().unwrap().get_i64("count").unwrap(), 3);
+    }
+
+    #[test]
+    fn vector_trace_integer_overflow_fails_closed_before_bson_persistence() {
+        let mut trace = serde_json::json!({"count": u64::MAX});
+        assert!(crate::state_paced::normalize_bson_json_numbers(&mut trace).is_err());
+    }
 
     #[test]
     fn algorithm_decision_view_uses_state_paced_record_and_never_authorizes_orders() {
