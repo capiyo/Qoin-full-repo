@@ -277,6 +277,7 @@ mod tests {
             daily_realized_pnl: Decimal::ZERO,
             daily_unrealized_pnl: Decimal::ZERO,
             open_positions: 0,
+            pending_orders: 0,
             observed_at_ms: 1,
         };
         assert!(account_snapshot_eligible(&account, "test-fx", "account-1"));
