@@ -454,8 +454,18 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         doc!{"$inc":{"balance_kes":-input.amount_kes},"$addToSet":{"reserved_transactions":&id},"$set":{"updated_at":DateTime::now()}},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     if reserve.matched_count == 0 {
-        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"rejected","failure_reason":"Insufficient wallet balance"}},None).await;
+        let _=tx.update_one(doc!{"_id":&id,"status":"reserving"},doc!{"$set":{"status":"rejected","failure_reason":"Insufficient wallet balance"}},None).await;
         return Err(StatusCode::CONFLICT);
+    }
+    // The provider call is permitted only after the wallet reservation and
+    // the transaction's initiating state are both durably recorded.
+    let initiating = tx.update_one(
+        doc!{"_id":&id,"status":"reserving"},
+        doc!{"$set":{"status":"initiating","wallet_reserved":true,"initiated_at":DateTime::now()}},
+        None,
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if initiating.matched_count == 0 {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     let payload = json!({
         "OriginatorConversationID":originator_id,"InitiatorName":initiator,"SecurityCredential":credential,"CommandID":"BusinessPayment",
@@ -468,27 +478,53 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let response = match response {
         Ok(value)=>value,
         Err(_)=>{
-            let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","failure_reason":"Provider response not received; funds remain reserved pending reconciliation"}},None).await;
-            return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal submitted; provider confirmation is pending. Do not submit it again."})));
+            let _=tx.update_one(
+                doc!{"_id":&id,"status":"initiating"},
+                doc!{"$set":{"status":"processing","failure_reason":"Provider response not received; funds remain reserved pending reconciliation"}},
+                None,
+            ).await;
+            let current=tx.find_one(doc!{"_id":&id},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+            let state=current.as_ref().and_then(|value|value.get_str("status").ok()).unwrap_or("processing");
+            return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Withdrawal outcome is being reconciled. Do not submit it again."})));
         }
     };
     let status = response.status();
     let body = response.json::<Value>().await.unwrap_or(Value::Null);
     if status.is_server_error() || (status.is_success() && json_i64(&body["ResponseCode"]).is_none()) {
-        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","failure_reason":"Daraja response was ambiguous; funds remain reserved for reconciliation"}},None).await;
-        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal outcome is being reconciled. Do not submit it again."})));
+        let _=tx.update_one(
+            doc!{"_id":&id,"status":"initiating"},
+            doc!{"$set":{"status":"processing","failure_reason":"Daraja response was ambiguous; funds remain reserved for reconciliation"}},
+            None,
+        ).await;
+        let current=tx.find_one(doc!{"_id":&id},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        let state=current.as_ref().and_then(|value|value.get_str("status").ok()).unwrap_or("processing");
+        return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Withdrawal outcome is being reconciled. Do not submit it again."})));
     }
     if !status.is_success() || json_i64(&body["ResponseCode"]) != Some(0) {
-        tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected B2C request"}},None).await
-            .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-        refund_withdrawal(&s,&uid,&id,input.amount_kes).await?;
-        return Err(StatusCode::BAD_GATEWAY);
+        let failed = tx.update_one(
+            doc!{"_id":&id,"status":"initiating"},
+            doc!{"$set":{"status":"failed","failure_reason":"Daraja rejected B2C request"}},
+            None,
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        if failed.matched_count > 0 {
+            refund_withdrawal(&s,&uid,&id,input.amount_kes).await?;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let current=tx.find_one(doc!{"_id":&id},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        let state=current.as_ref().and_then(|value|value.get_str("status").ok()).unwrap_or("processing");
+        return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Provider callback already advanced this withdrawal; reconciliation is authoritative."})));
     }
     let conversation = body.get("ConversationID").and_then(Value::as_str).unwrap_or_default();
     let returned_originator = body.get("OriginatorConversationID").and_then(Value::as_str).unwrap_or_default();
     if returned_originator != originator_id || conversation.is_empty() {
-        let _=tx.update_one(doc!{"_id":&id},doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response did not echo the expected originator reference; reconcile before retry"}},None).await;
-        return Ok(Json(json!({"transaction_id":id,"status":"processing","message":"Withdrawal acknowledgement received; provider reference requires reconciliation."})));
+        let _=tx.update_one(
+            doc!{"_id":&id,"status":"initiating"},
+            doc!{"$set":{"status":"processing","conversation_id":conversation,"failure_reason":"Daraja response did not echo the expected originator reference; reconcile before retry"}},
+            None,
+        ).await;
+        let current=tx.find_one(doc!{"_id":&id},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        let state=current.as_ref().and_then(|value|value.get_str("status").ok()).unwrap_or("processing");
+        return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Withdrawal acknowledgement received; provider reference requires reconciliation."})));
     }
     // A provider callback may arrive before the synchronous request
     // acknowledgement is persisted. Never overwrite a callback's terminal
@@ -502,10 +538,12 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     if acknowledged.matched_count == 0 {
         let current = tx.find_one(doc!{"_id":&id},None).await
             .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-        if !current.as_ref().and_then(|value|value.get_str("status").ok())
-            .is_some_and(|status| matches!(status, "succeeded" | "failed" | "processing" | "pending")) {
+        let state=current.as_ref().and_then(|value|value.get_str("status").ok())
+            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        if !matches!(state, "succeeded" | "failed" | "processing" | "pending") {
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
+        return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Withdrawal state was advanced by the provider callback."})));
     }
     Ok(Json(json!({"transaction_id":id,"status":"pending","message":"Withdrawal is being processed by M-Pesa."})))
 }
