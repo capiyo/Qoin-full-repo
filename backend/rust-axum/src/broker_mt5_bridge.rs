@@ -640,9 +640,9 @@ pub(crate) async fn run_mt5_state_paced_backtest(
     }
     let mut state_paced_config = state.state_paced_config.clone();
     state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
-    // Broker sessions close overnight and over weekends; do not treat those
-    // expected session gaps as missing tick-feed pages.
-    state_paced_config.max_feed_gap_ms = 3 * 24 * 60 * 60 * 1_000;
+    // Reset stale broker-session state after a 30-minute gap, including
+    // overnight/weekend closures, instead of carrying old ticks into a new session.
+    state_paced_config.max_feed_gap_ms = 30 * 60 * 1_000;
     if instrument.is_empty() || instrument.len() > 64
         || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
         || !matches!(asset_class.as_str(), "forex" | "derivatives" | "stocks")
