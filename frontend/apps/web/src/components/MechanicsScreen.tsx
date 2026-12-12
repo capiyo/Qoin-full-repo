@@ -72,8 +72,8 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to, strength: attention(from, to) });
     const buyIndex = nodes.length, sellIndex = nodes.length + 1;
     nodes.push(
-      { id: "BUY", label: "BUY", point: [3.45, 0.15, 0], kind: "terminal-buy", radius: 18 },
-      { id: "SELL", label: "SELL", point: [-3.45, -0.15, 0], kind: "terminal-sell", radius: 18 },
+      { id: "buy", label: "buy", point: [-1.25, 3.15, 0.65], kind: "terminal-buy", radius: 18 },
+      { id: "sell", label: "sell", point: [1.25, 3.15, -0.65], kind: "terminal-sell", radius: 18 },
     );
     for (let index = 0; index < 7; index++) {
       edges.push({ from: index, to: buyIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[0] ?? 0))), terminal: "BUY" });
