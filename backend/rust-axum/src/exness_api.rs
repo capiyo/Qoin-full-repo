@@ -23,6 +23,7 @@ use crate::broker_env::BrokerCredentials;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String), ExnessTick>>> = OnceLock::new();
+static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
 
 #[derive(Serialize)]
 struct SignedPayload<'a> {
@@ -320,6 +321,38 @@ impl ExnessApiClient {
             return Err("latest Exness quote is stale".into());
         }
         Ok(tick)
+    }
+
+    /// Ensure one account-scoped provider WebSocket is running for this instrument.
+    /// The stream task is shared by quote requests; callers only wait for its cache.
+    pub async fn ensure_tick_stream(&self, instrument: &str) -> Result<(), String> {
+        validate_instrument(instrument)?;
+        let key = format!("{}:{}", self.account_id, instrument);
+        let streams = EXNESS_TICK_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut streams = streams.lock().await;
+        if streams.get(&key).is_some_and(|task| !task.is_finished()) {
+            return Ok(());
+        }
+        if let Some(task) = streams.remove(&key) {
+            task.abort();
+        }
+        let (sender, mut receiver) = mpsc::channel(32);
+        let drain = tokio::spawn(async move {
+            while receiver.recv().await.is_some() {}
+        });
+        let client = self.clone();
+        let instrument_name = instrument.to_owned();
+        let instruments = vec![instrument_name.clone()];
+        let task = tokio::spawn(async move {
+            let result = client.stream_ticks_once(&instruments, sender).await;
+            let _ = drain.await;
+            if let Err(error) = result {
+                tracing::warn!(account_id=%client.account_id, instrument=%instrument_name,
+                    error=%error, "Exness live tick stream stopped");
+            }
+        });
+        streams.insert(key, task);
+        Ok(())
     }
 
     pub async fn invalidate_access_point(&self) {
