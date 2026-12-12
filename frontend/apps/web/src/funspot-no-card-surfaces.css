@@ -1294,3 +1294,28 @@
   color: var(--fs-secondary, #B7BDC6) !important;
   border-color: var(--fs-border, #2B3139) !important;
 }
+
+
+/* Mobile header account control is a circular portrait, never a hamburger glyph. */
+#root .qoin-shell > .topbar > .mobile-header-menu {
+  display: inline-flex !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  flex: 0 0 36px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell > .topbar > .mobile-header-menu .mobile-header-avatar {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+}
