@@ -1425,7 +1425,8 @@ mod tests {
         let state = AdaptiveModelState::new(&v, &AdaptiveConfig::default()).unwrap();
         assert_eq!(state.variables.len(), QUALIFIED_FEATURES.len());
         assert!(state.variables.len() <= MAX_ADAPTIVE_VARIABLES);
-        assert!(!state.variables.contains(&MarketFeature::GammaExposure));
+        assert!(state.variables.iter().all(|feature| QUALIFIED_FEATURES.contains(feature)));
+        assert!(state.variables.iter().all(|feature| v.availability(*feature) == FeatureAvailability::Observed));
     }
 
     #[test]
