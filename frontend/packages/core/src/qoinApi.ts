@@ -965,7 +965,7 @@ export type QoinStatePacedBacktestResult = {
 export type QoinMt5StatePacedBacktestRequest = {
   broker_id: string; account_id: string; instrument: string;
   asset_class: "forex" | "derivatives" | "stocks";
-  from_ms: number; to_ms: number; max_events?: number;
+  from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
@@ -987,7 +987,7 @@ export function runQoinMt5StatePacedBacktest(input: QoinMt5StatePacedBacktestReq
 export type QoinExnessStatePacedBacktestRequest = {
   account_id: string; instrument: string; asset_class: "forex";
   timeframe?: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
-  from_ms: number; to_ms: number; max_events?: number;
+  from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
