@@ -716,6 +716,7 @@ pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers:
         Ok(cursor) => cursor,
         Err(error) => { tracing::error!(error=%error, "algorithm selection lookup failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"algorithm selections unavailable"}))); }
     };
+    let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
     let mut items = Vec::new();
     loop {
         match cursor.try_next().await {
@@ -6937,9 +6938,44 @@ pub(crate) async fn get_scanner_opportunities(
     loop {
         match cursor.try_next().await {
             Ok(Some(document)) => {
+                let signal_id = match document.get_object_id("signal_snapshot_id") {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive row has no immutable source signal id");
+                        continue;
+                    }
+                };
+                let mut signal = match signal_snapshots.find_one(doc! { "_id": signal_id }, None).await {
+                    Ok(Some(value)) => value,
+                    Ok(None) => {
+                        tracing::warn!(owner_uid=%owner_uid, signal_id=%signal_id,
+                            "validated Archive row source signal is missing; hiding incomplete row");
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive source signal lookup failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunity measurements are unavailable"})));
+                    }
+                };
+                signal.remove("_id");
+                signal.insert("symbol", document.get_str("native_symbol").unwrap_or_default());
+                signal.insert("venue", document.get_str("venue_id").unwrap_or_default());
+                signal.insert("execution_authorized", false);
+                signal.insert("orders_authorized", false);
+                let saved_decision = match mongodb::bson::from_document::<serde_json::Value>(signal) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive source signal could not be serialized");
+                        continue;
+                    }
+                };
                 items.push(serde_json::json!({
                     "instrument_id": document.get_str("instrument_id").unwrap_or_default(),
-                    "signal_snapshot_id": document.get_object_id("signal_snapshot_id").map(|value| value.to_hex()).unwrap_or_default(),
+                    "signal_snapshot_id": signal_id.to_hex(),
+                    "saved_decision": saved_decision,
                     "validation_evidence_id": document.get_object_id("validation_evidence_id").map(|value| value.to_hex()).unwrap_or_default(),
                     "validation_evidence_observed_at_ms": document.get_i64("validation_evidence_observed_at_ms").unwrap_or_default(),
                     "validation_evidence_expires_at_ms": document.get_i64("validation_evidence_expires_at_ms").unwrap_or_default(),
