@@ -294,7 +294,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     const lineViewProjection = gl.getUniformLocation(lineProgram, "uViewProjection");
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.clearDepth(1);
-    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1;
+    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, raf = 0;
     let viewProjection = perspective4(Math.PI / 4.1, 1, 0.08, 60);
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
 
@@ -337,7 +337,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     };
     const nodeRadius = (node: SceneNode) => node.kind === "feeder"
       ? 0.105 + Math.max(0, node.radius - 9) * 0.004 : 0.15 + Math.max(0, node.radius - 14) * 0.007;
-    const draw = () => {
+    const draw = (time = 0) => {
       if (!width || !height) return;
       updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -364,6 +364,24 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
           appendLine(lines, bezier(a, control, b, step / 24), tint); appendLine(lines, bezier(a, control, b, (step + 1) / 24), tint);
         }
       });
+      // Bidirectional flow highlights travel only on real, weighted peer edges.
+      // They are line segments (not floating spheres) and encode the live attention exchange.
+      if (mode === "main") {
+        currentScene.edges.forEach((edge, index) => {
+          if (edge.terminal || (edge.strength ?? 0) <= 0.02) return;
+          const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point;
+          const control = controlPoint(a, b, index);
+          const phase = ((time * 0.00018 + index * 0.137) % 1);
+          const forwardStart = phase * 0.92, forwardEnd = Math.min(1, forwardStart + 0.075);
+          const reverseStart = 1 - forwardStart, reverseEnd = Math.max(0, reverseStart - 0.075);
+          const alpha = Math.max(0.34, Math.min(0.88, 0.30 + (edge.strength ?? 0) * 2.2));
+          const flow: [number, number, number, number] = [1, 0.82, 0.24, alpha];
+          appendLine(lines, bezier(a, control, b, forwardStart), flow);
+          appendLine(lines, bezier(a, control, b, forwardEnd), flow);
+          appendLine(lines, bezier(a, control, b, reverseStart), flow);
+          appendLine(lines, bezier(a, control, b, reverseEnd), flow);
+        });
+      }
       drawLines(lines);
       currentScene.nodes.forEach(node => {
         const color: [number, number, number, number] = [0.941, 0.725, 0.043, 0.98];
@@ -421,8 +439,13 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
     canvas.addEventListener("wheel", wheel, { passive: false });
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
+    if (mode === "main" && (decision?.attention?.length ?? 0) === 7) {
+      const animate = (time: number) => { draw(time); raf = window.requestAnimationFrame(animate); };
+      raf = window.requestAnimationFrame(animate);
+    }
     return () => {
       drawRef.current = null;
+      if (raf) window.cancelAnimationFrame(raf);
       observer.disconnect();
       canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp);
@@ -430,7 +453,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
       gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
-  }, [mode]);
+  }, [mode, decision?.attention?.length]);
   useEffect(() => {
     drawRef.current?.();
   }, [renderScene]);
