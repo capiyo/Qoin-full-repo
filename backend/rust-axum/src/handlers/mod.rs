@@ -1622,7 +1622,7 @@ pub(crate) async fn submit_live_order(
             ).await;
             match ledger_update {
                 Ok(result) if result.matched_count == 1 => {
-                    (StatusCode::OK, Json(serde_json::to_value(broker_receipt).unwrap_or_default()))
+                    (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
                 }
                 Ok(_) => {
                     tracing::error!(client_order_id=%submission.order.client_order_id,
