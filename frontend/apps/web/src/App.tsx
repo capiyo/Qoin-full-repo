@@ -571,9 +571,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     const activeFace = viewport?.children[activeArchiveFace] as HTMLElement | undefined;
     if (viewport && activeFace) viewport.style.height = `${activeFace.scrollHeight}px`;
   }, [activeArchiveFace]);
-  const [archiveCommentDraft, setArchiveCommentDraft] = useState("");
-  const [archiveMockComment, setArchiveMockComment] = useState<{ author: string; body: string } | null>(null);
-  const [archiveLocalLiked, setArchiveLocalLiked] = useState(false);
 
   if (!archiveFeatures) {
     const comments = social?.comments || [];
@@ -594,14 +591,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       </div>
     </article>;
   }
-
-  const brokers = [
-    { name: "HFM", short: "HFM", status: "MT5 bridge · setup required" },
-    { name: "XM", short: "XM", status: "MT5 bridge · setup required" },
-    { name: "Exness", short: "EXNESS", status: "Native order API · release gated" },
-    { name: "FXPesa", short: "FXPESA", status: "MT5 bridge · setup required" },
-    { name: "FXTM", short: "FXTM", status: "MT5 bridge · setup required" },
-  ];
 
   return <article
     className="instrument-card qoin-instrument-card archive-swipe-card"
@@ -641,27 +630,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
           </section>
           {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
-          <section className="archive-broker-section" aria-label={item.name + " broker directory"}>
-            <div className="archive-broker-heading"><strong>Available connections</strong><span>5 PREVIEWED</span></div>
-            <div className="archive-broker-list">{brokers.map(broker => <div className="archive-broker-item" key={broker.short}><strong>{broker.name}</strong><span>{broker.status}</span></div>)}</div>
-          </section>
-          <section className="archive-card-discussion" aria-label={item.name + " discussion preview"}>
-            <div className="archive-discussion-heading"><strong>Community</strong><span>DISCUSSION PREVIEW</span></div>
-            <div className="archive-mock-comment">
-              <span className="archive-comment-avatar">M</span>
-              <div><strong>{archiveMockComment?.author || social?.comments?.[social.comments.length - 1]?.author || "Maya K."}</strong><p>{archiveMockComment?.body || social?.comments?.[social.comments.length - 1]?.body || "Watching this setup closely. The latest vector shift is worth discussing."}</p></div>
-            </div>
-            <form className="archive-comment-composer" onSubmit={(event) => { event.preventDefault(); const body = archiveCommentDraft.trim(); if (!body) return; setArchiveMockComment({ author: "You", body }); setArchiveCommentDraft(""); }}>
-              <input aria-label="Write a comment" value={archiveCommentDraft} onChange={(event) => setArchiveCommentDraft(event.target.value)} placeholder="Add to the discussion…" maxLength={240} />
-              <button type="submit" className="archive-comment-send" aria-label="Send comment" title="Send comment" disabled={!archiveCommentDraft.trim()}><span aria-hidden="true">➤</span></button>
-            </form>
-            <div className="archive-card-social-footer">
-              <button type="button" className={(social?.liked || archiveLocalLiked) ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked || archiveLocalLiked)} onClick={() => { if (onLike) onLike(); else setArchiveLocalLiked(value => !value); }}>
-                <span aria-hidden="true">{(social?.liked || archiveLocalLiked) ? "♥" : "♡"}</span> {(social?.liked || archiveLocalLiked) ? "Liked" : "Like"} <b>{(social?.likes ?? 0) + (archiveLocalLiked && !social?.liked ? 1 : 0)}</b>
-              </button>
-              <span className="archive-comment-count">{(social?.comments?.length ?? 0) + (archiveMockComment ? 1 : 0)} comments</span>
-            </div>
-          </section>
         </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
           <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>02 / 02</span></header>
