@@ -853,6 +853,10 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .iter()
         .filter(|decision| decision.action == "sell")
         .count();
+    let close_count = decisions
+        .iter()
+        .filter(|decision| decision.action == "close")
+        .count();
     let wait_count = decisions
         .iter()
         .filter(|decision| decision.action == "wait")
@@ -864,6 +868,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "decision_count": decisions.len(),
         "buy_count": buy_count,
         "sell_count": sell_count,
+        "close_count": close_count,
         "wait_count": wait_count,
         "no_lookahead": true,
         "execution_mode": "decisions_only",
