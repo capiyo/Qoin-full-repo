@@ -5047,33 +5047,48 @@ async fn build_instrument_registry() -> serde_json::Value {
 
             let mut forex_count = 0usize;
             let mut forex_failures = Vec::new();
-            for exchange in ["OANDA", "FXCM", "FOREXCOM"] {
-                match fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
-                    &[("exchange", exchange), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await {
-                    Ok(payload) => {
-                        if let Some(rows) = payload.as_array() {
-                            for row in rows {
-                                let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
-                                if symbol.is_empty() || symbol.len() > 64 { continue; }
-                                let display = row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol);
-                                let name = row.get("description").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(display);
-                                let quote = display.split('/').nth(1).unwrap_or("USD");
-                                items.push(serde_json::json!({
-                                    "symbol": display, "engine_symbol": symbol, "name": name, "asset_class": "FX",
-                                    "venue": exchange, "venue_id": "finnhub", "provider": "Finnhub FX symbol catalogue",
-                                    "provider_status": "catalogue_available", "description": format!("Spot FX · {exchange}"),
-                                    "quote_currency": quote
-                                }));
-                                forex_count += 1;
+            let exchanges = fetch_registry_json(client, "https://finnhub.io/api/v1/forex/exchange",
+                &[("token", finnhub_key.as_str())], 256 * 1024).await;
+            match exchanges {
+                Ok(exchange_payload) => {
+                    let exchange_names = exchange_payload.as_array().cloned().unwrap_or_default();
+                    if exchange_names.is_empty() {
+                        forex_failures.push("provider returned no supported exchanges".to_owned());
+                    }
+                    for exchange_value in exchange_names.into_iter().take(12) {
+                        let Some(exchange) = exchange_value.as_str().map(str::trim).filter(|value| !value.is_empty()) else { continue; };
+                        match fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
+                            &[("exchange", exchange), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await {
+                            Ok(payload) => {
+                                if let Some(rows) = payload.as_array() {
+                                    for row in rows {
+                                        let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                        if symbol.is_empty() || symbol.len() > 64 { continue; }
+                                        let display = row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol);
+                                        let name = row.get("description").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(display);
+                                        let quote = display.split('/').nth(1).unwrap_or("USD");
+                                        items.push(serde_json::json!({
+                                            "symbol": display, "engine_symbol": symbol, "name": name, "asset_class": "FX",
+                                            "venue": exchange, "venue_id": "finnhub", "provider": "Finnhub FX symbol catalogue",
+                                            "provider_status": "catalogue_available", "description": format!("Spot FX · {exchange}"),
+                                            "quote_currency": quote
+                                        }));
+                                        forex_count += 1;
+                                    }
+                                } else {
+                                    forex_failures.push(format!("{exchange}: invalid response"));
+                                }
                             }
-                        } else {
-                            forex_failures.push(format!("{exchange}: invalid response"));
+                            Err(error) => {
+                                tracing::warn!(exchange, error=%error, "Finnhub FX symbol catalogue unavailable");
+                                forex_failures.push(format!("{exchange}: {error}"));
+                            }
                         }
                     }
-                    Err(error) => {
-                        tracing::warn!(exchange, error=%error, "Finnhub FX symbol catalogue unavailable");
-                        forex_failures.push(format!("{exchange}: {error}"));
-                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error=%error, "Finnhub FX exchange catalogue unavailable");
+                    forex_failures.push(error);
                 }
             }
             provider_status["finnhub_forex"] = if forex_failures.is_empty() {
