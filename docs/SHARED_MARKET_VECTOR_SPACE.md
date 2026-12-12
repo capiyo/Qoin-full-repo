@@ -239,3 +239,9 @@ All routes above are internal research interfaces. This does not activate real-m
 
 
 The backend also applies a wall-clock guard at event ingestion and at V1/V2 decision, variable-hub publication, and ledger-write boundaries. Future-dated event, availability, observation, and ledger timestamps are rejected; historical replay remains valid. This complements past-only normalization and stale-feature expiry, so an otherwise well-formed vector cannot introduce data that was not yet available.
+
+## Complete feeder-vector connectivity
+
+The adaptive relationship graph now accepts all 53 canonical market coordinates, rather than the earlier 13-coordinate allowlist or 20-variable cap. For each instrument snapshot, only genuinely observed and non-excluded coordinates enter the graph; missing and not-applicable coordinates are never zero-filled. Once the 15-minute collection phase has elapsed, every observed coordinate is connected to every other observed coordinate in both directions (N × (N - 1) directed relationships), including relationships across feature families. Self-links are excluded from this feeder graph; the seven-force Attend matrix separately retains its seven self- and cross-attention entries per row.
+
+Each directed feeder relationship records the contemporaneous product and, after the 30-minute phase, lagged and context-conditioned products. Relationship evidence contributes to the adaptive candidate score through the relationship-weight ledger. That learned contribution remains shadow-only unless warm-up, stability, validation and risk gates all pass and learned influence is explicitly enabled; expanding connectivity does not silently promote unvalidated research weights into live trading authority. The relationship graph is a mathematical research input, not a broker-order path.
