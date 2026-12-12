@@ -747,6 +747,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let mut replay_events = Vec::new();
+    let mut execution_digest = crate::market_data_quality::DatasetDigest::new(&digest_scope);
     while let Some(event) = match crate::state_paced_backtest::HistoricalStream::next_event(&mut execution_stream).await {
         Ok(event) => event,
         Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
