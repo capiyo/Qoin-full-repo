@@ -322,13 +322,13 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
     }] : []),
   ].sort((left, right) => (right.timestamp ?? -1) - (left.timestamp ?? -1)).slice(0, 40);
   const formatTime = (value: number | null) => value != null && Number.isFinite(value) ? new Date(value).toLocaleString() : "Timestamp unavailable";
-  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(132,142,156,.14)", borderRadius: 16, background: "#181A20" }}>
+  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: 0, borderRadius: 0, background: "transparent" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div><strong style={{ color: "#EAECEF", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#848E9C", fontSize: 10 }}>A readable history of state-paced decisions and recent in-memory stream observations.</p></div>
       <span style={{ color: "#F0B90B", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
     </div>
     {records.length ? <div style={{ display: "grid", gap: 8 }}>
-      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid rgba(132,142,156,.14)", borderRadius: 11, background: record.kind === "decision" ? "#181A20" : "#181A20" }}>
+      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: 0, borderRadius: 0, background: "transparent" }}>
         <summary style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer", listStyle: "none", flexWrap: "wrap" }}>
           <span style={{ minWidth: 76, color: record.kind === "decision" ? "#F0B90B" : "#848E9C", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
           <strong style={{ flex: "1 1 180px", color: "#B7BDC6", fontSize: 11, textTransform: "capitalize" }}>{record.title}</strong>
@@ -337,7 +337,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
         <p style={{ margin: "9px 0 5px", color: "#B7BDC6", fontSize: 10, lineHeight: 1.5 }}>{record.summary}</p>
         <small style={{ color: "#848E9C", fontSize: 9 }}>Source reference · {record.reference}</small>
       </details>)}
-    </div> : <div style={{ padding: 16, borderRadius: 11, background: "#181A20", color: "#848E9C", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
+    </div> : <div style={{ padding: 16, borderRadius: 0, background: "transparent", color: "#848E9C", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
     <p style={{ margin: 0, color: "#848E9C", fontSize: 9, lineHeight: 1.5 }}>Read-only state-paced decision history. Recent observations are held in a bounded client-side stream buffer.</p>
   </section>;
 }
