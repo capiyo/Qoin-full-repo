@@ -505,6 +505,19 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
+    <section className="qoin-mechanics-decision-card" aria-label="Mechanics decision summary">
+      <div className="qoin-mechanics-decision-copy">
+        <span>COMBINED VARIABLE OUTCOME</span>
+        <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "NEUTRAL").toUpperCase()}</strong>
+        <small>All seven main variables contribute through the connected vector field.</small>
+      </div>
+      <div className="qoin-mechanics-decision-metrics">
+        {typeof visibleDecision?.score === "number" && Number.isFinite(visibleDecision.score)
+          ? <div><span>Score</span><strong>{visibleDecision.score.toFixed(4)}</strong></div> : null}
+        {typeof visibleDecision?.alignment === "number" && Number.isFinite(visibleDecision.alignment)
+          ? <div><span>Alignment</span><strong>{visibleDecision.alignment.toFixed(4)}</strong></div> : null}
+      </div>
+    </section>
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
