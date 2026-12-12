@@ -568,6 +568,73 @@ fn spawn_scanner_worker(state: AppState) {
                     let Some(signal_id) = candidate.get("_id").cloned() else {
                         continue;
                     };
+                    // Keep a durable, owner-scoped pending record for every signal
+                    // whose provider evidence has been collected but cannot yet pass
+                    // order sizing, complete cost modelling and portfolio risk. This
+                    // is observability only: pending records are never eligible for
+                    // the verified-evidence join above.
+                    let verified_filter = owner_validation_evidence_filter(
+                        &owner_uid, signal_id.clone(), promotion_now_ms
+                    );
+                    let verified_evidence_exists = match validation_evidence.find_one(
+                        verified_filter,
+                        None,
+                    ).await {
+                        Ok(value) => value.is_some(),
+                        Err(error) => {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                "owner validation evidence status lookup failed");
+                            continue;
+                        }
+                    };
+                    if !verified_evidence_exists {
+                        let fresh_checks = match market_checks.count_documents(
+                            doc! {
+                                "owner_uid": &owner_uid,
+                                "signal_snapshot_id": signal_id.clone(),
+                                "expires_at_ms": { "$gt": promotion_now_ms },
+                                "market_inputs_verified": true
+                            },
+                            None,
+                        ).await {
+                            Ok(count) => count as i64,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                    "owner market-check count for pending evidence failed");
+                                continue;
+                            }
+                        };
+                        let pending = doc! {
+                            "owner_uid": &owner_uid,
+                            "signal_snapshot_id": signal_id.clone(),
+                            "evidence_state": "pending",
+                            "validation_state": "awaiting_order_sizing_slippage_and_portfolio_risk",
+                            "market_checks_observed": fresh_checks,
+                            "commission_inputs_verified": false,
+                            "slippage_inputs_verified": false,
+                            "protective_stop_sizing_verified": false,
+                            "portfolio_risk_approved": false,
+                            "cost_inputs_verified": false,
+                            "execution_authorized": false,
+                            "observed_at_ms": promotion_now_ms,
+                            "expires_at_ms": promotion_now_ms + 15_000_i64
+                        };
+                        if let Err(error) = validation_evidence.update_one(
+                            doc! {
+                                "owner_uid": &owner_uid,
+                                "signal_snapshot_id": signal_id.clone(),
+                                "evidence_state": "pending"
+                            },
+                            doc! {
+                                "$set": pending,
+                                "$setOnInsert": { "created_at_ms": promotion_now_ms }
+                            },
+                            Some(UpdateOptions::builder().upsert(true).build()),
+                        ).await {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                "pending owner validation evidence persistence failed");
+                        }
+                    }
                     let owner_evidence = match validation_evidence.find_one(
                         owner_validation_evidence_filter(&owner_uid, signal_id, promotion_now_ms),
                         None,
@@ -768,6 +835,21 @@ fn spawn_scanner_worker(state: AppState) {
                         0_i64
                     }
                 };
+                let pending_owner_validations = match validation_evidence.count_documents(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "evidence_state": "pending",
+                        "expires_at_ms": { "$gt": status_now_ms }
+                    },
+                    None,
+                ).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "pending owner validation evidence count failed");
+                        0_i64
+                    }
+                };
                 let pending_validation_checks = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
@@ -796,6 +878,7 @@ fn spawn_scanner_worker(state: AppState) {
                         "fresh_market_checks": fresh_market_checks,
                         "commission_schedules_discovered": commission_schedules_discovered,
                         "pending_validation_checks": pending_validation_checks,
+                        "pending_owner_validations": pending_owner_validations,
                         "instruments_observed": observed,
                         "directional_signals_observed": directional_signals,
                         "active_opportunities": active_opportunities,
