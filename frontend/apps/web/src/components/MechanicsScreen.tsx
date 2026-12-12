@@ -450,7 +450,9 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {\n  const mechanicsMarket = resolveMechanicsMarket(market);\n  const domains = MARKET_DOMAINS[mechanicsMarket];
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+  const mechanicsMarket = resolveMechanicsMarket(market);
+  const domains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
