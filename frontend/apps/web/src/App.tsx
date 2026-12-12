@@ -85,6 +85,10 @@ type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
+
+function LikeHeartIcon({ liked }: { liked: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill={liked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z" /></svg>
+}
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
 function buildExploreStockItems(registry: Instrument[]): Instrument[] {
@@ -619,7 +623,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
       </button> : null}
       <div className="explore-social-actions">
-        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}>{social?.liked ? "♥" : "♡"} <span>{social?.likes ?? 0}</span></button> : null}
+        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}><LikeHeartIcon liked={Boolean(social?.liked)} /> <span>{social?.likes ?? 0}</span></button> : null}
         {onDiscuss ? <button type="button" className="explore-social-comment" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>Comment <span>{comments.length}</span></button> : null}
       </div>
     </article>;
@@ -672,7 +676,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       </section>
       <footer className="archive-card-footer">
         <div className="archive-card-footer-mechanics"><span>7 VARIABLES</span><span>7 × 7 MEASUREMENTS</span></div>
-        <button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button>
+        <button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}><LikeHeartIcon liked={Boolean(social?.liked)} /> <span>{social?.likes ?? 0}</span></button>
       </footer>
     </section>
     {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
