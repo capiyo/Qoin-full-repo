@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getQoinBrokerAccounts,
   getQoinBrokerReadiness,
+  getQoinAlgorithmDecision,
+  type QoinVectorDecision,
   getQoinExnessQuote,
   getQoinForexRoutePreview,
   submitQoinOrder,
@@ -35,7 +37,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [readiness, setReadiness] = useState<QoinBrokerReadiness | null>(null);
   const [quoteReady, setQuoteReady] = useState(false);
   const [quoteStatus, setQuoteStatus] = useState("");
-  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [liveDecision, setLiveDecision] = useState<QoinVectorDecision | null>(null);
+  const [decisionLoading, setDecisionLoading] = useState(false);
+  const side = liveDecision?.decision === "SELL" ? "sell" : "buy";
   const [quantity, setQuantity] = useState("0.01");
   const [protectiveStop, setProtectiveStop] = useState("");
   const [review, setReview] = useState(false);
@@ -54,6 +58,27 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [routeLoading, setRouteLoading] = useState(false);
   const fxPair = forexPairFor(symbol);
   const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
+
+  useEffect(() => {
+    if (!open) {
+      setLiveDecision(null);
+      setDecisionLoading(false);
+      return;
+    }
+    let active = true;
+    setLiveDecision(null);
+    setDecisionLoading(true);
+    getQoinAlgorithmDecision(fxPair ?? symbol)
+      .then((decision) => {
+        if (!active) return;
+        setLiveDecision(decision);
+      })
+      .catch((reason) => {
+        if (active) setError(reason instanceof Error ? reason.message : "The state-paced vector decision could not be loaded.");
+      })
+      .finally(() => { if (active) setDecisionLoading(false); });
+    return () => { active = false; };
+  }, [open, fxPair, symbol]);
 
   useEffect(() => {
     if (!open) return;
@@ -181,6 +206,11 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && readiness.dispatch_enabled
     && readiness.items.some((item) => item.id === selectedAccount.broker_id && item.execution_ready)
     && quoteReady
+    && !decisionLoading
+    && !!liveDecision?.decision_id
+    && liveDecision.state_paced_authoritative === true
+    && liveDecision.decision_authority === "state_paced_live"
+    && (liveDecision.decision === "BUY" || liveDecision.decision === "SELL")
     && (!fxPair || (!routeLoading && !!routePreview?.routes.some(route => route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id)))
     && (!lastClientOrderId || (
       ["confirmed", "rejected", "failed", "filled", "cancelled", "canceled", "expired"].includes(reconciledReceipt?.status ?? "")
@@ -202,6 +232,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     setLastClientOrderId(orderId);
     try {
       const result = await submitQoinOrder({
+        decision_id: liveDecision!.decision_id!,
         broker_id: selectedAccount.broker_id,
         order: {
           client_order_id: orderId,
@@ -277,11 +308,16 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
           </select>
         </label>
         {selectedAccount ? <p className="qoin-live-account-state">{selectedAccount.status} · {selectedAccount.trading_enabled ? "account trading permission enabled" : "account trading permission locked"}</p> : null}
+        <div className="qoin-live-account-state">
+          <strong>Authoritative state-paced vector signal</strong>
+          {decisionLoading ? <p>Loading the latest seven-force decision…</p>
+            : liveDecision?.decision === "BUY" || liveDecision?.decision === "SELL"
+              ? <p>{liveDecision.decision} · score {typeof liveDecision.score === "number" ? liveDecision.score.toFixed(4) : "—"} · {liveDecision.model_version ?? "state-paced vector engine"}</p>
+              : <p>{liveDecision?.decision ?? "WAIT"} · No executable BUY/SELL signal. Live order review remains disabled.</p>}
+          {liveDecision?.decision_id ? <small>Decision {liveDecision.decision_id}</small> : null}
+        </div>
         <div className="qoin-live-order-fields">
-          <div className="qoin-live-side-switch" role="group" aria-label="Order side">
-            <button type="button" aria-pressed={side === "buy"} className={side === "buy" ? "active" : ""} onClick={() => { setSide("buy"); setReview(false); }}>BUY</button>
-            <button type="button" aria-pressed={side === "sell"} className={side === "sell" ? "active" : ""} onClick={() => { setSide("sell"); setReview(false); }}>SELL</button>
-          </div>
+          <label>Signal direction<input value={liveDecision?.decision === "BUY" || liveDecision?.decision === "SELL" ? liveDecision.decision : "WAIT"} readOnly /></label>
           <label>Volume (lots)<input inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setReview(false); }} /></label>
           <label>Protective stop price<input inputMode="decimal" value={protectiveStop} onChange={(event) => { setProtectiveStop(event.target.value); setReview(false); }} placeholder="Required for a new position" /></label>
         </div>
