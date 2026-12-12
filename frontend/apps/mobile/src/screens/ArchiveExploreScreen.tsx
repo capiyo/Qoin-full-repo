@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -25,15 +25,6 @@ type Instrument = {
   demo?: boolean;
   demoPrice?: number;
 };
-
-const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
-  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "EUR/USD", market: "FX" as Market, detail: "Sample archive instrument · public Forex market research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 1.0842 } as Instrument,
-  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "GBP/USD", market: "FX" as Market, detail: "Sample archive instrument · public Forex market research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 1.2715 } as Instrument,
-  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Sample archive instrument · stock research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 245.0 } as Instrument,
-  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Sample archive instrument · stock research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 430.0 } as Instrument,
-  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold", market: "Derivatives" as Market, detail: "Sample archive instrument · derivative/CFD research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 2650.0 } as Instrument,
-  { symbol: "NAS100", engineSymbol: "NAS100", name: "Nasdaq 100", market: "Derivatives" as Market, detail: "Sample archive instrument · index CFD research preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, tint: "#F0B90B", demo: true, demoPrice: 21000.0 } as Instrument,
-];
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
@@ -414,6 +405,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -584,6 +576,21 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { active = false; clearInterval(timer); };
   }, [qoinUser?.uid]);
   useEffect(() => {
+    if (!qoinUser) { setValidatedOpportunities([]); return; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const result = await getQoinValidatedOpportunities();
+        if (active) setValidatedOpportunities(result.items);
+      } catch {
+        // Do not substitute demo or unvalidated instruments when Archive is unavailable.
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 15_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
     if (!qoinUser) { setNotifications([]); return; }
     let active = true;
     void getQoinNotifications().then((result) => { if (active) setNotifications(result.notifications); })
@@ -615,7 +622,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
     }
   };
-  const archived = useMemo(() => [...DEMO_ARCHIVE_INSTRUMENTS, ...items.filter((item) => item.archived && !DEMO_ARCHIVE_INSTRUMENTS.some((demo) => demo.symbol === item.symbol))], [items]);
+  const archived = useMemo(() => validatedOpportunities.flatMap((opportunity) => {
+    const instrument = items.find((item) =>
+      item.engineVenue === opportunity.venue_id
+      && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
+      && item.engineSymbol.length > 0
+    );
+    return instrument ? [{ ...instrument, archived: true }] : [];
+  }), [items, validatedOpportunities]);
   const instruments = items;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
   const stockInstruments = useMemo(() => items.filter((item) => !item.archived && (stockRegistrySymbols.has(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(item.market))), [items, stockRegistrySymbols]);
@@ -860,7 +874,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               </Pressable>
             </View>;
           })}
-        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "Your Archive is empty." : mode === "Forex" ? "No forex instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
 
 
       </ScrollView>
