@@ -362,7 +362,7 @@ pub struct MarketMechanicsConfig {
 impl Default for MarketMechanicsConfig {
     fn default() -> Self {
         Self {
-            minimum_coverage: 0.70,
+            minimum_coverage: 1.0,
             signal_threshold: 0.20,
             maximum_spread_bps: 25.0,
             maximum_spread_age_ms: 30_000,
@@ -566,7 +566,7 @@ pub fn evaluate_market_snapshot(
     }) && snapshot
         .spread_age_ms
         .is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
-    let (decision, rationale) = if coverage < config.minimum_coverage {
+    let (decision, rationale) = if coverage < 1.0 || coverage < config.minimum_coverage {
         (
             "WAIT",
             "insufficient observed market-variable coverage; missing sources were not imputed",
@@ -655,6 +655,9 @@ mod tests {
             .attention
             .iter()
             .all(|row| row.len() == 7 && (row.iter().sum::<f64>() - 1.0).abs() < 1e-9));
+        assert!(result.attention.iter().all(|row| row.iter().all(|weight| *weight > 0.0)));
+        assert_eq!(result.attended_features.len(), 7);
+        assert!(result.attended_features.iter().all(|value| *value > 0.0));
     }
 
     #[test]
@@ -665,6 +668,17 @@ mod tests {
         assert_eq!(result.decision, "WAIT");
         assert_eq!(result.coverage, 3.0 / 7.0);
         assert_eq!(result.unavailable_features.len(), 4);
+    }
+
+    #[test]
+    fn six_of_seven_variables_must_wait_even_if_a_lower_coverage_override_is_supplied() {
+        let mut input = snapshot(MarketProfile::Forex);
+        input.variables.truncate(6);
+        let config = MarketMechanicsConfig { minimum_coverage: 0.70, ..MarketMechanicsConfig::default() };
+        let result = evaluate_market_snapshot(&input, &config).unwrap();
+        assert_eq!(result.decision, "WAIT");
+        assert!((result.coverage - 6.0 / 7.0).abs() < 1e-12);
+        assert_eq!(result.unavailable_features.len(), 1);
     }
 
     #[test]
