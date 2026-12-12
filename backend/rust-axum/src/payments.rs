@@ -132,17 +132,19 @@ async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i6
         doc!{"_id":uid,"applied_transactions":{"$ne":transaction_id}},
         doc!{"$inc":{"balance_kes":amount},"$addToSet":{"applied_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-    transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_applied":true}},None)
-        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     // A successful STK confirmation proves control of this M-Pesa number at
     // payment time. Bind withdrawals to that server-recorded number instead
-    // of trusting a client-supplied payout destination.
+    // of trusting a client-supplied payout destination. Keep wallet_applied
+    // false until this profile write succeeds so the reconciliation worker
+    // can safely retry it without crediting the wallet twice.
     let user_update = s.users.update_one(
         doc!{"_id":uid,"status":"active"},
         doc!{"$set":{"verified_mpesa_phone":verified_phone,"mpesa_phone_verified_at":DateTime::now()}},
         None
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     if user_update.matched_count == 0 { return Err(StatusCode::UNAUTHORIZED); }
+    transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_applied":true}},None)
+        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
 async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
