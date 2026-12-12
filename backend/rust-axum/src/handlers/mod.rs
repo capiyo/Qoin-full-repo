@@ -6917,6 +6917,11 @@ pub(crate) async fn get_scanner_opportunities(
             "risk_approved": true,
             "net_edge_bps": { "$gt": 0.0 },
             "signal_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+            "validation_evidence_observed_at_ms": {
+                "$gte": fresh_cutoff_ms,
+                "$lte": now_ms
+            },
+            "validation_evidence_expires_at_ms": { "$gt": now_ms },
             "expires_at_ms": { "$gt": now_ms },
             "execution_authorized": false
         },
