@@ -109,13 +109,14 @@ impl BinanceUsdMHistoricalStream {
 #[async_trait]
 impl HistoricalStream for BinanceUsdMHistoricalStream {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
-        if let Some(event) = self.pending.pop_front() {
-            return Ok(Some(event));
+        loop {
+            if let Some(event) = self.pending.pop_front() {
+                return Ok(Some(event));
+            }
+            if !self.load_page().await? {
+                return Ok(None);
+            }
         }
-        if !self.load_page().await? {
-            return Ok(None);
-        }
-        Ok(self.pending.pop_front())
     }
 }
 
