@@ -277,7 +277,25 @@ pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Re
     ensure_wallet(&s, &uid).await?;
     let wallet = wallet_collection(&s).find_one(doc!{"_id":&uid},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Json(json!({"currency":"KES","balance_kes":wallet.get_i64("balance_kes").unwrap_or(0)})))
+    let available_kes = wallet.get_i64("balance_kes").unwrap_or(0);
+    use futures_util::TryStreamExt;
+    let mut cursor = transaction_collection(&s).find(
+        doc!{"user_id":&uid,"type":"withdrawal","status":{"$in":["reserving","pending","processing"]},"wallet_refunded":{"$ne":true}},
+        Some(mongodb::options::FindOptions::builder().projection(doc!{"amount_kes":1}).limit(500).build())
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut reserved_kes = 0_i64;
+    while let Some(transaction) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        reserved_kes = reserved_kes.checked_add(transaction.get_i64("amount_kes").unwrap_or(0))
+            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+    let total_kes = available_kes.checked_add(reserved_kes).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(json!({
+        "currency":"KES",
+        "balance_kes":available_kes,
+        "available_kes":available_kes,
+        "reserved_kes":reserved_kes,
+        "total_kes":total_kes
+    })))
 }
 
 pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
