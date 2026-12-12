@@ -52,6 +52,8 @@ type Instrument = {
   color: string;
   demo?: boolean;
   demoPrice?: number;
+  validatedDecision?: "BUY" | "SELL";
+  validatedNetEdgeBps?: number;
 };
 
 
@@ -624,9 +626,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
               <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}{item.demo ? " · SAMPLE" : ""}</small></div>
             </div>
           </div>
-          <section className="archive-market-summary" aria-label="Market snapshot">
-            <div><span className="archive-data-label">LAST PRICE</span><strong>{price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</strong></div>
-            <div><span className="archive-data-label">VECTOR ACTION</span><strong className={action ? "archive-action-value" : "archive-action-muted"}>{action ? action.toUpperCase() : "NO SIGNAL"}</strong></div>
+          <section className="archive-market-summary" aria-label={archiveFeatures ? "Validated opportunity" : "Market snapshot"}>
+            <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
+            <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
             <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
           </section>
           {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
@@ -1512,7 +1514,7 @@ export default function App() {
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
     );
     const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
-    if (instrument) return { ...instrument, archived: true, description: detail };
+    if (instrument) return { ...instrument, archived: true, description: detail, validatedDecision: opportunity.decision, validatedNetEdgeBps: opportunity.net_edge_bps };
     return {
       symbol: opportunity.native_symbol,
       name: opportunity.native_symbol,
@@ -1526,6 +1528,8 @@ export default function App() {
       archived: true,
       color: "#F0B90B",
       demo: false,
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
     } satisfies Instrument;
   }), [instruments, validatedOpportunities]);
 
