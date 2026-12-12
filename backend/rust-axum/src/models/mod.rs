@@ -167,6 +167,8 @@ pub(crate) struct BrokerReadinessQuery { pub(crate) brokers: Option<String> }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct BrokerOrderSubmission {
+    /// Persisted authoritative state-paced decision that generated this live order.
+    pub(crate) decision_id: String,
     pub(crate) broker_id: String,
     pub(crate) order: broker_contract::NormalizedOrder,
     pub(crate) preflight: broker_contract::ExecutionPreflight,
