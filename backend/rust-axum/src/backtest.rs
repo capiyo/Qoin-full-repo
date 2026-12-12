@@ -925,7 +925,7 @@ pub fn replay_with_algorithm_controlled(
 /// deliberately does not call either legacy strategy or the event-by-event vector
 /// decider. Non-boundary observations only advance the execution clock and may fill
 /// an already-pending order; they cannot create a new order.
-pub fn replay_with_state_paced_decisions(
+pub(crate) fn replay_with_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
     model_version: &str,
@@ -2453,5 +2453,87 @@ mod replay_metrics_tests {
         assert_eq!(sampled.len(), 10);
         assert_eq!(sampled.first().unwrap().ts_ms, 0);
         assert_eq!(sampled.last().unwrap().ts_ms, 99);
+    }
+}
+
+
+#[cfg(test)]
+mod state_paced_decision_tests {
+    use super::*;
+    use crate::state_paced_backtest::StatePacedBacktestDecision;
+
+    fn event(ts_ms: i64, price: f64) -> ReplayEvent {
+        ReplayEvent {
+            event_id: format!("event-{ts_ms}"),
+            venue: "fixture".into(),
+            symbol: "EURUSD".into(),
+            event_type: "trade".into(),
+            ts_ms,
+            price: Some(price),
+            size: Some(100.0),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
+    }
+
+    fn decision(ts_ms: i64, action: &str) -> StatePacedBacktestDecision {
+        StatePacedBacktestDecision {
+            decision_at_ms: ts_ms,
+            window_start_ms: ts_ms - 1_000,
+            window_end_ms: ts_ms,
+            valid_windows: 8,
+            action: action.into(),
+            score: Some(0.75),
+            reason: Some("fixture state-paced boundary".into()),
+            entry_trace: None,
+            vector_trace: None,
+        }
+    }
+
+    #[test]
+    fn state_paced_decisions_drive_the_shared_execution_simulator() {
+        let events = vec![
+            event(1_000, 1.1000),
+            event(2_000, 1.1010),
+            event(3_000, 1.1020),
+            event(4_000, 1.1030),
+        ];
+        let decisions = vec![decision(1_000, "buy"), decision(3_000, "sell")];
+        let result = replay_with_state_paced_decisions(
+            events,
+            &decisions,
+            "state-paced-test-v1",
+            10_000.0,
+            1.0,
+            0.0,
+            0,
+            1.0,
+            0.0,
+        ).unwrap();
+
+        assert_eq!(result.algorithm_version, "state-paced-test-v1");
+        assert_eq!(result.decisions, 2);
+        assert_eq!(result.buy_decisions, 1);
+        assert_eq!(result.sell_decisions, 1);
+        assert_eq!(result.fills.len(), 2);
+        assert!(result.fills.iter().all(|fill| fill.ts_ms > fill.decision_ts_ms));
+        assert!(result.final_equity.is_finite());
+        assert!(result.equity_curve.len() >= 2);
+    }
+
+    #[test]
+    fn state_paced_execution_rejects_decisions_without_source_events() {
+        let events = vec![event(1_000, 1.1000), event(2_000, 1.1010)];
+        let decisions = vec![decision(1_500, "buy")];
+        assert!(replay_with_state_paced_decisions(
+            events, &decisions, "state-paced-test-v1",
+            10_000.0, 1.0, 0.0, 0, 1.0, 0.0,
+        ).is_err());
     }
 }
