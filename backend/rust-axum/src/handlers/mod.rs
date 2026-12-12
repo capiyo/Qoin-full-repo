@@ -2668,6 +2668,43 @@ pub(crate) async fn ingest(
                                                     tracing::error!(error=%error,venue=%event.venue,symbol=%event.symbol,
                                                         "instrument weight state persistence failed");
                                                 }
+                                                // Persist the latest authoritative seven-force signal per canonical
+                                                // instrument. This is raw decision evidence only: cost, venue,
+                                                // portfolio-risk and execution checks still gate Archive promotion.
+                                                let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
+                                                match mongodb::bson::to_document(shadow) {
+                                                    Ok(mut signal_document) => {
+                                                        signal_document.remove("_id");
+                                                        signal_document.insert("instrument_id", &definition.instrument_id);
+                                                        signal_document.insert("market_class", mongodb::bson::to_bson(&definition.market_class).unwrap_or(mongodb::bson::Bson::Null));
+                                                        signal_document.insert("venue_id", &definition.venue_id);
+                                                        signal_document.insert("native_symbol", &definition.native_symbol);
+                                                        signal_document.insert("event_ts_ms", event.ts_ms);
+                                                        signal_document.insert("received_at_ms", received_at_ms);
+                                                        signal_document.insert("data_quality", snapshot.state_quality.clamp(0.0, 1.0));
+                                                        signal_document.insert("weight_observations", weight_state.observations as i64);
+                                                        signal_document.insert("weight_direction", weight_state.direction as i32);
+                                                        signal_document.insert("weight_magnitude", weight_state.magnitude);
+                                                        signal_document.insert("weight_evidence_quality", weight_state.evidence_quality);
+                                                        signal_document.insert("validation_state", "awaiting_cost_and_risk_validation");
+                                                        signal_document.insert("execution_authorized", false);
+                                                        let options = UpdateOptions::builder().upsert(true).build();
+                                                        if let Err(error) = signal_snapshots.update_one(
+                                                            doc! {
+                                                                "venue_id": &definition.venue_id,
+                                                                "native_symbol": &definition.native_symbol,
+                                                                "strategy_version": &shadow.strategy_version
+                                                            },
+                                                            doc! { "$set": signal_document },
+                                                            Some(options),
+                                                        ).await {
+                                                            tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                "market signal snapshot persistence failed");
+                                                        }
+                                                    }
+                                                    Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                        "market signal snapshot serialization failed"),
+                                                }
                                             }
                                             Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
                                                 "instrument weight update rejected"),
