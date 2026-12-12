@@ -103,3 +103,47 @@
   from { transform: translateY(28px); opacity: .8; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+
+/* Mechanics header is intentionally limited to Back and the instrument title. */
+.qoin-vector-field-header {
+  gap: 12px !important;
+  min-height: 42px !important;
+}
+.qoin-vector-back {
+  flex: 0 0 38px;
+  border: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  box-shadow: none !important;
+}
+.qoin-vector-title strong {
+  color: inherit !important;
+  font-size: 15px !important;
+  font-weight: 650 !important;
+}
+.qoin-vector-field-stage {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-vector-webgl-label.feeder,
+.qoin-vector-webgl-label.main {
+  color: #d8e5f2 !important;
+}
+.qoin-vector-webgl-label.terminal-buy {
+  color: #43d6a0 !important;
+  font-weight: 900 !important;
+  letter-spacing: .1em;
+}
+.qoin-vector-webgl-label.terminal-sell {
+  color: #f07883 !important;
+  font-weight: 900 !important;
+  letter-spacing: .1em;
+}
+@media (max-width:650px) {
+  .qoin-vector-field-header { gap: 8px !important; }
+  .qoin-vector-title strong { font-size: 14px !important; }
+  .qoin-vector-field-stage { min-height: 0 !important; }
+}
