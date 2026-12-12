@@ -22,24 +22,24 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
 function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"]}){
-  const labelSize=Math.max(8,14-frame.vectors.length*.15);
-  const project=(point:{x:number;y:number;z:number})=>({x:Math.max(48,Math.min(952,500+(point.x+point.z*.32)*150)),y:Math.max(42,Math.min(658,350+(point.y-point.z*.22)*150))});
+  const labelSize=Math.max(8,Math.min(12,14-frame.vectors.length*.15));
+  const project=(point:{x:number;y:number;z:number})=>({x:Math.max(54,Math.min(946,500+(point.x+point.z*.32)*142)),y:Math.max(58,Math.min(642,350+(point.y-point.z*.22)*142))});
   const pointFor=(index:number,v:MechanicsVector)=>{
     const spatial=replayPositions?.find(point=>point.id===index+1);
     return spatial?project(spatial):{x:v.origin.x*1000,y:v.origin.y*700};
   };
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
-      {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#2563EB" strokeOpacity={selectedId==null?.58:(selectedId===v.name?.95:.16)} strokeWidth={1.8}/>;})}
-      <Line x1={500} y1={350} x2={365} y2={105} stroke="#0ECB81" strokeWidth={3}/>
-      <Line x1={500} y1={350} x2={635} y2={105} stroke="#F6465D" strokeWidth={3}/>
-      <Circle cx={500} cy={350} r={15} fill="#2563EB"/><SvgText x={500} y={379} fill="#2563EB" fontSize="16" fontWeight="800" textAnchor="middle">force</SvgText>
-      <Circle cx={365} cy={105} r={10} fill="#0ECB81"/><SvgText x={365} y={72} fill="#0ECB81" fontSize="21" fontWeight="900" textAnchor="middle">buy</SvgText>
-      <Circle cx={635} cy={105} r={10} fill="#F6465D"/><SvgText x={635} y={72} fill="#F6465D" fontSize="21" fontWeight="900" textAnchor="middle">sell</SvgText>
+      {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
+      <Line x1={500} y1={350} x2={365} y2={105} stroke="#F0B90B" strokeWidth={3}/>
+      <Line x1={500} y1={350} x2={635} y2={105} stroke="#F0B90B" strokeWidth={3}/>
+      <Circle cx={500} cy={350} r={15} fill="#F0B90B"/><SvgText x={500} y={379} fill="#F0B90B" fontSize="15" fontWeight="800" textAnchor="middle">force</SvgText>
+      <Circle cx={365} cy={105} r={10} fill="#F0B90B"/><SvgText x={365} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">BUY</SvgText>
+      <Circle cx={635} cy={105} r={10} fill="#F0B90B"/><SvgText x={635} y={72} fill="#F0B90B" fontSize="19" fontWeight="900" textAnchor="middle">SELL</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="rgba(240,185,11,0.12)"/>
-          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill={active?"#FFFFFF":"#F0B90B"}/></>:null}
+          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill="#F0B90B"/></>:null}
           <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
@@ -113,7 +113,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
     {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor: "#0B0E11"}}><View><Text style={{color: "#848E9C",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",alignItems:"center",gap:7}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor: "rgba(240,185,11,0.12)"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor: "#F0B90B"}}><Text style={{color:"#0B0E11",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color: "#F0B90B",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View></View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
-      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(300,height-190)} replayPositions={replayFrame?.mechanics_3d}/>
+      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d}/>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
       {[
