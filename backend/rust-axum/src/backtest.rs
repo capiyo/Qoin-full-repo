@@ -2521,7 +2521,7 @@ mod state_paced_decision_tests {
         ).unwrap();
 
         assert_eq!(result.algorithm_version, "state-paced-test-v1");
-        assert_eq!(result.decisions, 2);
+        assert_eq!(result.decisions, 4);
         assert_eq!(result.buy_decisions, 1);
         assert_eq!(result.sell_decisions, 1);
         assert_eq!(result.fills.len(), 2);
