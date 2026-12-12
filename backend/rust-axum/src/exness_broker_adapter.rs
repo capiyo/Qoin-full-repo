@@ -156,8 +156,10 @@ impl ExnessBrokerAdapter {
         if commission_type == "undefined" || commission_type.is_empty() {
             return Ok(None);
         }
-        if !matches!(commission_type, "per_lot_per_side" | "per_lot_per_trade" | "per_million_usd") {
-            return Err(ContractError::Broker("Exness returned an unsupported commission calculation type".into()));
+        if commission_type.len() > 64
+            || !commission_type.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        {
+            return Err(ContractError::Broker("Exness returned an invalid commission calculation type".into()));
         }
         let value = settings.get("commission_value")
             .ok_or_else(|| ContractError::Broker("Exness commission settings omitted commission_value".into()))?;
