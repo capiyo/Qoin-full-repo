@@ -1319,3 +1319,48 @@
   border-radius: 50% !important;
   object-fit: cover !important;
 }
+
+
+/* Archive cards: sentence-case copy, quiet Live label, History pinned top-right. */
+#root .qoin-shell .archive-swipe-card,
+#root .qoin-shell .archive-swipe-card * {
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-topline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-live-label,
+#root .qoin-shell .archive-swipe-card .archive-card-live-label:hover,
+#root .qoin-shell .archive-swipe-card .archive-card-live-label:focus {
+  text-decoration: none !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  outline-offset: 2px;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-history-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 24px !important;
+  margin-left: auto !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted, #848E9C) !important;
+  font: inherit !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-history-button:hover,
+#root .qoin-shell .archive-swipe-card .archive-card-history-button:focus {
+  color: #F0B90B !important;
+  text-decoration: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
