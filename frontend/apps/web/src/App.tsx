@@ -563,7 +563,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   </section>;
 }
 
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -620,8 +620,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
       <header className="archive-card-topline">
         <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
-          <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
-          <button type="button" className={historyOpen || mode === "backtest" ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
+          <button type="button" className="active" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
+          <button type="button" className={historyOpen ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
         </div>
         <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
       </header>
