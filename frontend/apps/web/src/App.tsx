@@ -48,6 +48,15 @@ type Instrument = {
   demo?: boolean;
 };
 
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
+  { symbol: "EURUSD", name: "EUR/USD", market: "FX" as QoinInstrument["asset_class"], engineSymbol: "EURUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.0842 },
+  { symbol: "GBPUSD", name: "GBP/USD", market: "FX" as QoinInstrument["asset_class"], engineSymbol: "GBPUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.2715 },
+  { symbol: "AAPL", name: "Apple", market: "Equities" as QoinInstrument["asset_class"], engineSymbol: "AAPL", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 245.0 },
+  { symbol: "MSFT", name: "Microsoft", market: "Equities" as QoinInstrument["asset_class"], engineSymbol: "MSFT", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 430.0 },
+  { symbol: "XAUUSD", name: "Gold", market: "Derivatives" as QoinInstrument["asset_class"], engineSymbol: "XAUUSD", description: "Sample archive instrument · index/commodity CFD mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 2650.0 },
+  { symbol: "NAS100", name: "Nasdaq 100", market: "Derivatives" as QoinInstrument["asset_class"], engineSymbol: "NAS100", description: "Sample archive instrument · index CFD mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 21000.0 },
+];
+
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
@@ -55,7 +64,7 @@ type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment
 function loadExploreSocialState():Record<string,ExploreSocialState>{try{const raw=window.localStorage.getItem("qoin:explore-social:v1");if(!raw)return {};const parsed:unknown=JSON.parse(raw);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};return Object.fromEntries(Object.entries(parsed).map(([key,value])=>{const item=value as Partial<ExploreSocialState>;return [key,{liked:Boolean(item?.liked),likes:Math.max(0,Number(item?.likes)|| (item?.liked?1:0)),comments:Array.isArray(item?.comments)?item.comments.filter((c):c is ExploreComment=>Boolean(c&&typeof c.id==="string"&&typeof c.author==="string"&&typeof c.body==="string"&&typeof c.createdAt==="number")):[]}]}))}catch{return {}}}
 
 function buildExploreStockItems(registry: Instrument[]): Instrument[] {
-  return registry.filter(item => item.market === "Equities");
+  return registry.filter(item => /equity|equities|stock|etf/i.test(String(item.market)));
 }
 
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
@@ -554,7 +563,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
 }
 
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
-  const price = live?.state?.last_price;
+  const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
   const [showArchiveChart, setShowArchiveChart] = useState(false);
   const archiveViewportRef = useRef<HTMLDivElement | null>(null);
@@ -625,7 +634,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <div className="archive-instrument-header">
             <div className="archive-instrument-identity">
               <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
-              <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}</small></div>
+              <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}{item.demo ? " · SAMPLE" : ""}</small></div>
             </div>
           </div>
           <section className="archive-market-summary" aria-label="Market snapshot">
@@ -1465,7 +1474,7 @@ export default function App() {
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const archived = useMemo(() => instruments.filter((item) => item.archived), [instruments]);
+  const archived = useMemo(() => [...DEMO_ARCHIVE_INSTRUMENTS, ...instruments.filter((item) => item.archived && !DEMO_ARCHIVE_INSTRUMENTS.some((demo) => demo.symbol === item.symbol))], [instruments]);
 
   // Desktop always opens a real mechanics view for the first Archive item.
   // This keeps the right-hand workspace useful on a fresh/anonymous visit.
