@@ -22,6 +22,9 @@ use crate::broker_contract::{
 };
 use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
 
+const PORTFOLIO_RISK_LOCK_LEASE_MS: i64 = 120_000;
+const PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS: u64 = 30;
+
 fn canonical_symbol(value: &str) -> String {
     let mut symbol = value.trim().to_ascii_uppercase();
     if let Some((_, tail)) = symbol.rsplit_once(':') {
@@ -279,7 +282,7 @@ async fn acquire_owner_portfolio_risk_lock(
     let update = doc! {
         "$set": {
             "lease_owner": lock_id,
-            "lease_expires_at_ms": now_ms.saturating_add(120_000_i64),
+            "lease_expires_at_ms": now_ms.saturating_add(PORTFOLIO_RISK_LOCK_LEASE_MS),
             "updated_at_ms": now_ms
         },
         "$setOnInsert": { "created_at_ms": now_ms }
@@ -327,7 +330,7 @@ fn spawn_owner_portfolio_risk_lock_heartbeat(
     tokio::spawn(async move {
         let locks = state.database.collection::<Document>("portfolio_risk_locks");
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)).await;
             let now_ms = chrono::Utc::now().timestamp_millis();
             match locks.update_one(
                 doc! { "owner_uid": &owner_uid, "lease_owner": &lock_id },
@@ -818,6 +821,15 @@ mod tests {
             "risk_results":{"daily_realized_loss_bps_available":true},
             "window_end_ms":100_000_i64
         }
+    }
+
+    #[test]
+    fn portfolio_risk_lock_heartbeat_runs_well_inside_the_lease_window() {
+        assert!(PORTFOLIO_RISK_LOCK_LEASE_MS > 0);
+        assert!(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS > 0);
+        assert!(i64::try_from(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)
+            .unwrap()
+            .saturating_mul(2_000) < PORTFOLIO_RISK_LOCK_LEASE_MS);
     }
 
     #[test]
