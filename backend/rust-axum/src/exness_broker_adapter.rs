@@ -770,6 +770,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let mut weighted_slippage = Decimal::ZERO;
         let mut quote_ids = Vec::with_capacity(parsed.len());
         let mut deal_ids = Vec::with_capacity(parsed.len());
+        let mut fill_evidence = Vec::with_capacity(parsed.len());
         for (deal_id, deal_order_id, quantity, price, event_time_ms, _event_id) in parsed {
             if provider_order_id.as_ref().is_some_and(|existing| existing != &deal_order_id) {
                 return Err(ContractError::Broker("Exness partial fills reference inconsistent provider order IDs".into()));
@@ -786,8 +787,17 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             weighted_slippage = weighted_slippage.checked_add(evidence.slippage_bps.checked_mul(quantity)
                 .ok_or_else(|| ContractError::Broker("Exness weighted slippage overflow".into()))?)
                 .ok_or_else(|| ContractError::Broker("Exness weighted slippage overflow".into()))?;
-            quote_ids.push(evidence.quote_id);
+            quote_ids.push(evidence.quote_id.clone());
             deal_ids.push(deal_id.clone());
+            fill_evidence.push(doc! {
+                "deal_id": &deal_id, "quote_id": &evidence.quote_id,
+                "quote_timestamp_ms": evidence.quote_timestamp_ms,
+                "fill_timestamp_ms": evidence.fill_timestamp_ms,
+                "reference_price": evidence.reference_price.to_string(),
+                "fill_price": evidence.fill_price.to_string(),
+                "executed_quantity": evidence.executed_quantity.to_string(),
+                "slippage_bps": evidence.slippage_bps.to_string()
+            });
             reports.push(crate::broker_contract::BrokerExecutionReport {
                 broker_id: "exness".into(), account_id: account_id.into(), broker_order_id: broker_order_id.into(),
                 execution_id: deal_id, cumulative_quantity: cumulative, last_fill_quantity: quantity,
@@ -801,6 +811,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             "provider_order_id": provider_order_id.unwrap_or_default(), "transaction_event_ids": event_ids,
             "instrument": expected_instrument, "direction": expected_side, "executed_quantity": cumulative.to_string(),
             "quantity_weighted_slippage_bps": average_slippage_bps.to_string(), "deal_ids": deal_ids, "quote_ids": quote_ids,
+            "fills": fill_evidence,
             "from_ms": from_ms, "to_ms": to_ms, "verified_at_ms": Self::now_ms()? };
         let update = orders.update_one(doc! { "owner_uid": owner_uid, "client_order_id": client_order_id },
             doc! { "$set": { "realized_slippage_evidence": evidence_doc } }, None).await
