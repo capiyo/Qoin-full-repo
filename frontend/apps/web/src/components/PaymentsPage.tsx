@@ -21,7 +21,7 @@ export default function PaymentsPage({ onBack, initialMode = "deposit" }: Props)
       <form className="qoin-payment-form" onSubmit={submit}>
         <label>Amount (KES)<input inputMode="numeric" type="number" min="10" max="150000" step="1" value={amount} onChange={e=>{requestKey.current=null;setAmount(e.target.value);}} required/></label>
         <label>M-Pesa phone number<input type="tel" autoComplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" value={phone} onChange={e=>{requestKey.current=null;setPhone(e.target.value);}} required/></label>
-        <p>{mode==="deposit"?"You will receive an STK Push on your phone. Enter your M-Pesa PIN to approve it.":"The requested amount is reserved from your wallet while Safaricom processes the payout."}</p>
+        <p>{mode==="deposit"?"You will receive an STK Push on your phone. Enter your M-Pesa PIN to approve it. A successful deposit confirms this number for withdrawals.":"Withdrawals can only go to the M-Pesa number confirmed by a successful deposit on this account. The requested amount is reserved while Safaricom processes the payout."}</p>
         <button className="primary-button" type="submit" disabled={busy}>{busy?"Submitting…":mode==="deposit"?"Pay with M-Pesa":"Withdraw to M-Pesa"}</button>
       </form>
       {message&&<p className="qoin-payment-message" role="status">{message}</p>}{error&&<p className="qoin-payment-error" role="alert">{error}</p>}
