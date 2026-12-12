@@ -263,3 +263,83 @@ pub(super) async fn provision_broker_account(
     }
 }
 
+
+
+#[derive(Debug, Deserialize)]
+pub(super) struct BrokerQuoteQuery {
+    account_id: String,
+    instrument_id: String,
+}
+
+/// Provider-neutral, account-scoped quote used by live order review for Forex,
+/// derivatives and stocks. The adapter owns provider-specific symbol translation.
+pub(super) async fn get_broker_quote(
+    State(s): State<AppState>,
+    Path(broker_id): Path<String>,
+    Query(query): Query<BrokerQuoteQuery>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let broker_id = broker_id.trim().to_ascii_lowercase();
+    let account_id = query.account_id.trim();
+    let instrument_id = query.instrument_id.trim();
+    if broker_id.is_empty() || broker_id.len() > 64
+        || account_id.is_empty() || account_id.len() > 256
+        || instrument_id.is_empty() || instrument_id.len() > 128
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker, account and instrument are required"})));
+    }
+    match s.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active","trading_enabled":true
+    }, None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))),
+        Err(error) => {
+            tracing::error!(error=%error, broker_id=%broker_id, "live quote account ownership lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"})));
+        }
+    }
+    if !s.broker_environment.account_authorized(&broker_id, account_id) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"broker account is not allowlisted by the server"})));
+    }
+    let adapter = match s.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string()}))),
+    };
+    match adapter.latest_quote(&owner_uid, account_id, instrument_id).await {
+        Ok(quote) => {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let identity_matches = quote.broker_id.eq_ignore_ascii_case(&broker_id)
+                && quote.account_id == account_id && quote.instrument_id == instrument_id;
+            let fresh = quote.observed_at_ms > 0 && quote.observed_at_ms <= now_ms
+                && now_ms.saturating_sub(quote.observed_at_ms) <= 5_000;
+            if !identity_matches || !fresh || quote.spread_bps().is_err() {
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider quote is stale, invalid or does not match the selected account/instrument",
+                    "quote_ready":false
+                })));
+            }
+            (StatusCode::OK, Json(serde_json::json!({
+                "quote":quote,
+                "spread_bps":quote.spread_bps().ok(),
+                "quote_age_ms":now_ms.saturating_sub(quote.observed_at_ms),
+                "quote_ready":true
+            })))
+        }
+        Err(error) => {
+            tracing::warn!(broker_id=%broker_id,account_id=%account_id,instrument_id=%instrument_id,error=%error,
+                "provider-neutral live quote lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"selected broker could not provide a fresh quote for this instrument",
+                "quote_ready":false
+            })))
+        }
+    }
+}
