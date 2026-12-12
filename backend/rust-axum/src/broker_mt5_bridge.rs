@@ -843,7 +843,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
             "minimum_quantity_enforced":false,
             "quantity_step_enforced":false,
-            "margin_model":"cash-funded long-only exposure; leverage, margin calls, swap, borrow and corporate actions are not modeled",
+            "margin_model":"1x cash-equivalent long/short exposure; leverage, margin calls, swap, borrow and corporate actions are not modeled",
             "live_orders_submitted":false
         }));
     }
