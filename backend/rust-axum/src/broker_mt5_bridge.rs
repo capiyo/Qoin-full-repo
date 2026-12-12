@@ -838,7 +838,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "quote_only_fill_assumption":"top_of_book_quote_is_sufficient_when_provider_omits_depth",
+            "quote_only_fill_assumption":"without displayed depth, each quote observation fills at most max_participation_rate of the original target order; no depth is fabricated",
             "contract_multiplier":contract_multiplier,
             "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
             "minimum_quantity_enforced":false,
