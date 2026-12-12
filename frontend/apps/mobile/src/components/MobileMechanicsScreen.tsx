@@ -47,6 +47,28 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
       style={{position:"absolute",left:((point.x/10)+"%") as DimensionValue,top:((point.y/7)+"%") as DimensionValue,width:34,height:34,marginLeft:-17,marginTop:-17,borderRadius:17,backgroundColor:"transparent"}}/>;})}
   </View>;
 }
+function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
+  const measurements=[
+    {key:"rawValue",label:"RAW"},
+    {key:"normalizedValue",label:"NORMAL"},
+    {key:"scale",label:"SCALE"},
+    {key:"clampedValue",label:"CLAMPED"},
+  ] as const;
+  return <View style={styles.measurements}>
+    <View style={styles.measurementsHeader}>
+      <Text style={styles.measurementsTitle}>Variables & measurements</Text>
+      <Text style={styles.measurementsCount}>{frame.vectors.length}/7</Text>
+    </View>
+    <View style={styles.measurementLabels}>
+      <Text style={[styles.measurementColumnLabel,{flex:1.35}]}>VARIABLE</Text>
+      {measurements.map(item=><Text key={item.key} style={styles.measurementColumnLabel}>{item.label}</Text>)}
+    </View>
+    {frame.vectors.map(vector=><View key={vector.name} style={styles.measurementRow}>
+      <Text numberOfLines={1} style={[styles.measurementName,{flex:1.35}]}>{vector.name.replaceAll("_"," ")}</Text>
+      {measurements.map(item=><Text key={item.key} style={styles.measurementValue}>{fmt(vector[item.key])}</Text>)}
+    </View>)}
+  </View>;
+}
 function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;onDismiss:()=>void}){
   const touch=useRef<number|null>(null),trace=decision?.feature_trace?.find(x=>x.name===vector?.name);
   const interactions=vector?frame.wires.filter(w=>w.from===vector.name||w.to===vector.name).sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight)):[];
@@ -117,7 +139,11 @@ export default function MobileMechanicsScreen({decision,demo=false,symbol,title,
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
     </View>
-    {historicalReplay || demo ? <Text style={styles.detailLabel}>{demo ? "Demo instrument · sample archive data only. Broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : <OrderTicket symbol={symbol} />}
+    <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
+      <VariableMeasurements frame={frame}/>
+      {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
+    </ScrollView>
+    {!historicalReplay && !demo ? <OrderTicket symbol={symbol} /> : null}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
       <View style={styles.chartBackdrop}>
@@ -138,6 +164,19 @@ export default function MobileMechanicsScreen({decision,demo=false,symbol,title,
 }
 const styles=StyleSheet.create({
   screen:{flex:1,backgroundColor:"transparent",paddingTop:0,borderWidth:0,borderColor:"transparent"},
+  measurementsScroll:{maxHeight:196,flexGrow:0,marginHorizontal:14,marginBottom:8},
+  measurementsContent:{paddingBottom:4},
+  measurements:{backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",borderRadius:0,paddingHorizontal:2,paddingTop:8},
+  measurementsHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:10},
+  measurementsTitle:{color:"#EAECEF",fontSize:12,fontWeight:"800"},
+  measurementsCount:{color:"#F0B90B",fontSize:9,fontWeight:"800",fontVariant:["tabular-nums"]},
+  measurementLabels:{flexDirection:"row",alignItems:"center",gap:5,marginBottom:5},
+  measurementColumnLabel:{flex:1,color:"#848E9C",fontSize:7,fontWeight:"800",textAlign:"right",letterSpacing:.25},
+  measurementRow:{minHeight:25,flexDirection:"row",alignItems:"center",gap:5},
+  measurementName:{color:"#EAECEF",fontSize:9,fontWeight:"600",textTransform:"capitalize"},
+  measurementValue:{flex:1,color:"#B7BDC6",fontSize:8,textAlign:"right",fontVariant:["tabular-nums"]},
+  measurementsFootnote:{color:"#848E9C",fontSize:8,marginTop:7},
+
   decisionStrip:{position:"absolute",left:10,right:10,bottom:12,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"},
   decisionState:{color: "#F0B90B",fontSize:10,fontWeight:"800"},stripText:{color: "#848E9C",fontSize:8},stripValue:{color: "#EAECEF",fontSize:8,fontWeight:"700"},stale:{color:"#F6465D",fontSize:7,fontWeight:"800"},
   sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:0,borderColor:"transparent",borderTopLeftRadius:0,borderTopRightRadius:0,backgroundColor:"#0B0E11"},
