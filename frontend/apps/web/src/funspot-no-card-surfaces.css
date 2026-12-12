@@ -1104,3 +1104,31 @@
     padding-left: 14px !important;
   }
 }
+
+
+/* Mechanics owns the app chrome while an instrument session is open.
+   Override legacy light-theme header rules loaded by older surface styles. */
+#root .qoin-shell.qoin-mechanics-active > .topbar,
+#root .qoin-shell.qoin-mechanics-active > .topbar.home-chrome-visible {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(132, 142, 156, .14) !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .brand {
+  color: #F0B90B !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .topbar-right,
+#root .qoin-shell.qoin-mechanics-active > .topbar .mobile-header-menu,
+#root .qoin-shell.qoin-mechanics-active > .topbar .header-notifications {
+  color: #B7BDC6 !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .mobile-header-menu,
+#root .qoin-shell.qoin-mechanics-active > .topbar .avatar {
+  background: #1E2329 !important;
+  border: 0 !important;
+  color: #EAECEF !important;
+}
