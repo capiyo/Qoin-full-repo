@@ -20,6 +20,8 @@ Exness reports `processing`, `done`, or `rejected`. A 201 response only means th
 
 This is an Exness-to-Exness wallet/account transfer. It does **not** withdraw from the Funspot M-Pesa wallet or deposit money into Exness from M-Pesa. The user must fund the Exness wallet through an Exness-approved payment method in the Exness Personal Area first. The Exness Payments API host and an API key with the `Internal transfers` scope are required. The current connector still reads operator-provisioned server environment credentials; it does not yet provide per-user credential entry or email-based broker authentication.
 
+**This internal-transfer route is not a Qoin-wallet funding rail.** It must not create or imply a `broker_funding_transfers` record with `source: "qoin_wallet"`. The live-order handler independently requires a broker funding record for the exact owner, broker and account, with confirmed status, verified broker balance and completed reconciliation. Until a supported broker deposit rail can prove the Qoin-wallet debit, exact provider deposit, destination account and resulting balance, that gate remains closed. Do not manually set the reconciliation flags or treat an Exness internal transfer as a Qoin-wallet deposit.
+
 ## Live order scope
 
 The current adapter supports **opening market positions with an attached native stop-loss**. It uses Exness's signed Trader API and the provider's idempotency key. It does not currently expose pending orders, order cancellation, partial closes or position-close controls.
