@@ -103,6 +103,29 @@ impl Mt5BridgeAdapter {
         Ok(Some(value))
     }
 
+    async fn cache_commission_schedule(
+        &self,
+        key: String,
+        observed_at_ms: i64,
+        schedule: Option<BrokerCommissionSchedule>,
+    ) {
+        let mut cache = self.commission_cache.lock().await;
+        cache.retain(|_, (cached_at_ms, _)| {
+            *cached_at_ms > 0
+                && *cached_at_ms <= observed_at_ms
+                && observed_at_ms.saturating_sub(*cached_at_ms) <= 60_000
+        });
+        if cache.len() >= 4_096 {
+            if let Some(oldest_key) = cache.iter()
+                .min_by_key(|(_, (cached_at_ms, _))| *cached_at_ms)
+                .map(|(cached_key, _)| cached_key.clone())
+            {
+                cache.remove(&oldest_key);
+            }
+        }
+        cache.insert(key, (observed_at_ms, schedule));
+    }
+
     fn parse_commission_schedule(
         payload: &Value, observed_at_ms: i64,
     ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
@@ -261,10 +284,11 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .await?.ok_or_else(|| ContractError::Broker("MT5 instrument specification missing".into()))?;
         let observed_at_ms = chrono::Utc::now().timestamp_millis();
         let commission_schedule = Self::parse_commission_schedule(&payload, observed_at_ms)?;
-        self.commission_cache.lock().await.insert(
+        self.cache_commission_schedule(
             format!("{owner_uid}:{account_id}:{instrument_id}"),
-            (observed_at_ms, commission_schedule),
-        );
+            observed_at_ms,
+            commission_schedule,
+        ).await;
         let mut spec: InstrumentSpec = serde_json::from_value(payload)
             .map_err(|_| ContractError::Broker("MT5 instrument specification has an invalid response shape".into()))?;
         spec.instrument_id = instrument_id.to_owned();
