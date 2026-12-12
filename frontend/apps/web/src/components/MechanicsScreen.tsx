@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { simulateQoinMechanics3D, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import "./VectorFieldMechanics.css";
 
 type Props = {
@@ -162,7 +162,6 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
   resolving: boolean;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
-  marketState?: QoinMarketState | null;
   replayPositions?: QoinReplayFrame["mechanics_3d"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -171,72 +170,10 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
   const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
-  const [simulatedPoints, setSimulatedPoints] = useState<Record<number, Vec3> | null>(null);
-
-  const latestSimulationInput = useRef<{ decision: QoinVectorDecision; marketState?: QoinMarketState | null; scene: typeof scene } | null>(null);
-  const simulationTimer = useRef<number | null>(null);
-  const simulationGeneration = useRef(0);
-  useEffect(() => {
-    if (replayPositions !== undefined || !decision || !scene.nodes.length) {
-      latestSimulationInput.current = null;
-      simulationGeneration.current += 1;
-      if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
-      simulationTimer.current = null;
-      setSimulatedPoints(null);
-      return;
-    }
-    latestSimulationInput.current = { decision, marketState, scene };
-    simulationGeneration.current += 1;
-    // True trailing throttle: keep one timer alive while ticks arrive, and
-    // consume the newest snapshot at ~10 Hz without starving on busy feeds.
-    if (simulationTimer.current !== null) return;
-    simulationTimer.current = window.setTimeout(() => {
-      simulationTimer.current = null;
-      const input = latestSimulationInput.current;
-      if (!input) return;
-      const generation = ++simulationGeneration.current;
-      const finite = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? value : 0;
-      const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
-      const flow = clamp(finite(input.marketState?.order_flow_imbalance));
-      const liquidity = clamp(finite(input.marketState?.liquidity_imbalance));
-      const volatility = clamp(finite(input.marketState?.ewma_abs_return) * 100);
-      const funding = clamp(finite(input.marketState?.funding_rate) * 100);
-      const openInterest = clamp(finite(input.marketState?.open_interest_change));
-      const liquidation = clamp(finite(input.marketState?.liquidation_pressure));
-      const basis = clamp(finite(input.marketState?.basis_bps) / 100);
-      const structural = clamp((flow + liquidity + volatility + funding + openInterest + liquidation + basis) / 7);
-      const particles = input.scene.nodes.map((node, index) => ({
-        id: index + 1,
-        x: node.point[0] + flow * 0.035 * (index % 2 ? 1 : -1),
-        y: node.point[1] + liquidity * 0.035 * (index % 3 ? 1 : -1),
-        z: node.point[2] + (volatility + liquidation) * 0.018,
-        weight: (node.kind === "center" || node.kind === "main" ? 1.2 : 1) + Math.abs(openInterest) * 0.08,
-      }));
-      const vector = input.decision.decision_vector;
-      simulateQoinMechanics3D(particles, {
-        bullish: finite(vector?.[0]), bearish: finite(vector?.[1]),
-        structural: clamp(structural + finite(input.decision.interaction_contribution)),
-        iterations: 24, repulsion: 0.012, damping: 0.88,
-      }).then(result => {
-        if (generation !== simulationGeneration.current || result.execution_authorized || result.engine !== "qoin-vector-motion-3d-v1") return;
-        const next: Record<number, Vec3> = {};
-        for (const particle of result.particles) next[particle.id] = [particle.x, particle.y, particle.z];
-        setSimulatedPoints(next);
-      }).catch(() => {
-        // Preserve the last valid geometry; never fabricate a simulation result.
-      });
-    }, 100);
-  }, [decision, marketState, scene, replayPositions]);
-  useEffect(() => () => {
-    latestSimulationInput.current = null;
-    simulationGeneration.current += 1;
-    if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current);
-  }, []);
-
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
     : null, [replayPositions]);
-  const activePoints = replayPointMap ?? simulatedPoints;
+  const activePoints = replayPointMap;
   const renderScene = useMemo(() => activePoints ? ({
     nodes: scene.nodes.map((node, index) => ({ ...node, point: activePoints[index + 1] ?? node.point })),
     edges: scene.edges,
@@ -562,7 +499,7 @@ export default function MechanicsScreen({ decision, marketState, symbol, name, h
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} marketState={historicalReplay ? replayFrame?.state as QoinMarketState | undefined : marketState} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
     <section className="qoin-vector-terminal" aria-live="polite">
@@ -584,7 +521,7 @@ export default function MechanicsScreen({ decision, marketState, symbol, name, h
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} marketState={marketState} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
