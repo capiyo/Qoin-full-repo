@@ -198,3 +198,23 @@
   background-color: transparent !important;
   background-image: none !important;
 }
+
+
+/* Remaining content rows and decision summaries inherit the Binance page canvas. */
+#root .qoin-shell .qoin-connected-broker-list > article,
+#root .qoin-shell .backtest-last-decision,
+#root .qoin-shell .qoin-replay-feature-trace,
+#root .qoin-shell .qoin-replay-feature-trace .trace-table-wrap {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-connected-broker-list > article {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+#root .qoin-shell .qoin-replay-feature-trace { padding-left: 0 !important; padding-right: 0 !important; }
