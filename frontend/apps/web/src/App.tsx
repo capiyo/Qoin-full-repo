@@ -357,10 +357,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
   const [windowMinutes,setWindowMinutes]=useState(5);
+  const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
   const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
   const [coverageError,setCoverageError]=useState("");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
-  useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?30:5);},[sourceProvider]);
+  const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
+  const exnessMinimumWindow=exnessIntervalMinutes*30;
+  const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
+  useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider.includes("exness")&&hasExness;const hasNativeDerivatives=sourceProvider.includes("binance_usdm");const needsMt5=!sourceProvider.startsWith("mt5_")&&((/stock|equity|etf/.test(market))||(/deriv/.test(market)&&!hasNativeDerivatives)||(/forex|fx/.test(market)&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
@@ -396,7 +400,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       const output=isBinance
         ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes})
         : isExness
-          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:"M1",from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes})
+          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes})
           : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes});
       setResult(output);
       setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
@@ -418,7 +422,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="exness, binance_usdm, mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={sourceProvider.includes("binance_usdm")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
-      <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{(sourceProvider.includes("exness")?[30,60,120,240,480,1440]:[1,5,15,30,60,120,240,480,1440]).map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
+      {sourceProvider.includes("exness")?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
+      <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
     <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Streaming and simulating…":"Run on-demand state-paced backtest"}</button>
     {status?<p className="disclaimer" role="status">{status}</p>:null}
