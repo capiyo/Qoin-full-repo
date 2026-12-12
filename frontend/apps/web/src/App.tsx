@@ -405,6 +405,12 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
   return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
 }
 
+function historicalProviderSupportsAssetClass(providerId: string, assetClass: string): boolean {
+  const adapter = resolveHistoricalBacktestAdapter(providerId);
+  const normalized = normalizeHistoricalAssetClass(assetClass, providerId);
+  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized));
+}
+
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
   const venueId=venue.trim().toLowerCase();
@@ -508,9 +514,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Historical provider <select value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)}>
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
-        <option value="exness">Exness · Forex candle history</option>
-        <option value="binance_spot">Binance Spot · crypto aggregate trades</option>
-        <option value="binance_usdm">Binance USD-M · futures aggregate trades (1x long/short cash-equivalent execution)</option>
+        <option value="exness" disabled={!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
+        <option value="binance_spot" disabled={!historicalProviderSupportsAssetClass("binance_spot",assetClass)}>Binance Spot · crypto aggregate trades</option>
+        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass)}>Binance USD-M · futures aggregate trades (1x long/short cash-equivalent execution)</option>
         <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
         {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId}>MT5 · {brokerId.toUpperCase()} (linked broker feed)</option>)}
       </select></label>
