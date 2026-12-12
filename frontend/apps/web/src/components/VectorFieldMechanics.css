@@ -428,7 +428,15 @@
 
 /* Final Mechanics 3D surface contract: the engine is geometry on the page,
    never a framed panel or a separately colored canvas. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage,
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas,
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-surface,
