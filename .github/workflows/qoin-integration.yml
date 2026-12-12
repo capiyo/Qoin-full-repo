@@ -287,25 +287,25 @@ jobs:
           test "$no_decision_status" = "404"
           no_history_status=$(curl -sS -o /tmp/vector-no-history.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&at_ms=1792859999999')
           test "$no_history_status" = "404"
-          # State-paced backtest consumes synthetic events through the shared
-          # window accumulator and persists metadata only in backtest_runs.
+          # Synthetic and Mongo-backed historical HTTP replay endpoints are
+          # intentionally retired until licensed provider-stream execution is
+          # available. Deterministic synthetic engine behavior is covered by
+          # Rust unit tests; production HTTP must fail closed without writing.
           market_events_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          backtest_runs_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
           synthetic_status=$(curl -sS -o /tmp/state-paced-backtest.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}')
-          if [[ "$synthetic_status" != "200" ]]; then
-            echo "Synthetic state-paced backtest returned HTTP $synthetic_status:"
-            cat /tmp/state-paced-backtest.json
-            exit 1
-          fi
-          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and (.decisions | length == 12) and .decisions[0].reason == "learning_only" and .decisions[0].entry_trace == null and .decisions[11].decision_at_ms == 3601000 and .decisions[11].entry_trace != null and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-backtest.json
-          state_paced_run_id=$(jq -r '.run.run_id' /tmp/state-paced-backtest.json)
-          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-duplicate.json
-          state_paced_run_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.backtest_runs.countDocuments({run_id:\"$state_paced_run_id\"})")
-          test "$state_paced_run_count" = "1"
-          # Exercise the complete provider-neutral Mongo historical path through
-          # the public Drogon gateway. These are disposable indicative quote
-          # fixtures, not market-performance evidence or trade-level data.
+          test "$synthetic_status" = "410"
+          jq -e '.raw_market_history_persisted == false' /tmp/state-paced-backtest.json
+          historical_disabled_status=$(curl -sS -o /tmp/state-paced-mongo-disabled.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"provider":"exness_public_tick_history","dataset_id":"sha256:disabled-ci","symbol":"EURUSD_EXNESS","venue":"exness","range_start_ms":1700000100000,"range_end_ms":1700004000000,"data_mode":"proxy","max_events":500}')
+          test "$historical_disabled_status" = "410"
+          jq -e '.raw_market_history_persisted == false' /tmp/state-paced-mongo-disabled.json
+          market_events_after_disabled=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          backtest_runs_after_disabled=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          test "$market_events_before" = "$market_events_after_disabled"
+          test "$backtest_runs_before" = "$backtest_runs_after_disabled"
+          # Seed bounded historical quote fixtures solely for read-only coverage
+          # discovery. They are not replayed or transformed into live state.
           HISTORICAL_BASE_MS=1700000100000
-          HISTORICAL_END_MS=$((HISTORICAL_BASE_MS + 13 * 300000))
           docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval '
             const base = 1700000100000;
             const docs = [];
@@ -318,7 +318,6 @@ jobs:
                   venue: "exness",
                   symbol: "EURUSD_EXNESS",
                   event_type: "book",
-                  // Rust historical-event timestamps are signed 64-bit integers.
                   ts_ms: NumberLong(String(base + window * 300000 + 1000 + index * 9000)),
                   bid: mid - halfSpread,
                   ask: mid + halfSpread,
@@ -331,84 +330,10 @@ jobs:
             db.market_events.insertMany(docs);
             print("seeded historical quote rows: " + docs.length);
           '
-          historical_status=$(curl -sS -o /tmp/state-paced-mongo.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "{\"provider\":\"exness_public_tick_history\",\"dataset_id\":\"sha256:exness-ci-dataset-v1\",\"symbol\":\"EURUSD_EXNESS\",\"venue\":\"exness\",\"range_start_ms\":$HISTORICAL_BASE_MS,\"range_end_ms\":$HISTORICAL_END_MS,\"data_mode\":\"proxy\",\"max_events\":500}")
-          if [[ "$historical_status" != "200" ]]; then
-            echo "Mongo historical replay returned HTTP $historical_status:"
-            cat /tmp/state-paced-mongo.json
-            exit 1
-          fi
-          jq -e '.events_processed == 390 and .windows_processed == 12 and .valid_windows == 12 and .run.data_mode == "proxy" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-mongo.json
-          mongo_run_id=$(jq -r '.run.run_id' /tmp/state-paced-mongo.json)
-          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({
-            run_count:db.backtest_runs.countDocuments({run_id:'"$mongo_run_id"'}),
-            source_kind:db.backtest_runs.findOne({run_id:'"$mongo_run_id"'}).config.source_kind,
-            historical_events:db.market_events.countDocuments({provider:'exness_public_tick_history',dataset_id:'sha256:exness-ci-dataset-v1'}),
-            total_market_events:db.market_events.countDocuments({}),
-            market_vectors:db.market_vectors.countDocuments({}),
-            market_states:db.market_states.countDocuments({}),
-            trade_decisions:db.trade_decisions.countDocuments({})
-          }))" >/tmp/state-paced-mongo-persisted.json
-          jq -e '.run_count == 1 and .source_kind == "mongodb_historical_events" and .historical_events == 390 and .total_market_events == 390 and .market_vectors == 0 and .market_states == 0 and .trade_decisions == 0' /tmp/state-paced-mongo-persisted.json
-          # Add two distinct runs; retention=2 must keep only the two newest
-          # metadata records while leaving decisions/positions untouched.
-          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"ETHUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-eth.json
-          curl -fsS -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"SOLUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}' >/tmp/state-paced-backtest-sol.json
-          retained_backtest_runs=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
-          test "$retained_backtest_runs" = "2"
-          # Three-hour synthetic run: 36 five-minute windows, 30 observations
-          # each. Verify warm-up, ring rollover, every boundary decision,
-          # and that the runner only writes bounded backtest metadata.
-          decisions_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.decisions.countDocuments({})')
-          positions_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
-          live_orders_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
-          market_events_before_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
-          session_checkpoints_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.session_checkpoints.countDocuments({})')
-          retired_store_counts_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
-            market_states:db.market_states.countDocuments({}),
-            market_vectors:db.market_vectors.countDocuments({}),
-            trade_decisions:db.trade_decisions.countDocuments({}),
-            set_relation_ledger:db.set_relation_ledger.countDocuments({}),
-            relationship_ledger_events:db.relationship_ledger_events.countDocuments({}),
-            market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
-            research_experiments:db.research_experiments.countDocuments({}),
-            backtest_jobs:db.backtest_jobs.countDocuments({}),
-            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
-            paper_session_runs:db.paper_session_runs.countDocuments({})
-          }))')
-          multi_hour_status=$(curl -sS -o /tmp/state-paced-multi-hour.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"MULTIHR","venue":"synthetic_ci","window_count":36,"observations_per_window":30}')
-          if [[ "$multi_hour_status" != "200" ]]; then
-            echo "Three-hour synthetic state-paced run returned HTTP $multi_hour_status:"
-            cat /tmp/state-paced-multi-hour.json
-            exit 1
-          fi
-          jq -e '.events_processed == 1080 and .windows_processed == 35 and .valid_windows == 12 and (.decisions | length == 35) and ([.decisions[0:11][] | select(.reason == "learning_only" and .entry_trace == null)] | length == 11) and .decisions[11].decision_at_ms == 3601000 and .decisions[11].entry_trace != null and .decisions[34].entry_trace != null and .run.data_mode == "synthetic" and (.run.dataset_hash | startswith("sha256:"))' /tmp/state-paced-multi-hour.json
-          decisions_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.decisions.countDocuments({})')
-          positions_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.countDocuments({})')
-          live_orders_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.live_orders.countDocuments({})')
-          market_events_after_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({})')
-          session_checkpoints_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.session_checkpoints.countDocuments({})')
-          retired_store_counts_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
-            market_states:db.market_states.countDocuments({}),
-            market_vectors:db.market_vectors.countDocuments({}),
-            trade_decisions:db.trade_decisions.countDocuments({}),
-            set_relation_ledger:db.set_relation_ledger.countDocuments({}),
-            relationship_ledger_events:db.relationship_ledger_events.countDocuments({}),
-            market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
-            research_experiments:db.research_experiments.countDocuments({}),
-            backtest_jobs:db.backtest_jobs.countDocuments({}),
-            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
-            paper_session_runs:db.paper_session_runs.countDocuments({})
-          }))')
-          retained_backtest_runs_after_multi=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
-          test "$decisions_before" = "$decisions_after"
-          test "$positions_before" = "$positions_after"
-          test "$live_orders_before" = "$live_orders_after"
-          test "$market_events_before_multi" = "$market_events_after_multi"
-          test "$session_checkpoints_before" = "$session_checkpoints_after"
-          test "$retired_store_counts_before" = "$retired_store_counts_after"
-          test "$retained_backtest_runs_after_multi" = "2"
-          market_events_after=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
-          test "$market_events_before" = "$market_events_after"
+          historical_fixture_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({provider:"exness_public_tick_history",dataset_id:"sha256:exness-ci-dataset-v1"})')
+          test "$historical_fixture_count" = "390"
+          backtest_runs_after_fixture=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          test "$backtest_runs_after_fixture" = "$backtest_runs_before"
           # Read-only historical dataset discovery remains available. The old
           # POST manifest-creation route is retired; only bounded GET queries
           # are exposed through Axum and the public gateway.
