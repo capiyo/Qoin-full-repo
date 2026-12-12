@@ -107,28 +107,13 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const nav=(tab:Tab)=>{setSelection(dismissMechanicsSelection());onNavigateTab(tab);};
   return <View style={styles.screen}>
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
-    {!historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:8,borderRadius:12,backgroundColor: "#0B0E11"}}><View><Text style={{color: "#848E9C",fontSize:8,fontWeight:"900",letterSpacing:1}}>LIVE MARKET ENGINE</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{streamStatus==="connected"?"STREAM CONNECTED":streamStatus.toUpperCase()}</Text></View><View style={{flexDirection:"row",alignItems:"center",gap:7}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><View style={{flexDirection:"row",gap:4,padding:3,borderRadius:20,backgroundColor: "rgba(240,185,11,0.12)"}}><View style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16,backgroundColor: "#F0B90B"}}><Text style={{color:"#0B0E11",fontSize:9,fontWeight:"900"}}>Live</Text></View><Pressable accessibilityRole="button" onPress={()=>onSwitchMode?.("backtest")} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:16}}><Text style={{color: "#F0B90B",fontSize:9,fontWeight:"900"}}>Backtest</Text></Pressable></View></View></View>:null}
+    {!historicalReplay?<View style={{position:"absolute",top:8,left:14,right:14,zIndex:5,height:38,flexDirection:"row",alignItems:"center",gap:14,backgroundColor:"transparent"}}>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Text style={{color:"#F0B90B",fontSize:25,fontWeight:"500"}}>‹</Text></Pressable>
+      <Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{symbol}</Text>
+    </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{position:"absolute",left:10,right:10,bottom:142,maxHeight:56}} contentContainerStyle={{gap:7,alignItems:"center"}}>
-      {[
-        ["Source",marketState?.venue??(historicalReplay?"Persisted replay":"—")],
-        ["Last price",fmt(replayFrame?.state.last_price??marketState?.last_price,6)],
-        ["Bid",fmt(marketState?.best_bid,6)],["Ask",fmt(marketState?.best_ask,6)],
-        ["Spread",fmt(replayFrame?.state.spread_bps??marketState?.spread_bps,2)+" bps"],
-        ["Order flow",fmt(replayFrame?.state.ofi??marketState?.order_flow_imbalance,4)],
-        ["Liquidity",fmt(replayFrame?.state.liquidity_imbalance??marketState?.liquidity_imbalance,4)],
-        ["Volatility",fmt(replayFrame?.state.ewma_abs_return,6)],
-        ["Funding",fmt(replayFrame?.state.funding_rate??marketState?.funding_rate,6)],
-        ["Open interest Δ",fmt(replayFrame?.state.open_interest_change,4)],
-        ["Liquidations",fmt(replayFrame?.state.liquidation_pressure,4)],
-        ["Basis",fmt(replayFrame?.state.basis_bps,4)],
-        ["Events",String(replayFrame?.state.event_count??marketState?.trade_count??"—")],
-      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent"}}>
-        <Text style={{color: "#848E9C",fontSize:8}}>{label}</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{value}</Text>
-      </View>)}
-    </ScrollView>
     <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
       style={[styles.decisionStrip,{gap:Math.max(5,12-tight*6),padding:Math.max(8,12-tight*4)}]}>
       <Text style={styles.decisionState}>{visibleDecision?.decision??visibleDecision?.action?.toUpperCase()??"—"}</Text>
@@ -156,13 +141,6 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
         </View>
       </View>
     </Modal>
-    <View style={styles.nav}>
-      {(["Archive","Forex","Stocks","Derivatives"] as Tab[]).map(tab=><Pressable key={tab} onPress={()=>nav(tab)} style={[styles.navItem,mode===tab&&styles.navActive]} accessibilityRole="button" accessibilityLabel={tab}>
-        <Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke={mode===tab?"#F0B90B":"#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-          {tab==="Archive"?<><Rect x={3.5} y={4} width={17} height={4} rx={1.3}/><Path d="M5 8.5v10.2A1.8 1.8 0 0 0 6.8 20.5h10.4A1.8 1.8 0 0 0 19 18.7V8.5M9 12h6"/></>:tab==="Forex"?<><Circle cx={12} cy={12} r={8.5}/><Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z"/></>:tab==="Stocks"?<Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2"/>:<Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5M4 21h16"/>}
-        </Svg>
-      </Pressable>)}
-    </View>
   </View>;
 }
 const styles=StyleSheet.create({
