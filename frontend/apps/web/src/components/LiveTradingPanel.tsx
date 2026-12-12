@@ -114,7 +114,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     }
     let active = true;
     setReadiness(null); setQuoteReady(false);
-    setQuoteStatus(fxPair ? "Checking selected broker against fresh FX routes…" : "Checking fresh Exness quote…");
+    setQuoteStatus(fxPair ? "Checking selected broker against fresh FX routes…" : "Checking fresh broker quote…");
     getQoinBrokerReadiness([selectedAccount.broker_id])
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
