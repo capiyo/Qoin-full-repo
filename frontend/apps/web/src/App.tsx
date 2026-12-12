@@ -394,7 +394,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       const isBinanceCoinM=sourceProvider.includes("binance_coinm");
       const isBinanceSpot=sourceProvider.includes("binance_spot");
       const isBinance=isBinanceUsdM||isBinanceCoinM||isBinanceSpot;
-      if(isBinanceCoinM){setStatus("Binance COIN-M backtesting is temporarily disabled: inverse-contract quantities, base-asset settlement, and funding accounting are not yet modeled. Use Binance USD-M or Spot until that execution model is verified.");return;}
+      if(isBinanceCoinM){setStatus("Binance COIN-M backtesting is temporarily disabled: inverse-contract quantities, base-asset settlement, and funding accounting are not yet modeled. Use Binance Spot for cash-spot simulation. Binance USD-M currently has a simplified 1x long-only cash-equivalent execution model, not full futures margin, shorting, or liquidation accounting.");return;}
       if(!isMt5&&!isExness&&!isBinance){
         setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance Spot/USD-M/COIN-M for crypto markets, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
         return;
@@ -434,9 +434,17 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="exness, binance_spot, binance_usdm, binance_coinm, mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
+      <label>Historical provider <select value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)}>
+        {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
+        <option value="exness">Exness · Forex candle history</option>
+        <option value="binance_spot">Binance Spot · crypto aggregate trades</option>
+        <option value="binance_usdm">Binance USD-M · futures aggregate trades (1x long-only cash-equivalent execution)</option>
+        <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
+        {brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=><option key={account.broker_id} value={"mt5_"+account.broker_id}>MT5 · {account.broker_id.toUpperCase()} (linked broker feed)</option>)}
+      </select></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={sourceProvider.includes("binance")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
+      {sourceProvider.includes("binance_usdm")?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long-only cash-equivalent simulation; leverage, short positions, maintenance margin and liquidation are not modeled.</p>:null}
       {sourceProvider.includes("exness")?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
