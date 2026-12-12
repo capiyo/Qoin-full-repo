@@ -22,6 +22,7 @@ pub(crate) struct BinanceUsdMHistoricalStream {
     symbol: String,
     from_ms: i64,
     to_ms: i64,
+    open_interest_from_ms: Option<i64>,
     next_from_id: Option<u64>,
     previous_ts_ms: Option<i64>,
     pending: VecDeque<MarketEvent>,
@@ -31,7 +32,12 @@ pub(crate) struct BinanceUsdMHistoricalStream {
 }
 
 impl BinanceUsdMHistoricalStream {
-    pub(crate) fn new(symbol: String, from_ms: i64, to_ms: i64) -> Result<Self, String> {
+    pub(crate) fn new(
+        symbol: String,
+        from_ms: i64,
+        to_ms: i64,
+        open_interest_from_ms: Option<i64>,
+    ) -> Result<Self, String> {
         let symbol = symbol.trim().to_ascii_uppercase();
         if symbol.is_empty() || symbol.len() > 32
             || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -46,7 +52,7 @@ impl BinanceUsdMHistoricalStream {
             .build()
             .map_err(|_| "could not initialize Binance historical HTTP client")?;
         Ok(Self {
-            http, symbol, from_ms, to_ms, next_from_id: None,
+            http, symbol, from_ms, to_ms, open_interest_from_ms, next_from_id: None,
             previous_ts_ms: None, pending: VecDeque::new(),
             auxiliary_events: VecDeque::new(), auxiliary_loaded: false, finished: false,
         })
@@ -203,9 +209,7 @@ impl BinanceUsdMHistoricalStream {
 
         // Binance only retains open-interest history for a recent rolling window.
         // Older portions of a requested backtest remain explicitly missing.
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        let oi_from_ms = self.from_ms.max(now_ms.saturating_sub(OPEN_INTEREST_HISTORY_MS));
-        if oi_from_ms <= self.to_ms {
+        if let Some(oi_from_ms) = self.open_interest_from_ms.filter(|start| *start <= self.to_ms) {
             let mut cursor = oi_from_ms;
             let mut open_interest_count = 0usize;
             loop {
@@ -418,7 +422,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     let digest_scope = crate::state_paced_backtest::dataset_digest_scope(
         &metadata, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
     );
-    let first_stream = match BinanceUsdMHistoricalStream::new(symbol.clone(), request.from_ms, request.to_ms) {
+    let first_stream = match BinanceUsdMHistoricalStream::new(symbol.clone(), request.from_ms, request.to_ms, open_interest_available_from_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
@@ -443,7 +447,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
 
     // Re-fetch bounded pages for the fill pass instead of retaining a second
     // raw event archive. The simulator input is capped by max_events.
-    let mut execution_stream = match BinanceUsdMHistoricalStream::new(symbol, request.from_ms, request.to_ms) {
+    let mut execution_stream = match BinanceUsdMHistoricalStream::new(symbol, request.from_ms, request.to_ms, open_interest_available_from_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
