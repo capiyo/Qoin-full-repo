@@ -63,8 +63,7 @@ impl BinanceCoinMHistoricalStream {
         let mut funding = Vec::new();
         loop {
             let encoded_query = {
-                let encoded_query = {
-            let mut query = url::form_urlencoded::Serializer::new(String::new());
+                let mut query = url::form_urlencoded::Serializer::new(String::new());
                 query.append_pair("symbol", &self.symbol);
                 query.append_pair("startTime", &cursor.to_string());
                 query.append_pair("endTime", &self.to_ms.to_string());
