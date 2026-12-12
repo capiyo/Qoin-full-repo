@@ -29,3 +29,8 @@
 .qoin-live-receipt strong{color:#2563EB;font-size:10px}
 .qoin-live-receipt span,.qoin-live-receipt small{color:#64748B;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:650px){.qoin-live-trading-body{padding:11px}.qoin-live-order-fields{grid-template-columns:1fr 1fr}.qoin-live-side-switch{grid-column:1/-1}.qoin-live-order-fields>label:last-child{grid-column:1/-1}.qoin-live-trading-heading{align-items:flex-start}}
+
+.qoin-live-order-history{display:grid;gap:8px;padding-top:4px}
+.qoin-live-order-history-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.qoin-live-order-history-heading>strong{color:#1D4ED8;font-size:11px}
+.qoin-live-order-history>p{margin:0;color:#7B8494;font-size:9px;line-height:1.5}
