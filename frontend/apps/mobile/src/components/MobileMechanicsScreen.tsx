@@ -94,7 +94,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
