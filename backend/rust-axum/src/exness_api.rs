@@ -1611,11 +1611,12 @@ pub(crate) async fn get_internal_transfer_status(
         Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"transfer not found for this user"}))),
         Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"transfer lookup failed"}))),
     };
-    let account_id=record.get_str("source_account").unwrap_or_default();
-    if query.account_id != account_id {
+    let source_account=record.get_str("source_account").unwrap_or_default();
+    let destination_account=record.get_str("destination_account").unwrap_or_default();
+    if query.account_id != source_account {
         return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"transfer account does not match the recorded source"})));
     }
-    let client=match authorized_client(&state,&headers,account_id).await {
+    let client=match authorized_client(&state,&headers,source_account).await {
         Ok(value)=>value,Err((status,message))=>return (status,Json(serde_json::json!({"error":message}))),
     };
     match client.get_internal_transfer_status(&query.transfer_id).await {
@@ -1623,15 +1624,29 @@ pub(crate) async fn get_internal_transfer_status(
             let status=provider_status.get("status").and_then(Value::as_str).unwrap_or("unknown");
             let mut set=doc!{"status":status,"provider_status":mongodb::bson::to_bson(&provider_status).unwrap_or(mongodb::bson::Bson::Null),"updated_at":mongodb::bson::DateTime::now()};
             if status=="done" {
-                match client.get_payment_account_balance(account_id).await {
-                    Ok(balance)=>{
-                        set.insert("broker_balance_verified",true);
-                        set.insert("destination_balance",mongodb::bson::to_bson(&balance).unwrap_or(mongodb::bson::Bson::Null));
+                // The transfer source balance is not evidence that the destination
+                // received the funds. Verify the recorded destination account itself.
+                let destination_client=match authorized_client(&state,&headers,destination_account).await {
+                    Ok(value)=>Some(value),
+                    Err((status,message))=>{
+                        tracing::warn!(?status,error=%message,destination_account,
+                            "Exness transfer completed but destination account authorization failed");
+                        None
                     }
-                    Err(error)=>{
-                        tracing::warn!(error=%error,"Exness transfer completed but destination balance check failed");
-                        set.insert("broker_balance_verified",false);
-                    }
+                };
+                match destination_client {
+                    Some(destination_client)=>match destination_client.get_payment_account_balance(destination_account).await {
+                        Ok(balance)=>{
+                            set.insert("broker_balance_verified",true);
+                            set.insert("destination_balance",mongodb::bson::to_bson(&balance).unwrap_or(mongodb::bson::Bson::Null));
+                            set.insert("balance_verified_account",destination_account);
+                        }
+                        Err(error)=>{
+                            tracing::warn!(error=%error,destination_account,"Exness transfer completed but destination balance check failed");
+                            set.insert("broker_balance_verified",false);
+                        }
+                    },
+                    None=>set.insert("broker_balance_verified",false),
                 }
             }
             let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"transfer_id":&query.transfer_id},
