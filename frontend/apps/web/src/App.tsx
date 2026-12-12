@@ -567,14 +567,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
-  const [showArchiveChart, setShowArchiveChart] = useState(false);
   const archiveViewportRef = useRef<HTMLDivElement | null>(null);
   const [activeArchiveFace, setActiveArchiveFace] = useState(0);
   useEffect(() => {
     const viewport = archiveViewportRef.current;
     const activeFace = viewport?.children[activeArchiveFace] as HTMLElement | undefined;
     if (viewport && activeFace) viewport.style.height = `${activeFace.scrollHeight}px`;
-  }, [activeArchiveFace, showArchiveChart]);
+  }, [activeArchiveFace]);
   const [archiveCommentDraft, setArchiveCommentDraft] = useState("");
   const [archiveMockComment, setArchiveMockComment] = useState<{ author: string; body: string } | null>(null);
   const [archiveLocalLiked, setArchiveLocalLiked] = useState(false);
@@ -623,7 +622,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       }
     }}
   >
-    <div ref={archiveViewportRef} className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { const viewport = event.currentTarget; const page = Math.round(viewport.scrollLeft / Math.max(1, viewport.clientWidth)); setActiveArchiveFace(Math.min(2, Math.max(0, page))); if (page >= 1) setShowArchiveChart(true); }}>
+    <div ref={archiveViewportRef} className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { const viewport = event.currentTarget; const page = Math.round(viewport.scrollLeft / Math.max(1, viewport.clientWidth)); setActiveArchiveFace(Math.min(1, Math.max(0, page))); }}>
       <div className="archive-card-face-track">
         <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
           <header className="archive-card-topline">
@@ -667,12 +666,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             </div>
           </section>
         </section>
-        <section className="archive-card-face archive-card-chart-face" aria-label={item.name + " full chart"}>
-          <header className="archive-card-page-heading"><div><span>MARKET CHART</span><strong>{item.name} · {item.symbol}</strong></div><span>02 / 03</span></header>
-          {showArchiveChart ? <div className="archive-chart-stage"><TradingChart symbol={item.engineSymbol} venue={item.engineVenue} market={item.market} name={item.name} /></div> : <div className="archive-chart-placeholder" aria-label="Swipe to load chart">Swipe to view chart</div>}
-        </section>
         <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
-          <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>03 / 03</span></header>
+          <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>02 / 02</span></header>
           <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
         </section>
       </div>
