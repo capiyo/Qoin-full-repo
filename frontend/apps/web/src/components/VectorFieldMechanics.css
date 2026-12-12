@@ -370,7 +370,10 @@
 /* Funspot mechanics inherits the page surface; geometry and diagnostics are not cards. */
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
   gap: 10px !important;
-  background: #070b16 !important;
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
+  background-image: none !important;
+  color: var(--fs-text, #EAECEF) !important;
 }
 .qoin-shell .qoin-vector-back,
 .qoin-shell .qoin-vector-quiet {
