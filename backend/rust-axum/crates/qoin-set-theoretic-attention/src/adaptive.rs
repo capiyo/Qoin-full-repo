@@ -50,7 +50,7 @@ mod serde_u64 {
 pub const ADAPTIVE_SCHEMA_VERSION: u16 = 3;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
-pub const MAX_ADAPTIVE_VARIABLES: usize = 20;
+pub const MAX_ADAPTIVE_VARIABLES: usize = 53;
 pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
 pub const MAX_SHADOW_LABEL_BUFFER: usize = 2_048;
 pub const MAX_CONSUMED_OUTCOME_IDS: usize = 100_000;
@@ -65,21 +65,7 @@ pub const DEFAULT_DRIFT_GUARD: f64 = 0.25;
 /// Coordinates actually populated by the current market-vector producer.
 /// The observed-status check is still mandatory; membership here is not
 /// permission to synthesize a missing value.
-pub const QUALIFIED_FEATURES: [MarketFeature; 13] = [
-    MarketFeature::OrderFlowImbalance,
-    MarketFeature::LiquidityConcentration,
-    MarketFeature::RealizedVolatility,
-    MarketFeature::Correlation,
-    MarketFeature::Covariance,
-    MarketFeature::Beta,
-    MarketFeature::CorrelationBreakdown,
-    MarketFeature::RelativeStrength,
-    MarketFeature::RegimeCorrelationStress,
-    MarketFeature::FundingPressure,
-    MarketFeature::OpenInterestChange,
-    MarketFeature::LiquidationPressure,
-    MarketFeature::Basis,
-];
+pub const QUALIFIED_FEATURES: [MarketFeature; 53] = MarketFeature::ALL;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveConfig {
@@ -1095,6 +1081,38 @@ mod tests {
             vector.set_value(*feature, Some(*value), 1.0).unwrap();
         }
         vector
+    }
+
+    #[test]
+    fn all_observed_market_feeders_form_a_complete_directed_interaction_graph() {
+        let config = AdaptiveConfig::default();
+        let all_features = MarketFeature::ALL
+            .iter()
+            .enumerate()
+            .map(|(index, feature)| (*feature, ((index as f64 % 9.0) - 4.0) / 4.0))
+            .collect::<Vec<_>>();
+        let first = vector(1_000, &all_features);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        assert_eq!(state.variables.len(), MarketFeature::ALL.len());
+        assert_eq!(state.previous_values.len(), MarketFeature::ALL.len());
+
+        // Relationship tracking begins after the documented 15-minute collection phase.
+        let next = vector(16 * 60_000, &all_features);
+        state.observe(&next, &config).unwrap();
+
+        let expected = MarketFeature::ALL.len() * (MarketFeature::ALL.len() - 1);
+        assert_eq!(state.relationships.len(), expected);
+        for source in MarketFeature::ALL {
+            for target in MarketFeature::ALL {
+                if source == target { continue; }
+                assert!(state.relationships.iter().any(|cell|
+                    cell.source == source && cell.target == target
+                        && cell.observations == 1
+                        && cell.last_contemporaneous_product.is_finite()
+                ), "missing directed feeder connection: {} -> {}", source.as_str(), target.as_str());
+            }
+        }
+        state.validate().unwrap();
     }
 
     #[test]
