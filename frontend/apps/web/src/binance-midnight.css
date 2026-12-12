@@ -223,3 +223,111 @@ button.primary,[data-variant="primary"]) {
 @media (prefers-reduced-motion: reduce) {
   #root .qoin-shell * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Complete theme normalization for every legacy page and component stylesheet. */
+:root {
+  --qoin-bg: #0b0e11;
+  --qoin-surface: #181a20;
+  --qoin-panel: #1e2329;
+  --qoin-line: #2b3139;
+  --qoin-accent: #f0b90b;
+  --qoin-accent-soft: rgba(240,185,11,.12);
+  --qoin-text: #eaecef;
+  --qoin-muted: #848e9c;
+  --qoin-canvas: #0b0e11;
+  --qoin-blue: #f0b90b;
+  --qoin-control: #1e2329;
+  --qoin-divider: #2b3139;
+}
+#root .qoin-shell {
+  width: 100% !important;
+  max-width: none !important;
+  min-height: 100vh;
+  padding-left: clamp(14px, 2vw, 28px) !important;
+  padding-right: clamp(14px, 2vw, 28px) !important;
+}
+#root .qoin-shell :where(.welcome,.content-section,.news-section,.macro-section,
+.coverage-preview,.topbar,.footer,.main-tabs,.section-heading,.section-description) {
+  color: var(--fs-text) !important;
+  border-color: var(--fs-border) !important;
+}
+#root .qoin-shell :where(.welcome,.welcome-orbit,.welcome-orbit b,.welcome-orbit:before,
+.welcome-orbit:after,.welcome-orbit span,.vector-map svg,.feature-space-panel svg) {
+  background-color: var(--fs-bg) !important;
+  border-color: var(--fs-border) !important;
+}
+#root .qoin-shell :where(.welcome h1,.section-heading h2,.news-heading h3,
+.modal-header h2,.macro-item strong,.notification-panel-heading strong,
+.notification-item strong,.account-identity strong,.coverage-card-top strong,
+.trace-table tbody td,.engine-metrics strong,.engine-feature strong,
+.attention-heading strong,.live-state-heading strong,.live-state-grid strong,
+.strategy-gates strong,.strategy-weight-row b,.contribution-row b,
+.asset-live-row strong,.feature-space-values strong,.dimension-list strong,
+.vector-intro strong,.vector-legend strong,.backtest-metrics strong) {
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.welcome h1 span,.eyebrow,.text-action,.news-item>a:hover,
+.notification-panel-heading button,.notification-permission,.notification-item details,
+.raw-tape-toggle span,.raw-event-list summary span,.asset-live-row span,
+.desktop-header-nav-item.active,.coverage-primary b,.preview-tag,.coverage-status) {
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell :where(.welcome-copy,.section-heading p,.count-label,.asset-copy small,
+.asset-description,.open-arrow,.explore-note p,.empty-state p,.footer,.modal-header p,
+.axis-label,.vector-legend span,.dimension-list>div,.disclaimer,.engine-metrics span,
+.engine-feature>span,.engine-feature>small,.attention-heading span,.asset-provider,
+.news-heading p,.news-status,.news-meta,.news-item>p,.news-item>small,.macro-item small,
+.macro-values span,.asset-live-row span,.raw-event-list summary,.raw-event-list summary small,
+.strategy-gates span,.strategy-weight-row span,.contribution-row span,.topbar-right,
+.account-identity small,.account-menu>button,.account-switch,.auth-panel label,
+.auth-panel p,.coverage-heading p,.coverage-card-top span,.coverage-card dt,
+.coverage-card dd,.coverage-card>p,.coverage-disclaimer,.coverage-unavailable,
+.trace-source span,.trace-source small,.trace-table th,.trace-gates span,
+.trace-details summary,.backtest-controls label,.backtest-metrics span) {
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell :where(.instrument-card,.explore-note,.empty-state,.vector-modal,
+.engine-metrics>div,.attention-panel,.news-item,.live-state-panel,.feature-space-panel,
+.macro-item,.raw-tape,.strategy-map-panel,.contribution-panel,.account-menu,.auth-panel,
+.notification-panel,.trace-source,.trace-table-wrap,.trace-gates>div,.backtest-panel,
+.backtest-metrics>div,.coverage-card,.decision-trace-panel,.backtest-controls input) {
+  background: var(--fs-surface) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(.raw-tape-toggle,.notification-permission,.notification-item pre,
+.raw-event-list pre,.trace-details pre,.disclaimer,.close-button,.backtest-metrics>div,
+.trace-gates>div) {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-text-secondary) !important;
+}
+#root .qoin-shell :where(.notification-trigger,.desktop-header-nav-item.active,
+.preview-tag,.coverage-status,.filter.active,.tab.active span) {
+  background: var(--fs-yellow-soft) !important;
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell :where(.primary-button,.backtest-controls button,.auth-panel .primary-button) {
+  background: var(--fs-yellow) !important;
+  color: #0b0e11 !important;
+}
+#root .qoin-shell :where(.secondary-button,.close-button,.account-menu>button:hover,
+.account-switch:hover,.backtest-controls input,.auth-panel input) {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-text) !important;
+  border-color: var(--fs-border) !important;
+}
+#root .qoin-shell :where(.trace-table th,.trace-table td,.trace-details,.engine-feature,
+.news-section,.macro-section,.raw-event-list details,.notification-item,
+.notification-panel-heading,.modal-header,.modal-footer,.asset-live-row,
+.coverage-preview,.main-tabs,.footer) { border-color: var(--fs-border) !important; }
+#root .qoin-shell :where(.vector-map svg,.raw-event-list pre,.trace-details pre) {
+  color: var(--fs-text-secondary) !important;
+}
+#root .qoin-shell :where(.modal-backdrop) { background: rgba(0,0,0,.76) !important; }
+#root .qoin-shell :where(.positive,.bullish,.buy,.text-green) { color: var(--fs-green) !important; }
+#root .qoin-shell :where(.negative,.bearish,.sell,.text-red) { color: var(--fs-red) !important; }
+#root .qoin-shell :where(.dimension-track,.attention-cell) { background-color: var(--fs-surface-3) !important; }
+@media(max-width:800px) {
+  #root .qoin-shell { padding-bottom: 108px !important; }
+}
