@@ -509,3 +509,34 @@
   border: 0 !important;
   background: var(--fs-bg, #0B0E11) !important;
 }
+
+
+/* Keep moving 3D node labels compact so they do not dominate the Mechanics field. */
+.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label {
+  font-size: 8px !important;
+  line-height: 1.15 !important;
+  max-width: 132px !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.main,
+.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.feeder {
+  font-size: 8px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-buy,
+.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-sell {
+  font-size: 11px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label {
+    font-size: 7px !important;
+    max-width: 104px !important;
+  }
+  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.main,
+  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.feeder {
+    font-size: 7px !important;
+  }
+  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-buy,
+  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-sell {
+    font-size: 10px !important;
+  }
+}
