@@ -52,6 +52,7 @@ export function LoginScreen() {
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
         <View style={styles.card}>
+          <View style={styles.sheetHandle} />
           <Text style={styles.brand}>Funspot</Text>
           <Text style={styles.subtitle}>Sign in or create your account to keep your research in sync.</Text>
           <Text style={styles.fieldLabel}>Email address</Text>
@@ -83,9 +84,10 @@ export function LoginScreen() {
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#0B0E11", justifyContent: "center", padding: 20 },
-  keyboard: { width: "100%" },
-  card: { backgroundColor: "transparent", borderRadius: 0, padding: 24 },
+  screen: { flex: 1, backgroundColor: "#0B0E11", justifyContent: "flex-end", padding: 0 },
+  keyboard: { flex: 1, width: "100%", justifyContent: "flex-end" },
+  card: { width: "100%", backgroundColor: "#181A20", borderTopLeftRadius: 26, borderTopRightRadius: 26, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, padding: 24, paddingTop: 14, paddingBottom: 32, borderWidth: 0, elevation: 0 },
+  sheetHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#5E6673", marginBottom: 18 },
   brand: { color: "#EAECEF", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
   subtitle: { color: "#848E9C", fontSize: 14, textAlign: "center", marginBottom: 24 },
   fieldLabel: { color: "#B7BDC6", fontSize: 13, fontWeight: "600", marginBottom: 7 },
