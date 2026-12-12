@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, runQoinBinanceSpotStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, runQoinBinanceSpotStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -1018,7 +1018,9 @@ export default function App() {
   const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
-  const [marketScanning, setMarketScanning] = useState(false);
+  const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [scannerBusy, setScannerBusy] = useState(false);
+  const marketScanning = scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
@@ -1043,6 +1045,7 @@ export default function App() {
         }
         if (requestGeneration !== generation) return;
         setQoinUser(user);
+        if (!user) setScannerSnapshot(null);
         if (user) setAuthPromptOpen(false);
         archivedSymbolsRef.current = null;
         if (!user) {
@@ -1084,6 +1087,21 @@ export default function App() {
       return undefined;
     }
   }, []);
+  useEffect(() => {
+    if (!qoinUser) { setScannerSnapshot(null); return; }
+    let active = true;
+    const refreshScanner = async () => {
+      try {
+        const snapshot = await getQoinScannerState();
+        if (active) setScannerSnapshot(snapshot);
+      } catch {
+        // Keep the last confirmed server state visible during a temporary API outage.
+      }
+    };
+    void refreshScanner();
+    const poll = window.setInterval(() => { void refreshScanner(); }, 5_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
   useEffect(() => {
     if (!qoinUser) { setNotifications([]); return; }
     let active = true;
@@ -1246,12 +1264,26 @@ export default function App() {
     }
   }
   const unreadNotifications = notifications.filter((item) => !item.read).length;
-  const activeLiveCount = Object.values(liveBySymbol).filter((item) => {
-    const decision = item.decision as (QoinVectorDecision & { edge_validated?: boolean; edge_status?: string }) | undefined;
-    const age = Date.now() - (item.updatedAtMs || 0);
-    return decision?.edge_validated === true && decision.edge_status === "active" &&
-      age >= 0 && age <= 120_000;
-  }).length;
+  const activeLiveCount = scannerSnapshot?.active_opportunities ?? 0;
+
+  async function toggleMarketScanner() {
+    if (!qoinUser) {
+      requireAuthentication("Sign in to start or stop your persistent market scanner.");
+      return;
+    }
+    if (scannerBusy) return;
+    setScannerBusy(true);
+    try {
+      const next = scannerSnapshot?.desired_state === "running"
+        ? await stopQoinScanner()
+        : await startQoinScanner();
+      setScannerSnapshot(next);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Scanner control could not be saved.");
+    } finally {
+      setScannerBusy(false);
+    }
+  }
 
   function addNotification(notification: QoinNotification) {
     setNotifications((current) => current.some((item) => item.id === notification.id) ? current : [notification, ...current].slice(0, 100));
@@ -1567,7 +1599,7 @@ export default function App() {
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img className="mobile-header-avatar" src={qoinUser.photoURL} alt="" /> : <span aria-hidden="true">☰</span>}</button>
-        <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => setMarketScanning((value) => !value)}>{marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+        <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => void toggleMarketScanner()} disabled={scannerBusy}>{marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
