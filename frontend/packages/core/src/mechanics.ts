@@ -156,19 +156,27 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const vectorNames = new Set(names);
   const wires: MechanicsWire[] = [];
   const matrix = decision.attention;
+  // Attention rows/columns are indexed by the engine's canonical feature order,
+  // not the merged/sorted presentation-name list. Preserve that mapping and
+  // expose every matrix cell (including self-links and weak links) so the
+  // mechanics graph cannot hide mathematically active relationships.
+  const matrixNames = decision.feature_names?.length === matrix?.length
+    ? decision.feature_names
+    : (decision.feature_trace?.length === matrix?.length
+      ? decision.feature_trace.map((item) => item.name)
+      : names.slice(0, matrix?.length ?? 0));
   if (Array.isArray(matrix)) {
     matrix.forEach((row, fromIndex) => row.forEach((weight, toIndex) => {
-      const from = names[fromIndex];
-      const to = names[toIndex];
-      if (from && to && from !== to && finite(weight) && Math.abs(weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF) {
+      const from = matrixNames[fromIndex];
+      const to = matrixNames[toIndex];
+      if (from && to && vectorNames.has(from) && vectorNames.has(to) && finite(weight)) {
         wires.push({ from, to, weight });
       }
     }));
   }
   const addAdaptiveWire = (from: string | undefined, to: string | undefined, weight: unknown) => {
-    if (!from || !to || from === to || !vectorNames.has(from) || !vectorNames.has(to)
-      || !finite(weight) || Math.abs(weight) < QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF
-      || wires.some((wire) => wire.from === from && wire.to === to)) return;
+    if (!from || !to || !vectorNames.has(from) || !vectorNames.has(to)
+      || !finite(weight) || wires.some((wire) => wire.from === from && wire.to === to)) return;
     wires.push({ from, to, weight });
   };
   for (const relation of decision.adaptive_v2?.matrix ?? []) {
