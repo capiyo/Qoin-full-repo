@@ -276,6 +276,7 @@ pub(crate) async fn run(){
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
         .route("/internal/stream",get(stream_ws))
         .route("/internal/events",post(ingest))
+        .route("/internal/instrument-definitions",post(put_market_instrument_definition))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
         .route("/internal/vector/history",get(get_vector_history))
         // Read-only historical metadata; manifest creation and import routes stay retired.
