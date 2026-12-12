@@ -750,18 +750,9 @@ fn spawn_scanner_worker(state: AppState) {
                             "validated opportunity persistence failed");
                         continue;
                     }
-                    candidate.insert("validation_state", "validated");
-                    candidate.insert("validated_at_ms", promotion_now_ms);
-                    candidate.insert("validation_owner_uid", &owner_uid);
-                    candidate.insert("validation_reason", "positive_net_edge_and_portfolio_risk_approved");
-                    if let Err(error) = signal_snapshots.replace_one(
-                        doc! { "_id": candidate.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null) },
-                        candidate,
-                        None
-                    ).await {
-                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                            "validated signal snapshot update failed");
-                    }
+                    // Do not rewrite the shared market snapshot with owner-specific
+                    // validation state. A single owner's approval must not change
+                    // the raw signal lifecycle seen by other scanner owners.
                 }
 
                 // Use the post-scan clock for cleanup; the scan may have taken
