@@ -364,3 +364,43 @@
 
 .qoin-vector-webgl-label.force { color: #F0B90B !important; font-size: clamp(13px, 1.25vw, 18px) !important; font-weight: 900 !important; letter-spacing: .08em; text-transform: uppercase; }
 @media (max-width: 650px) { .qoin-vector-webgl-label.force { font-size: 12px !important; } }
+
+
+/* Funspot mechanics inherits the page surface; geometry and diagnostics are not cards. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+  gap: 10px !important;
+  background: #070b16 !important;
+}
+.qoin-shell .qoin-vector-back,
+.qoin-shell .qoin-vector-quiet {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-vector-field-stage,
+.qoin-shell .qoin-vector-terminal,
+.qoin-shell .qoin-replay-timeline,
+.qoin-shell .qoin-vector-modal,
+.qoin-shell .qoin-vector-market-modal {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-vector-modal-header,
+.qoin-shell .qoin-vector-modal-foot,
+.qoin-shell .qoin-vector-stage-foot {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-vector-modal-header > button {
+  border: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-vector-terminal {
+  min-height: 64px;
+  padding: 8px 0;
+}
+.qoin-shell .qoin-replay-timeline {
+  padding: 8px 0;
+}
