@@ -792,7 +792,6 @@ impl ExnessApiClient {
                     }
                     if let Some(tick) = parse_exness_tick(&value) {
                         if !instruments.iter().any(|instrument| instrument == &tick.instrument) { continue; }
-                        let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
                         // The receiver persists the tick before publishing it to the quote cache.
                         sender.send(tick).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
                     }
