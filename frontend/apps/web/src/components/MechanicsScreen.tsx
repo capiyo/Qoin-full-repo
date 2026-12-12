@@ -471,6 +471,9 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
+      <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
+      </button>
     </header>
 
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
