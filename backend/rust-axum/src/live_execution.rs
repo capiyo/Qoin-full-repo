@@ -98,8 +98,11 @@ fn build_aggregate_risk_request(
     instrument.validate().map_err(|error| error.to_string())?;
     order.validate(instrument).map_err(|error| error.to_string())?;
     if quote.broker_id != instrument.broker_id
+        || quote.account_id != order.account_id
         || quote.instrument_id != instrument.instrument_id
         || quote.observed_at_ms <= 0
+        || quote.observed_at_ms > now_ms
+        || now_ms.saturating_sub(quote.observed_at_ms) > 5_000
         || instrument.conversion_rate_observed_at_ms > now_ms
         || now_ms.saturating_sub(instrument.conversion_rate_observed_at_ms) > 5_000
     {
@@ -423,6 +426,86 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response();
     }
+    let portfolio_policy = match PortfolioRiskPolicy::from_env() {
+        Ok(policy) => policy,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("portfolio risk policy is invalid: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let (quote_result, instrument_result) = tokio::join!(
+        adapter.latest_quote(&owner_uid, account_id, &submission.order.instrument_id),
+        adapter.instrument_spec(&owner_uid, account_id, &submission.order.instrument_id),
+    );
+    let quote = match quote_result {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("fresh execution quote unavailable for aggregate risk: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let instrument = match instrument_result {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("broker instrument contract unavailable for aggregate risk: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let aggregate_request = match build_aggregate_risk_request(
+        &submission.order,
+        &submission.preflight,
+        &instrument,
+        &quote,
+        now_ms,
+    ) {
+        Ok(request) => request,
+        Err(reason) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":reason,
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let portfolio_snapshot = match load_owner_portfolio_snapshot(
+        &state,
+        &owner_uid,
+        &account_snapshot,
+        now_ms,
+        portfolio_policy.max_market_data_age_ms,
+    ).await {
+        Ok(snapshot) => snapshot,
+        Err(reason) => {
+            tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+                reason=%reason, "owner-wide portfolio risk snapshot unavailable; live dispatch locked");
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":format!("complete fresh owner portfolio risk is unavailable: {reason}"),
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let aggregate_approval = match validate_aggregate_portfolio_risk(
+        &portfolio_snapshot,
+        aggregate_risk_policy(portfolio_policy),
+        &aggregate_request,
+    ) {
+        Ok(approval) => approval,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("aggregate portfolio risk rejected the order: {error}"),
+            "portfolio_equity":portfolio_snapshot.equity_portfolio.to_string(),
+            "portfolio_gross_exposure":portfolio_snapshot.gross_exposure_portfolio.to_string(),
+            "portfolio_daily_loss":portfolio_snapshot.daily_loss_portfolio.to_string(),
+            "portfolio_open_positions":portfolio_snapshot.open_positions,
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    tracing::info!(
+        owner_uid=%owner_uid,
+        decision_id=%decision_id,
+        instrument_id=%aggregate_approval.instrument_id,
+        portfolio_equity=%portfolio_snapshot.equity_portfolio,
+        projected_gross_exposure=%aggregate_approval.projected_gross_exposure_portfolio,
+        projected_daily_loss=%aggregate_approval.projected_daily_loss_portfolio,
+        projected_open_positions=aggregate_approval.projected_open_positions,
+        "owner-wide aggregate portfolio risk approved before live dispatch"
+    );
     let daily_loss_limit_bps = match position_risk.max_daily_loss_bps.to_string().parse::<Decimal>() {
         Ok(value) => value,
         Err(_) => return (StatusCode::LOCKED, Json(serde_json::json!({
