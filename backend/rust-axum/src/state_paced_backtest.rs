@@ -624,24 +624,13 @@ fn decision_from_boundary(
 /// current boundary event is the decision-time live observation; it is not
 /// added to the completed window's accumulator. It is added to the new window
 /// only after the prior window decision has been committed to the result.
-pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
-    source: &mut S,
+pub(crate) fn dataset_digest_scope(
+    metadata: &WindowSourceMetadata,
     config: &StatePacedConfig,
     engine: &EngineConfig,
     model_version: &str,
-) -> Result<StatePacedBacktestResult, String> {
-    if !config.validate() {
-        return Err("invalid state-paced backtest configuration".to_owned());
-    }
-    let metadata = source.metadata().clone();
-    if metadata.provider.trim().is_empty()
-        || metadata.symbol.trim().is_empty()
-        || metadata.venue.trim().is_empty()
-    {
-        return Err("backtest source requires a provider, symbol and venue".to_owned());
-    }
-
-    let scope = serde_json::json!({
+) -> serde_json::Value {
+    serde_json::json!({
         "schema_version": 1,
         "provider": &metadata.provider,
         "dataset_id": &metadata.dataset_id,
@@ -659,7 +648,27 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "live_weight": config.live_weight,
         "model_version": model_version,
         "engine_config": engine,
-    });
+    })
+}
+
+pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
+    source: &mut S,
+    config: &StatePacedConfig,
+    engine: &EngineConfig,
+    model_version: &str,
+) -> Result<StatePacedBacktestResult, String> {
+    if !config.validate() {
+        return Err("invalid state-paced backtest configuration".to_owned());
+    }
+    let metadata = source.metadata().clone();
+    if metadata.provider.trim().is_empty()
+        || metadata.symbol.trim().is_empty()
+        || metadata.venue.trim().is_empty()
+    {
+        return Err("backtest source requires a provider, symbol and venue".to_owned());
+    }
+
+    let scope = dataset_digest_scope(&metadata, config, engine, model_version);
     let mut dataset_digest = DatasetDigest::new(&scope);
     let mut state = SymbolState::default();
     state.venue = metadata.venue.clone();
