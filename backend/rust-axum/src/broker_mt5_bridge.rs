@@ -723,6 +723,14 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         Ok(result) => result,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
+    if result.valid_windows < state_paced_config.min_valid_windows {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"insufficient valid state-paced windows for a meaningful backtest",
+            "valid_windows":result.valid_windows,
+            "required_valid_windows":state_paced_config.min_valid_windows,
+            "window_minutes":window_minutes
+        })));
+    }
 
     // The execution pass re-reads provider pages instead of retaining the
     // historical tape from the signal pass. Only the bounded simulator input
