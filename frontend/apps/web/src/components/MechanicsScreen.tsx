@@ -68,17 +68,21 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
     });
-    const edges: SceneEdge[] = [];
-    for (let from = 0; from < nodes.length; from++) for (let to = from + 1; to < nodes.length; to++) edges.push({ from, to, strength: attention(from, to) });
+    const forceIndex = nodes.length;
+    nodes.push({ id: "force", label: "force", point: [0, 0.18, 0], kind: "center", radius: 20 });
     const buyIndex = nodes.length, sellIndex = nodes.length + 1;
     nodes.push(
       { id: "buy", label: "buy", point: [-1.25, 3.15, 0.65], kind: "terminal-buy", radius: 18 },
       { id: "sell", label: "sell", point: [1.25, 3.15, -0.65], kind: "terminal-sell", radius: 18 },
     );
+    const edges: SceneEdge[] = [];
     for (let index = 0; index < 7; index++) {
-      edges.push({ from: index, to: buyIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[0] ?? 0))), terminal: "BUY" });
-      edges.push({ from: index, to: sellIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[1] ?? 0))), terminal: "SELL" });
+      edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)) });
     }
+    edges.push(
+      { from: forceIndex, to: buyIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[0] ?? 0))), terminal: "BUY" },
+      { from: forceIndex, to: sellIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[1] ?? 0))), terminal: "SELL" },
+    );
     return { nodes, edges };
   }
   const domain = DOMAINS[domainIndex];
