@@ -369,6 +369,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   const exnessMinimumWindow=exnessIntervalMinutes*30;
   const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
   useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
+  useEffect(()=>{const days=sourceProvider.includes("binance")?1:sourceProvider.startsWith("mt5_")?3:30;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider.includes("exness")&&hasExness;const hasNativeDerivatives=sourceProvider.includes("binance_usdm");const needsMt5=!sourceProvider.startsWith("mt5_")&&((/stock|equity|etf/.test(market))||(/deriv/.test(market)&&!hasNativeDerivatives)||(/forex|fx/.test(market)&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
@@ -401,11 +402,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
       const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
       if(!isBinance&&!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
+      const maxEvents=isBinance?1_000_000:250_000;
       const output=isBinance
-        ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes})
+        ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
         : isExness
-          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes})
-          : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000,window_minutes:windowMinutes});
+          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
+          : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes});
       setResult(output);
       setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
