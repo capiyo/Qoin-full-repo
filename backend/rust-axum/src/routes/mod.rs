@@ -540,6 +540,24 @@ mod opportunity_economics_tests {
     }
 
     #[test]
+    fn pending_validation_reports_only_the_unverified_components() {
+        use super::pending_validation_blockers;
+        use mongodb::bson::doc;
+        let check = doc! {
+            "market_inputs_verified": true,
+            "expected_edge_verified": true,
+            "commission_inputs_verified": true,
+            "slippage_inputs_verified": false,
+            "protective_stop_sizing_verified": true,
+            "portfolio_risk_approved": true
+        };
+        assert_eq!(
+            pending_validation_blockers(1, Some(&check)),
+            vec!["authoritative_broker_fill_slippage_history_unavailable".to_owned()]
+        );
+    }
+
+    #[test]
     fn owner_evidence_join_is_scoped_to_owner_signal_and_freshness() {
         use super::owner_validation_evidence_filter;
         use mongodb::bson::{doc, oid::ObjectId, Bson};
