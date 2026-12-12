@@ -97,7 +97,7 @@ fn build_aggregate_risk_request(
 ) -> Result<AggregateRiskRequest, String> {
     instrument.validate().map_err(|error| error.to_string())?;
     order.validate(instrument).map_err(|error| error.to_string())?;
-    if quote.broker_id != instrument.broker_id
+    if !quote.broker_id.eq_ignore_ascii_case(&instrument.broker_id)
         || quote.account_id != order.account_id
         || quote.instrument_id != instrument.instrument_id
         || quote.observed_at_ms <= 0
@@ -458,6 +458,12 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response(),
     };
+    if !instrument.broker_id.eq_ignore_ascii_case(&broker_id) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"broker instrument contract belongs to a different provider",
+            "dispatch_started":false
+        }))).into_response();
+    }
     let aggregate_request = match build_aggregate_risk_request(
         &submission.order,
         &submission.preflight,
