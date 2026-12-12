@@ -289,7 +289,7 @@ fn validate_event_mode(
             false,
         )),
         BacktestDataMode::Synthetic => {
-            Err("Mongo historical source cannot be used for synthetic data".to_owned())
+            Err("historical provider source cannot be used for synthetic data".to_owned())
         }
     }
 }
