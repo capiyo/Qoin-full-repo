@@ -6510,6 +6510,46 @@ mod state_paced_decision_view_tests {
     }
 
     #[test]
+    fn mechanics_payload_promotes_real_vector_trace_without_overriding_exit_decision() {
+        let document = doc! {
+            "decision_id":"decision-vector-close",
+            "session_id":"live:mt5:EURUSD",
+            "venue":"mt5",
+            "symbol":"EURUSD",
+            "window_start_ms":1_i64,
+            "window_end_ms":2_i64,
+            "model_version":"qoin-state-paced-v1",
+            "decision":"CLOSE_HARD_RISK",
+            "risk_results":{"execution_authorized":false,"broker_order_submitted":false},
+            "vector_trace":{
+                "decision":"BUY",
+                "feature_names":["order_flow_imbalance","liquidity_imbalance"],
+                "raw_inputs":{"order_flow_imbalance":0.4},
+                "attention":[[0.6,0.4],[0.3,0.7]],
+                "attended_features":[0.8,-0.2],
+                "decision_vector":[0.7,0.1],
+                "feature_trace":[{"name":"order_flow_imbalance","directional_contribution":0.3}],
+                "diagnostics":{"alignment_passed":true}
+            }
+        };
+        let payload = state_paced_decision_payload(
+            document, "qoin-vector-baseline", "edge-map-v1"
+        ).unwrap();
+        assert_eq!(payload["decision"], "CLOSE");
+        assert_eq!(payload["action"], "close");
+        assert_eq!(payload["decision_label"], "CLOSE_HARD_RISK");
+        assert_eq!(payload["feature_names"][0], "order_flow_imbalance");
+        assert_eq!(payload["raw_inputs"]["order_flow_imbalance"], 0.4);
+        assert_eq!(payload["attention"][0][0], 0.6);
+        assert_eq!(payload["attended_features"][1], -0.2);
+        assert_eq!(payload["decision_vector"][0], 0.7);
+        assert_eq!(payload["feature_trace"][0]["directional_contribution"], 0.3);
+        assert_eq!(payload["diagnostics"]["alignment_passed"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["broker_order_submitted"], false);
+    }
+
+    #[test]
     fn state_paced_exit_labels_are_normalized_without_losing_the_original_reason() {
         let document = doc! {
             "decision_id":"decision-close",
