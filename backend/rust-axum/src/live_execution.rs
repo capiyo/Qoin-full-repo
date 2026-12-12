@@ -53,6 +53,15 @@ fn validate_decision_record(
     if !matches!(decision_side.as_str(), "BUY" | "SELL") || decision_side != order_side {
         return Err("live order side must match a current BUY or SELL vector decision; WAIT and CLOSE cannot open positions");
     }
+    let daily_loss_available = decision.get_document("risk_results").ok()
+        .and_then(|risk| risk.get_bool("daily_realized_loss_bps_available").ok());
+    if daily_loss_available != Some(true) {
+        return Err("state-paced live execution is blocked because its authoritative daily realized-loss source is unavailable");
+    }
+    let approved_size = decision.get_f64("size").unwrap_or_default();
+    if !approved_size.is_finite() || approved_size <= 0.0 {
+        return Err("state-paced live execution has no validated position size");
+    }
     let window_end_ms = decision.get_i64("window_end_ms").unwrap_or_default();
     if now_ms <= 0 || window_end_ms <= 0 || window_end_ms > now_ms.saturating_add(5_000)
         || now_ms.saturating_sub(window_end_ms) > max_age_ms
@@ -182,6 +191,8 @@ mod tests {
             "symbol":symbol,
             "venue":"test-venue",
             "decision":action,
+            "size":1.0,
+            "risk_results":{"daily_realized_loss_bps_available":true},
             "window_end_ms":100_000_i64
         }
     }
@@ -205,5 +216,13 @@ mod tests {
             crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
         assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
             crate::broker_contract::OrderSide::Buy, 200_001, 60_000).is_err());
+        let mut missing_daily_loss = decision("EURUSD", "BUY");
+        missing_daily_loss.insert("risk_results", doc!{"daily_realized_loss_bps_available":false});
+        assert!(validate_decision_record(&missing_daily_loss, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+        let mut missing_size = decision("EURUSD", "BUY");
+        missing_size.insert("size", 0.0);
+        assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
     }
 }
