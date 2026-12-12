@@ -999,7 +999,7 @@ export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBackt
 }
 
 export type QoinBinanceUsdMStatePacedBacktestRequest = {
-  symbol: string; from_ms: number; to_ms: number; max_events?: number;
+  symbol: string; from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
