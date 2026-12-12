@@ -718,3 +718,42 @@
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+
+/* Feeder modal owns its canvas sizing; never inherit the full-page 3D canvas rules. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: min(560px, 72vh) !important;
+  max-height: min(92vh, 900px) !important;
+  overflow: hidden !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas {
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  height: clamp(360px, 58vh, 590px) !important;
+  min-height: 360px !important;
+  max-height: none !important;
+  flex: 1 1 auto !important;
+  overflow: hidden !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas .qoin-vector-webgl-surface,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas .qoin-vector-webgl-labels {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal {
+    min-height: 68dvh !important;
+    max-height: 88dvh !important;
+    padding-bottom: env(safe-area-inset-bottom) !important;
+  }
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas {
+    height: 48dvh !important;
+    min-height: 300px !important;
+    flex: 1 1 auto !important;
+  }
+}
