@@ -1404,18 +1404,31 @@ pub(crate) async fn submit_live_order(
             }
         }
         Err(error) => {
+            let definitive_rejection = matches!(&error, broker_contract::ContractError::Rejected(_));
+            let ledger_status = if definitive_rejection { "rejected" } else { "reconciliation_required" };
+            let reconciliation_required = !definitive_rejection;
             if let Err(ledger_error) = s.orders.update_one(
                 doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
-                doc!{"$set":{"status":"reconciliation_required","execution_error":error.to_string(),"reconciliation_required":true,"updated_at":mongodb::bson::DateTime::now()}},
+                doc!{"$set":{
+                    "status":ledger_status,
+                    "execution_error":error.to_string(),
+                    "reconciliation_required":reconciliation_required,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
                 None
             ).await {
                 tracing::error!(error=%ledger_error, client_order_id=%submission.order.client_order_id,
                     "broker submission failed and Qoin ledger update also failed");
             }
-            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
-                "error":error.to_string(),"broker_id":broker_id,
-                "client_order_id":submission.order.client_order_id,"reconciliation_required":true
-            })))
+            (
+                if definitive_rejection { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::BAD_GATEWAY },
+                Json(serde_json::json!({
+                    "error":error.to_string(),"broker_id":broker_id,
+                    "client_order_id":submission.order.client_order_id,
+                    "status":ledger_status,
+                    "reconciliation_required":reconciliation_required
+                }))
+            )
         }
     }
 }

@@ -352,6 +352,7 @@ pub enum ContractError {
     InvalidAccount(String),
     InvalidOrder(String),
     Broker(String),
+    Rejected(String),
     ExistingOrder(String),
     Unsupported(String),
 }
@@ -363,6 +364,7 @@ impl fmt::Display for ContractError {
             Self::InvalidAccount(message) => write!(formatter, "invalid broker account: {message}"),
             Self::InvalidOrder(message) => write!(formatter, "invalid normalized order: {message}"),
             Self::Broker(message) => write!(formatter, "broker adapter error: {message}"),
+            Self::Rejected(message) => write!(formatter, "broker definitively rejected the order: {message}"),
             Self::ExistingOrder(message) => write!(formatter, "existing broker order requires reconciliation: {message}"),
             Self::Unsupported(message) => write!(formatter, "unsupported broker capability: {message}"),
         }
@@ -761,10 +763,14 @@ pub async fn submit_prepared_order(
         prepared.order.clone(),
         prepared.protective_stop_price,
     ).await?;
+    let rejection_without_ticket = matches!(
+        broker_receipt.status.trim().to_ascii_lowercase().as_str(),
+        "rejected" | "failed"
+    );
     if broker_receipt.broker_id != adapter.broker_id()
         || broker_receipt.account_id != prepared.order.account_id
         || broker_receipt.client_order_id != prepared.order.client_order_id
-        || broker_receipt.broker_order_id.trim().is_empty()
+        || (!rejection_without_ticket && broker_receipt.broker_order_id.trim().is_empty())
         || broker_receipt.accepted_at_ms <= 0
         || broker_receipt.status.trim().is_empty()
     {
@@ -877,10 +883,14 @@ pub async fn lookup_order_by_client_order_id(
     }
     let result = adapter.find_order_by_client_order_id(owner_uid, account_id, client_order_id).await?;
     if let Some(receipt) = &result {
+        let rejection_without_ticket = matches!(
+            receipt.status.trim().to_ascii_lowercase().as_str(),
+            "rejected" | "failed"
+        );
         if !receipt.broker_id.eq_ignore_ascii_case(adapter.broker_id())
             || receipt.account_id != account_id
             || receipt.client_order_id != client_order_id
-            || receipt.broker_order_id.trim().is_empty()
+            || (!rejection_without_ticket && receipt.broker_order_id.trim().is_empty())
             || receipt.accepted_at_ms <= 0
             || receipt.status.trim().is_empty()
         {

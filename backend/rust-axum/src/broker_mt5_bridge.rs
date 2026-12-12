@@ -259,10 +259,33 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         let account_id = order.account_id.clone();
         let mut broker_order = order;
         broker_order.instrument_id = Self::symbol_from_instrument_id(&broker_order.instrument_id)?;
+        let (token, base_url) = self.validate_identity(owner_uid, &account_id)?;
+        let path = self.account_path(&account_id, "orders")?;
+        let url = format!("{base_url}{path}");
         let body = json!({"order":broker_order,"protective_stop_price":protective_stop_price.map(|value| value.to_string())});
-        self.request(
-            owner_uid, &account_id, reqwest::Method::POST, "orders", Some(body), false
-        ).await?.ok_or_else(|| ContractError::Broker("MT5 order acknowledgement missing".into()))
+        let response = self.http.post(url).bearer_auth(token)
+            .header("X-Qoin-Broker-ID", self.id).json(&body).send().await
+            .map_err(|error| ContractError::Broker(format!("MT5 bridge transport failed: {error}")))?;
+        let status = response.status();
+        let bytes = response.bytes().await
+            .map_err(|error| ContractError::Broker(format!("MT5 bridge response failed: {error}")))?;
+        if bytes.len() > 8_000_000 {
+            return Err(ContractError::Broker("MT5 order response exceeded the safety limit".into()));
+        }
+        if !status.is_success() {
+            let message = serde_json::from_slice::<Value>(&bytes).ok()
+                .and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_else(|| "MT5 bridge rejected the order request".into());
+            if status == reqwest::StatusCode::BAD_REQUEST
+                || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+                return Err(ContractError::Rejected(message));
+            }
+            return Err(ContractError::Broker(format!(
+                "MT5 bridge HTTP {}: {}", status.as_u16(), message
+            )));
+        }
+        serde_json::from_slice::<BrokerOrderReceipt>(&bytes)
+            .map_err(|_| ContractError::Broker("MT5 bridge returned an invalid order acknowledgement".into()))
     }
 
     async fn find_order_by_client_order_id(
