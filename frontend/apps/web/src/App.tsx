@@ -401,7 +401,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
       const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":/crypto/i.test(assetClass)?"crypto_spot":"forex";
       const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:USDM|COINM|SPOT))?|PERP|FUTURE)$/i,"");
-      if(isBinance&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M historical aggregate trades are a derivatives feed. Choose the instrument's supported broker provider for Forex or stocks.");return;}
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
       if((isBinanceUsdM||isBinanceCoinM)&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M and COIN-M are derivatives feeds. Choose Binance Spot for crypto spot or a broker for Forex/stocks.");return;}
       if(isBinanceSpot&&normalizedAssetClass!=="crypto_spot"){setStatus("Binance Spot is for crypto spot instruments. Choose USD-M/COIN-M for futures or a broker for Forex/stocks.");return;}
