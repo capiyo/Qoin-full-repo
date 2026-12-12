@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, runQoinBinanceSpotStatePacedBacktest, runQoinBinanceCoinMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -372,7 +372,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   useEffect(()=>{const days=sourceProvider.includes("binance")?1:sourceProvider.startsWith("mt5_")?3:30;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
-  useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider.includes("exness")&&hasExness;const hasNativeDerivatives=sourceProvider.includes("binance_usdm");const needsMt5=!sourceProvider.startsWith("mt5_")&&((/stock|equity|etf/.test(market))||(/deriv/.test(market)&&!hasNativeDerivatives)||(/forex|fx/.test(market)&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
+  useEffect(()=>{const market=assetClass.toLowerCase();const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider.includes("exness")&&hasExness;const hasNativeDerivatives=sourceProvider.includes("binance_usdm")||sourceProvider.includes("binance_coinm");const needsMt5=!sourceProvider.startsWith("mt5_")&&((/stock|equity|etf/.test(market))||(/deriv/.test(market)&&!hasNativeDerivatives)||(/forex|fx/.test(market)&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
   useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");
     getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical archive coverage unavailable.");});
     return()=>{active=false;};
@@ -390,21 +390,30 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     try{
       const isMt5=sourceProvider.startsWith("mt5_");
       const isExness=sourceProvider.includes("exness");
-      const isBinance=sourceProvider.includes("binance_usdm");
+      const isBinanceUsdM=sourceProvider.includes("binance_usdm");
+      const isBinanceCoinM=sourceProvider.includes("binance_coinm");
+      const isBinanceSpot=sourceProvider.includes("binance_spot");
+      const isBinance=isBinanceUsdM||isBinanceCoinM||isBinanceSpot;
       if(!isMt5&&!isExness&&!isBinance){
-        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance USD-M for derivatives, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
+        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance Spot/USD-M/COIN-M for crypto markets, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
         return;
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":"forex";
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_USDM)?|PERP|FUTURE)$/i,"");
+      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":/crypto/i.test(assetClass)?"crypto_spot":"forex";
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:USDM|COINM|SPOT))?|PERP|FUTURE)$/i,"");
       if(isBinance&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M historical aggregate trades are a derivatives feed. Choose the instrument's supported broker provider for Forex or stocks.");return;}
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
+      if((isBinanceUsdM||isBinanceCoinM)&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M and COIN-M are derivatives feeds. Choose Binance Spot for crypto spot or a broker for Forex/stocks.");return;}
+      if(isBinanceSpot&&normalizedAssetClass!=="crypto_spot"){setStatus("Binance Spot is for crypto spot instruments. Choose USD-M/COIN-M for futures or a broker for Forex/stocks.");return;}
       const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
       if(!isBinance&&!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
       const maxEvents=isBinance?1_000_000:250_000;
-      const output=isBinance
+      const output=isBinanceUsdM
         ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
+        : isBinanceCoinM
+          ? await runQoinBinanceCoinMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
+          : isBinanceSpot
+            ? await runQoinBinanceSpotStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
         : isExness
           ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
           : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes});
@@ -425,9 +434,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="exness, binance_usdm, mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
+      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="exness, binance_spot, binance_usdm, binance_coinm, mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
-      <label>Provider data mode <input readOnly value={sourceProvider.includes("binance_usdm")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
+      <label>Provider data mode <input readOnly value={sourceProvider.includes("binance")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
       {sourceProvider.includes("exness")?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
