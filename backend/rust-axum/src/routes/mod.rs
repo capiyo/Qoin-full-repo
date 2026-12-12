@@ -73,6 +73,11 @@ pub(crate) async fn run(){
         .keys(doc!{"broker_id":1,"account_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("broker subaccount must map to only one Qoin user");
+    let broker_connections:Collection<Document>=db.collection("broker_connections");
+    broker_connections.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"owner_uid":1,"broker_id":1,"account_id":1})
+        .options(IndexOptions::builder().unique(true).build()).build(),None).await
+        .expect("one encrypted broker credential connection per owner, provider and account");
     trading_controls.update_one(doc!{"_id":"execution"},
         doc!{"$setOnInsert":{"enabled":false,
             "updated_at":mongodb::bson::DateTime::now()}},
