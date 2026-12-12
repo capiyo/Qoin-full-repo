@@ -223,6 +223,11 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
+    let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
+        &state.instrument_weight_states, &state.weight_book,
+    ).await.expect("instrument weight state recovery must complete before market ingestion");
+    tracing::info!(restored_weight_states, rejected_weight_states,
+        "instrument weight book restored from MongoDB before provider workers start");
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
