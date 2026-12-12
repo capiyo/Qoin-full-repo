@@ -10,10 +10,19 @@ Configure these deployment secrets on the Axum service:
 - `QOIN_BROKER_EXNESS_API_SECRET`
 - `QOIN_BROKER_EXNESS_ACCOUNT_IDS` — comma-separated allowlist of Exness account IDs
 - `QOIN_BROKER_EXNESS_BASE_URL` — the assigned HTTPS Exness API access-point/discovery URL
+- `QOIN_BROKER_EXNESS_PAYMENTS_BASE_URL` — the separate HTTPS Payments API host supplied by Exness onboarding. This is required for internal transfers; do not guess it from the Trader API Gateway host.
 
 The corresponding Exness accounts must also be mapped to Qoin owners in the broker-account collection. Credentials remain server-side; the client cannot submit broker credentials.
 
 Set `QOIN_EXNESS_STREAM_ENABLED=true` to start account-scoped Exness tick subscriptions. The live order preflight requires a fresh cached quote; missing or stale quotes fail closed. The stream subscribes to the account's available instruments and writes quote-only market events to the historical/live event store.
+
+## Exness internal transfers
+
+The authenticated endpoint `POST /internal/brokers/exness/transfers` creates an Exness `own_account` transfer. It requires the signed-in owner, both source and destination account IDs mapped to that same owner, both IDs on the server-side allowlist, an explicit `confirm_transfer: true`, a positive amount, and a UUID idempotency key. `GET /internal/brokers/exness/transfers?account_id=<destination>&transfer_id=<id>` reads the provider status. The transfer intent is persisted before calling Exness; uncertain outcomes must be retried only with the same key and identical payload.
+
+Exness reports `processing`, `done`, or `rejected`. A 201 response only means the transfer was created; it is not proof that funds arrived. Qoin records a destination balance check only after Exness reports `done`. Exness internal transfers are irreversible through the API and the API supports only Exness-platform accounts. MT4/MT5 source or destination accounts are not supported.
+
+This is an Exness-to-Exness wallet/account transfer. It does **not** withdraw from the Funspot M-Pesa wallet or deposit money into Exness from M-Pesa. The user must fund the Exness wallet through an Exness-approved payment method in the Exness Personal Area first. The Exness Payments API host and an API key with the `Internal transfers` scope are required. The current connector still reads operator-provisioned server environment credentials; it does not yet provide per-user credential entry or email-based broker authentication.
 
 ## Live order scope
 
