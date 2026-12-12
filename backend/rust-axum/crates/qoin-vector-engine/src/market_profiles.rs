@@ -431,7 +431,7 @@ pub fn evaluate_market_snapshot(
                 || item.available_at_ms
                     .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
                 || (item.value.is_some()
-                    && (item.source.as_deref().is_none_or(|source| source.trim().is_empty())
+                    && (item.source.as_deref().map_or(true, |source| source.trim().is_empty())
                         || item.event_time_ms.is_none()
                         || item.available_at_ms.is_none()))
         })
