@@ -66,16 +66,18 @@ impl BinanceSpotHistoricalStream {
 
     async fn load_page(&mut self) -> Result<bool, String> {
         if self.finished { return Ok(false); }
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("symbol", &self.symbol);
-        query.append_pair("limit", &PAGE_LIMIT.to_string());
-        if let Some(from_id) = self.next_from_id {
-            query.append_pair("fromId", &from_id.to_string());
-        } else {
-            query.append_pair("startTime", &self.from_ms.to_string());
-            query.append_pair("endTime", &self.to_ms.to_string());
-        }
-        let encoded_query = query.finish();
+        let encoded_query = {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.append_pair("symbol", &self.symbol);
+            query.append_pair("limit", &PAGE_LIMIT.to_string());
+            if let Some(from_id) = self.next_from_id {
+                query.append_pair("fromId", &from_id.to_string());
+            } else {
+                query.append_pair("startTime", &self.from_ms.to_string());
+                query.append_pair("endTime", &self.to_ms.to_string());
+            }
+            query.finish()
+        };
         let url = format!("{BINANCE_SPOT_AGG_TRADES}?{encoded_query}");
         let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
             .send().await.map_err(|error| format!("Binance historical request failed: {error}"))?;
