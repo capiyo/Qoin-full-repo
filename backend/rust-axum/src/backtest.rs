@@ -603,7 +603,7 @@ pub fn replay_with_adaptive_v2_from_state(
     let state_holder = Rc::new(RefCell::new(initial_state));
     let state_capture = state_holder.clone();
     let mut reset_prior_pending = informed_prior;
-    let mut result = replay_with_decider(
+    let mut result = replay_with_decider_policy(
         events,
         "qoin-adaptive-relationships-v2".into(),
         strategy_version.into(),
@@ -938,6 +938,24 @@ pub(crate) fn replay_with_state_paced_decisions(
     max_participation_rate: f64,
     market_impact_bps: f64,
 ) -> Result<ReplayResult, String> {
+    replay_with_state_paced_decisions_with_policy(
+        events, decisions, model_version, initial_capital, fee_bps, slippage_bps,
+        latency_ms, max_participation_rate, market_impact_bps, true,
+    )
+}
+
+pub(crate) fn replay_with_state_paced_decisions_with_policy(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+    allow_short: bool,
+) -> Result<ReplayResult, String> {
     if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
         return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
     }
@@ -997,15 +1015,27 @@ pub(crate) fn replay_with_state_paced_decisions(
         latency_ms,
         max_participation_rate,
         market_impact_bps,
+        allow_short,
         &mut |_, _| Ok(()),
     )?;
     result.algorithm_version = version;
     Ok(result)
 }
 
-fn replay_with_decider<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
-              mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
+fn replay_with_decider<F>(events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
+              decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64,
+              checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>) -> Result<ReplayResult, String>
+where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, String> {
+    replay_with_decider_policy(
+        events, strategy_key, strategy_version, decide, initial_capital, fee_bps,
+        slippage_bps, latency_ms, max_participation_rate, market_impact_bps, true, checkpoint,
+    )
+}
+
+fn replay_with_decider_policy<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
+              mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
+              max_participation_rate: f64, market_impact_bps: f64, allow_short: bool,
               checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>) -> Result<ReplayResult, String>
 where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, String> {
     if !initial_capital.is_finite() || initial_capital <= 0.0 || !fee_bps.is_finite()
@@ -1223,7 +1253,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                             pending.remaining_quantity = Some(remaining_after);
                             pending.status = status;
                             keep_pending = status != ReplayOrderStatus::Filled;
-                        } else if pending.action == "sell" && position <= 1e-12 {
+                        } else if pending.action == "sell" && position <= 1e-12 && allow_short {
                             // Open or add to a short position. Gross short notional
                             // is capped at current portfolio equity (1x cash-equivalent).
                             let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
@@ -1351,7 +1381,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         }
         if pending_order.is_none() {
             let should_queue = (decision.action == "buy" && position <= 0.0)
-                || (decision.action == "sell" && position >= 0.0)
+                || (decision.action == "sell" && (position > 0.0 || (allow_short && position >= 0.0)))
                 || (decision.action == "close" && position.abs() > 1e-12);
             if should_queue {
                 let order_action = if decision.action == "close" {
