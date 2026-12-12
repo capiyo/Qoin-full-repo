@@ -6,10 +6,15 @@ use crate::handlers::*;
 /// from claiming the same user's scanner. This worker reports instrument coverage,
 /// never invents edge opportunities, and never enables broker execution.
 fn spawn_scanner_worker(state: AppState) {
+    let worker_started_nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     let worker_id = format!(
-        "{}:{}",
+        "{}:{}:{}",
         env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned()),
         std::process::id(),
+        worker_started_nonce,
     );
     tokio::spawn(async move {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
@@ -176,6 +181,7 @@ pub(crate) async fn run(){
     let market_instrument_definitions:Collection<Document>=db.collection("market_instrument_definitions");
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
+    instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"updated_at_ms":-1,"evidence_quality":-1,"observations":-1}).build(),None).await.expect("fresh instrument coverage query index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
