@@ -6934,6 +6934,11 @@ pub(crate) async fn get_scanner_opportunities(
             Ok(Some(document)) => {
                 items.push(serde_json::json!({
                     "instrument_id": document.get_str("instrument_id").unwrap_or_default(),
+                    "signal_snapshot_id": document.get_object_id("signal_snapshot_id").map(|value| value.to_hex()).unwrap_or_default(),
+                    "validation_evidence_id": document.get_object_id("validation_evidence_id").map(|value| value.to_hex()).unwrap_or_default(),
+                    "validation_evidence_observed_at_ms": document.get_i64("validation_evidence_observed_at_ms").unwrap_or_default(),
+                    "validation_evidence_expires_at_ms": document.get_i64("validation_evidence_expires_at_ms").unwrap_or_default(),
+                    "portfolio_risk_snapshot_id": document.get_str("portfolio_risk_snapshot_id").unwrap_or_default(),
                     "venue_id": document.get_str("venue_id").unwrap_or_default(),
                     "native_symbol": document.get_str("native_symbol").unwrap_or_default(),
                     "market_class": document.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
