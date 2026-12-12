@@ -1758,8 +1758,8 @@ mod tests {
         let result = replay_with_decider(
             events, "short-test".into(), "test-v1".into(),
             |_symbol, _state, event| Ok(ReplayDecision {
-                action: if event.event_id == "short-signal" { "sell" }
-                    else if event.event_id == "cover-signal" { "buy" } else { "wait" }.into(),
+                action: (if event.event_id == "short-signal" { "sell" }
+                    else if event.event_id == "cover-signal" { "buy" } else { "wait" }).into(),
                 reason: "deterministic short/cover test".into(),
                 score: None, alignment: None, angle_radians: None,
                 feature_trace: None, measure_trace: None, engine_mechanics: None,
