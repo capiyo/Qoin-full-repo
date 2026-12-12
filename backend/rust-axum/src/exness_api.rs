@@ -1065,6 +1065,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         config.insert("instrument_quote_currency".into(), serde_json::json!(quote_currency));
         config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
         config.insert("max_candles_per_request".into(), serde_json::json!(max_candles_per_request));
+        config.insert("provider_request_interval_ms".into(), serde_json::json!(request_interval_ms));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
             "fee_bps":request.fee_bps.unwrap_or(10.0),
