@@ -1368,14 +1368,26 @@ pub(crate) async fn reconcile_live_order(
         adapter.as_ref(), &owner_uid, &submission.order.account_id, &client_order_id
     ).await {
         Ok(Some(receipt)) => {
+            let receipt_document = match mongodb::bson::to_bson(&receipt) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%client_order_id,
+                        "broker reconciliation receipt serialization failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker was queried but its receipt could not be serialized; reconciliation remains required",
+                        "client_order_id":client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
             if let Err(error) = s.orders.update_one(
                 doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                doc!{"$set":{"status":"reconciled","broker_receipt":mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null),
+                doc!{"$set":{"status":"reconciled","broker_receipt":receipt_document,
                     "reconciliation_required":false,"reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
                 None
             ).await {
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id})));
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id,"reconciliation_required":true})));
             }
             (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
         }
