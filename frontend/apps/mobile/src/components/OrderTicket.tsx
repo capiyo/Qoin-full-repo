@@ -157,21 +157,21 @@ export function OrderTicket({ symbol }: Props) {
 }
 
 const styles=StyleSheet.create({
- trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#E8EEF8",borderWidth:1,borderColor:"#DCE4EF",elevation:8},
- triggerText:{color:"#2563EB",fontSize:10,fontWeight:"900"},
+ trigger:{position:"absolute",right:16,bottom:204,paddingVertical:10,paddingHorizontal:17,borderRadius:22,backgroundColor:"#E8EEF8",borderWidth:1,borderColor: "#2B3139",elevation:8},
+ triggerText:{color: "#F0B90B",fontSize:10,fontWeight:"900"},
  overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(100,116,139,0.16)"},
- sheet:{maxHeight:"88%",borderTopLeftRadius:22,borderTopRightRadius:22,backgroundColor:"#FFFFFF",borderWidth:1,borderColor:"#DCE4EF"},
+ sheet:{maxHeight:"88%",borderTopLeftRadius:22,borderTopRightRadius:22,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},
  content:{padding:17,paddingBottom:35,gap:10},
  header:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12},
- eyebrow:{color:"#2563EB",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color:"#1D4ED8",fontSize:18,fontWeight:"800",marginTop:4},
- close:{width:34,height:34,borderRadius:17,alignItems:"center",justifyContent:"center",backgroundColor:"#F4F6FA"},closeText:{color:"#1D4ED8",fontSize:22},
+ eyebrow:{color: "#F0B90B",fontSize:9,fontWeight:"900",letterSpacing:1.2},title:{color: "#EAECEF",fontSize:18,fontWeight:"800",marginTop:4},
+ close:{width:34,height:34,borderRadius:17,alignItems:"center",justifyContent:"center",backgroundColor: "#181A20"},closeText:{color: "#EAECEF",fontSize:22},
  note:{color:"#A8B4C5",fontSize:10,lineHeight:16},label:{color:"#A8B4C5",fontSize:10,fontWeight:"800",marginTop:4},
- account:{flexDirection:"row",alignItems:"center",gap:8,padding:11,borderRadius:10,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#FFFFFF"},
- accountActive:{borderColor:"#2563EB",backgroundColor:"#E8EEF8"},accountName:{color:"#1D4ED8",fontSize:11,fontWeight:"800"},accountMeta:{color:"#7B8494",fontSize:8,marginTop:3},accountPermission:{color:"#7B8494",fontSize:8,fontWeight:"900"},
- sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor:"#FFFFFF",borderWidth:1,borderColor:"#DCE4EF"},sideActive:{backgroundColor:"#E8EEF8",borderColor:"#2563EB"},sideText:{color:"#2563EB",fontWeight:"900",fontSize:10},
- input:{padding:11,borderRadius:9,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#FFFFFF",color:"#1D4ED8",fontSize:12},
- readiness:{gap:5,padding:11,borderRadius:10,backgroundColor:"#F4F6FA"},readinessTitle:{color:"#2563EB",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
- review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#E8EEF8"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor:"#DCE4EF",backgroundColor:"#E8EEF8"},
- primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor:"#2563EB"},primaryText:{color:"#FFFFFF",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
- error:{color:"#7B8494",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#E8EEF8"}
+ account:{flexDirection:"row",alignItems:"center",gap:8,padding:11,borderRadius:10,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11"},
+ accountActive:{borderColor:"#2563EB",backgroundColor:"#E8EEF8"},accountName:{color: "#EAECEF",fontSize:11,fontWeight:"800"},accountMeta:{color: "#848E9C",fontSize:8,marginTop:3},accountPermission:{color: "#848E9C",fontSize:8,fontWeight:"900"},
+ sideRow:{flexDirection:"row",gap:8,marginTop:4},side:{flex:1,padding:11,alignItems:"center",borderRadius:9,backgroundColor: "#0B0E11",borderWidth:1,borderColor: "#2B3139"},sideActive:{backgroundColor:"#E8EEF8",borderColor:"#2563EB"},sideText:{color: "#F0B90B",fontWeight:"900",fontSize:10},
+ input:{padding:11,borderRadius:9,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",color: "#EAECEF",fontSize:12},
+ readiness:{gap:5,padding:11,borderRadius:10,backgroundColor: "#181A20"},readinessTitle:{color: "#F0B90B",fontSize:10,fontWeight:"900"},blocker:{color:"#A8B4C5",fontSize:9,lineHeight:14},
+ review:{gap:8,padding:12,borderRadius:11,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#E8EEF8"},secondary:{alignItems:"center",padding:11,borderRadius:20,borderWidth:1,borderColor: "#2B3139",backgroundColor:"#E8EEF8"},
+ primary:{alignItems:"center",padding:13,borderRadius:22,backgroundColor: "#F0B90B"},primaryText:{color:"#FFFFFF",fontSize:10,fontWeight:"900"},disabled:{opacity:.35},
+ error:{color: "#848E9C",fontSize:10},receipt:{gap:6,padding:11,borderRadius:10,backgroundColor:"#E8EEF8"}
 });
