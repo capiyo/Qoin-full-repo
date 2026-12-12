@@ -8,10 +8,10 @@
     ],
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#FFFFFF",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0E11",
     "splash": {
-      "backgroundColor": "#FFFFFF"
+      "backgroundColor": "#0B0E11"
     },
     "ios": {
       "supportsTablet": true,
@@ -20,7 +20,7 @@
     "android": {
       "package": "com.tech.Funzy",
       "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF"
+        "backgroundColor": "#0B0E11"
       }
     },
     "plugins": [
