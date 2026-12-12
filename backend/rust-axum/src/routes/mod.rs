@@ -292,7 +292,148 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                // Resolve only this owner's active broker accounts. The adapters perform
+                // authenticated, read-only provider calls; this worker never submits orders.
+                let mut owner_accounts = match state.broker_accounts.find(
+                    doc! { "owner_uid": &owner_uid, "status": "active", "trading_enabled": true },
+                    Some(FindOptions::builder().limit(50).build()),
+                ).await {
+                    Ok(cursor) => cursor,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner could not load owner broker accounts");
+                        continue;
+                    }
+                };
+                let owner_account_documents: Vec<Document> = match owner_accounts.try_collect().await {
+                    Ok(documents) => documents,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner broker-account cursor failed");
+                        continue;
+                    }
+                };
+                let market_checks: Collection<Document> =
+                    state.database.collection("owner_opportunity_market_checks");
+
                 for mut candidate in candidate_documents {
+                    // Capture fresh provider account + instrument + quote evidence for
+                    // every eligible account. This is not yet a risk approval: the
+                    // current adapter contract does not expose a complete commission,
+                    // slippage/depth and protective-stop sizing model for scanner signals.
+                    let Some(signal_id_for_check) = candidate.get("_id").cloned() else {
+                        continue;
+                    };
+                    let native_symbol = candidate.get_str("native_symbol").unwrap_or_default().trim().to_owned();
+                    let canonical_instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim().to_owned();
+                    if !native_symbol.is_empty() && !canonical_instrument_id.is_empty() {
+                        for account_document in &owner_account_documents {
+                            let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+                            let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
+                            if broker_id.is_empty() || account_id.is_empty() { continue; }
+                            let adapter = match state.broker_registry.resolve(&broker_id) {
+                                Ok(adapter) => adapter,
+                                Err(_) => continue,
+                            };
+                            let account = match adapter.account_snapshot(&owner_uid, &account_id).await {
+                                Ok(value) if value.validate().is_ok() => value,
+                                Ok(_) => continue,
+                                Err(error) => {
+                                    tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                        account_id=%account_id, "scanner account snapshot unavailable");
+                                    continue;
+                                }
+                            };
+                            let instrument = match adapter.instrument_spec(&owner_uid, &account_id, &native_symbol).await {
+                                Ok(value) if value.validate().is_ok() => value,
+                                Ok(_) => continue,
+                                Err(error) => {
+                                    tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                        account_id=%account_id, symbol=%native_symbol,
+                                        "scanner broker instrument specification unavailable");
+                                    continue;
+                                }
+                            };
+                            let quote = match adapter.latest_quote(&owner_uid, &account_id, &native_symbol).await {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                        account_id=%account_id, symbol=%native_symbol,
+                                        "scanner broker quote unavailable");
+                                    continue;
+                                }
+                            };
+                            let now = chrono::Utc::now().timestamp_millis();
+                            let max_age = crate::broker_contract::PortfolioRiskPolicy::from_env()
+                                .map(|policy| policy.max_market_data_age_ms)
+                                .unwrap_or(0);
+                            if quote.broker_id != broker_id || quote.account_id != account_id
+                                || quote.instrument_id != native_symbol
+                                || quote.observed_at_ms <= 0 || quote.observed_at_ms > now
+                                || now.saturating_sub(quote.observed_at_ms) > max_age
+                                || account.observed_at_ms > now
+                                || now.saturating_sub(account.observed_at_ms) > max_age
+                                || instrument.conversion_rate_observed_at_ms > now
+                                || now.saturating_sub(instrument.conversion_rate_observed_at_ms) > max_age
+                            {
+                                continue;
+                            }
+                            let spread_bps = match quote.spread_bps() {
+                                Ok(value) => value,
+                                Err(_) => continue,
+                            };
+                            let risk_snapshot_id = format!(
+                                "{}:{}:{}",
+                                broker_id, account_id, account.observed_at_ms
+                            );
+                            let check = doc! {
+                                "owner_uid": &owner_uid,
+                                "signal_snapshot_id": signal_id_for_check.clone(),
+                                "broker_id": &broker_id,
+                                "account_id": &account_id,
+                                "canonical_instrument_id": &canonical_instrument_id,
+                                "native_symbol": &native_symbol,
+                                "risk_snapshot_id": &risk_snapshot_id,
+                                "account_currency": &account.account_currency,
+                                "account_equity": account.equity.to_string(),
+                                "available_margin": account.available_margin.to_string(),
+                                "gross_exposure": account.gross_exposure.to_string(),
+                                "daily_realized_pnl": account.daily_realized_pnl.to_string(),
+                                "daily_unrealized_pnl": account.daily_unrealized_pnl.to_string(),
+                                "open_positions": account.open_positions as i64,
+                                "account_observed_at_ms": account.observed_at_ms,
+                                "quote_bid": quote.bid.to_string(),
+                                "quote_ask": quote.ask.to_string(),
+                                "spread_cost_bps": spread_bps.to_string(),
+                                "quote_observed_at_ms": quote.observed_at_ms,
+                                "conversion_rate": instrument.price_currency_to_account_rate.to_string(),
+                                "conversion_observed_at_ms": instrument.conversion_rate_observed_at_ms,
+                                "market_inputs_verified": true,
+                                "commission_inputs_verified": false,
+                                "slippage_inputs_verified": false,
+                                "protective_stop_sizing_verified": false,
+                                "portfolio_risk_approved": false,
+                                "cost_inputs_verified": false,
+                                "validation_state": "awaiting_commission_slippage_and_position_sizing",
+                                "observed_at_ms": now,
+                                "expires_at_ms": now + 15_000_i64
+                            };
+                            if let Err(error) = market_checks.update_one(
+                                doc! {
+                                    "owner_uid": &owner_uid,
+                                    "signal_snapshot_id": signal_id_for_check.clone(),
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id
+                                },
+                                doc! { "$set": check, "$setOnInsert": { "created_at_ms": now } },
+                                Some(UpdateOptions::builder().upsert(true).build()),
+                            ).await {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                    account_id=%account_id, "scanner provider market evidence persistence failed");
+                            }
+                        }
+                    }
+
                     // Never attach one user's approval to another user's signal.
                     // The evidence record is keyed by the immutable shared snapshot id
                     // and the authenticated scanner owner.
@@ -550,6 +691,18 @@ pub(crate) async fn run(){
     let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one latest signal snapshot per canonical instrument and strategy");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
+    let owner_opportunity_market_checks:Collection<Document>=db.collection("owner_opportunity_market_checks");
+    owner_opportunity_market_checks.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"signal_snapshot_id":1,"broker_id":1,"account_id":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("one owner/account market check per shared signal");
+    owner_opportunity_market_checks.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"expires_at_ms":1}).build(),
+        None,
+    ).await.expect("owner market check expiry index");
     let owner_opportunity_validation_evidence:Collection<Document>=db.collection("owner_opportunity_validation_evidence");
     owner_opportunity_validation_evidence.create_index(
         mongodb::IndexModel::builder()
