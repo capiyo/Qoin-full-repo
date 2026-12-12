@@ -334,7 +334,9 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       currentScene.nodes.forEach((node, index) => {
         const label = labelRefs.current[index]; if (!label) return;
         const point = project3(node.point, viewProjection, width, height);
-        const labelX = Math.max(52, Math.min(width - 52, point.x));\n        const labelY = point.y + node.radius + 8;\n        label.style.transform = `translate3d(${labelX}px,${labelY}px,0) translate(-50%,-50%)`;
+        const labelX = Math.max(52, Math.min(width - 52, point.x));
+        const labelY = point.y + node.radius + 8;
+        label.style.transform = `translate3d(${labelX}px,${labelY}px,0) translate(-50%,-50%)`;
         label.style.opacity = String(Math.max(0.35, Math.min(1, 1.05 - Math.max(0, point.z) * 0.35)));
       });
     };
