@@ -691,8 +691,8 @@ impl ExnessHistoricalCandleStream {
             "M30" => 1_800_000, "H1" => 3_600_000, "H4" => 14_400_000,
             "D1" => 86_400_000, _ => unreachable!(),
         };
-        // Keep every provider request below 360 candles, even for M1 history.
-        let page_ms = interval_ms.saturating_mul(360);
+        // Bound provider pages to 1,000 completed candles per request.
+        let page_ms = interval_ms.saturating_mul(1_000);
         let mut intervals = std::collections::VecDeque::new();
         let mut cursor = from_ms;
         while cursor <= to_ms {
