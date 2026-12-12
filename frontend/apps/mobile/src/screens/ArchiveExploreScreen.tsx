@@ -789,7 +789,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           {data.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
-            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 12, padding: 17, borderWidth: 0, borderColor: "transparent", borderRadius: 0, backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 }]}>
+            return <View key={item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 9, padding: 13, borderWidth: 0, borderColor: "transparent", borderRadius: 0, backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 }]}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
                   <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#181A20" }]}><Text style={[styles.assetMarkText, { color: "#F0B90B", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
@@ -1004,27 +1004,27 @@ const styles = StyleSheet.create({
   coverageHeadingCopy: { flex: 1 },
   coverageSubheading: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 3 },
   coverageStatus: { color: "#F0B90B", backgroundColor: "#0B0E11", borderRadius: 14, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5, fontSize: 8, fontWeight: "800" },
-  coverageCard: { padding: 12, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, marginBottom: 8 },
+  coverageCard: { padding: 9, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, marginBottom: 8 },
   coverageCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  coverageName: { color: "#EAECEF", fontSize: 12, fontWeight: "800" },
+  coverageName: { color: "#EAECEF", fontSize: 11, fontWeight: "800" },
   coverageTag: { color: "#848E9C", fontSize: 8, textTransform: "uppercase" },
-  coveragePrimary: { color: "#F0B90B", fontSize: 23, fontWeight: "800", marginVertical: 8 },
+  coveragePrimary: { color: "#F0B90B", fontSize: 20, fontWeight: "800", marginVertical: 8 },
   coverageUnit: { color: "#848E9C", fontSize: 9, fontWeight: "500" },
   coverageLine: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
   coverageNote: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 8 },
   coverageDisclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 5 },
-  card: { padding: 14, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 8, marginBottom: 9, shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
+  card: { padding: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 8, marginBottom: 9, shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   cardMain: { flexDirection: "row", alignItems: "center" },
   assetMark: { width: 37, height: 37, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   assetMarkText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
   assetCopy: { flex: 1, marginLeft: 11 },
-  assetName: { color: "#EAECEF", fontSize: 13, fontWeight: "700" },
-  assetMeta: { color: "#848E9C", fontSize: 10, marginTop: 4 },
+  assetName: { color: "#EAECEF", fontSize: 12, fontWeight: "700" },
+  assetMeta: { color: "#848E9C", fontSize: 9, marginTop: 4 },
   arrow: { color: "#848E9C", fontSize: 17 },
-  detail: { color: "#848E9C", fontSize: 10, marginTop: 12 },
+  detail: { color: "#848E9C", fontSize: 9, marginTop: 8 },
   providerLine: { color: "#848E9C", fontSize: 8, marginTop: 4 },
   cardLiveRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 8 },
-  cardLivePrice: { color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  cardLivePrice: { color: "#EAECEF", fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
   cardLiveDecision: { color: "#F0B90B", fontSize: 8, fontWeight: "800" },
   addButton: { marginTop: 12, alignSelf: "flex-start", paddingVertical: 5 },
   addText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
@@ -1100,10 +1100,10 @@ const styles = StyleSheet.create({
   cardMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginLeft: 48, marginTop: 9, marginBottom: 9 },
   cardMetaChip: { overflow: "hidden", color: "#848E9C", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
   cardMetaLive: { color: "#F0B90B", borderColor: "transparent", backgroundColor: "transparent" },
-  cardPager: { flexDirection: "row", minHeight: 90, gap: 10, padding: 10, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  cardPager: { flexDirection: "row", minHeight: 82, gap: 8, padding: 8, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
   cardPagerPrimary: { flex: 1, justifyContent: "center", gap: 5, minWidth: 0 },
   cardKicker: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
-  cardPagerValue: { color: "#EAECEF", fontSize: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  cardPagerValue: { color: "#EAECEF", fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] },
   cardPagerStatus: { color: "#F0B90B", fontSize: 7, fontWeight: "900", letterSpacing: 0.8 },
   cardPagerNegative: { color: "#848E9C" },
   cardPagerSecondary: { width: "39%", justifyContent: "center", gap: 4, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
@@ -1120,8 +1120,8 @@ const styles = StyleSheet.create({
 
   instrumentList: { width: "100%", gap: 0 },
   instrumentListRow: { flexDirection: "column", justifyContent: "space-between", minWidth: 0, overflow: "hidden" },
-  instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 10 },
-  instrumentListCopy: { flex: 1, minWidth: 0, gap: 3 },
+  instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 8 },
+  instrumentListCopy: { flex: 1, minWidth: 0, gap: 2 },
   instrumentListValue: { minWidth: 76, alignItems: "flex-end", gap: 3 },
   listAdd: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginLeft: 8 },
   
