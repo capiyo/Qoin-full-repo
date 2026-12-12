@@ -86,6 +86,7 @@ export function OrderTicket({ symbol }: Props) {
     try{
       const result=await submitQoinOrder({
         broker_id:selected.broker_id,
+        decision_id:`mobile:${orderId}`,
         order:{client_order_id:orderId,account_id:selected.account_id,instrument_id:orderInstrumentId,
           side,order_type:"market",quantity:quantity.trim(),limit_price:null,stop_price:null,
           time_in_force:"GTC",reduce_only:false},
