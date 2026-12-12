@@ -245,3 +245,86 @@
   font-weight: 900 !important;
   letter-spacing: .08em;
 }
+
+
+/* Chart opens from the Mechanics header; mobile presentation is a bottom sheet. */
+.qoin-vector-chart-trigger {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--qoin-text, #1D4ED8);
+  cursor: pointer;
+}
+.qoin-vector-chart-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.qoin-chart-sheet-backdrop {
+  position: fixed;
+  z-index: 180;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(10, 18, 32, .34);
+  backdrop-filter: blur(8px);
+}
+.qoin-chart-sheet {
+  display: flex;
+  width: min(1100px, 100%);
+  max-height: min(88vh, 900px);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--qoin-canvas, #FFFFFF);
+  color: var(--qoin-text, #1D4ED8);
+  box-shadow: 0 24px 80px rgba(10, 20, 40, .18);
+}
+.qoin-chart-sheet-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+.qoin-chart-sheet-header > div { display: flex; flex-direction: column; gap: 3px; }
+.qoin-chart-sheet-header span { color: var(--qoin-muted, #7B8494); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
+.qoin-chart-sheet-header strong { color: var(--qoin-text, #1D4ED8); font-size: 14px; }
+.qoin-chart-sheet-header button {
+  width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: var(--qoin-control, #F4F6FA); color: var(--qoin-text, #1D4ED8);
+  font-size: 22px; cursor: pointer;
+}
+.qoin-chart-sheet-content { min-height: 300px; overflow: auto; padding: 0 14px 16px; }
+.qoin-chart-sheet .qoin-trading-chart-panel,
+.qoin-chart-sheet .qoin-trading-chart-heading,
+.qoin-chart-sheet .qoin-trading-chart-frame,
+.qoin-chart-sheet .qoin-historical-chart-frame {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-chart-sheet .qoin-trading-chart-panel { min-height: 320px; }
+.qoin-chart-sheet .qoin-trading-chart-frame { min-height: 300px; }
+.qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 300px; }
+@media (max-width: 650px) {
+  .qoin-chart-sheet-backdrop { align-items: flex-end; justify-content: stretch; padding: 0; }
+  .qoin-chart-sheet {
+    width: 100%;
+    max-width: none;
+    max-height: 82dvh;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: qoin-chart-sheet-in .22s ease-out both;
+  }
+  .qoin-chart-sheet-header { padding: 13px 16px 10px; }
+  .qoin-chart-sheet-content { min-height: 260px; padding: 0 10px 12px; }
+  .qoin-chart-sheet .qoin-trading-chart-panel { min-height: 280px; }
+  .qoin-chart-sheet .qoin-trading-chart-frame,
+  .qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 270px; }
+}
+@keyframes qoin-chart-sheet-in { from { transform: translateY(28px); } to { transform: translateY(0); } }
