@@ -316,7 +316,9 @@ fn spawn_scanner_worker(state: AppState) {
                 let market_checks: Collection<Document> =
                     state.database.collection("owner_opportunity_market_checks");
 
-                for mut candidate in candidate_documents {
+                let mut lease_heartbeat_at_ms = now_ms;
+                let mut lease_lost = false;
+                'candidate_scan: for mut candidate in candidate_documents {
                     // Capture fresh provider account + instrument + quote evidence for
                     // every eligible account. This is not yet a risk approval: the
                     // current adapter contract does not expose a complete commission,
@@ -331,6 +333,46 @@ fn spawn_scanner_worker(state: AppState) {
                             let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
                             let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
                             if broker_id.is_empty() || account_id.is_empty() { continue; }
+                            // Provider checks can take longer than the 30-second lease
+                            // when an owner has many instruments/accounts. Renew while
+                            // the bounded scan is active so a second replica cannot
+                            // claim the same scanner generation mid-cycle.
+                            let heartbeat_now_ms = chrono::Utc::now().timestamp_millis();
+                            if heartbeat_now_ms.saturating_sub(lease_heartbeat_at_ms) >= 10_000 {
+                                let heartbeat = controls.update_one(
+                                    doc! {
+                                        "owner_uid": &owner_uid,
+                                        "generation": generation,
+                                        "lease_generation": generation,
+                                        "lease_owner": &worker_id,
+                                        "desired_state": "running"
+                                    },
+                                    doc! { "$set": {
+                                        "heartbeat_at_ms": heartbeat_now_ms,
+                                        "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
+                                        "status": "scanning",
+                                        "scanner_worker": "leased",
+                                        "execution_enabled": false,
+                                        "execution_mode": "disabled"
+                                    }},
+                                    None,
+                                ).await;
+                                match heartbeat {
+                                    Ok(result) if result.matched_count == 1 => {
+                                        lease_heartbeat_at_ms = heartbeat_now_ms;
+                                    }
+                                    Ok(_) => {
+                                        lease_lost = true;
+                                        break 'candidate_scan;
+                                    }
+                                    Err(error) => {
+                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                            "scanner lease heartbeat renewal failed");
+                                        lease_lost = true;
+                                        break 'candidate_scan;
+                                    }
+                                }
+                            }
                             let already_fresh = market_checks.find_one(
                                 doc! {
                                     "owner_uid": &owner_uid,
@@ -647,6 +689,11 @@ fn spawn_scanner_worker(state: AppState) {
                         0_i64
                     }
                 };
+                if lease_lost {
+                    // The lease is no longer ours. Do not publish counts or a
+                    // heartbeat that could overwrite the new worker's state.
+                    continue;
+                }
                 let fresh_market_checks = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
