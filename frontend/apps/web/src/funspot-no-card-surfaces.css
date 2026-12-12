@@ -536,8 +536,8 @@
 }
 #root .qoin-shell .archive-swipe-card .archive-card-mode-switch button.active {
   color: var(--fs-yellow, #F0B90B) !important;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none !important;
+  text-underline-offset: 0;
 }
 #root .qoin-shell .archive-swipe-card .archive-algorithm-label {
   overflow: hidden !important;
@@ -918,7 +918,7 @@
   font-weight: 700 !important;
   letter-spacing: .065em !important;
   line-height: 1.35 !important;
-  text-transform: uppercase !important;
+  text-transform: none !important;
 }
 #root .qoin-shell .archive-swipe-card .archive-card-meta > span {
   color: inherit !important;
