@@ -175,7 +175,7 @@ impl BinanceUsdMHistoricalStream {
                     return Err("Binance mark-price history exceeded the 100,000-observation safety ceiling".into());
                 }
                 self.auxiliary_events.push_back(MarketEvent {
-                    event_id: format!("mark_price:{timestamp:020}"),
+                    event_id: format!("a_mark_price:{timestamp:020}"),
                     venue: "binance_usdm".into(),
                     symbol: self.symbol.clone(),
                     event_type: "mark_price".into(),
