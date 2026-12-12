@@ -46,6 +46,8 @@ pub(crate) async fn run(){
     let users:Collection<Document>=db.collection("qoin_users");
     let notifications:Collection<Document>=db.collection("notifications");
     let market_vectors:Collection<Document>=db.collection("market_vectors");
+    let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
+    instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
@@ -201,7 +203,7 @@ pub(crate) async fn run(){
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
-        users, notifications, market_vectors, algorithm_selections, broker_accounts,
+        users, notifications, market_vectors, instrument_weight_states, algorithm_selections, broker_accounts,
         broker_registry,
         broker_environment: broker_environment.clone(),
         identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
