@@ -166,10 +166,13 @@ impl ExnessBrokerAdapter {
         if commission_type == "undefined" || commission_type.is_empty() {
             return Ok(None);
         }
-        if commission_type.len() > 64
-            || !commission_type.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        {
-            return Err(ContractError::Broker("Exness returned an invalid commission calculation type".into()));
+        if !matches!(
+            commission_type,
+            "per_lot_per_side" | "per_lot_per_trade" | "per_million_usd"
+        ) {
+            return Err(ContractError::Unsupported(
+                "Exness returned an unknown commission calculation type; scanner evidence remains pending".into()
+            ));
         }
         let value = settings.get("commission_value")
             .ok_or_else(|| ContractError::Broker("Exness commission settings omitted commission_value".into()))?;
@@ -604,6 +607,16 @@ mod tests {
 
         let undefined = serde_json::json!({"commission_settings":{"commission_type":"undefined"}});
         assert!(ExnessBrokerAdapter::parse_commission_schedule(&undefined, 10_000).unwrap().is_none());
+        let unknown_type = serde_json::json!({
+            "commission_settings": {
+                "commission_type": "per_lot_per_month",
+                "commission_value": { "amount": "1", "currency": "USD" }
+            }
+        });
+        assert!(matches!(
+            ExnessBrokerAdapter::parse_commission_schedule(&unknown_type, 10_000),
+            Err(ContractError::Unsupported(_))
+        ));
         let malformed = serde_json::json!({
             "commission_settings": {
                 "commission_type": "per_lot_per_trade",
