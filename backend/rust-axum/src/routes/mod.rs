@@ -240,6 +240,7 @@ pub(crate) async fn run(){
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
         .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))
         .route("/internal/brokers/exness/connection",get(exness_api::get_connection))
+        .route("/internal/brokers/exness/transfers",post(exness_api::create_internal_transfer).get(exness_api::get_internal_transfer_status))
         .route("/internal/brokers/exness/instrument",get(exness_api::get_instrument_conditions))
         .route("/internal/brokers/exness/quote",get(exness_api::get_latest_quote))
         .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
