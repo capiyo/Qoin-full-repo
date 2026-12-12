@@ -58,7 +58,9 @@ impl ExnessBrokerAdapter {
             payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
             payload.trader_gateway.clone(),payload.payments_api_host.clone()
         ).map_err(ContractError::Broker)?;
-        ExnessApiClient::from_credentials(&credentials,account_id).map_err(ContractError::Broker)
+        ExnessApiClient::from_credentials(&credentials,account_id)
+            .and_then(|client| client.with_tick_persistence(self.database.clone(), owner_uid))
+            .map_err(ContractError::Broker)
     }
 
     fn decimal(value: Option<&Value>, field: &str) -> Result<Decimal, ContractError> {
