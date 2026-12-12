@@ -167,6 +167,15 @@ class Mt5BridgeTests(unittest.TestCase):
     def test_timestamp_is_positive_milliseconds(self):
         self.assertGreater(BRIDGE.now_ms(), 1_700_000_000_000)
 
+    def test_instrument_paths_map_equities_etfs_and_derivatives_without_guessing_from_symbol(self):
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Stocks\\US\\Equities"), "equity")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("ETFs\\US"), "equity")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Futures\\Index"), "derivative")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Derivatives\\Options"), "derivative")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Commodities\\Metals"), "commodity")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Crypto"), "crypto")
+        self.assertEqual(BRIDGE.asset_class_for_symbol_path("Forex\\Majors"), "forex")
+
     def test_depth_rows_are_sorted_and_limited_to_top_twenty(self):
         rows = [
             SimpleNamespace(type=1, price=float(100-i), volume=1, volume_real=0)
