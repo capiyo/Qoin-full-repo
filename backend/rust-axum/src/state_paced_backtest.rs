@@ -98,6 +98,96 @@ impl<S: LiveStream> WindowSource for LiveWindowSource<S> {
     }
 }
 
+/// Provider-neutral contract for bounded historical data streams.
+/// Implementations fetch pages from a licensed/provider API and yield canonical
+/// MarketEvent values in strict event-time order. They must not persist raw
+/// events in MongoDB or buffer an entire requested date range in memory.
+#[async_trait]
+pub(crate) trait HistoricalStream: Send {
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
+}
+
+/// Adapts any provider's historical stream to the exact WindowSource consumed
+/// by the authoritative state-paced runner. Provider-specific authentication,
+/// pagination and rate limiting stay outside the engine.
+pub(crate) struct StreamingHistoricalWindowSource<S: HistoricalStream> {
+    metadata: WindowSourceMetadata,
+    stream: S,
+    last_order_key: Option<(i64, String)>,
+    max_events: i64,
+    events_returned: i64,
+    usable_events_seen: bool,
+    trade_events_seen: bool,
+}
+
+impl<S: HistoricalStream> StreamingHistoricalWindowSource<S> {
+    pub(crate) fn new(
+        metadata: WindowSourceMetadata,
+        stream: S,
+        max_events: i64,
+    ) -> Result<Self, String> {
+        let (Some(from_ms), Some(to_ms)) = (metadata.range_start_ms, metadata.range_end_ms) else {
+            return Err("streaming historical source requires a bounded time range".to_owned());
+        };
+        if metadata.provider.trim().is_empty()
+            || metadata.symbol.trim().is_empty()
+            || metadata.venue.trim().is_empty()
+            || from_ms <= 0
+            || to_ms <= from_ms
+            || !(1..=1_000_000).contains(&max_events)
+        {
+            return Err("streaming historical source metadata or event limit is invalid".to_owned());
+        }
+        Ok(Self {
+            metadata,
+            stream,
+            last_order_key: None,
+            max_events,
+            events_returned: 0,
+            usable_events_seen: false,
+            trade_events_seen: false,
+        })
+    }
+}
+
+#[async_trait]
+impl<S: HistoricalStream> WindowSource for StreamingHistoricalWindowSource<S> {
+    fn metadata(&self) -> &WindowSourceMetadata {
+        &self.metadata
+    }
+
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        let Some(event) = self.stream.next_event().await? else {
+            if self.metadata.data_mode == BacktestDataMode::TradeLevel && !self.trade_events_seen {
+                return Err("provider stream contains no verified trade-level observations".to_owned());
+            }
+            if !self.usable_events_seen {
+                return Err("provider stream contains no usable price or quote observations".to_owned());
+            }
+            return Ok(None);
+        };
+        if self.events_returned >= self.max_events {
+            return Err("historical provider stream exceeds max_events; narrow the range or raise the bounded limit".to_owned());
+        }
+        validate_source_event(&event, &self.metadata)?;
+        if self.metadata.range_start_ms.is_some_and(|start| event.ts_ms < start)
+            || self.metadata.range_end_ms.is_some_and(|end| event.ts_ms > end)
+        {
+            return Err("provider stream event is outside the requested time range".to_owned());
+        }
+        let (usable, trade) = validate_event_mode(&event, self.metadata.data_mode)?;
+        self.usable_events_seen |= usable;
+        self.trade_events_seen |= trade;
+        let key = (event.ts_ms, event.event_id.clone());
+        if self.last_order_key.as_ref().is_some_and(|previous| key <= *previous) {
+            return Err("historical provider stream must be strictly ordered by timestamp and event ID".to_owned());
+        }
+        self.last_order_key = Some(key);
+        self.events_returned += 1;
+        Ok(Some(event))
+    }
+}
+
 /// In-memory historical source used by deterministic synthetic fixtures.
 /// It is also the adapter boundary for a future licensed trade-level source.
 pub(crate) struct HistoricalWindowSource {
@@ -179,7 +269,7 @@ pub(crate) struct MongoHistoricalWindowSource {
     trade_events_seen: bool,
 }
 
-fn validate_mongo_event_mode(
+fn validate_event_mode(
     event: &MarketEvent,
     mode: BacktestDataMode,
 ) -> Result<(bool, bool), String> {
@@ -299,7 +389,7 @@ impl WindowSource for MongoHistoricalWindowSource {
         let event: MarketEvent = mongodb::bson::from_document(document)
             .map_err(|error| format!("historical event document is invalid: {error}"))?;
         validate_source_event(&event, &self.metadata)?;
-        let (usable, trade) = validate_mongo_event_mode(&event, self.metadata.data_mode)?;
+        let (usable, trade) = validate_event_mode(&event, self.metadata.data_mode)?;
         self.usable_events_seen |= usable;
         self.trade_events_seen |= trade;
         if self
