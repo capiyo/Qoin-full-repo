@@ -350,3 +350,6 @@
  .qoin-vector-terminal-copy small { font-size: 8px; }
 }
 @media (max-height: 650px) { .qoin-vector-field-canvas { height: min(58vh, 460px) !important; } }
+
+.qoin-vector-webgl-label.force { color: #F0B90B !important; font-size: clamp(13px, 1.25vw, 18px) !important; font-weight: 900 !important; letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 650px) { .qoin-vector-webgl-label.force { font-size: 12px !important; } }
