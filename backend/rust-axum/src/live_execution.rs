@@ -192,7 +192,7 @@ async fn load_owner_portfolio_snapshot(
                 .map_err(|_| "live broker account is missing account_id".to_string())?
                 .trim().to_owned();
             if broker_id.is_empty() || account_id.is_empty() {
-                return Err("live broker account identity is incomplete".into());
+                return Err(String::from("live broker account identity is incomplete"));
             }
             if broker_id == selected.broker_id.to_ascii_lowercase() && account_id == selected.account_id {
                 return Ok((broker_id, account_id, selected));
@@ -790,7 +790,7 @@ pub(crate) async fn submit_state_paced_live_order(
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
     if let Err(error) = approval_collection.update_one(
         doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
-        doc! { "$set": { "status": approval_status, "execution_http_status": response.status().as_u16(), "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        doc! { "$set": { "status": approval_status, "execution_http_status": response.status().as_u16() as i32, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
         None,
     ).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
