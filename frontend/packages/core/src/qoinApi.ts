@@ -940,7 +940,7 @@ export type QoinStatePacedBacktestRequest = {
   data_mode: "trade_level" | "proxy"; max_events?: number;
 };
 export type QoinStatePacedBacktestDecision = {
-  decision_at_ms: number; window_start_ms: number; window_end_ms: number;
+  decision_at_ms: number; decision_event_id: string; window_start_ms: number; window_end_ms: number;
   valid_windows: number; action: string; score: number | null;
   reason: string | null; entry_trace: {
     entry_score: number; learned_score: number; live_score: number;
