@@ -391,173 +391,18 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     headers: HeaderMap,
     Json(request): Json<BinanceCoinMStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
-    let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
-        Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
-    };
-    let symbol = request.symbol.trim().to_ascii_uppercase();
-    let open_interest_available_from_ms: Option<i64> = None;
-    let max_events = request.max_events.unwrap_or(250_000);
-    let window_minutes = request.window_minutes.unwrap_or(5);
-    if !(1..=1_440).contains(&window_minutes) {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"window_minutes must be between 1 and 1440"})));
-    }
-    let mut state_paced_config = state.state_paced_config.clone();
-    state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
-    // Keep hourly mark/OI observations valid for quieter COIN-M contracts.
-    state_paced_config.max_feed_gap_ms = 60 * 60 * 1_000;
-    if !(1..=1_000_000).contains(&max_events) {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
-    }
-    let metadata = WindowSourceMetadata {
-        provider: "binance_coinm_aggregate_trades".into(),
-        dataset_id: None,
-        symbol: symbol.clone(),
-        venue: "binance_coinm".into(),
-        data_mode: BacktestDataMode::TradeLevel,
-        range_start_ms: Some(request.from_ms),
-        range_end_ms: Some(request.to_ms),
-    };
-    let digest_scope = crate::state_paced_backtest::dataset_digest_scope(
-        &metadata, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
-    );
-    let first_stream = match BinanceCoinMHistoricalStream::new(symbol.clone(), request.from_ms, request.to_ms, open_interest_available_from_ms) {
-        Ok(stream) => stream,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
-    };
-    let mut source = match StreamingHistoricalWindowSource::new(metadata.clone(), first_stream, max_events) {
-        Ok(source) => source,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
-    };
-    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
-        &mut source, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
-    ).await {
-        Ok(result) => result,
-        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
-    };
-    if result.valid_windows < state_paced_config.min_valid_windows {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"insufficient valid state-paced windows for a meaningful backtest",
-            "valid_windows":result.valid_windows,
-            "required_valid_windows":state_paced_config.min_valid_windows,
-            "window_minutes":window_minutes
-        })));
-    }
-
-    // Re-fetch bounded pages for the fill pass instead of retaining a second
-    // raw event archive. The simulator input is capped by max_events.
-    let mut execution_stream = match BinanceCoinMHistoricalStream::new(symbol, request.from_ms, request.to_ms, open_interest_available_from_ms) {
-        Ok(stream) => stream,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
-    };
-    let mut replay_events = Vec::new();
-    let mut execution_digest = crate::market_data_quality::DatasetDigest::new(&digest_scope);
-    while let Some(event) = match execution_stream.next_event().await {
-        Ok(event) => event,
-        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
-    } {
-        if replay_events.len() as i64 >= max_events {
-            return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"Binance history exceeded max_events during execution replay"})));
-        }
-        let encoded = match serde_json::to_vec(&event) {
-            Ok(encoded) => encoded,
-            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":format!("execution event fingerprint failed: {error}")}))),
-        };
-        let mut identity = Vec::with_capacity(encoded.len() + 1);
-        identity.push(1);
-        identity.extend_from_slice(&encoded);
-        execution_digest.update(&identity);
-        replay_events.push(crate::backtest::ReplayEvent {
-            event_id:event.event_id, venue:event.venue, symbol:event.symbol,
-            event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
-            side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
-            ask_size:event.ask_size, funding_rate:event.funding_rate,
-            open_interest:event.open_interest, liquidation_side:event.liquidation_side,
-        });
-    }
-    let execution_pass_hash = execution_digest.finish();
-    if execution_pass_hash != result.run.dataset_hash {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"historical provider data changed between the state-paced and execution passes; rerun the backtest",
-            "signal_pass_hash":result.run.dataset_hash,
-            "execution_pass_hash":execution_pass_hash
-        })));
-    }
-    let execution = match crate::backtest::replay_with_state_paced_decisions(
-        replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
-        request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
-        request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
-        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0),
-    ) {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
-    };
-    if let Some(config) = result.run.config.as_object_mut() {
-        config.insert("owner_uid".into(), serde_json::json!(owner_uid));
-        config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
-        config.insert("asset_class".into(), serde_json::json!("derivatives"));
-        config.insert("window_minutes".into(), serde_json::json!(window_minutes));
-        config.insert("provider".into(), serde_json::json!("binance_coinm"));
-        config.insert("execution_assumptions".into(), serde_json::json!({
-            "initial_capital":request.initial_capital.unwrap_or(10_000.0),
-            "fee_bps":request.fee_bps.unwrap_or(10.0),
-            "slippage_bps":request.slippage_bps.unwrap_or(5.0),
-            "latency_ms":request.latency_ms.unwrap_or(0),
-            "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
-            "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "market_data":"aggregate trades, 1h mark-price closes, historical funding rates and 1h open interest where retained; liquidation events are unavailable",
-            "open_interest_available_from_ms":open_interest_available_from_ms,
-            "position_quantity_unit":"base_asset_units",
-            "simulated_capital_currency":"instrument_quote_asset",
-            "margin_model":"1x fully-funded long-only cash-equivalent; leverage, liquidation and short positions are not modeled",
-            "live_orders_submitted":false
-        }));
-    }
-    result.run.aggregate_metrics["execution"] = serde_json::json!({
-        "mode":"simulated_only","orders_submitted":false,"fills":execution.fills.len(),
-        "trade_count":execution.trade_count,"initial_capital":execution.initial_capital,
-        "final_equity":execution.final_equity,"net_pnl":execution.net_pnl,
-        "net_return_pct":execution.net_return_pct,"max_drawdown_pct":execution.max_drawdown_pct,
-        "sharpe_ratio":execution.sharpe_ratio,"win_rate_pct":execution.win_rate_pct,
-        "profit_factor":execution.profit_factor,"fees_paid":execution.fees_paid,
-        "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid,
-        "net_funding_cashflow":execution.net_funding_cashflow,"funding_settlements":execution.funding_settlements
-    });
-    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
-        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
-    );
-    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
-        tracing::error!(error=%error,run_id=%result.run.run_id,"Binance stream backtest metadata persistence failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
-    }
-    if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(
-        &state.backtest_runs, state.state_paced_config.backtest_retention,
-    ).await {
-        tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
-    }
-    let decisions_total_count = result.decisions.len();
-    if result.decisions.len() > 5_000 {
-        let remove_count = result.decisions.len() - 5_000;
-        result.decisions.drain(0..remove_count);
-    }
-    let mut payload = serde_json::to_value(result).unwrap_or_default();
-    if let Some(object) = payload.as_object_mut() {
-        object.insert("decisions_total_count".into(), serde_json::json!(decisions_total_count));
-        object.insert("decisions_truncated".into(), serde_json::json!(decisions_total_count > 5_000));
-        object.insert("execution".into(), serde_json::json!({
-            "mode":"simulated_only","orders_submitted":false,"fills":execution.fills.iter().rev().take(1_000).cloned().collect::<Vec<_>>(),
-            "fills_total":execution.fills.len(),
-            "fills_truncated":execution.fills.len() > 1_000,
-            "equity_curve":execution.equity_curve,"final_equity":execution.final_equity,
-            "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
-            "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
-            "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
-            "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
-            "net_funding_cashflow":execution.net_funding_cashflow,
-            "funding_settlements":execution.funding_settlements,
-            "assumptions":execution.assumptions
-        }));
-    }
-    (StatusCode::OK, Json(payload))
+    // COIN-M is an inverse contract: quantities are contracts and P&L/fees/funding
+    // settle in the base asset. The shared cash-spot simulator currently assumes
+    // base-asset units and quote-currency settlement. Refuse the run rather than
+    // publish numerically plausible but financially incorrect results.
+    let _ = (state, headers, request);
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(serde_json::json!({
+            "error": "Binance COIN-M history ingestion exists, but inverse-contract execution accounting is not implemented. Backtesting is disabled to prevent incorrect P&L.",
+            "provider": "binance_coinm",
+            "required_execution_model": "inverse_contracts_base_asset_settlement",
+            "live_orders_submitted": false
+        })),
+    )
 }
