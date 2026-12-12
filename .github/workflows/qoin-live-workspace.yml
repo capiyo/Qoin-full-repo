@@ -28,6 +28,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Build web client
         run: pnpm --filter @qoin/react-web build
+      - name: Test Mechanics network, flow and chart regressions
+        run: node --experimental-strip-types --test frontend/packages/core/tests/mechanics.test.mjs
 
   react-native:
     runs-on: ubuntu-latest
