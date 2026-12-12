@@ -32,9 +32,9 @@ export function WalletScreen({onAuthRequested}:Props) {
   </ScrollView></SafeAreaView>;
 }
 const s=StyleSheet.create({
- screen:{flex:1,backgroundColor:"#181A20"},content:{padding:18,paddingBottom:120,gap:14},
+ screen:{flex:1,backgroundColor:"#0B0E11"},content:{padding:18,paddingBottom:120,gap:14},
  eyebrow:{color:"#F0B90B",fontSize:10,fontWeight:"800",letterSpacing:1.2},title:{color:"#EAECEF",fontSize:26,fontWeight:"700"},subtitle:{color:"#848E9C",fontSize:12,marginTop:-8},
- balance:{backgroundColor:"#181A20",borderRadius:18,padding:18,borderWidth:1,borderColor:"#2B3139"},muted:{color:"#848E9C",fontSize:12},amount:{color:"#EAECEF",fontSize:30,fontWeight:"700",marginTop:8},
- card:{backgroundColor:"#181A20",borderRadius:18,padding:16,borderWidth:1,borderColor:"#2B3139",gap:12},switch:{flexDirection:"row",gap:8},switchItem:{paddingVertical:9,paddingHorizontal:18,borderRadius:22,borderWidth:1,borderColor:"#2B3139"},selected:{backgroundColor:"#1E2329",borderColor:"#F0B90B"},switchText:{color:"#F0B90B",fontWeight:"700"},
+ balance:{backgroundColor:"transparent",borderRadius:0,padding:18,borderWidth:0,borderColor:"transparent"},muted:{color:"#848E9C",fontSize:12},amount:{color:"#EAECEF",fontSize:30,fontWeight:"700",marginTop:8},
+ card:{backgroundColor:"transparent",borderRadius:0,padding:16,borderWidth:0,borderColor:"transparent",gap:12},switch:{flexDirection:"row",gap:8},switchItem:{paddingVertical:9,paddingHorizontal:18,borderRadius:22,borderWidth:1,borderColor:"#2B3139"},selected:{backgroundColor:"#1E2329",borderColor:"#F0B90B"},switchText:{color:"#F0B90B",fontWeight:"700"},
  label:{color:"#848E9C",fontSize:12,fontWeight:"600"},input:{backgroundColor:"#181A20",borderColor:"#2B3139",borderWidth:1,borderRadius:11,padding:12,color:"#EAECEF"},hint:{color:"#848E9C",fontSize:11,lineHeight:17},body:{color:"#EAECEF",fontSize:13},primary:{backgroundColor:"#F0B90B",padding:14,borderRadius:24,alignItems:"center"},primaryText:{color:"#181A20",fontWeight:"800"},disabled:{opacity:.5},success:{color:"#0ECB81",fontSize:12},error:{color:"#848E9C",fontSize:12},historyHead:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},section:{color:"#EAECEF",fontWeight:"700",fontSize:16},link:{color:"#F0B90B",fontSize:12},transaction:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:12,borderBottomWidth:1,borderBottomColor:"#2B3139"},status:{color:"#F0B90B",fontSize:9,fontWeight:"700"}
 });
