@@ -326,7 +326,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
             : null}
           {liveDecision && !(typeof liveDecision.size === "number" && liveDecision.size > 0)
             ? <small>Blocked: the state-paced engine has not approved a position size.</small>
-            : null}}
+            : null}
           {liveDecision?.decision_id ? <small>Decision {liveDecision.decision_id}</small> : null}
         </div>
         <div className="qoin-live-order-fields">
