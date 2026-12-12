@@ -420,6 +420,66 @@ export function getQoinBrokerAccounts(): Promise<{ items: QoinBrokerAccount[] }>
   return authenticatedQoinRequest("/api/v1/broker-accounts");
 }
 
+export type QoinExnessCredentialInput = {
+  api_key: string;
+  private_signing_key: string;
+  account_id: string;
+  trader_gateway: string;
+  payments_api_host: string;
+};
+
+type QoinCredentialPublicKey = { algorithm: string; version: number; public_key_pem: string };
+type QoinSealedCredentialEnvelope = { version: number; wrapped_key: string; nonce: string; ciphertext: string };
+
+function credentialBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** Encrypts broker credentials in the browser before they cross the network. */
+export async function connectQoinExnessAccount(input: QoinExnessCredentialInput): Promise<{
+  connected: boolean; broker_id: "exness"; account_id: string; account_name: string;
+  account_type: string; base_currency: string; instrument_count: number; message: string;
+}> {
+  if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues) {
+    throw new Error("This browser does not support secure broker credential encryption. Use an up-to-date browser.");
+  }
+  const publicKey = await authenticatedQoinRequest<QoinCredentialPublicKey>("/api/v1/broker-credentials/public-key");
+  if (publicKey.version !== 1 || publicKey.algorithm !== "RSA-OAEP-256+A256GCM") {
+    throw new Error("The secure broker connection protocol is not supported by this server.");
+  }
+  const pemBody = publicKey.public_key_pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+  const binary = atob(pemBody);
+  const spki = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const rsaKey = await crypto.subtle.importKey("spki", spki, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+  const aesKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+  const rawAesKey = new Uint8Array(await crypto.subtle.exportKey("raw", aesKey));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(input));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, plaintext));
+  const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, rawAesKey));
+  rawAesKey.fill(0);
+  plaintext.fill(0);
+  const envelope: QoinSealedCredentialEnvelope = {
+    version: 1,
+    wrapped_key: credentialBase64(wrappedKey),
+    nonce: credentialBase64(nonce),
+    ciphertext: credentialBase64(ciphertext),
+  };
+  return authenticatedQoinRequest("/api/v1/broker-credentials/exness", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sealed_credentials: envelope }),
+  });
+}
+
+export function disconnectQoinExnessAccount(): Promise<{ connected: boolean; broker_id: "exness" }> {
+  return authenticatedQoinRequest("/api/v1/broker-credentials/exness/disconnect", { method: "POST" });
+}
+
 /** Returns secret-free status for broker credentials configured by the deployment operator. */
 export function getQoinBrokerConfiguration(): Promise<QoinBrokerEnvironment> {
   return authenticatedQoinRequest("/api/v1/brokers/configuration");
