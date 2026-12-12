@@ -126,7 +126,7 @@ export function InvestmentPlanPanel({ user }: { user: QoinUser | null }) {
 }
 
 const styles = StyleSheet.create({
-  panel:{marginTop:16,padding:13,backgroundColor:palette.bgPrimary,borderRadius:10,borderWidth:1,borderColor:palette.border},
+  panel:{marginTop:16,padding:13,backgroundColor:"transparent",borderRadius:0,borderWidth:0,borderColor:"transparent"},
   heading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10},
   headingCopy:{flex:1},
   eyebrow:{color:palette.accentCyan,fontSize:8,fontWeight:"800",letterSpacing:1.2,marginBottom:5},
