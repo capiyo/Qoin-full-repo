@@ -2560,7 +2560,7 @@ mod replay_metrics_tests {
             ReplayFill {
                 order_id: "closed-1".into(), status: ReplayOrderStatus::Filled, ts_ms: 172_801_000,
                 event_id: "exit-1".into(), action: "SELL".into(), price: 102.0, quantity: 1.0,
-                fee: 1.0, slippage_cost: 0.5, realized_pnl: 20.0, equity_after: 10_200.0,
+                fee: 1.0, slippage_cost: 0.5, realized_pnl: 18.5, equity_after: 10_200.0,
                 reason: "test".into(), decision_ts_ms: 1000, decision_event_id: "decision-1".into(),
                 submitted_ts_ms: 1000, submitted_event_id: "decision-1".into(),
                 target_quantity: 1.0, filled_quantity: 1.0, remaining_quantity: 0.0,
@@ -2742,7 +2742,7 @@ mod state_paced_decision_tests {
     }
 
     #[test]
-    fn quote_only_provider_can_fill_at_observed_bid_ask_without_fabricated_depth() {
+    fn quote_only_provider_does_not_invent_missing_displayed_depth() {
         let quote = ReplayEvent {
             event_id: "quote-1".into(),
             venue: "exness".into(),
@@ -2760,8 +2760,7 @@ mod state_paced_decision_tests {
             open_interest: None,
             liquidation_side: None,
         };
-        let assumed_liquidity = event_available_liquidity(&quote, "buy").unwrap();
-        assert!(assumed_liquidity.is_finite() && assumed_liquidity > 1.0e300);
+        assert!(event_available_liquidity(&quote, "buy").is_none());
         assert_eq!(event_execution_price(&quote, "buy"), Some(1.1001));
         assert_eq!(event_execution_price(&quote, "sell"), Some(1.0999));
     }
