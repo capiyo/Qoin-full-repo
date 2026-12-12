@@ -31,10 +31,23 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     const spatial=replayPositions?.find(point=>point.id===index+1);
     return spatial?project(spatial):{x:v.origin.x*1000,y:v.origin.y*700};
   };
+  // Render each unordered peer relationship once. The source matrix is
+  // directed; averaging both directions preserves the measured pair strength.
+  const pairMap=new Map<string,{from:string;to:string;weight:number;count:number}>();
+  for(const wire of frame.wires){
+    if(wire.from===wire.to)continue;
+    const [from,to]=[wire.from,wire.to].sort();
+    const key=from+"\\u0000"+to,existing=pairMap.get(key);
+    if(existing){existing.weight+=wire.weight;existing.count+=1;}
+    else pairMap.set(key,{from,to,weight:wire.weight,count:1});
+  }
+  const pairWires=[...pairMap.values()].map(wire=>({...wire,weight:wire.weight/wire.count}));
+  const vectorIndices=new Map(frame.vectors.map((vector,index)=>[vector.name,index]));
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
+      {pairWires.map(wire=>{const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);if(fromIndex==null||toIndex==null)return null;const a=pointFor(fromIndex,frame.vectors[fromIndex]),b=pointFor(toIndex,frame.vectors[toIndex]),active=selectedId==null||selectedId===wire.from||selectedId===wire.to;return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.14,Math.min(.42,.12+Math.abs(wire.weight)*.3)):.07} strokeWidth={Math.max(.65,Math.min(1.5,Math.abs(wire.weight)*1.4))*glyphScale}/>;})}
       {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
-      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"force"}</SvgText>
+      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"neutral"}</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={((active?6:3.8)+depth*1.4)*glyphScale} fill="rgba(240,185,11,0.12)"/>
