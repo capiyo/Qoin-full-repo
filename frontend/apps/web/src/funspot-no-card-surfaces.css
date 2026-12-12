@@ -53,7 +53,7 @@
 }
 /* Catch legacy and newly introduced card wrappers by their semantic class names.
    Functional modal sheets, overlays and form controls retain their own treatment. */
-#root .qoin-shell :where(
+#root .qoin-shell :is(
   [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
@@ -66,7 +66,7 @@
   border-radius: 0 !important;
   box-shadow: none !important;
 }
-#root .qoin-shell :where(
+#root .qoin-shell :is(
   [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
@@ -149,4 +149,19 @@
   outline: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
+}
+
+/* Remove decorative pseudo-frames from every semantic card wrapper as well. */
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea)::before,
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea)::after {
+  content: none !important;
+  display: none !important;
 }
