@@ -42,10 +42,21 @@ fn owner_validation_evidence_filter(
 /// Fail-closed economics gate. Missing cost inputs or an unverified risk
 /// decision can never be interpreted as a zero cost or an approval.
 fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEconomics> {
-    if document.get_bool("portfolio_risk_approved").ok()? != true
-        || document.get_str("portfolio_risk_snapshot_id").ok()?.is_empty()
-        || document.get_bool("cost_inputs_verified").ok()? != true
-    {
+    // "verified" must represent the complete evidence chain, not merely a
+    // positive edge calculation. Each upstream input is independently required.
+    for key in [
+        "market_inputs_verified",
+        "commission_inputs_verified",
+        "slippage_inputs_verified",
+        "protective_stop_sizing_verified",
+        "portfolio_risk_approved",
+        "cost_inputs_verified",
+    ] {
+        if document.get_bool(key).ok()? != true {
+            return None;
+        }
+    }
+    if document.get_str("portfolio_risk_snapshot_id").ok()?.is_empty() {
         return None;
     }
     let gross_edge_bps = bson_number(document, "expected_edge_bps")?;
@@ -78,6 +89,10 @@ mod opportunity_economics_tests {
 
     fn candidate() -> mongodb::bson::Document {
         doc! {
+            "market_inputs_verified": true,
+            "commission_inputs_verified": true,
+            "slippage_inputs_verified": true,
+            "protective_stop_sizing_verified": true,
             "portfolio_risk_approved": true,
             "portfolio_risk_snapshot_id": "risk-2026-01",
             "cost_inputs_verified": true,
@@ -121,6 +136,25 @@ mod opportunity_economics_tests {
         assert_eq!(economics.spread_cost_bps, 1.0);
         assert_eq!(economics.commission_cost_bps, 1.0);
         assert_eq!(economics.slippage_cost_bps, 2.0);
+    }
+
+    #[test]
+    fn rejects_any_incomplete_upstream_validation_component() {
+        for key in [
+            "market_inputs_verified",
+            "commission_inputs_verified",
+            "slippage_inputs_verified",
+            "protective_stop_sizing_verified",
+            "portfolio_risk_approved",
+            "cost_inputs_verified",
+        ] {
+            let mut incomplete = candidate();
+            incomplete.insert(key, false);
+            assert!(validate_opportunity_economics(&incomplete).is_none(), "{key}");
+            let mut missing = candidate();
+            missing.remove(key);
+            assert!(validate_opportunity_economics(&missing).is_none(), "{key}");
+        }
     }
 
     #[test]
