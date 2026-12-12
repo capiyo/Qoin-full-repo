@@ -11,6 +11,20 @@ struct OpportunityEconomics {
     net_edge_bps: f64,
 }
 
+fn pending_validation_blockers(fresh_market_checks: i64) -> Vec<String> {
+    let mut reasons = vec![
+        "expected_edge_not_calibrated_from_verified_strategy_evidence".to_owned(),
+        "commission_cost_not_normalized_for_order_size".to_owned(),
+        "slippage_not_verified_for_order_size".to_owned(),
+        "protective_stop_and_position_size_not_verified".to_owned(),
+        "portfolio_risk_not_approved".to_owned(),
+    ];
+    if fresh_market_checks <= 0 {
+        reasons.push("market_inputs_not_verified_for_a_complete_order".to_owned());
+    }
+    reasons
+}
+
 fn bson_number(document: &Document, key: &str) -> Option<f64> {
     match document.get(key)? {
         mongodb::bson::Bson::Double(value) => Some(*value),
@@ -103,6 +117,16 @@ mod opportunity_economics_tests {
             "commission_cost_bps": 1.0,
             "slippage_cost_bps": 2.0
         }
+    }
+
+    #[test]
+    fn pending_blockers_distinguish_missing_market_checks_from_later_cost_and_risk_work() {
+        let no_market = super::pending_validation_blockers(0);
+        assert!(no_market.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
+        let market_verified = super::pending_validation_blockers(2);
+        assert!(!market_verified.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
+        assert!(market_verified.iter().any(|reason| reason == "expected_edge_not_calibrated_from_verified_strategy_evidence"));
+        assert!(market_verified.iter().any(|reason| reason == "portfolio_risk_not_approved"));
     }
 
     #[test]
@@ -696,16 +720,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 continue;
                             }
                         };
-                        let mut blocking_reasons = vec![
-                            "expected_edge_not_calibrated_from_verified_strategy_evidence".to_owned(),
-                            "commission_cost_not_normalized_for_order_size".to_owned(),
-                            "slippage_not_verified_for_order_size".to_owned(),
-                            "protective_stop_and_position_size_not_verified".to_owned(),
-                            "portfolio_risk_not_approved".to_owned(),
-                        ];
-                        if fresh_checks == 0 {
-                            blocking_reasons.push("market_inputs_not_verified_for_a_complete_order".to_owned());
-                        }
+                        let blocking_reasons = pending_validation_blockers(fresh_checks);
                         let pending = doc! {
                             "owner_uid": &owner_uid,
                             "signal_snapshot_id": signal_id.clone(),
