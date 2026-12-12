@@ -71,7 +71,7 @@ pub fn catalogue() -> Value {
         "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm") {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
         } else if *id == "exness" {
-            "Native Exness API supports signed account reads, instrument conditions, candle history and opt-in live ticks. Order execution is not implemented."
+            "Native Exness adapter supports signed account/instrument reads, account-scoped live tick streaming, quote ingestion into the shared state-paced engine, and risk-checked market orders with native attached stops. Live dispatch remains locked behind operator release, wallet, account, risk and kill-switch gates."
         } else if *id == "binance_spot" {
             "Historical Spot aggregate trades stream on demand through the shared Qoin state-paced engine and fully funded long-only cash simulator. This is not a live order adapter."
         } else if *id == "binance_usdm" {
