@@ -4,7 +4,6 @@
 //! never plaintext credentials. The private key is supplied only through the deployment secret store.
 use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use rand::rngs::OsRng;
 use rsa::{pkcs8::{DecodePrivateKey, EncodePublicKey, LineEnding}, Oaep, RsaPrivateKey};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -64,7 +63,7 @@ pub(crate) fn decrypt_exness_credentials(
         || envelope.nonce.len() > 64 || envelope.ciphertext.len() > 32_768 {
         return Err("encrypted credential envelope is invalid or too large".into());
     }
-    let wrapped_key = STANDARD.decode(&envelope.wrapped_key)
+    let mut wrapped_key = STANDARD.decode(&envelope.wrapped_key)
         .map_err(|_| "encrypted credential envelope is invalid".to_string())?;
     let nonce_bytes = STANDARD.decode(&envelope.nonce)
         .map_err(|_| "encrypted credential envelope is invalid".to_string())?;
@@ -74,7 +73,9 @@ pub(crate) fn decrypt_exness_credentials(
         return Err("encrypted credential envelope is invalid".into());
     }
     let private = private_key()?;
-    let mut aes_key = private.decrypt(Oaep::new::<Sha256>(), &wrapped_key)
+    let decrypted_key = private.decrypt(Oaep::new::<Sha256>(), &wrapped_key);
+    wrapped_key.zeroize();
+    let mut aes_key = decrypted_key
         .map_err(|_| "broker credentials could not be decrypted".to_string())?;
     if aes_key.len() != 32 {
         aes_key.zeroize();
