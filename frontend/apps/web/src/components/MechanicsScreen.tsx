@@ -264,7 +264,8 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
 
     const updateCamera = () => {
-      const distance = 7.2 / zoom;
+      const portraitFit = Math.max(1, height / Math.max(1, width) * 0.88);
+      const distance = 7.2 * portraitFit / zoom;
       const eye: Vec3 = [Math.sin(yaw) * Math.cos(pitch) * distance, Math.sin(pitch) * distance, Math.cos(yaw) * Math.cos(pitch) * distance];
       viewProjection = multiply4(perspective4(Math.PI / 4.1, Math.max(0.25, width / Math.max(1, height)), 0.08, 60), lookAt4(eye));
     };
@@ -324,7 +325,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
         const alpha = edge.terminal ? Math.max(0.12, Math.min(0.82, 0.16 + strength * 0.66)) : Math.max(0.08, Math.min(0.58, 0.16 + strength * 0.38));
-        const tint: [number, number, number, number] = edge.terminal === "BUY" ? [0.24, 0.82, 0.58, alpha] : edge.terminal === "SELL" ? [0.92, 0.36, 0.43, alpha] : [0.32, 0.62, 0.91, alpha];
+        const tint: [number, number, number, number] = [0.941, 0.725, 0.043, edge.terminal ? Math.max(alpha, 0.58) : alpha];
         for (let step = 0; step < 24; step++) {
           appendLine(lines, bezier(a, control, b, step / 24), tint); appendLine(lines, bezier(a, control, b, (step + 1) / 24), tint);
         }
@@ -332,7 +333,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       });
       drawLines(lines);
       currentScene.nodes.forEach(node => {
-        const color: [number, number, number, number] = node.kind === "terminal-buy" ? [0.24, 0.82, 0.58, 0.98] : node.kind === "terminal-sell" ? [0.92, 0.36, 0.43, 0.98] : [0.30, 0.65, 0.94, 0.98];
+        const color: [number, number, number, number] = [0.941, 0.725, 0.043, 0.98];
         const radius = nodeRadius(node); drawSphere(node.point, radius, color);
         gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
