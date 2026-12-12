@@ -132,6 +132,42 @@ mod opportunity_economics_tests {
         invalid.insert("spread_cost_bps", -1.0);
         assert!(validate_opportunity_economics(&invalid).is_none());
     }
+
+    #[test]
+    fn rejects_non_finite_and_non_numeric_economics() {
+        let mut not_a_number = candidate();
+        not_a_number.insert("expected_edge_bps", f64::NAN);
+        assert!(validate_opportunity_economics(&not_a_number).is_none());
+
+        let mut infinite_cost = candidate();
+        infinite_cost.insert("slippage_cost_bps", f64::INFINITY);
+        assert!(validate_opportunity_economics(&infinite_cost).is_none());
+
+        let mut string_cost = candidate();
+        string_cost.insert("commission_cost_bps", "1.0");
+        assert!(validate_opportunity_economics(&string_cost).is_none());
+    }
+
+    #[test]
+    fn pending_owner_evidence_is_not_eligible_for_promotion() {
+        use super::owner_validation_evidence_filter;
+        use mongodb::bson::{doc, oid::ObjectId, Bson};
+        let filter = owner_validation_evidence_filter(
+            "owner-a",
+            Bson::ObjectId(ObjectId::new()),
+            100_000,
+        );
+        assert_eq!(filter.get_str("evidence_state").unwrap(), "verified");
+        let pending = doc! {
+            "owner_uid": "owner-a",
+            "evidence_state": "pending",
+            "expires_at_ms": 200_000_i64
+        };
+        assert_ne!(
+            pending.get_str("evidence_state").unwrap(),
+            filter.get_str("evidence_state").unwrap()
+        );
+    }
 }
 
 /// Server-side scanner supervisor. MongoDB leases prevent two service replicas
