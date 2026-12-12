@@ -647,6 +647,12 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mt5-stream");
     }, {drogon::Post});
 
+    // Exness Forex candle pages are fetched on demand and replayed in memory.
+    drogon::app().registerHandler("/api/v1/backtest/state-paced/exness-stream", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/exness-stream");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
