@@ -959,7 +959,11 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "quote_only_fill_assumption":"observed bid/ask quote is sufficient when provider omits depth"
+            "quote_only_fill_assumption":"observed bid/ask quote is sufficient when provider omits depth",
+            "position_quantity_unit":"base_units",
+            "simulated_capital_currency":"instrument_quote_currency",
+            "broker_lot_step_and_margin":"not modeled in this candle-proxy route",
+            "live_orders_submitted":false
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
