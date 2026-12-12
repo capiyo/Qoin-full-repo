@@ -228,7 +228,7 @@ mod tests {
     fn update(class: AssetClass, symbol: &str, ts: i64, activation: f64) -> WeightUpdate {
         WeightUpdate {
             key: InstrumentKey::new(class, "test-venue", symbol).unwrap(),
-            activations: [activation; FACTOR_COUNT],
+            activations: [1.0; FACTOR_COUNT],
             engine_contributions: [activation; FACTOR_COUNT],
             evidence_quality: 1.0,
             updated_at_ms: ts,
