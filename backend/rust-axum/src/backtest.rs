@@ -1193,7 +1193,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 (Some(bs),Some(as_)) if bs+as_>0.0 => (bs-as_)/(bs+as_), _ => 0.0,
             };
         }
-        if event.event_type == "funding" && position > 0.0 {
+        if matches!(event.event_type.as_str(), "funding" | "mark_price") && position > 0.0 {
             if let (Some(rate), Some(mark_price)) = (event.funding_rate, event.price.filter(|price| price.is_finite() && *price > 0.0)) {
                 let cashflow = funding_cashflow(position, mark_price, rate);
                 cash += cashflow;
