@@ -90,8 +90,11 @@ fn spawn_scanner_worker(state: AppState) {
                     Ok(value) if !value.is_empty() => value.to_owned(),
                     _ => continue,
                 };
+                let generation = request.get_i64("generation").unwrap_or_default();
+                if generation <= 0 { continue; }
                 let lease_filter = doc! {
                     "owner_uid": &owner_uid,
+                    "generation": generation,
                     "desired_state": "running",
                     "$or": [
                         { "lease_expires_at_ms": { "$lte": now_ms } },
@@ -100,6 +103,7 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 let lease_update = doc! { "$set": {
                     "lease_owner": &worker_id,
+                    "lease_generation": generation,
                     "lease_expires_at_ms": now_ms + 30_000_i64,
                     "heartbeat_at_ms": now_ms,
                     "status": "scanning",
@@ -123,6 +127,8 @@ fn spawn_scanner_worker(state: AppState) {
                 if let Err(error) = controls.update_one(
                     doc! {
                         "owner_uid": &owner_uid,
+                        "generation": generation,
+                        "lease_generation": generation,
                         "lease_owner": &worker_id,
                         "desired_state": "running"
                     },
