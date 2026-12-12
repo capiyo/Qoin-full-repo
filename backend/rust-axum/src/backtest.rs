@@ -936,28 +936,30 @@ pub(crate) fn replay_with_state_paced_decisions(
     max_participation_rate: f64,
     market_impact_bps: f64,
 ) -> Result<ReplayResult, String> {
-    if decisions.is_empty() {
-        return Err("state-paced execution requires at least one committed window decision".into());
-    }
     if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
         return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
     }
-    let event_timestamps: std::collections::HashSet<i64> =
-        events.iter().map(|event| event.ts_ms).collect();
-    if decisions.iter().any(|decision| !event_timestamps.contains(&decision.decision_at_ms)) {
-        return Err("every state-paced decision must map to an observed source event".into());
+    let event_keys: std::collections::HashSet<(i64, String)> =
+        events.iter().map(|event| (event.ts_ms, event.event_id.clone())).collect();
+    if decisions.iter().any(|decision| {
+        !event_keys.contains(&(decision.decision_at_ms, decision.decision_event_id.clone()))
+    }) {
+        return Err("every state-paced decision must map to its exact observed source event".into());
     }
-    let decision_map: std::collections::HashMap<i64, &crate::state_paced_backtest::StatePacedBacktestDecision> =
-        decisions.iter().map(|decision| (decision.decision_at_ms, decision)).collect();
-    let mut emitted = std::collections::HashSet::<i64>::new();
+    let decision_map: std::collections::HashMap<(i64, String), &crate::state_paced_backtest::StatePacedBacktestDecision> =
+        decisions.iter().map(|decision| {
+            ((decision.decision_at_ms, decision.decision_event_id.clone()), decision)
+        }).collect();
+    let mut emitted = std::collections::HashSet::<(i64, String)>::new();
     let version = model_version.to_owned();
     let mut result = replay_with_decider(
         events,
         "qoin-state-paced".into(),
         version.clone(),
         move |_symbol, _state, event| {
-            let Some(decision) = decision_map.get(&event.ts_ms).copied()
-                .filter(|_| emitted.insert(event.ts_ms)) else {
+            let event_key = (event.ts_ms, event.event_id.clone());
+            let Some(decision) = decision_map.get(&event_key).copied()
+                .filter(|_| emitted.insert(event_key)) else {
                 return Ok(ReplayDecision {
                     action: "wait".into(),
                     reason: "no state-paced window boundary at this observation".into(),
@@ -2485,6 +2487,7 @@ mod state_paced_decision_tests {
     fn decision(ts_ms: i64, action: &str) -> StatePacedBacktestDecision {
         StatePacedBacktestDecision {
             decision_at_ms: ts_ms,
+            decision_event_id: format!("event-{ts_ms}"),
             window_start_ms: ts_ms - 1_000,
             window_end_ms: ts_ms,
             valid_windows: 8,
