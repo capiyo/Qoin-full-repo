@@ -85,7 +85,7 @@ export function LoginScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#0B0E11", justifyContent: "center", padding: 20 },
   keyboard: { width: "100%" },
-  card: { backgroundColor: "#0B0E11", borderRadius: 16, padding: 24 },
+  card: { backgroundColor: "transparent", borderRadius: 0, padding: 24 },
   brand: { color: "#EAECEF", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
   subtitle: { color: "#848E9C", fontSize: 14, textAlign: "center", marginBottom: 24 },
   fieldLabel: { color: "#B7BDC6", fontSize: 13, fontWeight: "600", marginBottom: 7 },
