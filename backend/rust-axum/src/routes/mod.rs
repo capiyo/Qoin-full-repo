@@ -354,7 +354,7 @@ fn spawn_scanner_worker(state: AppState) {
 
                 let mut lease_heartbeat_at_ms = now_ms;
                 let mut lease_lost = false;
-                'candidate_scan: for candidate in candidate_documents {
+                'candidate_scan: for mut candidate in candidate_documents {
                     // Capture fresh provider account + instrument + quote evidence for
                     // every eligible account. This is not yet a risk approval: the
                     // current adapter contract does not expose a complete commission,
