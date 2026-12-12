@@ -27,6 +27,7 @@ type Instrument = {
   validatedDecision?: "BUY" | "SELL";
   validatedNetEdgeBps?: number;
   signalSnapshotId?: string;
+  savedDecision?: QoinVectorDecision;
   validationEvidenceId?: string;
   validationEvidenceObservedAtMs?: number;
   validationEvidenceExpiresAtMs?: number;
@@ -592,6 +593,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
       signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
       validationEvidenceId: opportunity.validation_evidence_id,
       validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
       validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
@@ -612,6 +614,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       validatedDecision: opportunity.decision,
       validatedNetEdgeBps: opportunity.net_edge_bps,
       signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
       validationEvidenceId: opportunity.validation_evidence_id,
       validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
       validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
@@ -709,6 +712,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setVectorLoading(false);
       return;
     }
+    if (selected.savedDecision) {
+      setVector(selected.savedDecision);
+      setVectorError("");
+      setVectorLoading(false);
+      return;
+    }
     let current = true;
     setVector(null);
     setVectorError("");
@@ -727,7 +736,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       if (current) setVectorLoading(false);
     });
     return () => { current = false; };
-  }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
+  }, [selected?.engineSymbol, selected?.signalSnapshotId, selectedAlgorithmId, qoinUser?.uid]);
   useEffect(() => {
     if (!selected || selected.demo) { setMarketState(null); setLastEvent(null); return; }
     let active = true;
@@ -763,7 +772,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           if(update.event){
             setLastEvent(update.event);
           }
-          if(update.decision&&selectedAlgorithmId==="qoin-vector-baseline"){
+          if(update.decision&&selectedAlgorithmId==="qoin-vector-baseline"&&!selected.signalSnapshotId){
             setVector(update.decision);
           }
         }
@@ -776,7 +785,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             getQoinMarketState(selected.engineSymbol,selected.engineVenue),
           ]).then(([decision,state])=>{
             if(!active)return;
-            if(decision.action||decision.decision_vector)setVector(decision);
+            if(!selected.signalSnapshotId&&(decision.action||decision.decision_vector))setVector(decision);
             setMarketState(state);
           }).catch(()=>{if(active)setVectorError("State-paced snapshot resynchronization failed.");});
         }
