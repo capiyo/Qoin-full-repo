@@ -642,7 +642,65 @@ pub(crate) async fn submit_state_paced_live_order(
             }))).into_response();
         }
     }
-    handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission)).await.into_response()
+    let approval_collection = state.database.collection::<Document>("portfolio_risk_approvals");
+    let approval_index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "client_order_id": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_portfolio_risk_approval_owner_order".to_string()).build())
+        .build();
+    if let Err(error) = approval_collection.create_index(approval_index, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "aggregate risk approval index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"portfolio risk approval ledger is unavailable; no order was submitted",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let snapshot_bson = match mongodb::bson::to_bson(&portfolio_snapshot) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("portfolio risk snapshot could not be persisted: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let approval_bson = match mongodb::bson::to_bson(&aggregate_approval) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("portfolio risk approval could not be persisted: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    if let Err(error) = approval_collection.insert_one(doc! {
+        "owner_uid": &owner_uid,
+        "decision_id": decision_id,
+        "client_order_id": &submission.order.client_order_id,
+        "broker_id": &broker_id,
+        "account_id": account_id,
+        "instrument_id": &aggregate_approval.instrument_id,
+        "status": "approved_pending_dispatch",
+        "portfolio_snapshot": snapshot_bson,
+        "approval": approval_bson,
+        "parent_notional_portfolio": aggregate_approval.parent_notional_portfolio.to_string(),
+        "maximum_loss_at_stop_portfolio": aggregate_approval.maximum_loss_at_stop_portfolio.to_string(),
+        "created_at_ms": now_ms,
+        "updated_at_ms": now_ms
+    }, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
+            "aggregate portfolio risk approval could not be durably recorded");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"portfolio risk approval could not be recorded; no order was submitted",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let response = handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission)).await.into_response();
+    let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
+    if let Err(error) = approval_collection.update_one(
+        doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+        doc! { "$set": { "status": approval_status, "execution_http_status": response.status().as_u16(), "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        None,
+    ).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
+            "portfolio risk approval execution status update failed");
+    }
+    response
 
     }.await;
     release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
