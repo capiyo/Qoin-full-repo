@@ -1250,6 +1250,8 @@ export type QoinScannerSnapshot = {
   status: "requested" | "scanning" | "running" | "stop_requested" | "stopped";
   active_opportunities: number;
   instruments_observed?: number;
+  directional_signals_observed?: number;
+  scanner_worker?: string;
   worker_instance?: string;
   execution_enabled: false;
   execution_mode: "disabled";
