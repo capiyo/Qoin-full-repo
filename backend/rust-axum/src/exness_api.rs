@@ -1656,7 +1656,7 @@ pub(crate) async fn get_internal_transfer_status(
                             set.insert("broker_balance_verified",false);
                         }
                     },
-                    None=>set.insert("broker_balance_verified",false),
+                    None=>{ set.insert("broker_balance_verified",false); },
                 }
             }
             let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"transfer_id":&query.transfer_id},
