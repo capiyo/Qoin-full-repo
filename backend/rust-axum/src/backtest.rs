@@ -919,6 +919,79 @@ pub fn replay_with_algorithm_controlled(
     }
 }
 
+/// Execute state-paced decisions through the existing causal fill and portfolio simulator.
+///
+/// The supplied decisions are the only source of directional intent. This function
+/// deliberately does not call either legacy strategy or the event-by-event vector
+/// decider. Non-boundary observations only advance the execution clock and may fill
+/// an already-pending order; they cannot create a new order.
+pub fn replay_with_state_paced_decisions(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    if decisions.is_empty() {
+        return Err("state-paced execution requires at least one committed window decision".into());
+    }
+    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
+        return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
+    }
+    let event_timestamps: std::collections::HashSet<i64> =
+        events.iter().map(|event| event.ts_ms).collect();
+    if decisions.iter().any(|decision| !event_timestamps.contains(&decision.decision_at_ms)) {
+        return Err("every state-paced decision must map to an observed source event".into());
+    }
+    let decision_map: std::collections::HashMap<i64, &crate::state_paced_backtest::StatePacedBacktestDecision> =
+        decisions.iter().map(|decision| (decision.decision_at_ms, decision)).collect();
+    let mut emitted = std::collections::HashSet::<i64>::new();
+    let version = model_version.to_owned();
+    let mut result = replay_with_decider(
+        events,
+        "qoin-state-paced".into(),
+        version.clone(),
+        move |_symbol, _state, event| {
+            let Some(decision) = decision_map.get(&event.ts_ms).copied()
+                .filter(|_| emitted.insert(event.ts_ms)) else {
+                return Ok(ReplayDecision {
+                    action: "wait".into(),
+                    reason: "no state-paced window boundary at this observation".into(),
+                    score: None,
+                    alignment: None,
+                    angle_radians: None,
+                    feature_trace: None,
+                    measure_trace: None,
+                    engine_mechanics: None,
+                });
+            };
+            Ok(ReplayDecision {
+                action: decision.action.clone(),
+                reason: decision.reason.clone().unwrap_or_else(|| "state-paced window decision".into()),
+                score: decision.score,
+                alignment: None,
+                angle_radians: None,
+                feature_trace: None,
+                measure_trace: None,
+                engine_mechanics: decision.vector_trace.clone(),
+            })
+        },
+        initial_capital,
+        fee_bps,
+        slippage_bps,
+        latency_ms,
+        max_participation_rate,
+        market_impact_bps,
+        &mut |_, _| Ok(()),
+    )?;
+    result.algorithm_version = version;
+    Ok(result)
+}
+
 fn replay_with_decider<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
               mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64,
