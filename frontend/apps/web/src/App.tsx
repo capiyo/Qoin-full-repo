@@ -345,6 +345,7 @@ type HistoricalBacktestAdapter = {
   requiresAccount: boolean;
   maxEvents: number;
   dataMode: string;
+  supportsSelection?: (assetClass: HistoricalBacktestAssetClass, rawAssetClass: string) => boolean;
   run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
 };
 
@@ -379,6 +380,7 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
   binance_usdm: {
     assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
     dataMode: "Trade-level aggregate trades",
+    supportsSelection: (_assetClass, rawAssetClass) => !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),
     run: input => runQoinBinanceUsdMStatePacedBacktest({
       symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
       max_events: input.maxEvents, window_minutes: input.windowMinutes,
@@ -408,7 +410,7 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
 function historicalProviderSupportsAssetClass(providerId: string, assetClass: string): boolean {
   const adapter = resolveHistoricalBacktestAdapter(providerId);
   const normalized = normalizeHistoricalAssetClass(assetClass, providerId);
-  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized));
+  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized) && (!adapter.supportsSelection || adapter.supportsSelection(normalized, assetClass)));
 }
 
 function historicalProviderId(provider: string, venue: string): string {
@@ -477,7 +479,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         setStatus("The selected instrument has no supported backtest asset-class mapping. Choose Forex, derivatives or stocks explicitly.");
         return;
       }
-      if(!adapter.assetClasses.includes(normalizedAssetClass)){
+      if(!adapter.assetClasses.includes(normalizedAssetClass) || (adapter.supportsSelection && !adapter.supportsSelection(normalizedAssetClass,assetClass))){
         setStatus("The selected provider does not support the selected asset class. Choose a provider compatible with "+normalizedAssetClass+".");
         return;
       }
