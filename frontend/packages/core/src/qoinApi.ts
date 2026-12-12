@@ -459,6 +459,31 @@ export function getQoinExnessQuote(accountId: string, instrument: string): Promi
   );
 }
 
+export type QoinBrokerQuoteResult = {
+  quote_ready: boolean;
+  quote_age_ms?: number;
+  spread_bps?: string | number;
+  quote?: {
+    broker_id: string;
+    account_id: string;
+    instrument_id: string;
+    bid: string | number;
+    ask: string | number;
+    observed_at_ms: number;
+  };
+};
+/** Fresh account-specific quote through the selected broker-neutral execution adapter. */
+export function getQoinBrokerQuote(
+  brokerId: string,
+  accountId: string,
+  instrumentId: string,
+): Promise<QoinBrokerQuoteResult> {
+  return authenticatedQoinRequest(
+    "/api/v1/brokers/" + encodeURIComponent(brokerId) + "/quote?account_id=" +
+    encodeURIComponent(accountId) + "&instrument_id=" + encodeURIComponent(instrumentId)
+  );
+}
+
 export type QoinStoredNotification = {
   id: string;
   symbol: string;
