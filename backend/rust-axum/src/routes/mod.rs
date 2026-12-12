@@ -745,6 +745,7 @@ fn spawn_scanner_worker(state: AppState) {
         // and portfolio-risk decisions live separately and are joined by owner + signal id.
         let validation_evidence: Collection<Document> =
             state.database.collection("owner_opportunity_validation_evidence");
+        let signal_history: Collection<Document> = state.database.collection("market_signal_history");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let mut requested = match controls.find(
@@ -1094,10 +1095,72 @@ fn spawn_scanner_worker(state: AppState) {
                                 .map(|value| value.currency.as_str()).unwrap_or("");
                             let commission_observed_at_ms = commission_schedule.as_ref()
                                 .map(|value| value.observed_at_ms).unwrap_or(0);
-                            let risk_snapshot_id = format!(
-                                "{}:{}:{}",
-                                broker_id, account_id, account.observed_at_ms
-                            );
+                            let strategy_version = candidate.get_str("strategy_version").unwrap_or("baseline-v2");
+                            let decision = candidate.get_str("decision").unwrap_or_default();
+                            let historical_evidence = match load_historical_strategy_evidence(
+                                &signal_history,
+                                &state.events,
+                                &candidate.get_str("venue_id").unwrap_or_default(),
+                                &native_symbol,
+                                strategy_version,
+                                decision,
+                                evidence_now_ms,
+                                qoin_set_theoretic_attention::adaptive::DEFAULT_LABEL_HORIZON_MS,
+                            ).await {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                        symbol=%native_symbol, "historical strategy evidence query failed");
+                                    None
+                                }
+                            };
+                            let side = match decision {
+                                "BUY" => Some(crate::broker_contract::OrderSide::Buy),
+                                "SELL" => Some(crate::broker_contract::OrderSide::Sell),
+                                _ => None,
+                            };
+                            let risk_policy = crate::broker_contract::PortfolioRiskPolicy::from_env().ok();
+                            let order_risk = match (
+                                historical_evidence.as_ref(),
+                                commission_schedule.as_ref(),
+                                side,
+                                risk_policy.as_ref(),
+                            ) {
+                                (Some(history), Some(schedule), Some(order_side), Some(policy)) => {
+                                    match verify_scanner_order_risk(
+                                        adapter.as_ref(), &owner_uid, &account, &instrument, &quote,
+                                        order_side, history.adverse_excursion_bps, schedule,
+                                        evidence_now_ms, policy,
+                                    ).await {
+                                        Ok(value) => Some(value),
+                                        Err(error) => {
+                                            tracing::debug!(error=%error, owner_uid=%owner_uid,
+                                                broker_id=%broker_id, account_id=%account_id,
+                                                symbol=%native_symbol,
+                                                "scanner order sizing or portfolio-risk validation remains pending");
+                                            None
+                                        }
+                                    }
+                                }
+                                _ => None,
+                            };
+                            let risk_snapshot_id = order_risk.as_ref()
+                                .map(|value| value.risk_snapshot_id.clone())
+                                .unwrap_or_else(|| format!(
+                                    "{}:{}:{}",
+                                    broker_id, account_id, account.observed_at_ms
+                                ));
+                            let expected_edge_verified = historical_evidence.is_some();
+                            let commission_inputs_verified = order_risk.is_some();
+                            let protective_stop_sizing_verified = order_risk.is_some();
+                            let portfolio_risk_approved = order_risk.is_some();
+                            // A top-of-book quote and a fee schedule do not prove
+                            // execution slippage for this order size. Until the broker
+                            // exposes authoritative comparable fills, this stays false.
+                            let slippage_inputs_verified = false;
+                            let cost_inputs_verified = expected_edge_verified
+                                && commission_inputs_verified
+                                && slippage_inputs_verified;
                             let check = doc! {
                                 "owner_uid": &owner_uid,
                                 "signal_snapshot_id": signal_id_for_check.clone(),
@@ -1116,7 +1179,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 "account_observed_at_ms": account.observed_at_ms,
                                 "quote_bid": quote.bid.to_string(),
                                 "quote_ask": quote.ask.to_string(),
-                                "spread_cost_bps": spread_bps.to_string(),
+                                "spread_cost_bps": spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN),
                                 "quote_observed_at_ms": quote.observed_at_ms,
                                 "conversion_rate": instrument.price_currency_to_account_rate.to_string(),
                                 "conversion_observed_at_ms": instrument.conversion_rate_observed_at_ms,
@@ -1126,14 +1189,28 @@ fn spawn_scanner_worker(state: AppState) {
                                 "commission_schedule_amount": commission_amount,
                                 "commission_schedule_currency": commission_currency,
                                 "commission_schedule_observed_at_ms": commission_observed_at_ms,
-                                // Still false: schedule terms alone are not a complete
-                                // order-specific commission cost without size + FX conversion.
-                                "commission_inputs_verified": false,
-                                "slippage_inputs_verified": false,
-                                "protective_stop_sizing_verified": false,
-                                "portfolio_risk_approved": false,
-                                "cost_inputs_verified": false,
-                                "validation_state": "awaiting_commission_slippage_and_position_sizing",
+                                "expected_edge_verified": expected_edge_verified,
+                                "expected_edge_bps": historical_evidence.as_ref().map(|value| value.expected_edge_bps).unwrap_or(0.0),
+                                "expected_edge_sample_count": historical_evidence.as_ref().map(|value| value.sample_count as i64).unwrap_or(0),
+                                "expected_edge_horizon_ms": historical_evidence.as_ref().map(|value| value.horizon_ms).unwrap_or(0),
+                                "expected_edge_first_sample_ts_ms": historical_evidence.as_ref().map(|value| value.first_sample_ts_ms).unwrap_or(0),
+                                "expected_edge_last_sample_ts_ms": historical_evidence.as_ref().map(|value| value.last_sample_ts_ms).unwrap_or(0),
+                                "historical_adverse_excursion_bps": historical_evidence.as_ref().map(|value| value.adverse_excursion_bps).unwrap_or(0.0),
+                                "commission_inputs_verified": commission_inputs_verified,
+                                "commission_cost_bps": order_risk.as_ref().map(|value| value.commission_cost_bps.to_string().parse::<f64>().unwrap_or(f64::NAN)).unwrap_or(0.0),
+                                "slippage_inputs_verified": slippage_inputs_verified,
+                                "slippage_cost_bps": mongodb::bson::Bson::Null,
+                                "protective_stop_sizing_verified": protective_stop_sizing_verified,
+                                "portfolio_risk_approved": portfolio_risk_approved,
+                                "portfolio_risk_snapshot_id": &risk_snapshot_id,
+                                "risk_sized_quantity": order_risk.as_ref().map(|value| value.quantity.to_string()).unwrap_or_default(),
+                                "protective_stop_price": order_risk.as_ref().map(|value| value.stop_price.to_string()).unwrap_or_default(),
+                                "risk_execution_price": order_risk.as_ref().map(|value| value.execution_price.to_string()).unwrap_or_default(),
+                                "risk_notional_account_currency": order_risk.as_ref().map(|value| value.notional_account_currency.to_string()).unwrap_or_default(),
+                                "required_margin_account_currency": order_risk.as_ref().map(|value| value.required_margin_account_currency.to_string()).unwrap_or_default(),
+                                "cost_inputs_verified": cost_inputs_verified,
+                                "slippage_block_reason": "authoritative_broker_fill_slippage_history_unavailable",
+                                "validation_state": if cost_inputs_verified { "awaiting_complete_cost_validation" } else { "awaiting_historical_edge_order_risk_or_execution_slippage_evidence" },
                                 "observed_at_ms": evidence_now_ms,
                                 "expires_at_ms": evidence_expires_at_ms
                             };
