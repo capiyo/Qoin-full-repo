@@ -5130,10 +5130,13 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                     Vec::new()
                 }
             };
-            let forex_results = futures_util::future::join_all(exchange_names.iter().map(|exchange| async move {
-                let result = fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
-                    &[("exchange", exchange.as_str()), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await;
-                (exchange.clone(), result)
+            let forex_results = futures_util::future::join_all(exchange_names.iter().map(|exchange| {
+                let finnhub_key = finnhub_key.clone();
+                async move {
+                    let result = fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
+                        &[("exchange", exchange.as_str()), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await;
+                    (exchange.clone(), result)
+                }
             })).await;
             let mut forex_count = 0usize;
             let mut forex_failures = Vec::new();
