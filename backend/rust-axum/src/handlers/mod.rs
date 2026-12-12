@@ -1196,20 +1196,61 @@ pub(crate) async fn submit_live_order(
     ).await;
     match result {
         Ok(receipt) => {
-            let stored = mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null);
-            if let Err(error) = s.orders.update_one(
-                doc!{"client_order_id":&submission.order.client_order_id},
-                doc!{"$set":{"status":"accepted","broker_receipt":stored,"updated_at":mongodb::bson::DateTime::now()}},
+            let stored = match mongodb::bson::to_bson(&receipt) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but receipt serialization failed");
+                    let _ = s.orders.update_one(
+                        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                        doc!{"$set":{
+                            "status":"reconciliation_required",
+                            "receipt_serialization_error":error.to_string(),
+                            "reconciliation_required":true,
+                            "updated_at":mongodb::bson::DateTime::now()
+                        }},
+                        None
+                    ).await;
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but its receipt could not be stored; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let ledger_update = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
+                doc!{"$set":{
+                    "status":"accepted",
+                    "broker_receipt":stored,
+                    "reconciliation_required":false,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
                 None
-            ).await {
-                tracing::error!(error=%error, client_order_id=%submission.order.client_order_id,
-                    "broker accepted order but Qoin ledger update failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                    "error":"broker acknowledgement received but ledger update failed; reconcile before retrying",
-                    "client_order_id":submission.order.client_order_id,"reconciliation_required":true
-                })));
+            ).await;
+            match ledger_update {
+                Ok(result) if result.matched_count == 1 => {
+                    (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
+                }
+                Ok(_) => {
+                    tracing::error!(client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but matching ledger intent was not found");
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but the order ledger state changed; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })))
+                }
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but ledger update failed");
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but ledger update failed; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })))
+                }
             }
-            (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
         }
         Err(error) => {
             if let Err(ledger_error) = s.orders.update_one(
