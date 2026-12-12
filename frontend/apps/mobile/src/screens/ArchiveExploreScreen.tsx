@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -440,46 +440,20 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     if (viewModesReady) void AsyncStorage.setItem("qoin:archive-card-modes", JSON.stringify(viewModeBySymbol)).catch(() => undefined);
   }, [viewModeBySymbol, viewModesReady]);
   const cardTouchStart = useRef<Record<string, number>>({});
-  const archivedSymbolsRef = useRef<string[] | null>(null);
-  const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
   const pendingAlgorithmActionRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
   const pendingAccountPageRef = useRef<"profile" | "notifications" | null>(null);
-  const pendingInstrumentRef = useRef<Instrument | null>(null);
   useEffect(() => {
     let active = true;
-    let generation = 0;
     try {
       const unsubscribe = subscribeQoinAuth((user) => {
-        const requestGeneration = ++generation;
+        if (!active) return;
         setQoinUser(user);
-        archivedSymbolsRef.current = null;
-        if (!user) {
-          setItems((current) => current.map((item) => ({ ...item, archived: false })));
-          return;
+        if (user && pendingAccountPageRef.current) {
+          const pending = pendingAccountPageRef.current;
+          pendingAccountPageRef.current = null;
+          if (pending === "profile") setProfileOpen(true);
+          else setNotificationsOpen(true);
         }
-        void getQoinArchivedSymbols().then((symbols) => {
-          if (!active || requestGeneration !== generation) return;
-          const pendingAction = pendingArchiveActionRef.current;
-          let nextSymbols = symbols;
-          if (pendingAction?.archived && !symbols.includes(pendingAction.symbol)) nextSymbols = [...symbols, pendingAction.symbol];
-          if (pendingAction && !pendingAction.archived) nextSymbols = symbols.filter((symbol) => symbol !== pendingAction.symbol);
-          pendingArchiveActionRef.current = null;
-          archivedSymbolsRef.current = nextSymbols;
-          setItems((current) => current.map((item) => ({ ...item, archived: nextSymbols.includes(item.symbol) })));
-          const pendingInstrument = pendingInstrumentRef.current;
-          if (pendingInstrument) {
-            pendingInstrumentRef.current = null;
-            setSelected({ ...pendingInstrument, archived: nextSymbols.includes(pendingInstrument.symbol) });
-          }
-          if (pendingAction) {
-            setSelected((current) => current?.symbol === pendingAction.symbol ? { ...current, archived: pendingAction.archived } : current);
-            if (nextSymbols !== symbols) void saveQoinArchivedSymbols(nextSymbols).catch((error) => Alert.alert("Archive could not be saved", error instanceof Error ? error.message : "Try again."));
-          }
-          const pendingAccountPage = pendingAccountPageRef.current;
-          if (pendingAccountPage) { pendingAccountPageRef.current = null; if (pendingAccountPage === "profile") setProfileOpen(true); else setNotificationsOpen(true); }
-        }).catch((error) => {
-          if (active && requestGeneration === generation) Alert.alert("Archive unavailable", "Your Archive could not be synchronized. Please try again.");
-        });
       });
       return () => { active = false; unsubscribe(); };
     } catch {
@@ -646,34 +620,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
     setSelected(item);
   };
-  const toggle = (symbol: string) => {
-    const target = items.find((item) => item.symbol === symbol);
-    if (!target) return;
-    if (!qoinUser) {
-      pendingArchiveActionRef.current = { symbol, archived: !target.archived };
-      requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
-      return;
-    }
-    if (archivedSymbolsRef.current === null) {
-      Alert.alert("Archive syncing", "Your saved archive is still loading. Please try again in a moment.");
-      return;
-    }
-    const previousSymbols = archivedSymbolsRef.current;
-    const nextSymbols = target.archived
-      ? previousSymbols.filter((value) => value !== symbol)
-      : [...previousSymbols, symbol];
-    archivedSymbolsRef.current = nextSymbols;
-    setItems((current) => current.map((item) => item.symbol === symbol ? { ...item, archived: !item.archived } : item));
-    setSelected((current) => current?.symbol === symbol ? { ...current, archived: !current.archived } : current);
-    void saveQoinArchivedSymbols(nextSymbols).catch((error) => {
-      if (archivedSymbolsRef.current === nextSymbols) {
-        archivedSymbolsRef.current = previousSymbols;
-        setItems((current) => current.map((item) => ({ ...item, archived: previousSymbols.includes(item.symbol) })));
-        setSelected((current) => current?.symbol === symbol ? { ...current, archived: target.archived } : current);
-      }
-      Alert.alert("Archive could not be saved", "Please check your connection and try again.");
-    });
-  };
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
   useEffect(() => {
     let active = true;
@@ -687,7 +633,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setItems(canonicalItems.map((item, index) => ({
         symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
         market: item.asset_class, detail: item.description, venue: item.venue, engineVenue: item.venue_id, provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
-        archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, tint: colors[index % colors.length],
+        archived: false, tint: colors[index % colors.length],
       })));
     }).catch((error: unknown) => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
     return () => { active = false; };
@@ -850,7 +796,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                     <Text style={styles.assetMeta}>{item.symbol} · {item.market}{item.demo ? " · SAMPLE" : ""}</Text>
                   </View>
                 </View>
-                {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#181A20" }]}><Text style={[styles.addText, { color: "#F0B90B" }]}>＋</Text></Pressable> : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
