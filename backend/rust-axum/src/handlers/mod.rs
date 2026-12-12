@@ -1221,7 +1221,7 @@ pub(crate) async fn get_live_orders(
         .sort(doc!{"updated_at":-1})
         .limit(100)
         .projection(doc!{
-            "_id":0,"owner_uid":0,
+            "_id":0,
             "client_order_id":1,"broker_id":1,"account_id":1,
             "status":1,"broker_status":1,"dispatch_started":1,
             "reconciliation_required":1,"request":1,"risk_approval":1,
