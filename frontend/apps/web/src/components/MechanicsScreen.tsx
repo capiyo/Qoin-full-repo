@@ -21,7 +21,7 @@ type Props = {
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
-type SceneEdge = { from: number; to: number; strength?: number };
+type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
 
 const DOMAINS: Domain[] = [
   { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed trade volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
@@ -75,7 +75,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
     for (let index = 0; index < 7; index++) {
-      edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)) });
+      edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)), terminal: true });
     }
     return { nodes, edges };
   }
