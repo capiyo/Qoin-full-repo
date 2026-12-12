@@ -134,7 +134,7 @@ export default function MobileMechanicsScreen({decision,demo=false,symbol,title,
   </View>;
 }
 const styles=StyleSheet.create({
-  screen:{flex:1,backgroundColor: "#0B0E11",paddingTop:0},
+  screen:{flex:1,backgroundColor:"transparent",paddingTop:0,borderWidth:0,borderColor:"transparent"},
   decisionStrip:{position:"absolute",left:10,right:10,bottom:12,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"},
   decisionState:{color: "#F0B90B",fontSize:10,fontWeight:"800"},stripText:{color: "#848E9C",fontSize:8},stripValue:{color: "#EAECEF",fontSize:8,fontWeight:"700"},stale:{color:"#F6465D",fontSize:7,fontWeight:"800"},
   sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:0,borderColor:"transparent",borderTopLeftRadius:0,borderTopRightRadius:0,backgroundColor:"#0B0E11"},
