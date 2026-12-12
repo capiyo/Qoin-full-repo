@@ -1272,6 +1272,7 @@ pub(crate) async fn run(){
         .route("/internal/instrument-definitions",post(put_market_instrument_definition))
         .route("/internal/asset-universe/weights",get(get_asset_universe_weights))
         .route("/internal/scanner",get(get_scanner_state))
+        .route("/internal/scanner/opportunities",get(get_scanner_opportunities))
         .route("/internal/scanner/start",post(start_scanner))
         .route("/internal/scanner/stop",post(stop_scanner))
         .route("/internal/state",get(get_state)).route("/internal/vector",get(get_vector))
