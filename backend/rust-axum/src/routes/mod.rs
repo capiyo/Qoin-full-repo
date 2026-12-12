@@ -20,6 +20,21 @@ fn bson_number(document: &Document, key: &str) -> Option<f64> {
     }
 }
 
+/// Build the only permitted join from a shared signal to private validation:
+/// the authenticated owner, immutable signal id, verified state and unexpired evidence.
+fn owner_validation_evidence_filter(
+    owner_uid: &str,
+    signal_id: mongodb::bson::Bson,
+    now_ms: i64,
+) -> Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "signal_snapshot_id": signal_id,
+        "evidence_state": "verified",
+        "expires_at_ms": { "$gt": now_ms }
+    }
+}
+
 /// Fail-closed economics gate. Missing cost inputs or an unverified risk
 /// decision can never be interpreted as a zero cost or an approval.
 fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEconomics> {
@@ -67,6 +82,23 @@ mod opportunity_economics_tests {
             "commission_cost_bps": 1.0,
             "slippage_cost_bps": 2.0
         }
+    }
+
+    #[test]
+    fn owner_evidence_join_is_scoped_to_owner_signal_and_freshness() {
+        use super::owner_validation_evidence_filter;
+        use mongodb::bson::{doc, oid::ObjectId, Bson};
+        let signal_id = Bson::ObjectId(ObjectId::new());
+        let filter = owner_validation_evidence_filter("owner-a", signal_id.clone(), 50_000);
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get("signal_snapshot_id"), Some(&signal_id));
+        assert_eq!(filter.get_str("evidence_state").unwrap(), "verified");
+        assert_eq!(
+            filter.get_document("expires_at_ms").unwrap().get_i64("$gt").unwrap(),
+            50_000
+        );
+        let other_owner = owner_validation_evidence_filter("owner-b", signal_id, 50_000);
+        assert_ne!(filter.get_str("owner_uid").unwrap(), other_owner.get_str("owner_uid").unwrap());
     }
 
     #[test]
@@ -268,12 +300,7 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     };
                     let owner_evidence = match validation_evidence.find_one(
-                        doc! {
-                            "owner_uid": &owner_uid,
-                            "signal_snapshot_id": signal_id,
-                            "evidence_state": "verified",
-                            "expires_at_ms": { "$gt": now_ms }
-                        },
+                        owner_validation_evidence_filter(&owner_uid, signal_id, now_ms),
                         None,
                     ).await {
                         Ok(Some(evidence)) => evidence,
