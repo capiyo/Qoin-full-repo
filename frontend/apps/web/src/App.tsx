@@ -923,6 +923,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("Archive");
   const [mobileMarketTab, setMobileMarketTab] = useState<"Forex" | "Stocks" | "Derivatives">("Forex");
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<string[]>([]);
+  const [registryError, setRegistryError] = useState("");
+  const [registryLoading, setRegistryLoading] = useState(true);
   const [homeChromeVisible, setHomeChromeVisible] = useState(true);
   const homeScrollStateRef = useRef(new WeakMap<HTMLElement, { lastOffset: number; downDistance: number }>());
   const homeCarouselRef = useRef<HTMLDivElement>(null);
@@ -996,7 +998,7 @@ export default function App() {
   const selectedMode: InstrumentMode = selected ? (selected.demo ? "live" : cardModeBySymbol[selected.symbol] || "live") : "live";
   const exploreStocks = useMemo(() => buildExploreStockItems(instruments.filter(item => stockRegistrySymbols.includes(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(String(item.market)))), [instruments, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
-  const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap|index|indices|commodity/i.test(String(item.market) + " " + item.symbol)), [instruments]);
+  const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap|index|indices|commodity/i.test([item.market, item.symbol, item.description, item.venue, item.engineVenue].join(" "))), [instruments]);
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
@@ -1284,57 +1286,59 @@ export default function App() {
   },[qoinUser?.uid,instruments,algorithmBySymbol]);
   useEffect(() => {
     let active = true;
-    getQoinInstruments().then(({ items }) => {
-      if (!active) return;
+    let loading = false;
+    const loadPublicRegistries = async () => {
+      if (loading) return;
+      loading = true;
+      setRegistryLoading(true);
+      const [allResult, stocksResult] = await Promise.allSettled([
+        getQoinInstruments(),
+        getQoinStocksInstruments(),
+      ]);
+      if (!active) { loading = false; return; }
+      const errors: string[] = [];
       const colors = ["#848E9C", "#F0B90B", "#F0B90B", "#848E9C", "#F0B90B", "#B7BDC6"];
-      const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
-        typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
-      const canonical = canonicalItems.map((item, index) => ({
+      const canonicalItems = allResult.status === "fulfilled" && Array.isArray(allResult.value.items)
+        ? allResult.value.items.filter((item) => typeof item.venue_id === "string" && item.venue_id.trim().length > 0)
+        : [];
+      if (allResult.status === "rejected") errors.push("All-market registry: " + (allResult.reason instanceof Error ? allResult.reason.message : "request failed"));
+      const canonical: Instrument[] = canonicalItems.map((item, index) => ({
         symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
         market: item.asset_class, description: item.description, venue: item.venue, engineVenue: item.venue_id,
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length], demo: false,
       }));
-      setInstruments((current) => [...canonical, ...current.filter((item) => item.engineVenue === "exness")]);
-    }).catch(() => { /* Keep the existing collection intact when the registry is unavailable. */ });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    getQoinStocksInstruments()
-      .then(({ items }) => {
-        if (!active) return;
-        const colors = ["#F0B90B", "#848E9C", "#F8D12F", "#B7BDC6"];
-        const equities = items
-          .filter((item) => item.asset_class === "Equities" && item.venue_id.trim().length > 0)
+      let equities: Instrument[] = [];
+      if (stocksResult.status === "fulfilled" && Array.isArray(stocksResult.value.items)) {
+        equities = stocksResult.value.items
+          .filter((item) => item.asset_class === "Equities" && typeof item.venue_id === "string" && item.venue_id.trim().length > 0)
           .map((item, index): Instrument => ({
-            symbol: item.symbol,
-            engineSymbol: item.engine_symbol,
-            name: item.name,
-            market: item.asset_class,
-            description: item.description || "Canonical stock exchange instrument.",
-            venue: item.venue,
-            engineVenue: item.venue_id,
-            provider: item.provider,
-            providerStatus: item.provider_status,
-            quoteCurrency: item.quote_currency,
-            archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false,
-            color: colors[index % colors.length],
-            demo: false,
+            symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name, market: item.asset_class,
+            description: item.description || "Canonical stock exchange instrument.", venue: item.venue,
+            engineVenue: item.venue_id, provider: item.provider, providerStatus: item.provider_status,
+            quoteCurrency: item.quote_currency, archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false,
+            color: ["#F0B90B", "#848E9C", "#F8D12F", "#B7BDC6"][index % 4], demo: false,
           }));
-        setStockRegistrySymbols(equities.map((item) => item.engineSymbol.toUpperCase()));
-        setInstruments((current) => {
-          const retained = current.filter((item) =>
-            item.engineVenue === "exness" ||
-            !equities.some((equity) => equity.engineVenue === item.engineVenue && equity.engineSymbol === item.engineSymbol)
-          );
-          return [...retained, ...equities];
-        });
-      })
-      .catch(() => {
-        if (active) setStockRegistrySymbols([]);
-      });
-    return () => { active = false; };
+      } else {
+        errors.push("Stocks registry: " + (stocksResult.status === "rejected" ? (stocksResult.reason instanceof Error ? stocksResult.reason.message : "request failed") : "invalid response"));
+        equities = canonical.filter((item) => item.market === "Equities");
+      }
+      if (allResult.status === "fulfilled" || stocksResult.status === "fulfilled") {
+        const merged = new Map<string, Instrument>();
+        [...canonical, ...equities].forEach((item) => merged.set(item.engineVenue + ":" + item.engineSymbol, item));
+        setInstruments((current) => [
+          ...current.filter((item) => item.engineVenue === "exness"),
+          ...merged.values(),
+        ]);
+      }
+      setStockRegistrySymbols(equities.map((item) => item.engineSymbol.toUpperCase()));
+      setRegistryError(errors.join(" · "));
+      setRegistryLoading(false);
+      loading = false;
+    };
+    void loadPublicRegistries();
+    const timer = window.setInterval(() => { void loadPublicRegistries(); }, 60000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
     if (!qoinUser) {
@@ -1681,7 +1685,7 @@ export default function App() {
                 {mobileMarketInstruments.length ? mobileMarketInstruments.map((item) => {
                   const id = "market:" + item.symbol.toUpperCase();
                   return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={mobileMarketTab === "Forex" ? "Foreign exchange" : mobileMarketTab === "Stocks" ? "Equities" : "Derivatives"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} />;
-                }) : <p className="qoin-list-empty">No {mobileMarketTab.toLowerCase()} instruments are currently listed in the market registry.</p>}
+                }) : <p className="qoin-list-empty">{registryLoading ? "Loading " + mobileMarketTab.toLowerCase() + " registry…" : registryError ? registryError : "No " + mobileMarketTab.toLowerCase() + " instruments are currently listed in the market registry."}</p>}
               </div>
             </section>
           </div>
