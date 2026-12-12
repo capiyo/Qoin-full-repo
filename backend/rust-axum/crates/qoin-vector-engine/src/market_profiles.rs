@@ -413,6 +413,13 @@ fn softmax(values: &[f64]) -> Vec<f64> {
     exps.into_iter().map(|value| value / sum).collect()
 }
 
+fn source_is_missing_or_blank(source: Option<&str>) -> bool {
+    match source {
+        Some(value) => value.trim().is_empty(),
+        None => true,
+    }
+}
+
 /// Shared fully-connected 7x7 attention and market-profile-specific directional
 /// composition. The result is research-only; it never authorizes execution.
 pub fn evaluate_market_snapshot(
@@ -433,10 +440,7 @@ pub fn evaluate_market_snapshot(
                     .available_at_ms
                     .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
                 || (item.value.is_some()
-                    && (item
-                        .source
-                        .as_deref()
-                        .map_or(true, |source| source.trim().is_empty())
+                    && (source_is_missing_or_blank(item.source.as_deref())
                         || item.event_time_ms.is_none()
                         || item.available_at_ms.is_none()))
         })
