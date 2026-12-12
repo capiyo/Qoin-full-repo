@@ -83,6 +83,12 @@ pub(crate) async fn run(){
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
+    orders.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"owner_uid":1,"request.decision_id":1})
+        .options(IndexOptions::builder().unique(true)
+            .partial_filter_expression(doc!{"request.decision_id":{"$type":"string"}}).build())
+        .build(),None).await
+        .expect("one live order intent per owner and state-paced decision");
     state_paced_decisions.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"decision_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
@@ -250,7 +256,7 @@ pub(crate) async fn run(){
         .route("/internal/notifications/preferences",get(notifications::get_preferences).post(notifications::update_preferences))
         .route("/internal/notifications/send",post(notifications::send_internal))
         .route("/internal/admin/broker-accounts",post(broker_env_api::provision_broker_account))
-        .route("/internal/orders",get(get_live_orders).post(submit_live_order))
+        .route("/internal/orders",get(get_live_orders).post(crate::live_execution::submit_state_paced_live_order))
         .route("/internal/orders/:client_order_id/reconcile",get(reconcile_live_order))
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
         .route("/internal/stream",get(stream_ws))
