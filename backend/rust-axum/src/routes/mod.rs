@@ -20,6 +20,7 @@ fn spawn_scanner_worker(state: AppState) {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
         let weights = state.instrument_weight_states.clone();
         let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
+        let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let mut requested = match controls.find(
@@ -122,8 +123,25 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 if !acquired { continue; }
 
-                // This is an instrument-coverage count, not an edge/opportunity count.
-                // A candidate still requires a separate cost, execution and risk validator.
+                // Only fully validated, fresh, cost-verified and risk-approved records
+                // count as active opportunities. Raw directional signals never inflate Live N.
+                let active_opportunities = match opportunities.count_documents(doc! {
+                    "owner_uid": &owner_uid,
+                    "status": "active",
+                    "validation_state": "validated",
+                    "edge_validated": true,
+                    "cost_model_verified": true,
+                    "risk_approved": true,
+                    "net_edge_bps": { "$gt": 0.0 },
+                    "signal_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+                    "execution_authorized": false
+                }, None).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner validated opportunity query failed");
+                        0_i64
+                    }
+                };
                 if let Err(error) = controls.update_one(
                     doc! {
                         "owner_uid": &owner_uid,
@@ -135,7 +153,7 @@ fn spawn_scanner_worker(state: AppState) {
                     doc! { "$set": {
                         "instruments_observed": observed,
                         "directional_signals_observed": directional_signals,
-                        "active_opportunities": 0_i64,
+                        "active_opportunities": active_opportunities,
                         "heartbeat_at_ms": now_ms,
                         "lease_expires_at_ms": now_ms + 30_000_i64,
                         "status": "scanning",
@@ -228,6 +246,8 @@ pub(crate) async fn run(){
     let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one latest signal snapshot per canonical instrument and strategy");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
+    let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
+    instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
