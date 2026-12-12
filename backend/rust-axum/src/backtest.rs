@@ -327,7 +327,7 @@ fn stress_funding_cashflow(net_funding_cashflow: f64, cost_multiplier: f64) -> (
 }
 
 fn funding_cashflow(position: f64, mark_price: f64, funding_rate: f64) -> f64 {
-    if position.abs() <= 0.0 || mark_price <= 0.0 { return 0.0; }
+    if position.abs() <= 1e-12 || mark_price <= 0.0 { return 0.0; }
     -position * mark_price * funding_rate
 }
 
@@ -974,6 +974,7 @@ pub(crate) fn replay_with_state_paced_decisions(
             let action = match decision.action.to_ascii_lowercase().as_str() {
                 "buy" => "buy",
                 "sell" => "sell",
+                "close" => "close",
                 "wait" => "wait",
                 _ => return Err("state-paced engine emitted an unsupported backtest action".into()),
             };
