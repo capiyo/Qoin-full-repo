@@ -1061,11 +1061,22 @@ pub(crate) async fn submit_live_order(
                 "client_order_id":&submission.order.client_order_id,
                 "owner_uid":&owner_uid
             }, None).await.ok().flatten();
+            let existing_status = existing.as_ref()
+                .and_then(|record|record.get_str("status").ok())
+                .unwrap_or("not_visible");
+            let dispatch_started = existing.as_ref()
+                .and_then(|record|record.get_bool("dispatch_started").ok())
+                .unwrap_or(false);
+            let reconciliation_required = dispatch_started || !matches!(
+                existing_status,
+                "preflight_pending" | "risk_approved" | "rejected_preflight" | "accepted" | "reconciled"
+            );
             return (StatusCode::CONFLICT, Json(serde_json::json!({
-                "error":"client_order_id has already been reserved; reconcile only through an order owned by this account",
+                "error":"client_order_id has already been reserved; an existing order is never resubmitted",
                 "client_order_id":submission.order.client_order_id,
-                "existing_status":existing.as_ref().and_then(|record|record.get_str("status").ok()).unwrap_or("not_visible"),
-                "reconciliation_required":true
+                "existing_status":existing_status,
+                "dispatch_started":dispatch_started,
+                "reconciliation_required":reconciliation_required
             })));
         },
         Err(error) => {
