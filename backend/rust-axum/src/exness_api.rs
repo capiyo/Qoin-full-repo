@@ -86,6 +86,7 @@ pub struct ExnessApiClient {
     signing_key: SigningKey,
     account_id: String,
     discovery_base_url: String,
+    payments_base_url: Option<String>,
     access_points: Arc<Mutex<HashMap<String, String>>>,
     limits_cache: Arc<Mutex<Option<(Instant, Value)>>>,
 }
@@ -174,6 +175,7 @@ impl ExnessApiClient {
             signing_key: parse_signing_key(private_key)?,
             account_id: account_id.to_owned(),
             discovery_base_url: validate_origin(gateway, "Exness discovery base URL")?,
+            payments_base_url: credentials.payments_base_url().map(|value| validate_origin(value, "Exness Payments API base URL")).transpose()?,
             access_points: Arc::new(Mutex::new(HashMap::new())),
             limits_cache: Arc::new(Mutex::new(None)),
         })
@@ -399,6 +401,73 @@ impl ExnessApiClient {
         self.get_json_at(&origin, &format!(
             "/v1/trading/accounts/{}/snapshot", self.account_id
         )).await
+    }
+
+    fn payments_origin(&self) -> Result<&str, String> {
+        self.payments_base_url.as_deref()
+            .ok_or_else(|| "Exness Payments API host is not configured; obtain it from Exness API onboarding".to_string())
+    }
+
+    fn validate_payment_account_id(account_id: &str) -> Result<(), String> {
+        if account_id.is_empty() || account_id.len() > 32
+            || !account_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("Exness payment account number must contain 1 to 32 digits".into());
+        }
+        Ok(())
+    }
+
+    /// Reads the transferable balance from an Exness Payments API account.
+    pub async fn get_payment_account_balance(&self, account_id: &str) -> Result<Value, String> {
+        Self::validate_payment_account_id(account_id)?;
+        let origin = self.payments_origin()?;
+        self.get_json_at(origin, &format!("/v1/accounts/{account_id}/balance")).await
+    }
+
+    /// Moves funds between two accounts owned by this Exness client.
+    /// Exness only supports its own platform accounts here; MT4/MT5 accounts
+    /// are rejected by the provider and must never be treated as funded.
+    pub async fn create_internal_transfer(
+        &self,
+        source_account: &str,
+        destination_account: &str,
+        amount: &str,
+        idempotency_key: &str,
+    ) -> Result<Value, String> {
+        Self::validate_payment_account_id(source_account)?;
+        Self::validate_payment_account_id(destination_account)?;
+        if source_account == destination_account {
+            return Err("Exness transfer source and destination must be different accounts".into());
+        }
+        let parsed_amount = rust_decimal::Decimal::from_str_exact(amount)
+            .map_err(|_| "Exness transfer amount must be a positive decimal string".to_string())?;
+        if parsed_amount <= rust_decimal::Decimal::ZERO || parsed_amount.scale() > 8 {
+            return Err("Exness transfer amount must be positive with at most 8 decimal places".into());
+        }
+        let uuid = uuid::Uuid::parse_str(idempotency_key)
+            .map_err(|_| "Exness transfer idempotency key must be a UUID".to_string())?;
+        let body = serde_json::json!({
+            "destination_type":"own_account",
+            "source_account":source_account,
+            "destination_account":destination_account,
+            "amount":parsed_amount.normalize().to_string()
+        });
+        let origin = self.payments_origin()?;
+        self.request_json_at(
+            origin,
+            reqwest::Method::POST,
+            "/v1/transfers",
+            Some(body),
+            &uuid.to_string(),
+        ).await
+    }
+
+    pub async fn get_internal_transfer_status(&self, transfer_id: &str) -> Result<Value, String> {
+        if transfer_id.is_empty() || transfer_id.len() > 20
+            || !transfer_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("Exness transfer ID must be the numeric ID returned by Exness".into());
+        }
+        let origin = self.payments_origin()?;
+        self.get_json_at(origin, &format!("/v1/transfers/{transfer_id}")).await
     }
 
     /// Returns every account deal in a bounded UTC interval. The API's opaque
