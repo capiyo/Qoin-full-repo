@@ -609,6 +609,7 @@ mod opportunity_economics_tests {
             "slippage_inputs_verified",
             "protective_stop_sizing_verified",
             "portfolio_risk_approved",
+            "pending_order_inventory_verified",
             "cost_inputs_verified",
         ] {
             let mut incomplete = candidate();
