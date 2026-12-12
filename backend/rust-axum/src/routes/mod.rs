@@ -696,27 +696,30 @@ fn spawn_scanner_worker(state: AppState) {
                                 continue;
                             }
                         };
+                        let mut blocking_reasons = vec![
+                            "expected_edge_not_calibrated_from_verified_strategy_evidence",
+                            "commission_cost_not_normalized_for_order_size",
+                            "slippage_not_verified_for_order_size",
+                            "protective_stop_and_position_size_not_verified",
+                            "portfolio_risk_not_approved",
+                        ];
+                        if fresh_checks == 0 {
+                            blocking_reasons.push("market_inputs_not_verified_for_a_complete_order");
+                        }
                         let pending = doc! {
                             "owner_uid": &owner_uid,
                             "signal_snapshot_id": signal_id.clone(),
                             "evidence_state": "pending",
                             "validation_state": "awaiting_expected_edge_order_sizing_slippage_and_portfolio_risk",
                             "market_checks_observed": fresh_checks,
-                            "market_inputs_verified": false,
+                            "market_inputs_verified": fresh_checks > 0,
                             "expected_edge_verified": false,
                             "commission_inputs_verified": false,
                             "slippage_inputs_verified": false,
                             "protective_stop_sizing_verified": false,
                             "portfolio_risk_approved": false,
                             "cost_inputs_verified": false,
-                            "blocking_reasons": [
-                                "market_inputs_not_verified_for_a_complete_order",
-                                "expected_edge_not_calibrated_from_verified_strategy_evidence",
-                                "commission_cost_not_normalized_for_order_size",
-                                "slippage_not_verified_for_order_size",
-                                "protective_stop_and_position_size_not_verified",
-                                "portfolio_risk_not_approved"
-                            ],
+                            "blocking_reasons": blocking_reasons,
                             "execution_authorized": false,
                             "observed_at_ms": promotion_now_ms,
                             "expires_at_ms": promotion_now_ms + 15_000_i64
