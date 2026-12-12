@@ -6,6 +6,9 @@ import {
   getQoinForexRoutePreview,
   submitQoinOrder,
   reconcileQoinOrder,
+  getQoinOrderHistory,
+  type QoinOrderHistoryItem,
+  type QoinReconciledOrderReceipt,
   type QoinBrokerAccount,
   type QoinBrokerOrderReceipt,
   type QoinBrokerReadiness,
@@ -40,7 +43,11 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<QoinBrokerOrderReceipt | null>(null);
   const [lastClientOrderId, setLastClientOrderId] = useState("");
-  const [reconciledReceipt, setReconciledReceipt] = useState<QoinBrokerOrderReceipt["broker_receipt"] | null>(null);
+  const [reconciledReceipt, setReconciledReceipt] = useState<QoinReconciledOrderReceipt | null>(null);
+  const [orderHistory, setOrderHistory] = useState<QoinOrderHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyBusyId, setHistoryBusyId] = useState("");
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [routePreview, setRoutePreview] = useState<QoinForexRoutePreview | null>(null);
@@ -126,6 +133,43 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     return () => { active = false; };
   }, [open, fxPair]);
 
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError("");
+    getQoinOrderHistory().then((result) => {
+      if (active) setOrderHistory(result.items);
+    }).catch((reason) => {
+      if (active) setHistoryError(reason instanceof Error ? reason.message : "Live order history is unavailable.");
+    }).finally(() => {
+      if (active) setHistoryLoading(false);
+    });
+    return () => { active = false; };
+  }, [open]);
+
+  async function refreshOrderHistory() {
+    try {
+      const result = await getQoinOrderHistory();
+      setOrderHistory(result.items);
+      setHistoryError("");
+    } catch (reason) {
+      setHistoryError(reason instanceof Error ? reason.message : "Live order history is unavailable.");
+    }
+  }
+
+  async function reconcileHistoryOrder(clientOrderId: string) {
+    setHistoryBusyId(clientOrderId);
+    try {
+      await reconcileQoinOrder(clientOrderId);
+      await refreshOrderHistory();
+    } catch (reason) {
+      setHistoryError(reason instanceof Error ? reason.message : "Order reconciliation failed.");
+    } finally {
+      setHistoryBusyId("");
+    }
+  }
+
   const quantityValue = Number(quantity);
   const stopValue = Number(protectiveStop);
   const canReview = Boolean(
@@ -138,8 +182,9 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && readiness.items.some((item) => item.id === selectedAccount.broker_id && item.execution_ready)
     && quoteReady
     && (!fxPair || (!routeLoading && !!routePreview?.routes.some(route => route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id)))
-    && (!lastClientOrderId || ["confirmed", "rejected", "failed"].includes(
-      reconciledReceipt?.status ?? receipt?.broker_receipt.status ?? ""
+    && (!lastClientOrderId || (
+      ["confirmed", "rejected", "failed", "filled", "cancelled", "canceled", "expired"].includes(reconciledReceipt?.status ?? "")
+      && reconciledReceipt?.reconciliation_required !== true
     ))
     && !error.toLowerCase().includes("reconcil")
     && Number.isFinite(quantityValue) && quantityValue > 0
@@ -246,6 +291,34 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Check execution status"}</button></div> : null}
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
+      <div className="qoin-live-order-history">
+        <div className="qoin-live-order-history-heading">
+          <strong>Recent broker orders</strong>
+          <button type="button" className="qoin-live-review-button" onClick={() => void refreshOrderHistory()} disabled={historyLoading}>Refresh</button>
+        </div>
+        {historyLoading ? <p>Loading order history…</p> : null}
+        {historyError ? <p role="alert">{historyError}</p> : null}
+        {!historyLoading && orderHistory.length === 0 ? <p>No broker orders recorded yet.</p> : null}
+        {orderHistory.slice(0, 8).map((item) => {
+          const order = item.request?.order;
+          const lifecycle = item.execution_lifecycle;
+          return <div className="qoin-live-receipt" key={item.client_order_id}>
+            <strong>{item.broker_id.toUpperCase()} · {order?.instrument_id ?? item.account_id}</strong>
+            <span>{item.status} · {order?.side?.toUpperCase() ?? "ORDER"} {order?.quantity ?? ""}</span>
+            {lifecycle ? <small>
+              Filled {lifecycle.filled_quantity}/{lifecycle.requested_quantity}
+              {lifecycle.average_fill_price ? " · average " + lifecycle.average_fill_price : ""}
+              {lifecycle.total_fees && lifecycle.fee_currency ? " · fees " + lifecycle.total_fees + " " + lifecycle.fee_currency : ""}
+            </small> : null}
+            {item.reconciliation_required ? <small>Broker reconciliation still required; do not resubmit this order.</small> : null}
+            {item.reconciliation_required ? <button type="button" className="qoin-live-review-button"
+              disabled={historyBusyId === item.client_order_id}
+              onClick={() => void reconcileHistoryOrder(item.client_order_id)}>
+              {historyBusyId === item.client_order_id ? "Reconciling…" : "Reconcile"}
+            </button> : null}
+          </div>;
+        })}
+      </div>
       <small>Only opening market positions with an attached stop-loss are supported. Pending orders, cancellation and position closing are not enabled yet.</small>
     </div> : null}
   </section>;

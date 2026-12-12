@@ -1888,7 +1888,13 @@ pub(crate) async fn reconcile_live_order(
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id,"reconciliation_required":true})));
             }
-            (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
+            let response_status = if execution_reports_complete { StatusCode::OK } else { StatusCode::ACCEPTED };
+            let mut response = serde_json::to_value(&receipt).unwrap_or_default();
+            if let Some(object) = response.as_object_mut() {
+                object.insert("execution_reports_complete".into(), serde_json::json!(execution_reports_complete));
+                object.insert("reconciliation_required".into(), serde_json::json!(!execution_reports_complete));
+            }
+            (response_status, Json(response))
         }
         Ok(None) => (StatusCode::CONFLICT, Json(serde_json::json!({
             "status":"not_found_authoritative","client_order_id":client_order_id,
