@@ -165,10 +165,9 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayPositions }: {
+function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions }: {
   mode: "main" | "feeder";
   domainIndex: number;
-  resolving: boolean;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
   replayPositions?: QoinReplayFrame["mechanics_3d"];
@@ -189,7 +188,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
   }) : scene, [scene, activePoints]);
   const renderSceneRef = useRef(renderScene);
   renderSceneRef.current = renderScene;
-  const drawRef = useRef<((time: number) => void) | null>(null);
+  const drawRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -267,7 +266,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     const lineViewProjection = gl.getUniformLocation(lineProgram, "uViewProjection");
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.clearDepth(1);
-    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1, raf = 0;
+    let width = 0, height = 0, dpr = 1, yaw = -0.48, pitch = 0.28, zoom = 1;
     let viewProjection = perspective4(Math.PI / 4.1, 1, 0.08, 60);
     let drag: { x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
 
@@ -310,7 +309,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     };
     const nodeRadius = (node: SceneNode) => node.kind === "feeder"
       ? 0.105 + Math.max(0, node.radius - 9) * 0.004 : 0.15 + Math.max(0, node.radius - 14) * 0.007;
-    const draw = (time: number) => {
+    const draw = () => {
       if (!width || !height) return;
       updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -328,7 +327,6 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
           appendLine(lines, guide[index], [0.22, 0.43, 0.66, 0.12]); appendLine(lines, guide[index + 1], [0.22, 0.43, 0.66, 0.12]);
         }
       }
-      const pulses: Vec3[] = [];
       currentScene.edges.forEach((edge, index) => {
         const a = currentScene.nodes[edge.from].point, b = currentScene.nodes[edge.to].point, control = controlPoint(a, b, index);
         const strength = edge.strength == null ? 0.34 : Math.max(0, Math.min(1, edge.strength));
@@ -337,7 +335,6 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         for (let step = 0; step < 24; step++) {
           appendLine(lines, bezier(a, control, b, step / 24), tint); appendLine(lines, bezier(a, control, b, (step + 1) / 24), tint);
         }
-        if (resolving && mode === "main") pulses.push(bezier(a, control, b, (time * 0.00034 + index * 0.071) % 1));
       });
       drawLines(lines);
       currentScene.nodes.forEach(node => {
@@ -345,7 +342,6 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
         const radius = nodeRadius(node); drawSphere(node.point, radius, color);
         gl.depthMask(false); drawSphere(node.point, radius * 1.9, [color[0], color[1], color[2], 0.13]); gl.depthMask(true);
       });
-      pulses.forEach(point => drawSphere(point, 0.055, [0.68, 0.86, 1, 0.98]));
       currentScene.nodes.forEach((node, index) => {
         const label = labelRefs.current[index]; if (!label) return;
         const point = project3(node.point, viewProjection, width, height);
@@ -360,7 +356,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
       const rect = host.getBoundingClientRect(); width = rect.width; height = rect.height; dpr = Math.min(2, window.devicePixelRatio || 1);
       if (!width || !height) return;
       canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; draw(performance.now());
+      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; draw();
     };
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 38;
@@ -397,19 +393,18 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
     canvas.addEventListener("wheel", wheel, { passive: false });
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
-    if (resolving) { const tick = (now: number) => { draw(now); raf = window.requestAnimationFrame(tick); }; raf = window.requestAnimationFrame(tick); }
     return () => {
       drawRef.current = null;
-      observer.disconnect(); if (raf) window.cancelAnimationFrame(raf);
+      observer.disconnect();
       canvas.removeEventListener("pointerdown", pointerDown); canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp); canvas.removeEventListener("pointercancel", pointerUp);
       canvas.removeEventListener("wheel", wheel);
       gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
-  }, [mode, resolving]);
+  }, [mode]);
   useEffect(() => {
-    drawRef.current?.(performance.now());
+    drawRef.current?.();
   }, [renderScene]);
 
   return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Seven market vectors converging on one force node that displays BUY or SELL when the engine decides. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
@@ -430,7 +425,6 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
 export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
-  const [resolving] = useState(true);
   const [replayIndex, setReplayIndex] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
@@ -502,7 +496,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
     <section className="qoin-mechanics-decision-card" aria-label="Mechanics decision summary">
@@ -535,7 +529,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} resolving={false} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
