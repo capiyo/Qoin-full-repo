@@ -1328,9 +1328,22 @@ pub(crate) async fn reconcile_live_order(
                         let status = if matches!(updated.status.as_str(), "confirmed" | "rejected" | "failed") {
                             "reconciled"
                         } else { "accepted" };
+                        let updated_receipt = match mongodb::bson::to_bson(&updated) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,client_order_id=%client_order_id,
+                                    "Exness operation status serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                    "error":"operation status was retrieved but could not be serialized; reconciliation remains required",
+                                    "client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        };
                         if let Err(error) = s.orders.update_one(
                             doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                            doc!{"$set":{"status":status,"broker_receipt":mongodb::bson::to_bson(&updated).unwrap_or(mongodb::bson::Bson::Null),
+                            doc!{"$set":{"status":status,"broker_receipt":updated_receipt,
+                                "reconciliation_required":false,
                                 "reconciled_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
                             None
                         ).await {
