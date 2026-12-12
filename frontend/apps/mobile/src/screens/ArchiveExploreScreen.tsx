@@ -596,13 +596,26 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
     }
   };
-  const archived = useMemo(() => validatedOpportunities.flatMap((opportunity) => {
+  const archived = useMemo(() => validatedOpportunities.map((opportunity) => {
     const instrument = items.find((item) =>
       item.engineVenue === opportunity.venue_id
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
       && item.engineSymbol.length > 0
     );
-    return instrument ? [{ ...instrument, archived: true }] : [];
+    if (instrument) return { ...instrument, archived: true };
+    return {
+      symbol: opportunity.native_symbol,
+      engineSymbol: opportunity.native_symbol,
+      name: opportunity.native_symbol,
+      market: (opportunity.market_class || "Unknown") as Market,
+      detail: `Validated ${opportunity.decision} opportunity · net edge ${opportunity.net_edge_bps.toFixed(2)} bps after recorded spread, commission and slippage costs.`,
+      venue: opportunity.venue_id,
+      engineVenue: opportunity.venue_id,
+      provider: opportunity.venue_id,
+      providerStatus: "Validated scanner opportunity",
+      archived: true,
+      tint: "#F0B90B",
+    };
   }), [items, validatedOpportunities]);
   const instruments = items;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
