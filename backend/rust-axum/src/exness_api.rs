@@ -90,6 +90,7 @@ pub struct ExnessApiClient {
     payments_base_url: Option<String>,
     access_points: Arc<Mutex<HashMap<String, String>>>,
     limits_cache: Arc<Mutex<Option<(Instant, Value)>>>,
+    tick_persistence: Option<(mongodb::Database, String)>,
 }
 
 impl Drop for ExnessApiClient {
@@ -185,11 +186,48 @@ impl ExnessApiClient {
             payments_base_url: credentials.payments_base_url().map(|value| validate_origin(value, "Exness Payments API base URL")).transpose()?,
             access_points: Arc::new(Mutex::new(HashMap::new())),
             limits_cache: Arc::new(Mutex::new(None)),
+            tick_persistence: None,
         })
     }
 
-    fn signed_request_headers(
-        &self, method: &str, path: &str, idempotency_key: &str, body: &[u8],
+    /// Attach authenticated owner context before starting a durable live tick stream.
+    pub fn with_tick_persistence(mut self, database: mongodb::Database, owner_uid: &str) -> Result<Self, String> {
+        let owner_uid = owner_uid.trim();
+        if owner_uid.is_empty() || owner_uid.len() > 256 { return Err("verified owner identity is required for Exness tick persistence".into()); }
+        self.tick_persistence = Some((database, owner_uid.to_owned()));
+        Ok(self)
+    }
+
+    async fn persist_live_tick(&self, tick: &ExnessTick) -> Result<(), String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref().ok_or_else(|| "Exness tick persistence is not configured for an authenticated owner".to_string())?;
+        validate_instrument(&tick.instrument)?;
+        if !tick.bid.is_finite() || !tick.ask.is_finite() || tick.bid <= 0.0 || tick.ask < tick.bid || tick.observed_at_ms <= 0 {
+            return Err("Exness tick failed price or timestamp validation".into());
+        }
+        let received_at_ms = timestamp_ms()?;
+        let age_ms = received_at_ms.saturating_sub(tick.observed_at_ms);
+        if age_ms < -5_000 || age_ms > 30_000 { return Err("Exness tick is outside the accepted provider timestamp window".into()); }
+        let collection = database.collection::<mongodb::bson::Document>("broker_market_ticks");
+        let latest = collection.find_one(
+            mongodb::bson::doc! { "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id, "instrument": &tick.instrument },
+            mongodb::options::FindOneOptions::builder().sort(mongodb::bson::doc! { "provider_timestamp_ms": -1 }).build()
+        ).await.map_err(|_| "MongoDB could not read the latest Exness tick watermark".to_string())?;
+        if latest.as_ref().and_then(|row| row.get_i64("provider_timestamp_ms").ok()).is_some_and(|last| tick.observed_at_ms <= last) {
+            return Err("Exness tick is duplicated or out of provider timestamp order".into());
+        }
+        let source = format!("exness:{}:{}:{}:{:.12}:{:.12}", self.account_id, tick.instrument, tick.observed_at_ms, tick.bid, tick.ask);
+        let source_hash = format!("{:x}", Sha256::digest(source.as_bytes()));
+        let document = mongodb::bson::doc! {
+            "_id": source_hash, "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
+            "instrument": &tick.instrument, "bid": tick.bid, "ask": tick.ask,
+            "provider_timestamp_ms": tick.observed_at_ms, "received_at_ms": received_at_ms,
+            "source_identity": source, "source": "exness_trader_api_websocket"
+        };
+        collection.insert_one(document, None).await.map_err(|_| "MongoDB failed to persist an Exness tick; live quote evidence is unavailable".to_string())?;
+        Ok(())
+    }
+
+    fn signed_request_headers(        &self, method: &str, path: &str, idempotency_key: &str, body: &[u8],
     ) -> Result<reqwest::header::HeaderMap, String> {
         if !matches!(method, "GET" | "POST" | "PATCH" | "DELETE")
             || !path.starts_with('/') || path.starts_with("//")
@@ -348,9 +386,16 @@ impl ExnessApiClient {
         if let Some(task) = streams.remove(&key) {
             task.abort();
         }
+        if self.tick_persistence.is_none() { return Err("Exness live tick stream requires owner-scoped MongoDB persistence".into()); }
         let (sender, mut receiver) = mpsc::channel(32);
+        let persistence_client = self.clone();
         let drain = tokio::spawn(async move {
-            while receiver.recv().await.is_some() {}
+            while let Some(tick) = receiver.recv().await {
+                if let Err(error) = persistence_client.persist_live_tick(&tick).await {
+                    tracing::error!(account_id=%persistence_client.account_id, instrument=%tick.instrument, error=%error, "Exness tick persistence failed; stopping evidence stream");
+                    break;
+                }
+            }
         });
         let client = self.clone();
         let instrument_name = instrument.to_owned();
