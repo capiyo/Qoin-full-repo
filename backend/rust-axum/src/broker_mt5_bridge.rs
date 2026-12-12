@@ -466,6 +466,337 @@ pub(crate) async fn get_mt5_candles(
 }
 
 
+
+/// Bounded, provider-backed historical tick stream. It requests one time slice
+/// at a time and adaptively bisects only when the MT5 bridge reports that the
+/// slice exceeds its 5,000-row limit. Raw ticks are never written to MongoDB.
+pub(crate) struct Mt5HistoricalTickStream {
+    adapter: Mt5BridgeAdapter,
+    owner_uid: String,
+    account_id: String,
+    instrument: String,
+    intervals: std::collections::VecDeque<(i64, i64)>,
+    pending: std::collections::VecDeque<crate::models::MarketEvent>,
+    page_event_index: u64,
+}
+
+impl Mt5HistoricalTickStream {
+    pub(crate) fn new(
+        adapter: Mt5BridgeAdapter,
+        owner_uid: String,
+        account_id: String,
+        instrument: String,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Self, String> {
+        if from_ms <= 0 || to_ms <= from_ms {
+            return Err("MT5 stream requires a positive bounded historical range".into());
+        }
+        let mut intervals = std::collections::VecDeque::new();
+        let mut cursor = from_ms;
+        const PAGE_RANGE_MS: i64 = 24 * 60 * 60 * 1_000;
+        while cursor <= to_ms {
+            let end = cursor.saturating_add(PAGE_RANGE_MS).min(to_ms);
+            intervals.push_back((cursor, end));
+            if end == to_ms { break; }
+            cursor = end.saturating_add(1);
+        }
+        Ok(Self {
+            adapter,
+            owner_uid,
+            account_id,
+            instrument,
+            intervals,
+            pending: std::collections::VecDeque::new(),
+            page_event_index: 0,
+        })
+    }
+
+    async fn load_next_page(&mut self) -> Result<bool, String> {
+        while let Some((from_ms, to_ms)) = self.intervals.pop_front() {
+            let response = match self.adapter.historical_ticks(
+                &self.owner_uid,
+                &self.account_id,
+                &self.instrument,
+                from_ms,
+                to_ms,
+                5_000,
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    let message = error.to_string();
+                    if message.contains("exceeds the requested row limit") && to_ms - from_ms > 1 {
+                        let midpoint = from_ms + (to_ms - from_ms) / 2;
+                        self.intervals.push_front((midpoint.saturating_add(1), to_ms));
+                        self.intervals.push_front((from_ms, midpoint));
+                        continue;
+                    }
+                    return Err(format!("MT5 historical tick page failed: {message}"));
+                }
+            };
+            let rows = response.get("ticks").and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "MT5 historical tick response omitted its ticks array".to_owned())?;
+            let mut events = Vec::with_capacity(rows.len());
+            for (index, row) in rows.iter().enumerate() {
+                let number = |key: &str| row.get(key).and_then(|value| {
+                    value.as_f64().or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok()))
+                }).filter(|value| value.is_finite());
+                let timestamp = row.get("time_msc").and_then(serde_json::Value::as_i64)
+                    .ok_or_else(|| format!("MT5 tick {index} omitted time_msc"))?;
+                if timestamp < from_ms || timestamp > to_ms {
+                    return Err("MT5 provider returned a tick outside the requested page interval".into());
+                }
+                let bid = number("bid").filter(|value| *value > 0.0);
+                let ask = number("ask").filter(|value| *value > 0.0);
+                let last = number("last").filter(|value| *value > 0.0);
+                let valid_quote = matches!((bid, ask), (Some(bid), Some(ask)) if ask >= bid);
+                if !valid_quote && last.is_none() {
+                    return Err(format!("MT5 tick {index} contains neither a valid quote nor a last price"));
+                }
+                let volume_real = number("volume_real").filter(|value| *value > 0.0);
+                let side = row.get("side").and_then(serde_json::Value::as_str)
+                    .filter(|value| matches!(*value, "buy" | "sell")).map(str::to_owned);
+                let is_observed_trade = volume_real.is_some() && side.is_some() && last.is_some();
+                let price = last.or_else(|| bid.zip(ask).map(|(bid, ask)| (bid + ask) / 2.0));
+                self.page_event_index = self.page_event_index.saturating_add(1);
+                events.push(crate::models::MarketEvent {
+                    event_id: format!("mt5:{}:{:012}", timestamp, self.page_event_index),
+                    venue: self.adapter.id.to_owned(),
+                    symbol: self.instrument.clone(),
+                    event_type: if is_observed_trade { "trade" } else { "book" }.into(),
+                    ts_ms: timestamp,
+                    price,
+                    size: if is_observed_trade { volume_real } else { None },
+                    side: if is_observed_trade { side } else { None },
+                    bid,
+                    ask,
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+            events.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
+                .then_with(|| left.event_id.cmp(&right.event_id)));
+            self.pending.extend(events);
+            if !self.pending.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+#[async_trait]
+impl crate::state_paced_backtest::HistoricalStream for Mt5HistoricalTickStream {
+    async fn next_event(&mut self) -> Result<Option<crate::models::MarketEvent>, String> {
+        if let Some(event) = self.pending.pop_front() {
+            return Ok(Some(event));
+        }
+        if !self.load_next_page().await? {
+            return Ok(None);
+        }
+        Ok(self.pending.pop_front())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Mt5StatePacedBacktestRequest {
+    pub(crate) broker_id: String,
+    pub(crate) account_id: String,
+    pub(crate) instrument: String,
+    pub(crate) asset_class: String,
+    pub(crate) from_ms: i64,
+    pub(crate) to_ms: i64,
+    pub(crate) max_events: Option<i64>,
+    pub(crate) initial_capital: Option<f64>,
+    pub(crate) fee_bps: Option<f64>,
+    pub(crate) slippage_bps: Option<f64>,
+    pub(crate) latency_ms: Option<i64>,
+    pub(crate) max_participation_rate: Option<f64>,
+    pub(crate) market_impact_bps: Option<f64>,
+}
+
+pub(crate) async fn run_mt5_state_paced_backtest(
+    State(state): State<crate::models::AppState>,
+    Query(_query): Query<Mt5InstrumentQuery>,
+    headers: HeaderMap,
+    Json(request): Json<Mt5StatePacedBacktestRequest>,
+) -> impl IntoResponse {
+    let Some(broker_id) = supported_mt5_id(&request.broker_id) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"unsupported MT5 bridge provider"})));
+    };
+    let owner_uid = match authorize_mt5_account(&state, &headers, broker_id, &request.account_id).await {
+        Ok(uid) => uid,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let instrument = request.instrument.trim().to_owned();
+    let asset_class = request.asset_class.trim().to_ascii_lowercase();
+    let max_events = request.max_events.unwrap_or(250_000);
+    if instrument.is_empty() || instrument.len() > 64
+        || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
+        || !matches!(asset_class.as_str(), "forex" | "derivatives" | "stocks")
+        || request.from_ms <= 0 || request.to_ms <= request.from_ms
+        || !(1..=1_000_000).contains(&max_events)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"instrument, asset_class, bounded time range or max_events is invalid"
+        })));
+    }
+    let venue = broker_id.to_owned();
+    let metadata = crate::state_paced_backtest::WindowSourceMetadata {
+        provider: format!("mt5_{broker_id}_historical_ticks"),
+        dataset_id: None,
+        symbol: instrument.clone(),
+        venue: venue.clone(),
+        data_mode: crate::state_paced::BacktestDataMode::Proxy,
+        range_start_ms: Some(request.from_ms),
+        range_end_ms: Some(request.to_ms),
+    };
+    let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
+    let first_stream = match Mt5HistoricalTickStream::new(
+        Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone()),
+        owner_uid.clone(), request.account_id.clone(), instrument.clone(),
+        request.from_ms, request.to_ms,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut source = match crate::state_paced_backtest::StreamingHistoricalWindowSource::new(
+        metadata.clone(), first_stream, max_events,
+    ) {
+        Ok(source) => source,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
+        &mut source, &state.state_paced_config, &state.signal_config,
+        crate::state_paced::DEFAULT_MODEL_VERSION,
+    ).await {
+        Ok(result) => result,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+
+    // The execution pass re-reads provider pages instead of retaining the
+    // historical tape from the signal pass. Only the bounded simulator input
+    // is resident at once; nothing is inserted into market_events.
+    let mut execution_stream = match Mt5HistoricalTickStream::new(
+        adapter, owner_uid.clone(), request.account_id.clone(), instrument.clone(),
+        request.from_ms, request.to_ms,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut replay_events = Vec::new();
+    while let Some(event) = match crate::state_paced_backtest::HistoricalStream::next_event(&mut execution_stream).await {
+        Ok(event) => event,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
+    } {
+        if replay_events.len() as i64 >= max_events {
+            return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"historical provider stream exceeded max_events during execution replay"})));
+        }
+        replay_events.push(crate::backtest::ReplayEvent {
+            event_id: event.event_id,
+            venue: event.venue,
+            symbol: event.symbol,
+            event_type: event.event_type,
+            ts_ms: event.ts_ms,
+            price: event.price,
+            size: event.size,
+            side: event.side,
+            bid: event.bid,
+            ask: event.ask,
+            bid_size: event.bid_size,
+            ask_size: event.ask_size,
+            funding_rate: event.funding_rate,
+            open_interest: event.open_interest,
+            liquidation_side: event.liquidation_side,
+        });
+    }
+    let execution = match crate::backtest::replay_with_state_paced_decisions(
+        replay_events,
+        &result.decisions,
+        crate::state_paced::DEFAULT_MODEL_VERSION,
+        request.initial_capital.unwrap_or(10_000.0),
+        request.fee_bps.unwrap_or(10.0),
+        request.slippage_bps.unwrap_or(5.0),
+        request.latency_ms.unwrap_or(0),
+        request.max_participation_rate.unwrap_or(0.10),
+        request.market_impact_bps.unwrap_or(5.0),
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+
+    if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("owner_uid".into(), serde_json::json!(owner_uid));
+        config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
+        config.insert("asset_class".into(), serde_json::json!(asset_class));
+        config.insert("broker_id".into(), serde_json::json!(broker_id));
+        config.insert("account_id".into(), serde_json::json!(request.account_id));
+        config.insert("execution_assumptions".into(), serde_json::json!({
+            "initial_capital":request.initial_capital.unwrap_or(10_000.0),
+            "fee_bps":request.fee_bps.unwrap_or(10.0),
+            "slippage_bps":request.slippage_bps.unwrap_or(5.0),
+            "latency_ms":request.latency_ms.unwrap_or(0),
+            "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
+            "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
+            "quote_only_fill_assumption":"top_of_book_quote_is_sufficient_when_provider_omits_depth"
+        }));
+    }
+    result.run.aggregate_metrics["execution"] = serde_json::json!({
+        "mode":"simulated_only",
+        "orders_submitted":false,
+        "fills":execution.fills.len(),
+        "trade_count":execution.trade_count,
+        "initial_capital":execution.initial_capital,
+        "final_equity":execution.final_equity,
+        "net_pnl":execution.net_pnl,
+        "net_return_pct":execution.net_return_pct,
+        "max_drawdown_pct":execution.max_drawdown_pct,
+        "sharpe_ratio":execution.sharpe_ratio,
+        "win_rate_pct":execution.win_rate_pct,
+        "profit_factor":execution.profit_factor,
+        "fees_paid":execution.fees_paid,
+        "slippage_paid":execution.slippage_paid,
+        "market_impact_paid":execution.market_impact_paid,
+        "unfilled_pending_order":execution.unfilled_pending_order.is_some()
+    });
+    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
+        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
+    );
+    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+        tracing::error!(error=%error,run_id=%result.run.run_id,"provider-stream backtest metadata persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
+    }
+    if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(
+        &state.backtest_runs, state.state_paced_config.backtest_retention,
+    ).await {
+        tracing::error!(error=%error,"provider-stream backtest retention cleanup failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
+    }
+    let mut payload = serde_json::to_value(result).unwrap_or_default();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("execution".into(), serde_json::json!({
+            "mode":"simulated_only",
+            "orders_submitted":false,
+            "fills":execution.fills,
+            "equity_curve":execution.equity_curve,
+            "final_equity":execution.final_equity,
+            "net_pnl":execution.net_pnl,
+            "net_return_pct":execution.net_return_pct,
+            "max_drawdown_pct":execution.max_drawdown_pct,
+            "trade_count":execution.trade_count,
+            "win_rate_pct":execution.win_rate_pct,
+            "profit_factor":execution.profit_factor,
+            "fees_paid":execution.fees_paid,
+            "slippage_paid":execution.slippage_paid,
+            "assumptions":execution.assumptions
+        }));
+    }
+    (StatusCode::OK, Json(payload))
+}
+
 pub(crate) async fn get_mt5_connection(
     State(state): State<crate::models::AppState>,
     Query(query): Query<Mt5InstrumentQuery>,
