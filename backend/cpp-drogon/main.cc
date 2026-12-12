@@ -658,15 +658,6 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-usdm-stream");
     }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/binance-coinm-stream", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-coinm-stream");
-    }, {drogon::Post});
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/binance-spot-stream", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-spot-stream");
-    }, {drogon::Post});
-
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/calendar");
