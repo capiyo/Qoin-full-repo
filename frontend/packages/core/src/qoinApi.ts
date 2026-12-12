@@ -998,6 +998,17 @@ export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBackt
   });
 }
 
+export type QoinBinanceSpotStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
+export type QoinBinanceCoinMStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
+/** Streams Binance Spot aggregate trades through the same Qoin state-paced engine. */
+export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-spot-stream", { method: "POST", body: JSON.stringify(input) });
+}
+/** Streams Binance COIN-M futures trades and funding through the same Qoin state-paced engine. */
+export function runQoinBinanceCoinMStatePacedBacktest(input: QoinBinanceCoinMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-coinm-stream", { method: "POST", body: JSON.stringify(input) });
+}
+
 export type QoinBinanceUsdMStatePacedBacktestRequest = {
   symbol: string; from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
