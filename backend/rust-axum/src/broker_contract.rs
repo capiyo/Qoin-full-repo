@@ -656,36 +656,14 @@ pub async fn preflight_selected_orders(
     }
 
     let checks = resolved.into_iter().map(|(broker_id, adapter, order, input)| {
-        // Copy the shared reference into each future; the policy value is not Copy.
         let policy = policy;
         async move {
-            let account = adapter.account_snapshot(owner_uid, &order.account_id).await?;
-            let instrument = adapter.instrument_spec(owner_uid, &order.account_id, &order.instrument_id).await?;
-            let quote = adapter.latest_quote(owner_uid, &order.account_id, &order.instrument_id).await?;
-            let now_ms = current_time_ms()?;
-            if account.broker_id != adapter.broker_id()
-                || account.account_id != order.account_id
-                || instrument.broker_id != adapter.broker_id()
-                || instrument.instrument_id != order.instrument_id
-                || quote.broker_id != adapter.broker_id()
-                || quote.account_id != order.account_id
-                || quote.instrument_id != order.instrument_id
-            {
-                return Err(ContractError::InvalidAccount("adapter returned an account or instrument that does not match the selected order".into()));
+            if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
+                return Err(ContractError::Broker(
+                    "registry returned an adapter for a different broker".into()
+                ));
             }
-            let capabilities = adapter.capabilities(owner_uid, &order.account_id, &order.instrument_id).await?;
-            validate_capabilities(&order, &capabilities)?;
-            let reference_price = order.margin_reference_price(&quote)?;
-            let required_margin = adapter.required_margin_account_currency(owner_uid, &order, reference_price).await?;
-            let risk = validate_portfolio_order(policy, &account, &instrument, &order, &RiskCheckInput {
-                reference_price,
-                protective_stop_price: input.protective_stop_price,
-                now_ms,
-                reference_price_observed_at_ms: quote.observed_at_ms,
-                protective_order_supported: capabilities.native_protective_orders,
-                required_margin_account_currency: required_margin,
-            })?;
-            Ok(PreparedBrokerOrder { broker_id, order, protective_stop_price: input.protective_stop_price, risk })
+            preflight_risk_checked(adapter.as_ref(), owner_uid, policy, order, input).await
         }
     });
     // join_all waits for every account check. No submit method is called here;
@@ -1313,7 +1291,7 @@ mod tests {
     async fn selected_account_preflight_checks_every_account_without_submitting() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: false })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
         let prepared = preflight_selected_orders(
             &registry,
             "verified-user",
@@ -1328,7 +1306,7 @@ mod tests {
     async fn broker_calculated_margin_shortfall_blocks_the_whole_selected_set() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: false })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
         let result = preflight_selected_orders(
             &registry,
             "verified-user",
@@ -1343,7 +1321,7 @@ mod tests {
     async fn one_failed_selected_account_invalidates_the_complete_preflight_set() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: false })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
         let result = preflight_selected_orders(
             &registry,
             "verified-user",
