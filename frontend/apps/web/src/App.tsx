@@ -63,6 +63,24 @@ type Instrument = {
 };
 
 
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
+  ["EURUSD", "Euro / US Dollar", "FX", "Forex"],
+  ["GBPUSD", "British Pound / US Dollar", "FX", "Forex"],
+  ["USDJPY", "US Dollar / Japanese Yen", "FX", "Forex"],
+  ["AUDUSD", "Australian Dollar / US Dollar", "FX", "Forex"],
+  ["AAPL", "Apple", "Equities", "Stocks"],
+  ["MSFT", "Microsoft", "Equities", "Stocks"],
+  ["NVDA", "NVIDIA", "Equities", "Stocks"],
+  ["SPX500", "S&P 500 Index", "Indices", "Index"],
+  ["XAUUSD", "Gold / US Dollar", "Commodities", "Commodity"],
+  ["WTI", "West Texas Intermediate", "Commodities", "Commodity"],
+].map(([symbol, name, market, description], index) => ({
+  symbol, name, market: market as QoinInstrument["asset_class"], engineSymbol: symbol,
+  description: `Frontend sample · ${description} instrument · no live data or validated signal.`,
+  venue: "demo", engineVenue: "demo", provider: "demo", providerStatus: "Frontend sample",
+  archived: true, color: ["#F0B90B", "#F8D12F", "#B7BDC6"][index % 3], demo: true,
+}));
+
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
@@ -638,8 +656,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
       </div>
       <section className="archive-market-summary" aria-label={archiveFeatures ? "Validated opportunity" : "Market snapshot"}>
-        <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
-        <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
+        <div><span className="archive-data-label">{item.demo ? "SAMPLE DATA" : archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{item.demo ? "—" : archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
+        <div><span className="archive-data-label">{item.demo ? "STATUS" : archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{item.demo ? "DEMO ONLY" : archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
         <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
       </section>
       {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
@@ -1531,48 +1549,49 @@ export default function App() {
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const archived = useMemo(() => validatedOpportunities.map((opportunity) => {
-    const instrument = instruments.find((item) =>
-      item.engineVenue === opportunity.venue_id
-      && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
-    );
-    const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
-    if (instrument) return {
-      ...instrument,
-      archived: true,
-      description: detail,
-      validatedDecision: opportunity.decision,
-      validatedNetEdgeBps: opportunity.net_edge_bps,
-      signalSnapshotId: opportunity.signal_snapshot_id,
-      savedDecision: opportunity.saved_decision,
-      validationEvidenceId: opportunity.validation_evidence_id,
-      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
-      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
-      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
-    };
-    return {
-      symbol: opportunity.native_symbol,
-      name: opportunity.native_symbol,
-      market: (opportunity.market_class || "Unknown") as QoinInstrument["asset_class"],
-      engineSymbol: opportunity.native_symbol,
-      description: detail,
-      venue: opportunity.venue_id,
-      engineVenue: opportunity.venue_id,
-      provider: opportunity.venue_id,
-      providerStatus: "Validated scanner opportunity",
-      archived: true,
-      color: "#F0B90B",
-      demo: false,
-      validatedDecision: opportunity.decision,
-      validatedNetEdgeBps: opportunity.net_edge_bps,
-      signalSnapshotId: opportunity.signal_snapshot_id,
-      savedDecision: opportunity.saved_decision,
-      validationEvidenceId: opportunity.validation_evidence_id,
-      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
-      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
-      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
-    } satisfies Instrument;
-  }), [instruments, validatedOpportunities]);
+  const archived = useMemo(() => {
+    const validated = validatedOpportunities.map((opportunity) => {
+      const instrument = instruments.find((item) =>
+        item.engineVenue === opportunity.venue_id
+        && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
+      );
+      const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
+      if (instrument) return {
+        ...instrument,
+        archived: true,
+        description: detail,
+        validatedDecision: opportunity.decision,
+        validatedNetEdgeBps: opportunity.net_edge_bps,
+        signalSnapshotId: opportunity.signal_snapshot_id,
+        validationEvidenceId: opportunity.validation_evidence_id,
+        validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+        validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+        portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+      };
+      return {
+        symbol: opportunity.native_symbol,
+        name: opportunity.native_symbol,
+        market: (opportunity.market_class || "Unknown") as QoinInstrument["asset_class"],
+        engineSymbol: opportunity.native_symbol,
+        description: detail,
+        venue: opportunity.venue_id,
+        engineVenue: opportunity.venue_id,
+        provider: opportunity.venue_id,
+        providerStatus: "Validated scanner opportunity",
+        archived: true,
+        color: "#F0B90B",
+        demo: false,
+        validatedDecision: opportunity.decision,
+        validatedNetEdgeBps: opportunity.net_edge_bps,
+        signalSnapshotId: opportunity.signal_snapshot_id,
+        validationEvidenceId: opportunity.validation_evidence_id,
+        validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+        validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+        portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+      } satisfies Instrument;
+    });
+    return [...DEMO_ARCHIVE_INSTRUMENTS, ...validated];
+  }, [instruments, validatedOpportunities]);
 
   // Desktop always opens a real mechanics view for the first Archive item.
   // This keeps the right-hand workspace useful on a fresh/anonymous visit.
