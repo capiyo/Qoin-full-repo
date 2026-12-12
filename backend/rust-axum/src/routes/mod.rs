@@ -19,6 +19,7 @@ fn spawn_scanner_worker(state: AppState) {
     tokio::spawn(async move {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
         let weights = state.instrument_weight_states.clone();
+        let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let mut requested = match controls.find(
@@ -53,6 +54,27 @@ fn spawn_scanner_worker(state: AppState) {
                     Ok(count) => count as i64,
                     Err(error) => {
                         tracing::warn!(error=%error, "scanner instrument coverage query failed");
+                        0_i64
+                    }
+                }
+            };
+            let directional_signals = if requests.is_empty() {
+                0_i64
+            } else {
+                match signal_snapshots.count_documents(doc! {
+                    "decision": { "$in": ["BUY", "SELL"] },
+                    "event_ts_ms": { "$gte": fresh_cutoff_ms },
+                    "weight_evidence_quality": { "$gte": 0.8 },
+                    "weight_observations": { "$gte": 30_i64 },
+                    "diagnostics.spread_present": true,
+                    "diagnostics.spread_within_limit": true,
+                    "diagnostics.spread_fresh": true,
+                    "validation_state": "awaiting_cost_and_risk_validation",
+                    "execution_authorized": false
+                }, None).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, "scanner directional signal query failed");
                         0_i64
                     }
                 }
@@ -100,6 +122,7 @@ fn spawn_scanner_worker(state: AppState) {
                     },
                     doc! { "$set": {
                         "instruments_observed": observed,
+                        "directional_signals_observed": directional_signals,
                         "active_opportunities": 0_i64,
                         "heartbeat_at_ms": now_ms,
                         "lease_expires_at_ms": now_ms + 30_000_i64,
@@ -187,6 +210,9 @@ pub(crate) async fn run(){
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"updated_at_ms":-1,"evidence_quality":-1,"observations":-1}).build(),None).await.expect("fresh instrument coverage query index");
+    let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
+    market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one latest signal snapshot per canonical instrument and strategy");
+    market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
