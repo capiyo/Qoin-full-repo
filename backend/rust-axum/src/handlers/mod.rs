@@ -976,10 +976,12 @@ fn broker_receipt_lifecycle(
             }
         }
         "rejected" => crate::execution_lifecycle::BrokerEvent::Rejected {
-            reason_code: receipt.raw_status.clone().unwrap_or_else(|| "broker_rejected".to_owned()),
+            reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                .unwrap_or("broker_rejected").to_owned(),
         },
         "failed" => crate::execution_lifecycle::BrokerEvent::Failed {
-            reason_code: receipt.raw_status.clone().unwrap_or_else(|| "broker_failed".to_owned()),
+            reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                .unwrap_or("broker_failed").to_owned(),
         },
         // A status label alone is not a fill report. Never invent quantities,
         // prices, fees, or a position transition from a terminal status string.
@@ -1774,11 +1776,12 @@ pub(crate) async fn reconcile_live_order(
                             })));
                         }
                         let response_status = if execution_reports_complete { StatusCode::OK } else { StatusCode::ACCEPTED };
-                        return (response_status,Json(serde_json::json!({
-                            "receipt":updated,
-                            "execution_reports_complete":execution_reports_complete,
-                            "reconciliation_required":!execution_reports_complete
-                        })));
+                        let mut response = serde_json::to_value(updated).unwrap_or_default();
+                        if let Some(object) = response.as_object_mut() {
+                            object.insert("execution_reports_complete".into(), serde_json::json!(execution_reports_complete));
+                            object.insert("reconciliation_required".into(), serde_json::json!(!execution_reports_complete));
+                        }
+                        return (response_status,Json(response));
                     }
                     Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
                         "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
