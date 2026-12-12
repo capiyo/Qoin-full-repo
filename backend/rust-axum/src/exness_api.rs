@@ -18,6 +18,7 @@ use std::{collections::HashMap, sync::{Arc, OnceLock, RwLock}, time::{Duration, 
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::connect_async;
+use zeroize::Zeroize;
 
 use crate::broker_env::BrokerCredentials;
 
@@ -89,6 +90,12 @@ pub struct ExnessApiClient {
     payments_base_url: Option<String>,
     access_points: Arc<Mutex<HashMap<String, String>>>,
     limits_cache: Arc<Mutex<Option<(Instant, Value)>>>,
+}
+
+impl Drop for ExnessApiClient {
+    fn drop(&mut self) {
+        self.api_key.zeroize();
+    }
 }
 
 fn timestamp_ms() -> Result<i64, String> {
