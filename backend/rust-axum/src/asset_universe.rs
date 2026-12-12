@@ -1,0 +1,185 @@
+//! Shared cross-asset weight state. Each instrument owns an independent seven-factor
+//! weight vector; concurrent feed workers may update different instruments without
+//! mixing Forex, derivative, or equity state.
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::{Arc, RwLock}};
+
+pub const FACTOR_COUNT: usize = 7;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetClass { Forex, Derivative, Stock }
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct InstrumentKey {
+    pub asset_class: AssetClass,
+    pub venue: String,
+    pub symbol: String,
+}
+
+impl InstrumentKey {
+    pub fn new(asset_class: AssetClass, venue: &str, symbol: &str) -> Result<Self, String> {
+        let venue = venue.trim().to_ascii_lowercase();
+        let symbol = symbol.trim().to_ascii_uppercase();
+        if venue.is_empty() || venue.len() > 64 { return Err("venue must contain 1 to 64 characters".into()); }
+        if symbol.is_empty() || symbol.len() > 64 { return Err("symbol must contain 1 to 64 characters".into()); }
+        Ok(Self { asset_class, venue, symbol })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstrumentWeightState {
+    pub key: InstrumentKey,
+    /// Signed, bounded per-factor weights. These are not probabilities.
+    pub weights: [f64; FACTOR_COUNT],
+    pub direction: i8,
+    pub magnitude: f64,
+    pub observations: u64,
+    pub updated_at_ms: i64,
+    pub evidence_quality: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WeightUpdate {
+    pub key: InstrumentKey,
+    /// Seven normalized factor activations in [-1, 1].
+    pub activations: [f64; FACTOR_COUNT],
+    /// Independent shared-engine factor contributions, also bounded to [-1, 1].
+    pub engine_contributions: [f64; FACTOR_COUNT],
+    /// Evidence quality after instrument-specific data-quality and cost checks.
+    pub evidence_quality: f64,
+    pub updated_at_ms: i64,
+}
+
+impl WeightUpdate {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.activations.iter().chain(self.engine_contributions.iter()).any(|v| !v.is_finite() || !(-1.0..=1.0).contains(v)) {
+            return Err("factor activations and engine contributions must be finite and within [-1, 1]".into());
+        }
+        if !self.evidence_quality.is_finite() || !(0.0..=1.0).contains(&self.evidence_quality) {
+            return Err("evidence_quality must be within [0, 1]".into());
+        }
+        if self.updated_at_ms <= 0 { return Err("updated_at_ms must be positive".into()); }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UniverseWeightSnapshot {
+    pub instruments: Vec<InstrumentWeightState>,
+    pub counts_by_asset: BTreeMap<String, usize>,
+    pub active_weighted_instruments: usize,
+}
+
+#[derive(Clone, Default)]
+pub struct ConcurrentWeightBook {
+    states: Arc<RwLock<BTreeMap<InstrumentKey, InstrumentWeightState>>>,
+}
+
+impl ConcurrentWeightBook {
+    /// Safe for independent provider tasks to call concurrently. Updates are isolated
+    /// by (asset class, venue, symbol), so one instrument can never overwrite another.
+    pub fn update(&self, update: WeightUpdate) -> Result<InstrumentWeightState, String> {
+        update.validate()?;
+        let mut states = self.states.write().map_err(|_| "weight book lock poisoned".to_owned())?;
+        let state = states.entry(update.key.clone()).or_insert_with(|| InstrumentWeightState {
+            key: update.key.clone(), weights: [0.0; FACTOR_COUNT], direction: 0,
+            magnitude: 0.0, observations: 0, updated_at_ms: 0, evidence_quality: 0.0,
+        });
+        // Ignore out-of-order provider messages; never roll a weight vector backwards.
+        if update.updated_at_ms < state.updated_at_ms { return Ok(state.clone()); }
+        // Quality-weighted exponential accumulation. Low-quality or costly observations
+        // have less influence; this is a state weight, not a trade authorization.
+        let alpha = (0.05 + 0.25 * update.evidence_quality).clamp(0.05, 0.30);
+        for i in 0..FACTOR_COUNT {
+            let sample = update.activations[i] * update.engine_contributions[i];
+            state.weights[i] = ((1.0 - alpha) * state.weights[i] + alpha * sample).clamp(-1.0, 1.0);
+        }
+        let score: f64 = state.weights.iter().sum::<f64>() / FACTOR_COUNT as f64;
+        state.direction = if score > 0.02 { 1 } else if score < -0.02 { -1 } else { 0 };
+        state.magnitude = (state.weights.iter().map(|v| v * v).sum::<f64>() / FACTOR_COUNT as f64).sqrt();
+        state.observations = state.observations.saturating_add(1);
+        state.updated_at_ms = update.updated_at_ms;
+        state.evidence_quality = update.evidence_quality;
+        Ok(state.clone())
+    }
+
+    pub fn snapshot(&self) -> Result<UniverseWeightSnapshot, String> {
+        let states = self.states.read().map_err(|_| "weight book lock poisoned".to_owned())?;
+        let instruments: Vec<_> = states.values().cloned().collect();
+        let mut counts_by_asset = BTreeMap::new();
+        for state in &instruments {
+            let name = match state.key.asset_class { AssetClass::Forex => "forex", AssetClass::Derivative => "derivative", AssetClass::Stock => "stock" };
+            *counts_by_asset.entry(name.to_owned()).or_insert(0) += 1;
+        }
+        let active_weighted_instruments = instruments.iter().filter(|state| state.direction != 0 && state.evidence_quality > 0.0).count();
+        Ok(UniverseWeightSnapshot { instruments, counts_by_asset, active_weighted_instruments })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn update(class: AssetClass, symbol: &str, ts: i64, activation: f64) -> WeightUpdate {
+        WeightUpdate {
+            key: InstrumentKey::new(class, "test-venue", symbol).unwrap(),
+            activations: [activation; FACTOR_COUNT],
+            engine_contributions: [activation; FACTOR_COUNT],
+            evidence_quality: 1.0,
+            updated_at_ms: ts,
+        }
+    }
+
+    #[test]
+    fn asset_classes_and_symbols_keep_independent_weight_vectors() {
+        let book = ConcurrentWeightBook::default();
+        let fx = book.update(update(AssetClass::Forex, "EURUSD", 1, 1.0)).unwrap();
+        let stock = book.update(update(AssetClass::Stock, "EURUSD", 1, -1.0)).unwrap();
+        assert!(fx.weights[0] > 0.0);
+        assert!(stock.weights[0] < 0.0);
+        let snapshot = book.snapshot().unwrap();
+        assert_eq!(snapshot.instruments.len(), 2);
+        assert_eq!(snapshot.counts_by_asset.get("forex"), Some(&1));
+        assert_eq!(snapshot.counts_by_asset.get("stock"), Some(&1));
+    }
+
+    #[test]
+    fn stale_updates_do_not_rewind_weights() {
+        let book = ConcurrentWeightBook::default();
+        let fresh = book.update(update(AssetClass::Forex, "GBPUSD", 20, 1.0)).unwrap();
+        let stale = book.update(update(AssetClass::Forex, "GBPUSD", 10, -1.0)).unwrap();
+        assert_eq!(fresh.weights, stale.weights);
+        assert_eq!(stale.updated_at_ms, 20);
+        assert_eq!(stale.observations, 1);
+    }
+
+    #[test]
+    fn invalid_non_finite_or_unbounded_inputs_are_rejected() {
+        let book = ConcurrentWeightBook::default();
+        let mut invalid = update(AssetClass::Derivative, "ES", 1, 1.0);
+        invalid.activations[3] = f64::NAN;
+        assert!(book.update(invalid).is_err());
+        assert!(book.snapshot().unwrap().instruments.is_empty());
+    }
+
+    #[test]
+    fn updates_are_safe_under_concurrent_instrument_workers() {
+        let book = ConcurrentWeightBook::default();
+        let mut workers = Vec::new();
+        for n in 0..24 {
+            let shared = book.clone();
+            workers.push(std::thread::spawn(move || {
+                let class = match n % 3 { 0 => AssetClass::Forex, 1 => AssetClass::Derivative, _ => AssetClass::Stock };
+                let symbol = format!("ASSET{n}");
+                shared.update(update(class, &symbol, 100, if n % 2 == 0 { 1.0 } else { -1.0 })).unwrap();
+            }));
+        }
+        for worker in workers { worker.join().unwrap(); }
+        let snapshot = book.snapshot().unwrap();
+        assert_eq!(snapshot.instruments.len(), 24);
+        assert_eq!(snapshot.counts_by_asset.get("forex"), Some(&8));
+        assert_eq!(snapshot.counts_by_asset.get("derivative"), Some(&8));
+        assert_eq!(snapshot.counts_by_asset.get("stock"), Some(&8));
+    }
+}
