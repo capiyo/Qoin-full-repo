@@ -94,6 +94,10 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
   assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
   assert.doesNotMatch(web, /pulses\.forEach|requestAnimationFrame\(tick\)/);
+  assert.match(web, /Bidirectional flow highlights travel only on real, weighted peer edges/);
+  assert.match(web, /edge\.strength/);
+  assert.match(web, /requestAnimationFrame\(animate\)/);
+  assert.doesNotMatch(web, /drawSphere\(point, 0\.055/);
   assert.match(mobile, /pairWires\.map/);
   assert.match(mobile, /frame\.wires/);
   assert.match(web, /qoin-vector-chart-trigger/);
