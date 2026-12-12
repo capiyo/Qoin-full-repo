@@ -5374,25 +5374,41 @@ fn canonical_definition_from_registry_item(
 }
 
 async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value) -> (usize, usize) {
+    use futures_util::StreamExt;
     let Some(items) = payload.get("items").and_then(serde_json::Value::as_array) else { return (0, 0); };
-    let mut registered = 0usize;
-    let mut skipped = 0usize;
-    for item in items {
-        let Some(definition) = canonical_definition_from_registry_item(item) else { skipped += 1; continue; };
-        let filter = doc! { "venue_id": &definition.venue_id, "native_symbol": &definition.native_symbol };
-        let document = match mongodb::bson::to_document(&definition) {
-            Ok(value) => value,
-            Err(error) => { tracing::warn!(error=%error, "registry definition serialization failed"); skipped += 1; continue; }
-        };
-        match state.market_instrument_definitions.replace_one(
-            filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
-        ).await {
-            Ok(_) => registered += 1,
-            Err(error) => { tracing::warn!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
-                "provider catalogue instrument registration failed"); skipped += 1; }
-        }
-    }
-    (registered, skipped)
+    let definitions = items.iter().filter_map(canonical_definition_from_registry_item).collect::<Vec<_>>();
+    let skipped_at_normalization = items.len().saturating_sub(definitions.len());
+    let collection = state.market_instrument_definitions.clone();
+    let results = futures_util::stream::iter(definitions)
+        .map(|definition| {
+            let collection = collection.clone();
+            async move {
+                let filter = doc! { "venue_id": &definition.venue_id, "native_symbol": &definition.native_symbol };
+                let document = match mongodb::bson::to_document(&definition) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, "registry definition serialization failed");
+                        return false;
+                    }
+                };
+                match collection.replace_one(
+                    filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
+                ).await {
+                    Ok(_) => true,
+                    Err(error) => {
+                        tracing::warn!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
+                            "provider catalogue instrument registration failed");
+                        false
+                    }
+                }
+            }
+        })
+        .buffer_unordered(16)
+        .collect::<Vec<_>>()
+        .await;
+    let registered = results.iter().filter(|success| **success).count();
+    let failed = results.len().saturating_sub(registered);
+    (registered, skipped_at_normalization + failed)
 }
 
 /// Register or replace an explicit canonical market instrument mapping.
