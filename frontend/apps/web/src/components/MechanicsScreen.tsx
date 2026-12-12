@@ -20,7 +20,7 @@ type Props = {
 };
 type Vec3 = [number, number, number];
 type Domain = { name: string; short: string; feeders: string[] };
-type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder" | "terminal-buy" | "terminal-sell"; radius: number };
+type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: "BUY" | "SELL" };
 
 const DOMAINS: Domain[] = [
@@ -69,21 +69,14 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
     });
+    const action = String(decision?.decision ?? decision?.action ?? "").toUpperCase();
+    const outcome = action === "BUY" || action === "SELL" ? action.toLowerCase() : "force";
     const forceIndex = nodes.length;
-    nodes.push({ id: "force", label: "force", point: [0, 0.18, 0], kind: "center", radius: 20 });
-    const buyIndex = nodes.length, sellIndex = nodes.length + 1;
-    nodes.push(
-      { id: "buy", label: "buy", point: [-1.25, 2.05, 0.65], kind: "terminal-buy", radius: 18 },
-      { id: "sell", label: "sell", point: [1.25, 2.05, -0.65], kind: "terminal-sell", radius: 18 },
-    );
+    nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
     for (let index = 0; index < 7; index++) {
       edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)) });
     }
-    edges.push(
-      { from: forceIndex, to: buyIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[0] ?? 0))), terminal: "BUY" },
-      { from: forceIndex, to: sellIndex, strength: Math.max(0, Math.min(1, Number(decision?.decision_vector?.[1] ?? 0))), terminal: "SELL" },
-    );
     return { nodes, edges };
   }
   const domain = DOMAINS[domainIndex];
@@ -402,10 +395,10 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, replayP
     drawRef.current?.(performance.now());
   }, [renderScene]);
 
-  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Connected 3D market vectors flowing to BUY and SELL terminal outcomes. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
+  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Seven market vectors converging on one force node that displays BUY or SELL when the engine decides. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
     <div className="qoin-vector-webgl-labels" aria-hidden="true">
-      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "terminal-buy" ? "terminal-buy" : node.kind === "terminal-sell" ? "terminal-sell" : node.kind === "feeder" ? "feeder" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
+      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
     </div>
     <span className="qoin-vector-webgl-mode">{mode === "main" ? "WEBGL 3D VECTOR FIELD · 7 DOMAINS" : "WEBGL 3D FEEDER FIELD · COMPLETE K7"}</span>
   </div>;
