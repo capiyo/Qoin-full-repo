@@ -757,3 +757,22 @@
     flex: 1 1 auto !important;
   }
 }
+
+/* Mechanics back control blends directly into the page canvas. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+  color: #EAECEF !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:hover,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:focus,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:active {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
