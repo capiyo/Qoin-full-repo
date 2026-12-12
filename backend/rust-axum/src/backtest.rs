@@ -327,7 +327,7 @@ fn stress_funding_cashflow(net_funding_cashflow: f64, cost_multiplier: f64) -> (
 }
 
 fn funding_cashflow(position: f64, mark_price: f64, funding_rate: f64) -> f64 {
-    if position <= 0.0 || mark_price <= 0.0 { return 0.0; }
+    if position.abs() <= 0.0 || mark_price <= 0.0 { return 0.0; }
     -position * mark_price * funding_rate
 }
 
@@ -1068,10 +1068,15 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 ) {
                     let mark = current_mark_price.unwrap_or(price);
                     let target_quantity = pending.target_quantity.unwrap_or_else(|| {
-                        if pending.action == "buy" {
+                        let equity = (cash + position * mark).max(0.0);
+                        if pending.action == "buy" && position < 0.0 {
+                            position.abs()
+                        } else if pending.action == "buy" {
                             (cash / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0) * (1.0 + fee_bps / 10_000.0))).max(0.0)
-                        } else {
+                        } else if pending.action == "sell" && position > 0.0 {
                             position
+                        } else {
+                            (equity / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0))).max(0.0)
                         }
                     });
                     pending.target_quantity = Some(target_quantity);
@@ -1277,7 +1282,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 (Some(bs),Some(as_)) if bs+as_>0.0 => (bs-as_)/(bs+as_), _ => 0.0,
             };
         }
-        if matches!(event.event_type.as_str(), "funding" | "mark_price") && position > 0.0 {
+        if matches!(event.event_type.as_str(), "funding" | "mark_price") && position.abs() > 0.0 {
             if let (Some(rate), Some(mark_price)) = (event.funding_rate, event.price.filter(|price| price.is_finite() && *price > 0.0)) {
                 let cashflow = funding_cashflow(position, mark_price, rate);
                 cash += cashflow;
@@ -1309,7 +1314,13 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         state.history.push((*event).clone());
         if state.history.len()>500 { state.history.remove(0); }
         let decision=decide(&symbol,&state,event)?;
-        match decision.action.as_str() { "buy"=>buys+=1,"sell"=>sells+=1,_=>waits+=1 }
+        match decision.action.as_str() {
+            "buy" => buys += 1,
+            "sell" => sells += 1,
+            "close" if position > 0.0 => sells += 1,
+            "close" if position < 0.0 => buys += 1,
+            _ => waits += 1,
+        }
         let mark = state.last_mark_price.or(state.last_price);
         if let Some(price)=mark {
             let equity=cash+position*price; peak=peak.max(equity);
@@ -1327,29 +1338,38 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             }
         }
         if pending_order.is_none() {
-            let should_queue = (decision.action == "buy" && position == 0.0)
-                || (decision.action == "sell" && position > 0.0);
+            let should_queue = (decision.action == "buy" && position <= 0.0)
+                || (decision.action == "sell" && position >= 0.0)
+                || (decision.action == "close" && position.abs() > 1e-12);
             if should_queue {
+                let order_action = if decision.action == "close" {
+                    if position > 0.0 { "sell" } else { "buy" }
+                } else {
+                    decision.action.as_str()
+                };
+                let target_quantity = if order_action == "buy" && position < 0.0 {
+                    Some(position.abs())
+                } else if order_action == "buy" {
+                    mark.filter(|price| *price > 0.0).map(|price| (cash / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0) * (1.0 + fee_bps / 10_000.0))).max(0.0))
+                } else if order_action == "sell" && position > 0.0 {
+                    Some(position)
+                } else {
+                    mark.filter(|price| *price > 0.0).map(|price| {
+                        let equity = (cash + position * price).max(0.0);
+                        (equity / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0))).max(0.0)
+                    })
+                };
                 pending_order = Some(ReplayPendingOrder {
                     order_id: format!("{}:{}:{}", event.ts_ms, event.event_id, decision.action),
                     status: ReplayOrderStatus::Pending,
-                    action: decision.action.to_string(),
+                    action: order_action.to_string(),
                     decision_ts_ms: event.ts_ms,
                     decision_event_id: event.event_id.clone(),
-                    // The current simulator assumes immediate submission after the signal.
                     submitted_ts_ms: event.ts_ms,
                     submitted_event_id: event.event_id.clone(),
-                    target_quantity: if decision.action == "buy" {
-                        mark.filter(|price| *price > 0.0).map(|price| (cash / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0) * (1.0 + fee_bps / 10_000.0))).max(0.0))
-                    } else {
-                        Some(position)
-                    },
+                    target_quantity,
                     filled_quantity: 0.0,
-                    remaining_quantity: if decision.action == "buy" {
-                        mark.filter(|price| *price > 0.0).map(|price| (cash / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0) * (1.0 + fee_bps / 10_000.0))).max(0.0))
-                    } else {
-                        Some(position)
-                    },
+                    remaining_quantity: target_quantity,
                     reason: decision.reason.clone(),
                 });
             }
