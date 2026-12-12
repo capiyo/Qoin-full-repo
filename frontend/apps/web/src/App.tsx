@@ -46,6 +46,7 @@ type Instrument = {
   archived: boolean;
   color: string;
   demo?: boolean;
+  demoPrice?: number;
 };
 
 const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
@@ -1686,6 +1687,7 @@ export default function App() {
               market={selected.market}
               name={selected.name}
               demo={selected.demo}
+              demoPrice={selected.demoPrice}
               onBack={() => { if (archived[0]) setSelected(archived[0]); }}
             />
           ) : selected ? (
@@ -1714,7 +1716,7 @@ export default function App() {
 
 
 
-      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} onBack={closeInstrument} onSwitchMode={(mode) => switchInstrumentMode(selected, mode)} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
+      {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} onSwitchMode={(mode) => switchInstrumentMode(selected, mode)} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
         <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button type="button" className="instrument-save-button" onClick={() => document.getElementById("qoin-derivatives-research")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Derivatives research</button><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
         <div className="instrument-page-body">
           <TradingChart symbol={selected.engineSymbol} venue={selected.engineVenue} market={selected.market} name={selected.name} mode="backtest" />
