@@ -246,6 +246,139 @@ mod opportunity_economics_tests {
 /// Server-side scanner supervisor. MongoDB leases prevent two service replicas
 /// from claiming the same user's scanner. This worker reports instrument coverage,
 /// never invents edge opportunities, and never enables broker execution.
+/// Run one provider stream only while this replica owns its MongoDB lease.
+/// Expired leases are reclaimed after crashes; heartbeat loss cancels the old stream
+/// before this replica attempts to reacquire ownership.
+async fn run_leased_market_provider_worker<F, Fut>(
+    state: AppState,
+    worker_key: &'static str,
+    worker: F,
+)
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let leases: Collection<Document> = state.database.collection("market_provider_worker_leases");
+    let worker_id = format!(
+        "{}:{}:{}",
+        env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned()),
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
+    loop {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let lease_filter = doc! {
+            "worker_key": worker_key,
+            "$or": [
+                { "lease_expires_at_ms": { "$lte": now_ms } },
+                { "lease_expires_at_ms": { "$exists": false } }
+            ]
+        };
+        let lease_update = doc! {
+            "$set": {
+                "lease_owner": &worker_id,
+                "heartbeat_at_ms": now_ms,
+                "lease_expires_at_ms": now_ms + 30_000_i64
+            },
+            "$inc": { "generation": 1_i64 },
+            "$setOnInsert": { "created_at_ms": now_ms }
+        };
+        let acquired = match leases.update_one(
+            lease_filter,
+            lease_update,
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await {
+            Ok(result) => result.modified_count == 1 || result.upserted_id.is_some(),
+            Err(error) if error.to_string().contains("E11000") => false,
+            Err(error) => {
+                tracing::warn!(error=%error, worker_key, "provider worker lease acquisition failed");
+                false
+            }
+        };
+        if !acquired {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            continue;
+        }
+        let generation = match leases.find_one(
+            doc! { "worker_key": worker_key, "lease_owner": &worker_id },
+            None,
+        ).await {
+            Ok(Some(document)) => document.get_i64("generation").unwrap_or_default(),
+            Ok(None) => 0,
+            Err(error) => {
+                tracing::warn!(error=%error, worker_key, "provider worker lease confirmation failed");
+                0
+            }
+        };
+        if generation <= 0 {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let _ = leases.update_one(
+                doc! { "worker_key": worker_key, "lease_owner": &worker_id },
+                doc! { "$set": { "lease_owner": mongodb::bson::Bson::Null, "lease_expires_at_ms": now_ms } },
+                None,
+            ).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            continue;
+        }
+        tracing::info!(worker_key, generation, "provider market stream lease acquired");
+        let mut task = tokio::spawn(worker());
+        loop {
+            tokio::select! {
+                result = &mut task => {
+                    match result {
+                        Ok(()) => tracing::warn!(worker_key, generation, "provider market stream exited; it will be restarted"),
+                        Err(error) if error.is_cancelled() => tracing::warn!(worker_key, generation, "provider market stream task was cancelled"),
+                        Err(error) => tracing::error!(error=%error, worker_key, generation, "provider market stream task failed"),
+                    }
+                    break;
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
+                    let heartbeat_now_ms = chrono::Utc::now().timestamp_millis();
+                    let heartbeat = leases.update_one(
+                        doc! {
+                            "worker_key": worker_key,
+                            "lease_owner": &worker_id,
+                            "generation": generation,
+                            "lease_expires_at_ms": { "$gt": heartbeat_now_ms }
+                        },
+                        doc! { "$set": {
+                            "heartbeat_at_ms": heartbeat_now_ms,
+                            "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64
+                        }},
+                        None,
+                    ).await;
+                    if !matches!(heartbeat, Ok(ref result) if result.matched_count == 1) {
+                        tracing::error!(worker_key, generation, "provider market stream lease lost; cancelling stream");
+                        task.abort();
+                        let _ = task.await;
+                        break;
+                    }
+                }
+            }
+        }
+        let release_now_ms = chrono::Utc::now().timestamp_millis();
+        if let Err(error) = leases.update_one(
+            doc! {
+                "worker_key": worker_key,
+                "lease_owner": &worker_id,
+                "generation": generation
+            },
+            doc! { "$set": {
+                "lease_owner": mongodb::bson::Bson::Null,
+                "heartbeat_at_ms": release_now_ms,
+                "lease_expires_at_ms": release_now_ms
+            }},
+            None,
+        ).await {
+            tracing::warn!(error=%error, worker_key, generation, "provider market stream lease release failed");
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
+}
+
 fn spawn_scanner_worker(state: AppState) {
     let worker_started_nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1436,14 +1569,29 @@ pub(crate) async fn run(){
             let adapter_addr=internal_addr.clone();
             let open_interest_addr=internal_addr.clone();
             let open_interest_symbols=symbols.clone();
-            tokio::spawn(async move{spawn_binance_stream(adapter_addr,symbols).await;});
-            tokio::spawn(async move{spawn_binance_open_interest(open_interest_addr,open_interest_symbols).await;});
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-market", move || {
+                let address = adapter_addr.clone();
+                let subscribed_symbols = symbols.clone();
+                async move { spawn_binance_stream(address, subscribed_symbols).await; }
+            }));
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-open-interest", move || {
+                let address = open_interest_addr.clone();
+                let subscribed_symbols = open_interest_symbols.clone();
+                async move { spawn_binance_open_interest(address, subscribed_symbols).await; }
+            }));
         } else { tracing::info!("Binance public market stream disabled by configuration"); }
         // MT5 bridge quotes are polled only for explicitly configured symbols.
         if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
             let adapter_addr = internal_addr.clone();
             let environment = broker_environment.clone();
-            tokio::spawn(async move { spawn_mt5_stream(adapter_addr, environment).await; });
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "mt5-quotes", move || {
+                let address = adapter_addr.clone();
+                let environment = environment.clone();
+                async move { spawn_mt5_stream(address, environment).await; }
+            }));
         } else {
             tracing::info!("MT5 bridge market stream disabled by configuration");
         }
@@ -1452,7 +1600,12 @@ pub(crate) async fn run(){
         if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
             let adapter_addr = internal_addr.clone();
             let environment = broker_environment.clone();
-            tokio::spawn(async move { spawn_exness_stream(adapter_addr, environment).await; });
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "exness-quotes", move || {
+                let address = adapter_addr.clone();
+                let environment = environment.clone();
+                async move { spawn_exness_stream(address, environment).await; }
+            }));
         } else {
             tracing::info!("Exness account-scoped market stream disabled by configuration");
         }
@@ -1462,7 +1615,12 @@ pub(crate) async fn run(){
             let symbols=env::var("QOIN_KRAKEN_STREAM_SYMBOLS").unwrap_or_else(|_|"BTC/USD,ETH/USD,SOL/USD".into())
                 .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
             let adapter_addr=internal_addr.clone();
-            tokio::spawn(async move { spawn_kraken_stream(adapter_addr,symbols).await; });
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "kraken-spot", move || {
+                let address = adapter_addr.clone();
+                let subscribed_symbols = symbols.clone();
+                async move { spawn_kraken_stream(address, subscribed_symbols).await; }
+            }));
         } else {
             tracing::info!("Kraken Spot public market stream disabled by configuration");
         }
@@ -1472,7 +1630,12 @@ pub(crate) async fn run(){
             let products=env::var("QOIN_COINBASE_STREAM_PRODUCTS").unwrap_or_else(|_|"BTC-USD,ETH-USD,SOL-USD".into())
                 .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
             let adapter_addr=internal_addr.clone();
-            tokio::spawn(async move { spawn_coinbase_stream(adapter_addr,products).await; });
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "coinbase-spot", move || {
+                let address = adapter_addr.clone();
+                let subscribed_products = products.clone();
+                async move { spawn_coinbase_stream(address, subscribed_products).await; }
+            }));
         } else {
             tracing::info!("Coinbase public market stream disabled by configuration");
         }
@@ -1481,7 +1644,13 @@ pub(crate) async fn run(){
             let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
                 .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
             let adapter_addr=internal_addr.clone();
-            tokio::spawn(async move { spawn_finnhub_stream(adapter_addr,token,symbols).await; });
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "finnhub-market", move || {
+                let address = adapter_addr.clone();
+                let token = token.clone();
+                let subscribed_symbols = symbols.clone();
+                async move { spawn_finnhub_stream(address, token, subscribed_symbols).await; }
+            }));
           } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
         } else {
             tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
