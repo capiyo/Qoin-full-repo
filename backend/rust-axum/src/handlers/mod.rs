@@ -6733,3 +6733,115 @@ mod canonical_registry_mapping_tests {
         assert!(canonical_definition_from_registry_item(&index).is_none());
     }
 }
+
+
+/// Durable scanner intent is separate from the paper operating cycle.
+/// It controls discovery only; it never authorizes broker orders or moves funds.
+pub(crate) async fn get_scanner_state(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    match controls.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            (StatusCode::OK, Json(serde_json::to_value(document).unwrap_or_default()))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::json!({
+            "desired_state":"stopped",
+            "status":"stopped",
+            "active_opportunities":0,
+            "scanner_worker":"not_started",
+            "execution_enabled":false,
+            "message":"Scanner is stopped. No worker lease is held."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "scanner state read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner state unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn start_scanner(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let update = doc!{"$set":{
+        "desired_state":"running",
+        "status":"requested",
+        "updated_at_ms":now_ms,
+        "last_error":mongodb::bson::Bson::Null,
+        "active_opportunities":0,
+        "execution_enabled":false,
+        "execution_mode":"disabled",
+        "scanner_version":"multi-asset-v1"
+    },"$setOnInsert":{
+        "created_at_ms":now_ms,
+        "lease_owner":mongodb::bson::Bson::Null,
+        "lease_expires_at_ms":0_i64,
+        "heartbeat_at_ms":0_i64
+    },"$inc":{"generation":1_i64}};
+    match controls.update_one(doc!{"owner_uid":&owner_uid}, update,
+        Some(UpdateOptions::builder().upsert(true).build())).await {
+        Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+            "desired_state":"running",
+            "status":"requested",
+            "active_opportunities":0,
+            "execution_enabled":false,
+            "execution_mode":"disabled",
+            "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "scanner start request persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start request could not be saved"})))
+        }
+    }
+}
+
+pub(crate) async fn stop_scanner(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match controls.update_one(doc!{"owner_uid":&owner_uid},
+        doc!{"$set":{
+            "desired_state":"stopped",
+            "status":"stop_requested",
+            "updated_at_ms":now_ms,
+            "active_opportunities":0,
+            "execution_enabled":false,
+            "execution_mode":"disabled"
+        }}, None).await {
+        Ok(result) if result.matched_count == 0 => (StatusCode::OK, Json(serde_json::json!({
+            "desired_state":"stopped","status":"stopped","active_opportunities":0,
+            "execution_enabled":false,"message":"Scanner was already stopped."
+        }))),
+        Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+            "desired_state":"stopped",
+            "status":"stop_requested",
+            "active_opportunities":0,
+            "execution_enabled":false,
+            "message":"Stop requested. Existing positions are not force-closed; no new entries are authorized."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "scanner stop request persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner stop request could not be saved"})))
+        }
+    }
+}
