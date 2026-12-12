@@ -454,32 +454,36 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
     state.symbol = event.symbol.clone();
     if event.event_type == "trade" {
         state.last_trade_ts_ms = Some(event.ts_ms);
-    if let Some(price) = event.price.filter(|v| *v > 0.0) {
-        if let Some(previous) = state.last_price.filter(|p| *p > 0.0) {
-            let log_return = (price / previous).ln();
-            if log_return.is_finite() {
-                let minute_bucket = event.ts_ms.div_euclid(60_000);
-                if let Some((last_ts, last_return)) = state.recent_return_observations.back_mut() {
-                    if last_ts.div_euclid(60_000) == minute_bucket {
-                        *last_return += log_return;
-                        *last_ts = event.ts_ms;
+    }
+    // A book midpoint is a valid price observation for return/volatility
+    // tracking, but it is not a trade and must not fabricate trade count or flow.
+    if matches!(event.event_type.as_str(), "trade" | "book") {
+        if let Some(price) = event.price.filter(|v| *v > 0.0) {
+            if let Some(previous) = state.last_price.filter(|p| *p > 0.0) {
+                let log_return = (price / previous).ln();
+                if log_return.is_finite() {
+                    let minute_bucket = event.ts_ms.div_euclid(60_000);
+                    if let Some((last_ts, last_return)) = state.recent_return_observations.back_mut() {
+                        if last_ts.div_euclid(60_000) == minute_bucket {
+                            *last_return += log_return;
+                            *last_ts = event.ts_ms;
+                        } else {
+                            state.recent_return_observations.push_back((event.ts_ms, log_return));
+                        }
                     } else {
                         state.recent_return_observations.push_back((event.ts_ms, log_return));
                     }
-                } else {
-                    state.recent_return_observations.push_back((event.ts_ms, log_return));
+                    while state.recent_return_observations.len() > 1_440 {
+                        state.recent_return_observations.pop_front();
+                    }
                 }
-                while state.recent_return_observations.len() > 1_440 {
-                    state.recent_return_observations.pop_front();
-                }
+                state.ewma_abs_return = 0.94 * state.ewma_abs_return + 0.06 * log_return.abs();
             }
-            state.ewma_abs_return = 0.94 * state.ewma_abs_return + 0.06 * log_return.abs();
+            state.last_price_ts_ms = Some(event.ts_ms);
+            state.last_price = Some(price);
+            state.basis_bps = state.mark_price.filter(|mark| *mark > 0.0)
+                .map(|mark| (mark - price) / price * 10_000.0);
         }
-        state.last_price_ts_ms = Some(event.ts_ms);
-        state.last_price = Some(price);
-        state.basis_bps = state.mark_price.filter(|mark| *mark > 0.0)
-            .map(|mark| (mark - price) / price * 10_000.0);
-    }
     }
     if event.event_type == "mark_price" {
         if let Some(mark) = event.price.filter(|value| *value > 0.0) {
@@ -5909,6 +5913,31 @@ pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,header
 #[cfg(test)]
 mod state_paced_decision_view_tests {
     use super::*;
+
+    #[test]
+    fn broker_book_midpoints_update_price_and_volatility_without_fabricating_trades() {
+        let mut state = SymbolState::default();
+        state.symbol = "EURUSD".into();
+        state.venue = "exness".into();
+        let first = MarketEvent {
+            event_id:"quote-1".into(), venue:"exness".into(), symbol:"EURUSD".into(),
+            event_type:"book".into(), ts_ms:1_000, price:Some(1.1000), size:None, side:None,
+            bid:Some(1.0999), ask:Some(1.1001), bid_size:None, ask_size:None,
+            funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        apply(&mut state, &first);
+        let second = MarketEvent {
+            event_id:"quote-2".into(), venue:"exness".into(), symbol:"EURUSD".into(),
+            event_type:"book".into(), ts_ms:2_000, price:Some(1.1002), size:None, side:None,
+            bid:Some(1.1001), ask:Some(1.1003), bid_size:None, ask_size:None,
+            funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        apply(&mut state, &second);
+        assert_eq!(state.last_price, Some(1.1002));
+        assert!(state.ewma_abs_return > 0.0);
+        assert_eq!(state.trade_count, 0);
+        assert_eq!(state.total_trade_size, 0.0);
+    }
 
     #[test]
     fn vector_trace_unsigned_counts_are_normalized_before_bson_persistence() {
