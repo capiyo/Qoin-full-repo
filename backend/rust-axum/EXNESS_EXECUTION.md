@@ -2,19 +2,15 @@
 
 Qoin keeps the broker-neutral order, instrument, quote, risk and execution contracts. Exness is the first live provider adapter; provider-specific request signing and payload mapping stay inside `exness_api.rs` and `exness_broker_adapter.rs`.
 
-## Server configuration
+## Per-user connection and server configuration
 
-Configure these deployment secrets on the Axum service:
+Exness is registered as a provider-neutral execution adapter. Each signed-in Funspot user connects one or more Exness platform accounts through the encrypted connection flow documented in `docs/BROKER_CREDENTIAL_ENCRYPTION.md`. Each account must pass live Exness API authentication and instrument discovery before its encrypted envelope is marked active. The adapter loads credentials only for the authenticated owner and selected account; it does not use a shared Exness account allowlist for these connections.
 
-- `QOIN_BROKER_EXNESS_API_KEY`
-- `QOIN_BROKER_EXNESS_API_SECRET`
-- `QOIN_BROKER_EXNESS_ACCOUNT_IDS` — comma-separated allowlist of Exness account IDs
-- `QOIN_BROKER_EXNESS_BASE_URL` — the assigned HTTPS Exness API access-point/discovery URL
-- `QOIN_BROKER_EXNESS_PAYMENTS_BASE_URL` — the separate HTTPS Payments API host supplied by Exness onboarding. This is required for internal transfers; do not guess it from the Trader API Gateway host.
+Configure `QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM` on the Axum service. The RSA private key is used only to decrypt browser-encrypted credential envelopes. Do not commit it or expose it to the frontend.
 
-The corresponding Exness accounts must also be mapped to Qoin owners in the broker-account collection. Credentials remain server-side; the client cannot submit broker credentials.
+The user supplies their own API key identifier, Ed25519 private signing key, platform account number, assigned Trader API Gateway origin and Payments API origin. The API key must include the Exness scopes needed for account access and, for internal transfers, `Internal transfers`.
 
-Set `QOIN_EXNESS_STREAM_ENABLED=true` to start account-scoped Exness tick subscriptions. The live order preflight requires a fresh cached quote; missing or stale quotes fail closed. The stream subscribes to the account's available instruments and writes quote-only market events to the historical/live event store.
+Set `QOIN_EXNESS_STREAM_ENABLED=true` only if the optional operator-managed account stream is required. Normal per-user quote retrieval uses the authenticated account adapter and its own provider connection. The live order preflight requires a fresh cached quote; missing or stale quotes fail closed.
 
 ## Exness internal transfers
 
