@@ -31,7 +31,12 @@ function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:
   };
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
-      {frame.wires.map(w=>{const aIndex=frame.vectors.findIndex(v=>v.name===w.from),bIndex=frame.vectors.findIndex(v=>v.name===w.to),a=byName.get(w.from),b=byName.get(w.to);if(!a||!b)return null;const pa=pointFor(aIndex,a),pb=pointFor(bIndex,b),x1=pa.x,y1=pa.y,x2=pb.x,y2=pb.y,mid=(x1+x2)/2+(w.from.localeCompare(w.to)<=0?28:-28);return <G key={w.from+":"+w.to} opacity={selectedId==null?.42:(selectedId===w.from||selectedId===w.to)?.95:.08}><Line x1={x1} y1={y1} x2={mid} y2={(y1+y2)/2} stroke={w.weight>=0?"#F0B90B":"#F6465D"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><Line x1={mid} y1={(y1+y2)/2} x2={x2} y2={y2} stroke={w.weight>=0?"#F0B90B":"#F6465D"} strokeWidth={1+Math.min(2,Math.abs(w.weight)*2)}/><SvgText x={mid} y={(y1+y2)/2-5} fill={w.weight>=0?"#F0B90B":"#848E9C"} fontSize="11" textAnchor="middle">{w.weight.toFixed(2)}</SvgText></G>;})}
+      {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#2563EB" strokeOpacity={selectedId==null?.58:(selectedId===v.name?.95:.16)} strokeWidth={1.8}/>;})}
+      <Line x1={500} y1={350} x2={365} y2={105} stroke="#0ECB81" strokeWidth={3}/>
+      <Line x1={500} y1={350} x2={635} y2={105} stroke="#F6465D" strokeWidth={3}/>
+      <Circle cx={500} cy={350} r={15} fill="#2563EB"/><SvgText x={500} y={379} fill="#2563EB" fontSize="16" fontWeight="800" textAnchor="middle">force</SvgText>
+      <Circle cx={365} cy={105} r={10} fill="#0ECB81"/><SvgText x={365} y={72} fill="#0ECB81" fontSize="21" fontWeight="900" textAnchor="middle">buy</SvgText>
+      <Circle cx={635} cy={105} r={10} fill="#F6465D"/><SvgText x={635} y={72} fill="#F6465D" fontSize="21" fontWeight="900" textAnchor="middle">sell</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="rgba(240,185,11,0.12)"/>
