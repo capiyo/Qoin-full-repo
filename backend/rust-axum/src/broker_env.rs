@@ -47,6 +47,36 @@ impl BrokerCredentials {
     pub(crate) fn base_url(&self) -> Option<&str> { self.base_url.as_deref() }
     #[allow(dead_code)]
     pub(crate) fn payments_base_url(&self) -> Option<&str> { self.payments_base_url.as_deref() }
+
+    pub(crate) fn from_user_exness_credentials(
+        api_key: String,
+        private_signing_key: String,
+        account_id: String,
+        trader_gateway: String,
+        payments_api_host: String,
+    ) -> Result<Self, String> {
+        let api_key = api_key.trim().to_owned();
+        let private_signing_key = private_signing_key.trim().to_owned();
+        let account_id = account_id.trim().to_owned();
+        if api_key.is_empty() || api_key.len() > 4096
+            || private_signing_key.is_empty() || private_signing_key.len() > 8192
+            || account_id.is_empty() || account_id.len() > 20
+            || !account_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("Exness API key, private signing key, or account number is invalid".into());
+        }
+        validate_auth_method(&api_key, &private_signing_key, None)?;
+        let base_url = validate_base_url(&trader_gateway)?;
+        let payments_base_url = validate_base_url(&payments_api_host)?;
+        Ok(Self {
+            api_key: Some(Secret(api_key)),
+            api_secret: Some(Secret(private_signing_key)),
+            api_token: None,
+            passphrase: None,
+            account_ids: vec![account_id],
+            base_url: Some(base_url),
+            payments_base_url: Some(payments_base_url),
+        })
+    }
 }
 
 pub struct BrokerEnvironment {
