@@ -693,30 +693,24 @@ pub async fn preflight_selected_orders(
 /// intent before invoking this function and persist the returned receipt before
 /// reporting success. Any timeout/ambiguous adapter error requires reconciliation,
 /// never blind resubmission.
-pub async fn submit_risk_checked(
+/// Complete account, instrument, quote, capability, margin and portfolio checks
+/// without sending an order. Persist this approval before the broker boundary.
+pub async fn preflight_risk_checked(
     adapter: &dyn BrokerAdapter,
     owner_uid: &str,
     policy: &PortfolioRiskPolicy,
     order: NormalizedOrder,
     preflight: ExecutionPreflight,
-) -> Result<RiskCheckedReceipt, ContractError> {
+) -> Result<PreparedBrokerOrder, ContractError> {
     if owner_uid.trim().is_empty() {
         return Err(ContractError::InvalidAccount("verified owner identity is required".into()));
     }
     if adapter.broker_id().trim().is_empty() {
         return Err(ContractError::Broker("adapter has no broker identity".into()));
     }
-    // Before submitting, prove that this client order ID is absent from the
-    // provider's authoritative order history unless the provider itself
-    // guarantees idempotency for repeated requests with this exact key.
-    // Unsupported or incomplete lookups fail closed; existing orders are never resent.
     if !adapter.supports_idempotency_key()
-        && lookup_order_by_client_order_id(
-            adapter,
-            owner_uid,
-            &order.account_id,
-            &order.client_order_id,
-        ).await?.is_some() {
+        && lookup_order_by_client_order_id(adapter, owner_uid, &order.account_id, &order.client_order_id).await?.is_some()
+    {
         return Err(ContractError::Broker(
             "client_order_id already exists at the broker; reconcile the existing order instead of submitting again".into()
         ));
@@ -743,17 +737,54 @@ pub async fn submit_risk_checked(
         protective_order_supported: capabilities.native_protective_orders,
         required_margin_account_currency: required_margin,
     })?;
-    let broker_receipt = adapter.submit_order(owner_uid, order.clone(), preflight.protective_stop_price).await?;
+    Ok(PreparedBrokerOrder {
+        broker_id: adapter.broker_id().to_owned(),
+        order,
+        protective_stop_price: preflight.protective_stop_price,
+        risk,
+    })
+}
+
+/// Dispatch only after the caller has durably recorded the risk approval.
+/// Errors from this boundary are conservatively reconciled, never blindly retried.
+pub async fn submit_prepared_order(
+    adapter: &dyn BrokerAdapter,
+    owner_uid: &str,
+    prepared: PreparedBrokerOrder,
+) -> Result<RiskCheckedReceipt, ContractError> {
+    if owner_uid.trim().is_empty() {
+        return Err(ContractError::InvalidAccount("verified owner identity is required".into()));
+    }
+    if !adapter.broker_id().eq_ignore_ascii_case(&prepared.broker_id) {
+        return Err(ContractError::Broker("prepared order broker does not match the selected adapter".into()));
+    }
+    let broker_receipt = adapter.submit_order(
+        owner_uid,
+        prepared.order.clone(),
+        prepared.protective_stop_price,
+    ).await?;
     if broker_receipt.broker_id != adapter.broker_id()
-        || broker_receipt.account_id != order.account_id
-        || broker_receipt.client_order_id != order.client_order_id
+        || broker_receipt.account_id != prepared.order.account_id
+        || broker_receipt.client_order_id != prepared.order.client_order_id
         || broker_receipt.broker_order_id.trim().is_empty()
         || broker_receipt.accepted_at_ms <= 0
         || broker_receipt.status.trim().is_empty()
     {
         return Err(ContractError::Broker("broker returned an invalid or mismatched acknowledgement; reconciliation is required".into()));
     }
-    Ok(RiskCheckedReceipt { risk, broker_receipt })
+    Ok(RiskCheckedReceipt { risk: prepared.risk, broker_receipt })
+}
+
+/// Convenience wrapper for callers that do not persist an intermediate approval.
+pub async fn submit_risk_checked(
+    adapter: &dyn BrokerAdapter,
+    owner_uid: &str,
+    policy: &PortfolioRiskPolicy,
+    order: NormalizedOrder,
+    preflight: ExecutionPreflight,
+) -> Result<RiskCheckedReceipt, ContractError> {
+    let prepared = preflight_risk_checked(adapter, owner_uid, policy, order, preflight).await?;
+    submit_prepared_order(adapter, owner_uid, prepared).await
 }
 
 /// Runtime broker registry. Frontend broker selection resolves by stable
