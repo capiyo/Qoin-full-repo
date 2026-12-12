@@ -13,7 +13,7 @@ pub enum MarketProfile {
     Derivatives,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct VariableDefinition {
     pub key: &'static str,
     pub label: &'static str,
@@ -83,7 +83,7 @@ pub struct MarketMechanicsSnapshot {
     pub spread_age_ms: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct MarketMechanicsDecision {
     pub profile: MarketProfile,
     pub instrument_id: String,
