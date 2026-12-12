@@ -31,7 +31,7 @@ function VectorCanvas({frame,selectedId,onSelect,height,replayPositions,outcome}
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
       {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
-      <Circle cx={500} cy={350} r={18} fill="#F0B90B"/><SvgText x={500} y={379} fill="#F0B90B" fontSize="17" fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome:"force"}</SvgText>
+      <Circle cx={500} cy={350} r={18} fill="#F0B90B"/><SvgText x={500} y={379} fill="#F0B90B" fontSize="17" fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"force"}</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="rgba(240,185,11,0.12)"/>
@@ -69,7 +69,7 @@ function DetailSheet({decision,vector,frame,onDismiss}:{decision:QoinVectorDecis
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,streamStatus,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const [chartOpen,setChartOpen]=useState(false),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
@@ -91,7 +91,7 @@ export default function MobileMechanicsScreen({decision,streamStatus,demo=false,
     return()=>{active=false;};
   },[chartOpen,symbol]);
 
-  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]),stale=!historicalReplay&&streamStatus!=="connected";
+  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
@@ -102,27 +102,18 @@ export default function MobileMechanicsScreen({decision,streamStatus,demo=false,
     setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
-  const score=visibleDecision?.score,threshold=visibleDecision?.diagnostics?.signal_threshold??visibleDecision?.diagnostics?.threshold;
-  const distance=score==null||threshold==null?null:threshold-Math.abs(score),tight=distance==null||threshold==null||threshold<=0?0:1-Math.min(1,Math.abs(distance)/threshold);
+  const decisionAction=String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase();
+  const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
   return <View style={styles.screen}>
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
     {!historicalReplay?<View style={{position:"absolute",top:8,left:14,right:14,zIndex:5,height:38,flexDirection:"row",alignItems:"center",gap:14,backgroundColor:"transparent"}}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Text style={{color:"#F0B90B",fontSize:25,fontWeight:"500"}}>‹</Text></Pressable>
       <Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{title || symbol}</Text>
+      {outcome?<Text style={{color:"#F0B90B",fontSize:12,fontWeight:"800",letterSpacing:1,textTransform:"lowercase"}}>{outcome}</Text>:null}
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Inspect decision" onPress={()=>setSelection(selectMechanicsDecision())}
-      style={[styles.decisionStrip,{gap:Math.max(5,12-tight*6),padding:Math.max(8,12-tight*4)}]}>
-      <Text style={styles.decisionState}>{visibleDecision?.decision??visibleDecision?.action?.toUpperCase()??"—"}</Text>
-      <Text style={styles.stripText}>Score <Text style={styles.stripValue}>{fmt(score)}</Text></Text>
-      <Text style={styles.stripText}>Threshold <Text style={styles.stripValue}>{fmt(distance)}</Text></Text>
-      <Text style={styles.stripText}>Alignment <Text style={styles.stripValue}>{fmt(visibleDecision?.alignment)}</Text></Text>
-      <Text style={styles.stripText}>Angle <Text style={styles.stripValue}>{fmt(visibleDecision?.angle_radians)}</Text></Text>
-      <Text style={styles.stripText}>Magnitude <Text style={styles.stripValue}>{fmt(visibleDecision?.magnitude)}</Text></Text>
-      {stale?<Text style={styles.stale}>STALE</Text>:null}
-    </Pressable>
     {historicalReplay || demo ? <Text style={styles.detailLabel}>{demo ? "Demo instrument · sample archive data only. Broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : <OrderTicket symbol={symbol} />}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
