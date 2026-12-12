@@ -17,6 +17,7 @@ use tokio::sync::{broadcast, Mutex};
 use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
+mod asset_universe;
 mod adaptive_learning;
 pub mod state_paced;
 pub(crate) mod state_paced_backtest;
