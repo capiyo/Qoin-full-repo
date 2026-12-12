@@ -160,10 +160,11 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   // not the merged/sorted presentation-name list. Preserve that mapping and
   // expose every matrix cell (including self-links and weak links) so the
   // mechanics graph cannot hide mathematically active relationships.
-  const matrixNames = decision.feature_names?.length === matrix?.length
+  const traceNames = (decision.feature_trace ?? []).map((item) => item.name);
+  const matrixNames = decision.feature_names && decision.feature_names.length === matrix?.length
     ? decision.feature_names
-    : (decision.feature_trace?.length === matrix?.length
-      ? decision.feature_trace.map((item) => item.name)
+    : (traceNames.length === matrix?.length
+      ? traceNames
       : names.slice(0, matrix?.length ?? 0));
   if (Array.isArray(matrix)) {
     matrix.forEach((row, fromIndex) => row.forEach((weight, toIndex) => {
