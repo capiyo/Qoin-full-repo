@@ -208,14 +208,20 @@ impl ExnessApiClient {
         }
         let received_at_ms = timestamp_ms()?;
         let age_ms = received_at_ms.saturating_sub(tick.observed_at_ms);
-        if age_ms < -5_000 || age_ms > 30_000 { return Err("Exness tick is outside the accepted provider timestamp window".into()); }
+        if age_ms < -5_000 || age_ms > 30_000 {
+            tracing::warn!(account_id=%self.account_id, instrument=%tick.instrument, age_ms,
+                "Rejected Exness tick outside accepted provider timestamp window");
+            return Ok(());
+        }
         let collection = database.collection::<mongodb::bson::Document>("broker_market_ticks");
         let latest = collection.find_one(
             mongodb::bson::doc! { "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id, "instrument": &tick.instrument },
             mongodb::options::FindOneOptions::builder().sort(mongodb::bson::doc! { "provider_timestamp_ms": -1 }).build()
         ).await.map_err(|_| "MongoDB could not read the latest Exness tick watermark".to_string())?;
         if latest.as_ref().and_then(|row| row.get_i64("provider_timestamp_ms").ok()).is_some_and(|last| tick.observed_at_ms <= last) {
-            return Err("Exness tick is duplicated or out of provider timestamp order".into());
+            tracing::debug!(account_id=%self.account_id, instrument=%tick.instrument,
+                provider_timestamp_ms=tick.observed_at_ms, "Rejected duplicate or out-of-order Exness tick");
+            return Ok(());
         }
         let source = format!("exness:{}:{}:{}:{:.12}:{:.12}", self.account_id, tick.instrument, tick.observed_at_ms, tick.bid, tick.ask);
         let source_hash = format!("{:x}", Sha256::digest(source.as_bytes()));
