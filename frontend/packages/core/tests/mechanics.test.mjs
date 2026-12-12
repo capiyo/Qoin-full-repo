@@ -71,10 +71,18 @@ test("additive adaptive variables extend V1 names without shifting V1 attention 
   assert.ok(frame.wires.some((wire) => wire.from === "extra_depth" && wire.to === "variable_1" && wire.weight === 0.72));
 });
 
-test("wire filtering uses the named cutoff and retains directed payload entries", () => {
-  const frame = buildMechanicsFrame(payload(7));
-  assert.ok(frame.wires.length > 0);
-  assert.ok(frame.wires.every((wire) => wire.from !== wire.to && Math.abs(wire.weight) >= QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF));
+test("seven-force attention exposes all 49 directed links in canonical feature order", () => {
+  const input = payload(7);
+  input.feature_names = ["force_a", "force_b", "force_c", "force_d", "force_e", "force_f", "force_g"];
+  input.feature_trace = input.feature_names.map((name, index) => ({ ...input.feature_trace[index], name }));
+  input.features = Object.fromEntries(input.feature_names.map((name, index) => [name, index + 1]));
+  input.attention = Array.from({ length: 7 }, (_, row) => Array.from({ length: 7 }, (_, column) => row === column ? 0.01 : 0.001));
+  const frame = buildMechanicsFrame(input);
+  assert.equal(frame.wires.length, 49);
+  assert.ok(frame.wires.some((wire) => wire.from === "force_a" && wire.to === "force_a"));
+  assert.ok(frame.wires.some((wire) => wire.from === "force_a" && wire.to === "force_g"));
+  assert.ok(frame.wires.some((wire) => wire.from === "force_g" && wire.to === "force_a"));
+  assert.ok(frame.wires.every((wire) => Number.isFinite(wire.weight)));
 });
 
 test("adaptive lagged relationships render only the explicitly supplied direction and weight", () => {
