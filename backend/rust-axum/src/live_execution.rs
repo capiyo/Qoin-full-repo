@@ -297,6 +297,44 @@ async fn acquire_owner_portfolio_risk_lock(
     }
 }
 
+/// Keep the owner's risk reservation alive while broker and portfolio
+/// preflight calls are in flight. A crashed process still leaves a bounded
+/// lease that can be reclaimed after expiry.
+fn spawn_owner_portfolio_risk_lock_heartbeat(
+    state: AppState,
+    owner_uid: String,
+    lock_id: String,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let locks = state.database.collection::<Document>("portfolio_risk_locks");
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            match locks.update_one(
+                doc! { "owner_uid": &owner_uid, "lease_owner": &lock_id },
+                doc! { "$set": {
+                    "lease_expires_at_ms": now_ms.saturating_add(120_000_i64),
+                    "updated_at_ms": now_ms
+                } },
+                None,
+            ).await {
+                Ok(result) if result.matched_count == 1 => {}
+                Ok(_) => {
+                    tracing::error!(owner_uid=%owner_uid, lock_id=%lock_id,
+                        "portfolio risk reservation ownership was lost during live dispatch");
+                    break;
+                }
+                Err(error) => {
+                    // Retry transient Mongo failures while the original lease
+                    // remains valid; never replace or acquire another owner's lock.
+                    tracing::error!(error=%error, owner_uid=%owner_uid,
+                        "portfolio risk reservation heartbeat failed; retrying");
+                }
+            }
+        }
+    })
+}
+
 async fn release_owner_portfolio_risk_lock(
     state: &AppState,
     owner_uid: &str,
@@ -546,6 +584,9 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response();
     }
+    let lock_heartbeat = spawn_owner_portfolio_risk_lock_heartbeat(
+        state.clone(), owner_uid.clone(), lock_id.clone(),
+    );
     let response = async {
     let portfolio_snapshot = match load_owner_portfolio_snapshot(
         &state,
@@ -703,6 +744,8 @@ pub(crate) async fn submit_state_paced_live_order(
     response
 
     }.await;
+    lock_heartbeat.abort();
+    let _ = lock_heartbeat.await;
     release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
     response
 }
