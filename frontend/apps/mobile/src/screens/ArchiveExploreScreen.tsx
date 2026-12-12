@@ -550,14 +550,16 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { active = false; clearInterval(timer); };
   }, [qoinUser?.uid]);
   useEffect(() => {
-    if (!qoinUser) { setValidatedOpportunities([]); return; }
+    setValidatedOpportunities([]);
+    if (!qoinUser) return;
     let active = true;
     const refresh = async () => {
       try {
         const result = await getQoinValidatedOpportunities();
         if (active) setValidatedOpportunities(result.items);
       } catch {
-        // Do not substitute demo or unvalidated instruments when Archive is unavailable.
+        // Fail closed: never retain another owner's or an expired cached Archive list.
+        if (active) setValidatedOpportunities([]);
       }
     };
     void refresh();
