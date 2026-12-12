@@ -2627,6 +2627,65 @@ pub(crate) async fn ingest(
         };
 
         if let Some(shadow) = shadow_signal.as_ref() {
+            // Weight updates require an explicitly registered canonical instrument.
+            // Provider symbols alone never determine whether an asset is Forex,
+            // a derivative, or an equity.
+            if shadow.feature_trace.len() == crate::asset_universe::FACTOR_COUNT {
+                match s.market_instrument_definitions.find_one(
+                    doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
+                ).await {
+                    Ok(Some(document)) => {
+                        match mongodb::bson::from_document::<crate::market_instrument::InstrumentDefinition>(document) {
+                            Ok(definition) if definition.validate().is_ok()
+                                && definition.venue_id == event.venue
+                                && definition.native_symbol == event.symbol => {
+                                if let Some(asset_class) = crate::asset_universe::AssetClass::from_market_class(definition.market_class) {
+                                    let key = crate::asset_universe::InstrumentKey::new(
+                                        asset_class, &definition.venue_id, &definition.native_symbol,
+                                    );
+                                    if let Ok(key) = key {
+                                        let activations = std::array::from_fn(|index|
+                                            shadow.feature_trace[index].normalized_value.tanh());
+                                        let engine_contributions = std::array::from_fn(|index|
+                                            shadow.feature_trace[index].directional_contribution.tanh());
+                                        let quality_gates_passed = shadow.diagnostics.spread_present
+                                            && shadow.diagnostics.spread_within_limit
+                                            && shadow.diagnostics.spread_fresh;
+                                        let update = crate::asset_universe::WeightUpdate {
+                                            key,
+                                            activations,
+                                            engine_contributions,
+                                            evidence_quality: if quality_gates_passed {
+                                                snapshot.state_quality.clamp(0.0, 1.0)
+                                            } else { 0.0 },
+                                            updated_at_ms: event.ts_ms,
+                                        };
+                                        match s.weight_book.update(update) {
+                                            Ok(weight_state) => {
+                                                if let Err(error) = crate::asset_universe::persist_weight_state(
+                                                    &s.instrument_weight_states, &weight_state,
+                                                ).await {
+                                                    tracing::error!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                        "instrument weight state persistence failed");
+                                                }
+                                            }
+                                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                "instrument weight update rejected"),
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(_) => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                "invalid canonical instrument definition; weight update skipped"),
+                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                "canonical instrument definition could not be decoded; weight update skipped"),
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                        "canonical instrument lookup failed; weight update skipped"),
+                }
+            }
             let peers = match s.memory.read() {
                 Ok(memory) => {
                     let mut peers = memory.values()
