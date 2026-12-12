@@ -86,6 +86,7 @@ Account and symbol paths are scoped and validated.
 - `POST /v1/accounts/{account_id}/orders`
 - `GET /v1/accounts/{account_id}/orders/by-client-id/{client_order_id}`
 - `GET /v1/accounts/{account_id}/orders/{broker_order_id}`
+- `GET /v1/accounts/{account_id}/orders/{broker_order_id}/executions?from_ms={from_ms}&to_ms={to_ms}` (bounded 90-day deal history)
 - `DELETE /v1/accounts/{account_id}/orders/{broker_order_id}`
 
 Live order routing remains globally disabled in Qoin. The bridge's presence is not
