@@ -1393,6 +1393,28 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 equity_curve.push(point);
             }
         }
+        // A new opposite-side decision supersedes any unfilled remainder.
+        // Otherwise a tiny fee-induced residual on an entry can hold the order
+        // queue forever and prevent the engine from executing the required exit.
+        let supersedes_pending = pending_order.as_ref().is_some_and(|pending| {
+            match decision.action.as_str() {
+                "buy" => pending.action == "sell",
+                "sell" => pending.action == "buy",
+                "close" => {
+                    if position > 1e-12 {
+                        pending.action != "sell"
+                    } else if position < -1e-12 {
+                        pending.action != "buy"
+                    } else {
+                        true
+                    }
+                }
+                _ => false,
+            }
+        });
+        if supersedes_pending {
+            pending_order = None;
+        }
         if pending_order.is_none() {
             let should_queue = (decision.action == "buy" && position <= 0.0)
                 || (decision.action == "sell" && (position > 0.0 || (allow_short && position >= 0.0)))
