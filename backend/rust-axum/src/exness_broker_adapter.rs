@@ -759,11 +759,16 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         parsed.sort_by_key(|fill| (fill.4, fill.0.clone()));
         let ticks = self.database.collection::<mongodb::bson::Document>("broker_market_ticks");
         let mut cumulative = Decimal::ZERO;
+        let mut provider_order_id: Option<String> = None;
         let mut reports = Vec::with_capacity(parsed.len());
         let mut weighted_slippage = Decimal::ZERO;
         let mut quote_ids = Vec::with_capacity(parsed.len());
         let mut deal_ids = Vec::with_capacity(parsed.len());
-        for (deal_id, _provider_order_id, quantity, price, event_time_ms) in parsed {
+        for (deal_id, deal_order_id, quantity, price, event_time_ms) in parsed {
+            if provider_order_id.as_ref().is_some_and(|existing| existing != &deal_order_id) {
+                return Err(ContractError::Broker("Exness partial fills reference inconsistent provider order IDs".into()));
+            }
+            provider_order_id = Some(deal_order_id);
             let quote = ticks.find_one(doc! {
                 "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
                 "instrument": &expected_instrument,
@@ -793,6 +798,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let evidence_doc = doc! {
             "state": "verified", "broker_id": "exness", "account_id": account_id,
             "client_order_id": client_order_id, "operation_id": broker_order_id,
+            "provider_order_id": provider_order_id.unwrap_or_default(),
+            "transaction_event_id": event.get_str("_id").unwrap_or_default(),
             "instrument": expected_instrument, "direction": expected_side,
             "executed_quantity": total_quantity.to_string(),
             "quantity_weighted_slippage_bps": average_slippage_bps.to_string(),
