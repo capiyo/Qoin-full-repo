@@ -1402,16 +1402,14 @@ pub(crate) async fn connect_exness_credentials(
         Ok(value)=>value,Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"credential envelope could not be stored"}))),
     };
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    let existing=match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},None).await{
+    let existing=match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},None).await{
         Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection lookup failed"}))),
     };
-    if existing.as_ref().is_some_and(|doc|doc.get_str("account_id").ok().is_some_and(|id|id!=account_id)){
-        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"a different Exness account is already connected; disconnect it before replacing it"})));
-    }
+    let _=existing;
     let record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active",
         "credential_version":1,"encryption_algorithm":"RSA-OAEP-256+A256GCM","sealed_envelope":envelope,
         "validated_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()};
-    if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},doc!{"$set":record},
+    if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},doc!{"$set":record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
     }
@@ -1421,7 +1419,7 @@ pub(crate) async fn connect_exness_credentials(
         "updated_at":mongodb::bson::DateTime::now()};
     if state.broker_accounts.update_one(doc!{"broker_id":"exness","account_id":&account_id},doc!{"$set":account_record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
-        let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},
+        let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
             doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
         return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"Exness account is already linked to another Funspot user or could not be mapped"})));
     }
@@ -1466,9 +1464,6 @@ async fn authorize_exness_account_for_owner(
     owner_uid: &str,
     account_id: &str,
 ) -> Result<(), (StatusCode, &'static str)> {
-    if !state.broker_environment.account_authorized("exness", account_id) {
-        return Err((StatusCode::FORBIDDEN, "Exness account is not in the server-side account allowlist"));
-    }
     let mapped = state.broker_accounts.find_one(
         doc! {"owner_uid":owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},
         None
@@ -1478,6 +1473,12 @@ async fn authorize_exness_account_for_owner(
     })?;
     if mapped.is_none() {
         return Err((StatusCode::FORBIDDEN,"Both Exness transfer accounts must be linked to this signed-in user"));
+    }
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let connected=connections.find_one(doc!{"owner_uid":owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None)
+        .await.map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness credential connection lookup is unavailable"))?;
+    if connected.is_none() {
+        return Err((StatusCode::FORBIDDEN,"Both Exness transfer accounts need validated credentials linked to this user"));
     }
     Ok(())
 }
