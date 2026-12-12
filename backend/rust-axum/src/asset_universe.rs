@@ -197,7 +197,7 @@ pub async fn persist_weight_state(
     ]).map_err(|error| format!("weight timestamp filter serialization failed: {error}"))?);
     let update = mongodb::bson::doc!{"$set":document};
     let options = mongodb::options::UpdateOptions::builder().upsert(true).build();
-    match collection.update_one(filter, update.clone(), options).await {
+    match collection.update_one(filter, update.clone(), Some(options)).await {
         Ok(_) => Ok(()),
         Err(error) if error.to_string().contains("E11000") => {
             // A concurrent first writer may win the unique-key upsert. Retry
