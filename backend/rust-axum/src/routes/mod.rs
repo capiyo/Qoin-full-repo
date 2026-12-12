@@ -543,8 +543,11 @@ mod opportunity_economics_tests {
     fn pending_blockers_distinguish_missing_market_checks_from_later_cost_and_risk_work() {
         let no_market = super::pending_validation_blockers(0, None);
         assert!(no_market.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
-        let market_verified = super::pending_validation_blockers(2, None);
+        let market_check = mongodb::bson::doc! { "market_inputs_verified": true };
+        let market_verified = super::pending_validation_blockers(2, Some(&market_check));
         assert!(!market_verified.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
+        let missing_evidence = super::pending_validation_blockers(2, None);
+        assert!(missing_evidence.iter().any(|reason| reason == "market_inputs_not_verified_for_a_complete_order"));
         assert!(market_verified.iter().any(|reason| reason == "expected_edge_not_calibrated_from_verified_strategy_evidence"));
         assert!(market_verified.iter().any(|reason| reason == "portfolio_risk_not_approved"));
     }
