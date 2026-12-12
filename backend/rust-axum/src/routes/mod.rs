@@ -228,6 +228,11 @@ pub(crate) async fn run(){
     ).await.expect("instrument weight state recovery must complete before market ingestion");
     tracing::info!(restored_weight_states, rejected_weight_states,
         "instrument weight book restored from MongoDB before provider workers start");
+    let startup_catalogue = build_instrument_registry().await;
+    let (registered_catalogue_instruments, skipped_catalogue_instruments) =
+        sync_registry_definitions(&state, &startup_catalogue).await;
+    tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
+        "provider catalogues synchronized during backend startup");
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
