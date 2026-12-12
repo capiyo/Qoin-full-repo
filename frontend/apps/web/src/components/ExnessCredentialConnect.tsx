@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { connectQoinExnessAccount } from "@qoin/core";
 
 type Props = { onConnected?: () => void };
@@ -14,7 +14,7 @@ export default function ExnessCredentialConnect({ onConnected }: Props) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(""); setSuccess("");
     try {
