@@ -248,6 +248,9 @@ fn pending_validation_blockers(
     if !verified("portfolio_risk_approved") {
         reasons.push("portfolio_risk_not_approved".to_owned());
     }
+    if !verified("pending_order_inventory_verified") {
+        reasons.push("broker_pending_order_inventory_unavailable".to_owned());
+    }
     reasons
 }
 
@@ -1235,7 +1238,12 @@ fn spawn_scanner_worker(state: AppState) {
                             let expected_edge_verified = historical_evidence.is_some();
                             let commission_inputs_verified = order_risk.is_some();
                             let protective_stop_sizing_verified = order_risk.is_some();
-                            let portfolio_risk_approved = order_risk.is_some();
+                            // Broker account snapshots do not expose a complete pending-order
+                            // inventory in the current adapter contract. Passing the order
+                            // preflight is therefore not full portfolio approval.
+                            let portfolio_risk_preflight_passed = order_risk.is_some();
+                            let portfolio_risk_approved = false;
+                            let pending_order_inventory_verified = false;
                             // A top-of-book quote and a fee schedule do not prove
                             // execution slippage for this order size. Until the broker
                             // exposes authoritative comparable fills, this stays false.
@@ -1284,7 +1292,10 @@ fn spawn_scanner_worker(state: AppState) {
                                 "slippage_inputs_verified": slippage_inputs_verified,
                                 "slippage_cost_bps": mongodb::bson::Bson::Null,
                                 "protective_stop_sizing_verified": protective_stop_sizing_verified,
+                                "portfolio_risk_preflight_passed": portfolio_risk_preflight_passed,
                                 "portfolio_risk_approved": portfolio_risk_approved,
+                                "pending_order_inventory_verified": pending_order_inventory_verified,
+                                "portfolio_risk_block_reason": "broker_pending_order_inventory_unavailable",
                                 "portfolio_risk_snapshot_id": &risk_snapshot_id,
                                 "risk_sized_quantity": order_risk.as_ref().map(|value| value.quantity.to_string()).unwrap_or_default(),
                                 "protective_stop_price": order_risk.as_ref().map(|value| value.stop_price.to_string()).unwrap_or_default(),
@@ -1425,7 +1436,10 @@ fn spawn_scanner_worker(state: AppState) {
                             "slippage_cost_bps": check.and_then(|value| value.get("slippage_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "slippage_block_reason": check.and_then(|value| value.get("slippage_block_reason").cloned()).unwrap_or(mongodb::bson::Bson::String("authoritative_broker_fill_slippage_history_unavailable".into())),
                             "protective_stop_sizing_verified": protective_stop_sizing_verified,
+                            "portfolio_risk_preflight_passed": check.and_then(|value| value.get_bool("portfolio_risk_preflight_passed").ok()).unwrap_or(false),
                             "portfolio_risk_approved": portfolio_risk_approved,
+                            "pending_order_inventory_verified": false,
+                            "portfolio_risk_block_reason": mongodb::bson::Bson::String("broker_pending_order_inventory_unavailable".into()),
                             "portfolio_risk_snapshot_id": check.and_then(|value| value.get("portfolio_risk_snapshot_id").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "risk_sized_quantity": check.and_then(|value| value.get("risk_sized_quantity").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "protective_stop_price": check.and_then(|value| value.get("protective_stop_price").cloned()).unwrap_or(mongodb::bson::Bson::Null),
