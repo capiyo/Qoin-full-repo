@@ -31,6 +31,10 @@ fn owner_validation_evidence_filter(
         "owner_uid": owner_uid,
         "signal_snapshot_id": signal_id,
         "evidence_state": "verified",
+        "observed_at_ms": {
+            "$gte": now_ms.saturating_sub(120_000_i64),
+            "$lte": now_ms
+        },
         "expires_at_ms": { "$gt": now_ms }
     }
 }
@@ -93,6 +97,14 @@ mod opportunity_economics_tests {
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
         assert_eq!(filter.get("signal_snapshot_id"), Some(&signal_id));
         assert_eq!(filter.get_str("evidence_state").unwrap(), "verified");
+        assert_eq!(
+            filter.get_document("observed_at_ms").unwrap().get_i64("$gte").unwrap(),
+            -70_000
+        );
+        assert_eq!(
+            filter.get_document("observed_at_ms").unwrap().get_i64("$lte").unwrap(),
+            50_000
+        );
         assert_eq!(
             filter.get_document("expires_at_ms").unwrap().get_i64("$gt").unwrap(),
             50_000
