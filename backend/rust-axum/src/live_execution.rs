@@ -9,7 +9,15 @@ use axum::{
 };
 use mongodb::bson::{doc, Document};
 use rust_decimal::Decimal;
-use crate::broker_contract::BrokerAdapter;
+use futures_util::{stream, StreamExt, TryStreamExt};
+use std::collections::HashSet;
+use crate::broker_allocation_policy::{
+    validate_aggregate_portfolio_risk, AggregatePortfolioSnapshot, AggregateRiskPolicy,
+    AggregateRiskRequest,
+};
+use crate::broker_contract::{
+    BrokerAccountSnapshot, BrokerAdapter, BrokerQuote, InstrumentSpec, PortfolioRiskPolicy,
+};
 use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
 
 fn canonical_symbol(value: &str) -> String {
@@ -78,6 +86,173 @@ fn validate_decision_record(
         return Err("authoritative daily realized-loss source is unavailable");
     }
     Ok(())
+}
+
+fn build_aggregate_risk_request(
+    order: &crate::broker_contract::NormalizedOrder,
+    preflight: &crate::broker_contract::ExecutionPreflight,
+    instrument: &InstrumentSpec,
+    quote: &BrokerQuote,
+    now_ms: i64,
+) -> Result<AggregateRiskRequest, String> {
+    instrument.validate().map_err(|error| error.to_string())?;
+    order.validate(instrument).map_err(|error| error.to_string())?;
+    if quote.broker_id != instrument.broker_id
+        || quote.instrument_id != instrument.instrument_id
+        || quote.observed_at_ms <= 0
+        || instrument.conversion_rate_observed_at_ms > now_ms
+        || now_ms.saturating_sub(instrument.conversion_rate_observed_at_ms) > 5_000
+    {
+        return Err("selected broker quote or conversion evidence is stale or mismatched".into());
+    }
+    let entry_price = order.margin_reference_price(quote).map_err(|error| error.to_string())?;
+    let quantity_exposure = order.quantity
+        .checked_mul(instrument.contract_multiplier)
+        .ok_or_else(|| "aggregate order quantity arithmetic overflow".to_string())?;
+    let parent_notional = quantity_exposure
+        .checked_mul(entry_price)
+        .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
+        .ok_or_else(|| "aggregate parent notional arithmetic overflow".to_string())?;
+    let maximum_loss = if order.reduce_only {
+        Decimal::ZERO
+    } else {
+        let stop = preflight.protective_stop_price
+            .ok_or_else(|| "a native protective stop is required for aggregate risk approval".to_string())?;
+        let stop_distance = match order.side {
+            crate::broker_contract::OrderSide::Buy if stop > Decimal::ZERO && stop < entry_price =>
+                entry_price.checked_sub(stop),
+            crate::broker_contract::OrderSide::Sell if stop > entry_price =>
+                stop.checked_sub(entry_price),
+            _ => return Err("protective stop is on the wrong side of the selected entry price".into()),
+        }.ok_or_else(|| "protective stop distance arithmetic failed".to_string())?;
+        stop_distance
+            .checked_mul(quantity_exposure)
+            .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
+            .ok_or_else(|| "aggregate stop-loss arithmetic overflow".to_string())?
+    };
+    let market_data_observed_at_ms = quote.observed_at_ms.min(instrument.conversion_rate_observed_at_ms);
+    if parent_notional <= Decimal::ZERO
+        || (!order.reduce_only && maximum_loss <= Decimal::ZERO)
+        || market_data_observed_at_ms <= 0
+    {
+        return Err("aggregate order risk inputs are incomplete".into());
+    }
+    Ok(AggregateRiskRequest {
+        instrument_id: order.instrument_id.clone(),
+        parent_notional_portfolio: parent_notional,
+        maximum_loss_at_stop_portfolio: maximum_loss,
+        market_data_observed_at_ms,
+        now_ms,
+        reduce_only: order.reduce_only,
+        additional_open_positions: if order.reduce_only { 0 } else { 1 },
+    })
+}
+
+async fn load_owner_portfolio_snapshot(
+    state: &AppState,
+    owner_uid: &str,
+    selected_account: &BrokerAccountSnapshot,
+    now_ms: i64,
+    max_age_ms: i64,
+) -> Result<AggregatePortfolioSnapshot, String> {
+    let mut cursor = state.broker_accounts.find(
+        doc! {
+            "owner_uid": owner_uid,
+            "account_type": "live",
+            "status": "active"
+        },
+        None,
+    ).await.map_err(|error| format!("live broker account inventory unavailable: {error}"))?;
+    let account_documents: Vec<Document> = cursor.try_collect().await
+        .map_err(|error| format!("live broker account inventory cursor failed: {error}"))?;
+    if account_documents.is_empty() {
+        return Err("no active live broker accounts were found for portfolio aggregation".into());
+    }
+
+    let registry = state.broker_registry.clone();
+    let uid = owner_uid.to_owned();
+    let selected = selected_account.clone();
+    let snapshots: Vec<BrokerAccountSnapshot> = stream::iter(account_documents.into_iter().map(|document| {
+        let registry = registry.clone();
+        let uid = uid.clone();
+        let selected = selected.clone();
+        async move {
+            let broker_id = document.get_str("broker_id")
+                .map_err(|_| "live broker account is missing broker_id".to_string())?
+                .trim().to_ascii_lowercase();
+            let account_id = document.get_str("account_id")
+                .map_err(|_| "live broker account is missing account_id".to_string())?
+                .trim().to_owned();
+            if broker_id.is_empty() || account_id.is_empty() {
+                return Err("live broker account identity is incomplete".into());
+            }
+            if broker_id == selected.broker_id && account_id == selected.account_id {
+                return Ok(selected);
+            }
+            let adapter = registry.resolve(&broker_id).map_err(|error| error.to_string())?;
+            adapter.account_snapshot(&uid, &account_id).await.map_err(|error| error.to_string())
+        }
+    })).buffer_unordered(8).try_collect().await?;
+
+    let mut seen = HashSet::new();
+    let mut equity = Decimal::ZERO;
+    let mut gross_exposure = Decimal::ZERO;
+    let mut daily_loss = Decimal::ZERO;
+    let mut open_positions = 0_usize;
+    let mut observed_at_ms = i64::MAX;
+    let portfolio_currency = selected_account.account_currency.trim().to_ascii_uppercase();
+    let mut selected_seen = false;
+    for snapshot in snapshots {
+        let identity = format!("{}:{}", snapshot.broker_id.to_ascii_lowercase(), snapshot.account_id);
+        if !seen.insert(identity) {
+            return Err("duplicate broker account appeared in the owner portfolio inventory".into());
+        }
+        if snapshot.broker_id.eq_ignore_ascii_case(&selected_account.broker_id)
+            && snapshot.account_id == selected_account.account_id
+        {
+            selected_seen = true;
+        }
+        if snapshot.validate().is_err()
+            || snapshot.observed_at_ms > now_ms
+            || now_ms.saturating_sub(snapshot.observed_at_ms) > max_age_ms
+            || snapshot.account_currency.trim().to_ascii_uppercase() != portfolio_currency
+        {
+            return Err(format!(
+                "portfolio account {}/{} is unhealthy, stale, or uses an unconverted currency",
+                snapshot.broker_id, snapshot.account_id
+            ));
+        }
+        equity = equity.checked_add(snapshot.equity)
+            .ok_or_else(|| "portfolio equity aggregation overflow".to_string())?;
+        gross_exposure = gross_exposure.checked_add(snapshot.gross_exposure)
+            .ok_or_else(|| "portfolio gross exposure aggregation overflow".to_string())?;
+        daily_loss = daily_loss.checked_add(snapshot.current_daily_loss().map_err(|error| error.to_string())?)
+            .ok_or_else(|| "portfolio daily loss aggregation overflow".to_string())?;
+        open_positions = open_positions.checked_add(snapshot.open_positions)
+            .ok_or_else(|| "portfolio open-position aggregation overflow".to_string())?;
+        observed_at_ms = observed_at_ms.min(snapshot.observed_at_ms);
+    }
+    if !selected_seen || equity <= Decimal::ZERO || observed_at_ms == i64::MAX {
+        return Err("selected live account is absent from the complete portfolio snapshot".into());
+    }
+    Ok(AggregatePortfolioSnapshot {
+        equity_portfolio: equity,
+        gross_exposure_portfolio: gross_exposure,
+        daily_loss_portfolio: daily_loss,
+        open_positions,
+        observed_at_ms,
+    })
+}
+
+fn aggregate_risk_policy(policy: PortfolioRiskPolicy) -> AggregateRiskPolicy {
+    AggregateRiskPolicy {
+        max_risk_fraction: policy.max_risk_fraction,
+        max_order_notional_fraction: policy.max_order_notional_fraction,
+        max_gross_leverage: policy.max_gross_leverage,
+        max_daily_loss_fraction: policy.max_daily_loss_fraction,
+        max_open_positions: policy.max_open_positions,
+        max_snapshot_age_ms: policy.max_market_data_age_ms,
+    }
 }
 
 pub(crate) async fn submit_state_paced_live_order(
