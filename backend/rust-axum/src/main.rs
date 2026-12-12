@@ -37,6 +37,7 @@ mod broker_catalogue;
 mod qoin_identity;
 mod qoin_auth;
 mod broker_env;
+mod broker_credentials;
 mod broker_env_api;
 mod exness_api;
 mod exness_broker_adapter;
