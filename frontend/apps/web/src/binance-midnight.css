@@ -1,0 +1,225 @@
+/* Funspot — Binance-inspired Midnight Black design system.
+   Product identity and trading workflows remain Funspot-owned. */
+:root {
+  color-scheme: dark;
+  --fs-bg: #0b0e11;
+  --fs-bg-elevated: #0e1116;
+  --fs-surface: #181a20;
+  --fs-surface-2: #1e2329;
+  --fs-surface-3: #2b3139;
+  --fs-border: #2b3139;
+  --fs-border-soft: rgba(132, 142, 156, .14);
+  --fs-text: #eaecef;
+  --fs-text-secondary: #b7bdc6;
+  --fs-muted: #848e9c;
+  --fs-yellow: #f0b90b;
+  --fs-yellow-hover: #f8d12f;
+  --fs-yellow-soft: rgba(240, 185, 11, .12);
+  --fs-green: #0ecb81;
+  --fs-red: #f6465d;
+  --fs-orange: #f0a23b;
+  --fs-shadow: 0 12px 36px rgba(0, 0, 0, .32);
+  --fs-radius: 8px;
+  --fs-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+html, body, #root {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+  font-family: var(--fs-font) !important;
+}
+body { margin: 0; color-scheme: dark; }
+#root .qoin-shell {
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+  font-family: var(--fs-font) !important;
+}
+#root .qoin-shell :where(button,input,select,textarea) { font: inherit; }
+#root .qoin-shell :where(h1,h2,h3,h4,strong,b) { color: var(--fs-text); }
+#root .qoin-shell :where(p,small,label,.muted,.eyebrow) { color: var(--fs-muted); }
+#root .qoin-shell a { color: var(--fs-yellow); }
+#root .qoin-shell :where(button):focus-visible,
+#root .qoin-shell :where(input,select,textarea):focus-visible {
+  outline: 2px solid var(--fs-yellow) !important;
+  outline-offset: 2px;
+}
+/* App chrome */
+#root .qoin-shell > .topbar {
+  flex: 0 0 60px !important;
+  height: 60px !important;
+  min-height: 60px !important;
+  padding-inline: 20px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--fs-border) !important;
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell > .topbar .brand {
+  color: var(--fs-yellow) !important;
+  font-size: 19px !important;
+  font-weight: 750 !important;
+  letter-spacing: -.035em !important;
+}
+#root .qoin-shell > .topbar .brand-mark {
+  background: var(--fs-yellow) !important;
+  color: #0b0e11 !important;
+  border-radius: 7px !important;
+}
+#root .qoin-shell .topbar-right,
+#root .qoin-shell .desktop-header-nav-item { color: var(--fs-muted) !important; }
+#root .qoin-shell .desktop-header-nav-item:hover,
+#root .qoin-shell .desktop-header-nav-item.active {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell .avatar,
+#root .qoin-shell .desktop-funspot-avatar {
+  background: var(--fs-surface-3) !important;
+  color: var(--fs-yellow) !important;
+  border: 0 !important;
+}
+#root .qoin-shell .connection-dot.connected {
+  background: var(--fs-green) !important;
+  box-shadow: 0 0 0 3px rgba(14,203,129,.14) !important;
+}
+/* Main canvas, workspace and navigation */
+#root .qoin-shell :where(.qoin-workspace,.qoin-home-lists,.qoin-home-carousel,.qoin-home-slide,
+.desktop-funspot-profile,.desktop-profile-sidebar,.desktop-archive-column,.desktop-mechanics-dock) {
+  background-color: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell .qoin-workspace > .desktop-profile-sidebar,
+#root .qoin-shell .qoin-workspace > .desktop-funspot-profile {
+  border-right: 1px solid var(--fs-border) !important;
+}
+#root .qoin-shell .floating-navigation {
+  background: rgba(24,26,32,.96) !important;
+  border: 1px solid var(--fs-border) !important;
+  box-shadow: var(--fs-shadow) !important;
+  backdrop-filter: blur(16px);
+}
+#root .qoin-shell .floating-nav-item { color: var(--fs-muted) !important; }
+#root .qoin-shell .floating-nav-item.active {
+  color: var(--fs-yellow) !important;
+  background: var(--fs-yellow-soft) !important;
+  box-shadow: none !important;
+}
+/* Remove the accumulated light-theme and green-theme overrides. */
+#root .qoin-shell :where(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.qoin-demo-instrument,.algorithm-card,
+.coverage-card,.market-pulse-panel,.explore-note,.empty-state,.archive-card-face,
+.archive-card-backtest-face,.archive-card-live-face,.archive-card-chart-face,
+.qoin-card-pager,.archive-broker-section,.archive-broker-item,.feature-space-panel,
+.decision-trace-panel,.decision-insight-panel,.attention-panel,.mechanics-panel,
+.qoin-live-data-panel,.qoin-mechanics-decision-strip,.qoin-trading-chart-panel,
+.qoin-live-trading,.market-panel,.panel,.modal-content) {
+  border-color: var(--fs-border) !important;
+  background: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(.instrument-card,.qoin-instrument-card,.explore-social-card):hover {
+  background: var(--fs-surface-2) !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(.instrument-card,.qoin-instrument-card,.explore-social-card) :where(h1,h2,h3,strong,b) {
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.asset-copy small,.asset-description,.qoin-card-secondary small,
+.qoin-card-reason small,.section-description,.section-subtitle,.muted,.hint) {
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell :where(.qoin-home-columns .instrument-card,.qoin-home-slide .instrument-card,
+.desktop-archive-list .instrument-card) {
+  background: linear-gradient(110deg, rgba(30,35,41,.96), rgba(24,26,32,.88) 70%, rgba(24,26,32,.5)) !important;
+  border: 0 !important;
+  border-radius: var(--fs-radius) !important;
+}
+/* Tabs, filters, chips and search */
+#root .qoin-shell :where(.main-tabs,.tab-list,.tabs,.section-tabs) {
+  border-color: var(--fs-border) !important;
+}
+#root .qoin-shell :where(.tab,.filter,.qoin-meta-chip,.qoin-mode-switch,
+.archive-card-face-switch > button,.search-box,.search-input) {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-text-secondary) !important;
+  border-color: var(--fs-border) !important;
+}
+#root .qoin-shell :where(.tab.active,.filter.active,.qoin-meta-chip.is-live,
+.archive-card-face-switch > button.active) {
+  background: var(--fs-yellow-soft) !important;
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell :where(input:not([type=checkbox]):not([type=radio]),select,textarea,.search-box) {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-text) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(input,textarea)::placeholder { color: var(--fs-muted) !important; }
+/* Actions: Binance yellow primary, neutral secondary, explicit risk colours. */
+#root .qoin-shell :where(.primary-button,.qoin-mechanics-action,.archive-comment-send,
+button.primary,[data-variant="primary"]) {
+  background: var(--fs-yellow) !important;
+  border-color: var(--fs-yellow) !important;
+  color: #0b0e11 !important;
+  font-weight: 650 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(.primary-button,.qoin-mechanics-action,.archive-comment-send):hover {
+  background: var(--fs-yellow-hover) !important;
+}
+#root .qoin-shell :where(.secondary-button,.text-button,.qoin-mechanics-back,
+.qoin-mechanics-chart-toolbar button,.archive-open-link,.archive-backtest-more) {
+  background: var(--fs-surface-2) !important;
+  color: var(--fs-text) !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 6px !important;
+}
+#root .qoin-shell :where(.bullish,.positive,.text-green,.buy,.buy-button) { color: var(--fs-green) !important; }
+#root .qoin-shell :where(.bearish,.negative,.text-red,.sell,.sell-button) { color: var(--fs-red) !important; }
+#root .qoin-shell :where(.buy-button) { background: rgba(14,203,129,.12) !important; }
+#root .qoin-shell :where(.sell-button) { background: rgba(246,70,93,.12) !important; }
+/* Charts, vector mechanics, tables and data-dense trading controls */
+#root .qoin-shell :where(.qoin-mechanics-screen,.qoin-mechanics-canvas,.vector-map,
+.trading-chart,.chart-frame,.qoin-historical-chart-frame,.archive-chart-stage) {
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+  border-color: var(--fs-border) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(table,thead,tbody,tr,th,td) {
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text-secondary);
+}
+#root .qoin-shell :where(th) { color: var(--fs-muted) !important; background: var(--fs-surface-2) !important; }
+#root .qoin-shell :where(.qoin-mechanics-screen,.qoin-live-trading,.qoin-trading-chart-panel) :where(h1,h2,h3,strong) {
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-mechanics-screen,.qoin-live-trading,.qoin-trading-chart-panel) :where(p,small,label) {
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell :where(.account-menu,.auth-panel,.notification-panel,.qoin-mechanics-sheet) {
+  background: var(--fs-surface) !important;
+  border: 1px solid var(--fs-border) !important;
+  color: var(--fs-text) !important;
+  box-shadow: var(--fs-shadow) !important;
+}
+#root .qoin-shell .qoin-mechanics-backdrop { background: rgba(0,0,0,.72) !important; }
+/* Avoid oversized mobile inputs inherited from the previous light theme. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar { padding-inline: 14px !important; }
+  #root .qoin-shell :where(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+    min-height: 42px !important;
+    padding: 9px 12px !important;
+    font-size: 14px !important;
+    border-radius: 6px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .qoin-shell * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
