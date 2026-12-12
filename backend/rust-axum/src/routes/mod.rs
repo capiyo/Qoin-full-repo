@@ -702,6 +702,7 @@ fn spawn_scanner_worker(state: AppState) {
                             "evidence_state": "pending",
                             "validation_state": "awaiting_expected_edge_order_sizing_slippage_and_portfolio_risk",
                             "market_checks_observed": fresh_checks,
+                            "market_inputs_verified": false,
                             "expected_edge_verified": false,
                             "commission_inputs_verified": false,
                             "slippage_inputs_verified": false,
@@ -709,6 +710,7 @@ fn spawn_scanner_worker(state: AppState) {
                             "portfolio_risk_approved": false,
                             "cost_inputs_verified": false,
                             "blocking_reasons": [
+                                "market_inputs_not_verified_for_a_complete_order",
                                 "expected_edge_not_calibrated_from_verified_strategy_evidence",
                                 "commission_cost_not_normalized_for_order_size",
                                 "slippage_not_verified_for_order_size",
