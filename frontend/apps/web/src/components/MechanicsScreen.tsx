@@ -70,10 +70,25 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       };
     });
     const action = String(decision?.decision ?? decision?.action ?? "").toUpperCase();
-    const outcome = action === "BUY" || action === "SELL" ? action.toLowerCase() : "force";
+    const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
     const forceIndex = nodes.length;
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
+
+    // Fully connect the seven main variables: 7 choose 2 = 21 peer links.
+    // Use the mean of both directed attention weights where available.
+    for (let from = 0; from < 7; from++) {
+      for (let to = from + 1; to < 7; to++) {
+        const forward = attention(from, to);
+        const reverse = attention(to, from);
+        const strength = forward != null && reverse != null
+          ? (forward + reverse) / 2
+          : forward ?? reverse ?? 0.18;
+        edges.push({ from, to, strength });
+      }
+    }
+
+    // All seven variables then converge on the shared BUY / SELL / NEUTRAL force.
     for (let index = 0; index < 7; index++) {
       edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)), terminal: true });
     }
