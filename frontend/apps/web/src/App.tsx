@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -388,19 +388,23 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     try{
       const isMt5=sourceProvider.startsWith("mt5_");
       const isExness=sourceProvider.includes("exness");
-      if(!isMt5&&!isExness){
-        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
+      const isBinance=sourceProvider.includes("binance_usdm");
+      if(!isMt5&&!isExness&&!isBinance){
+        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance USD-M for derivatives, or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
         return;
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const linkedAccount=brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
-      if(!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
       const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity/i.test(assetClass)?"stocks":"forex";
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM)$/i,"");
-      if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose a linked MT5 provider for this asset class.");return;}
-      const output=isExness
-        ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount.account_id,instrument,asset_class:"forex",timeframe:"M1",from_ms:start,to_ms:end,max_events:250000})
-        : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000});
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE)$/i,"");
+      if(isBinance&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M historical aggregate trades are a derivatives feed. Choose the instrument's supported broker provider for Forex or stocks.");return;}
+      if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
+      const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
+      if(!isBinance&&!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
+      const output=isBinance
+        ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:250000})
+        : isExness
+          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:"M1",from_ms:start,to_ms:end,max_events:250000})
+          : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000});
       setResult(output);
       setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
