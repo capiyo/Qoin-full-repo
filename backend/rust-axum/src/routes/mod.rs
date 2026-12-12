@@ -740,6 +740,10 @@ fn spawn_scanner_worker(state: AppState) {
                         }
                     };
                     for key in [
+                        "market_inputs_verified",
+                        "commission_inputs_verified",
+                        "slippage_inputs_verified",
+                        "protective_stop_sizing_verified",
                         "portfolio_risk_approved",
                         "portfolio_risk_snapshot_id",
                         "cost_inputs_verified",
