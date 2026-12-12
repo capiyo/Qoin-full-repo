@@ -407,6 +407,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     }
     let mut state_paced_config = state.state_paced_config.clone();
     state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
+    // Keep hourly mark/OI observations valid for quieter USD-M contracts.
+    state_paced_config.max_feed_gap_ms = 60 * 60 * 1_000;
     if !(1..=1_000_000).contains(&max_events) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
     }
