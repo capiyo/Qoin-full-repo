@@ -6696,7 +6696,7 @@ mod canonical_registry_mapping_tests {
         assert!(perpetual.validate().is_ok());
 
         let future = canonical_definition_from_registry_item(&serde_json::json!({
-            "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_季度",
+            "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_20261225",
             "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
             "settlement_currency":"USDT","contract_type":"CURRENT_QUARTER",
             "expiry_ts_ms":1_900_000_000_000_i64,"tick_size":"0.1","quantity_step":"0.001",
