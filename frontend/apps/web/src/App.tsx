@@ -9,7 +9,7 @@ import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
-import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
+import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, runQoinBinanceSpotStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
@@ -54,14 +54,6 @@ type Instrument = {
   demoPrice?: number;
 };
 
-const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
-  { symbol: "EURUSD", name: "EUR/USD", market: "FX" as QoinInstrument["asset_class"], engineSymbol: "EURUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.0842 },
-  { symbol: "GBPUSD", name: "GBP/USD", market: "FX" as QoinInstrument["asset_class"], engineSymbol: "GBPUSD", description: "Sample archive instrument · Forex mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 1.2715 },
-  { symbol: "AAPL", name: "Apple", market: "Equities" as QoinInstrument["asset_class"], engineSymbol: "AAPL", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 245.0 },
-  { symbol: "MSFT", name: "Microsoft", market: "Equities" as QoinInstrument["asset_class"], engineSymbol: "MSFT", description: "Sample archive instrument · stock mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 430.0 },
-  { symbol: "XAUUSD", name: "Gold", market: "Derivatives" as QoinInstrument["asset_class"], engineSymbol: "XAUUSD", description: "Sample archive instrument · index/commodity CFD mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 2650.0 },
-  { symbol: "NAS100", name: "Nasdaq 100", market: "Derivatives" as QoinInstrument["asset_class"], engineSymbol: "NAS100", description: "Sample archive instrument · index CFD mechanics preview.", venue: "Demo", engineVenue: "demo", provider: "Frontend demo", providerStatus: "Sample data · not a live quote", archived: true, color: "#F0B90B", demo: true, demoPrice: 21000.0 },
-];
 
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
@@ -983,10 +975,6 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
-  const archivedSymbolsRef = useRef<string[] | null>(null);
-  const pendingArchiveActionRef = useRef<{ symbol: string; archived: boolean } | null>(null);
-  const pendingInstrumentRef = useRef<Instrument | null>(null);
-  const pendingCardModeRef = useRef<{ symbol: string; mode: InstrumentMode } | null>(null);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
   const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | null>(null);
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
@@ -1019,6 +1007,7 @@ export default function App() {
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const scannerStale = scannerSnapshot?.status === "stale";
@@ -1046,45 +1035,25 @@ export default function App() {
         if (accountChanged) {
           setQoinUser(null);
           setScannerSnapshot(null);
+          setValidatedOpportunities([]);
           await clearQoinPrivateCache();
         }
         if (requestGeneration !== generation) return;
         setQoinUser(user);
-        if (!user) setScannerSnapshot(null);
-        if (user) setAuthPromptOpen(false);
-        archivedSymbolsRef.current = null;
         if (!user) {
+          setScannerSnapshot(null);
+          setValidatedOpportunities([]);
           setInstruments((items) => items.map((item) => ({ ...item, archived: false })));
+          setSelected((current) => current ? { ...current, archived: false } : current);
           return;
         }
-        void getQoinArchivedSymbols().then((symbols) => {
-          if (requestGeneration !== generation) return;
-          const pendingAction = pendingArchiveActionRef.current;
-          let nextSymbols = symbols;
-          if (pendingAction?.archived && !symbols.includes(pendingAction.symbol)) nextSymbols = [...symbols, pendingAction.symbol];
-          if (pendingAction && !pendingAction.archived) nextSymbols = symbols.filter((symbol) => symbol !== pendingAction.symbol);
-          pendingArchiveActionRef.current = null;
-          archivedSymbolsRef.current = nextSymbols;
-          setInstruments((items) => items.map((item) => ({ ...item, archived: nextSymbols.includes(item.symbol) })));
-          setSelected((current) => current ? { ...current, archived: nextSymbols.includes(current.symbol) } : current);
-          const pendingInstrument = pendingInstrumentRef.current;
-          if (pendingInstrument) {
-            pendingInstrumentRef.current = null;
-            navigateToInstrument({ ...pendingInstrument, archived: nextSymbols.includes(pendingInstrument.symbol) }, cardModesRef.current[pendingInstrument.symbol] || "live");
-          }
-          const pendingMode = pendingCardModeRef.current;
-          if (pendingMode) {
-            pendingCardModeRef.current = null;
-            rememberCardMode(pendingMode.symbol, pendingMode.mode);
-          }
-          const pendingPage = pendingAccountPageRef.current;
-          if (pendingPage) { pendingAccountPageRef.current = null; setAccountPage(pendingPage); if (pendingPage === "payments") setPaymentInitialMode(pendingPaymentModeRef.current); }
-          if (pendingAction && nextSymbols !== symbols) {
-            void saveQoinArchivedSymbols(nextSymbols).catch((error) => setAuthError(error instanceof Error ? error.message : "Could not save your archive."));
-          }
-        }).catch(() => {
-          if (requestGeneration === generation) setAuthError("Your Archive could not be synchronized. Please try again.");
-        });
+        setAuthPromptOpen(false);
+        const pendingPage = pendingAccountPageRef.current;
+        if (pendingPage) {
+          pendingAccountPageRef.current = null;
+          setAccountPage(pendingPage);
+          if (pendingPage === "payments") setPaymentInitialMode(pendingPaymentModeRef.current);
+        }
       });
     } catch {
       setQoinUser(null);
@@ -1105,6 +1074,22 @@ export default function App() {
     };
     void refreshScanner();
     const poll = window.setInterval(() => { void refreshScanner(); }, 5_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
+    setValidatedOpportunities([]);
+    if (!qoinUser) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const result = await getQoinValidatedOpportunities();
+        if (active) setValidatedOpportunities(result.items);
+      } catch {
+        if (active) setValidatedOpportunities([]);
+      }
+    };
+    void refresh();
+    const poll = window.setInterval(() => { void refresh(); }, 15_000);
     return () => { active = false; window.clearInterval(poll); };
   }, [qoinUser?.uid]);
   useEffect(() => {
@@ -1143,7 +1128,7 @@ export default function App() {
     }
   }
 
-  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingArchiveActionRef.current = null; pendingInstrumentRef.current = null; pendingCardModeRef.current = null; pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
+  function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Funspot feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications" | "payments", paymentMode: "deposit" | "withdraw" = "deposit") {
     if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Funspot profile." : page === "payments" ? "Sign in to manage your Funspot wallet." : "Sign in to view private research notifications."); return; }
@@ -1350,7 +1335,7 @@ export default function App() {
         provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
         underlying: item.underlying, expiryTsMs: item.expiry_ts_ms, strikePrice: item.strike_price,
         optionRight: item.option_right, contractType: item.contract_type,
-        archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false, color: colors[index % colors.length], demo: false,
+        archived: false, color: colors[index % colors.length], demo: false,
       }));
       let equities: Instrument[] = [];
       if (stocksResult.status === "fulfilled" && Array.isArray(stocksResult.value.items)) {
@@ -1360,7 +1345,7 @@ export default function App() {
             symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name, market: item.asset_class,
             description: item.description || "Canonical stock exchange instrument.", venue: item.venue,
             engineVenue: item.venue_id, provider: item.provider, providerStatus: item.provider_status,
-            quoteCurrency: item.quote_currency, archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false,
+            quoteCurrency: item.quote_currency, archived: false,
             color: ["#F0B90B", "#848E9C", "#F8D12F", "#B7BDC6"][index % 4], demo: false,
           }));
       } else {
@@ -1417,7 +1402,7 @@ export default function App() {
             provider: "Exness",
             providerStatus: "Connected account instrument",
             quoteCurrency: market === "FX" || market === "Crypto" ? normalized.slice(-3) : undefined,
-            archived: archivedSymbolsRef.current?.includes(engineSymbol) ?? false,
+            archived: false,
             color: colors[index % colors.length],
             demo: false,
           } satisfies Instrument;
@@ -1553,7 +1538,28 @@ export default function App() {
     setLastEvent(current?.event || null);
   }, [selected?.engineSymbol, liveBySymbol]);
 
-  const archived = useMemo(() => [...DEMO_ARCHIVE_INSTRUMENTS, ...instruments.filter((item) => item.archived && !DEMO_ARCHIVE_INSTRUMENTS.some((demo) => demo.symbol === item.symbol))], [instruments]);
+  const archived = useMemo(() => validatedOpportunities.map((opportunity) => {
+    const instrument = instruments.find((item) =>
+      item.engineVenue === opportunity.venue_id
+      && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
+    );
+    const detail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
+    if (instrument) return { ...instrument, archived: true, description: detail };
+    return {
+      symbol: opportunity.native_symbol,
+      name: opportunity.native_symbol,
+      market: (opportunity.market_class || "Unknown") as QoinInstrument["asset_class"],
+      engineSymbol: opportunity.native_symbol,
+      description: detail,
+      venue: opportunity.venue_id,
+      engineVenue: opportunity.venue_id,
+      provider: opportunity.venue_id,
+      providerStatus: "Validated scanner opportunity",
+      archived: true,
+      color: "#F0B90B",
+      demo: false,
+    } satisfies Instrument;
+  }), [instruments, validatedOpportunities]);
 
   // Desktop always opens a real mechanics view for the first Archive item.
   // This keeps the right-hand workspace useful on a fresh/anonymous visit.
@@ -1572,32 +1578,6 @@ export default function App() {
   function submitExploreComment(){if(!commentsTarget||!commentDraft.trim())return;const comment:ExploreComment={id:"comment-"+Date.now(),author:qoinUser?.displayName||qoinUser?.email?.split("@")[0]||"Guest",body:commentDraft.trim(),createdAt:Date.now()};setExploreSocial(current=>({...current,[commentsTarget.id]:{liked:current[commentsTarget.id]?.liked||false,likes:current[commentsTarget.id]?.likes||0,comments:[...(current[commentsTarget.id]?.comments||[]),comment]}}));setCommentDraft("")}
   function toggleExploreLike(id:string){setExploreSocial(current=>{const previous=current[id]||{liked:false,likes:0,comments:[]};const liked=!previous.liked;return {...current,[id]:{...previous,liked,likes:Math.max(0,previous.likes+(liked?1:-1))}}})}
 
-  function toggleArchive(symbol: string) {
-    const target = instruments.find((item) => item.symbol === symbol);
-    if (!target) return;
-    if (!qoinUser) {
-      pendingArchiveActionRef.current = { symbol, archived: !target.archived };
-      requireAuthentication(target.archived ? "Sign in to remove this instrument from your private Archive." : "Sign in to save this instrument to your private Archive.");
-      return;
-    }
-    if (archivedSymbolsRef.current === null) {
-      setAuthError("Your archive is still syncing. Please try again in a moment.");
-      return;
-    }
-    const previousSymbols = archivedSymbolsRef.current;
-    const nextSymbols = target.archived ? previousSymbols.filter((value) => value !== symbol) : [...previousSymbols, symbol];
-    archivedSymbolsRef.current = nextSymbols;
-    setInstruments((items) => items.map((item) => item.symbol === symbol ? { ...item, archived: !item.archived } : item));
-    setSelected((current) => current?.symbol === symbol ? { ...current, archived: !current.archived } : current);
-    void saveQoinArchivedSymbols(nextSymbols).catch(() => {
-      if (archivedSymbolsRef.current === nextSymbols) {
-        archivedSymbolsRef.current = previousSymbols;
-        setInstruments((items) => items.map((item) => ({ ...item, archived: previousSymbols.includes(item.symbol) })));
-        setSelected((current) => current?.symbol === symbol ? { ...current, archived: target.archived } : current);
-      }
-      setAuthError("Your Archive could not be saved. Please try again.");
-    });
-  }
 
   return (
     <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
@@ -1797,7 +1777,7 @@ export default function App() {
 
 
       {selected ? selectedMode === "live" ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} onSwitchMode={(mode) => switchInstrumentMode(selected, mode)} /> : <main className="instrument-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
-        <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button type="button" className="instrument-save-button" onClick={() => document.getElementById("qoin-derivatives-research")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Derivatives research</button><button className="instrument-save-button" onClick={() => toggleArchive(selected.symbol)}>{selected.archived ? "In your Archive ✓" : "＋ Save to Archive"}</button></div></header>
+        <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button type="button" className="instrument-save-button" onClick={() => document.getElementById("qoin-derivatives-research")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Derivatives research</button></div></header>
         <div className="instrument-page-body">
           <TradingChart symbol={selected.engineSymbol} venue={selected.engineVenue} market={selected.market} name={selected.name} mode="backtest" />
           <section className="instrument-overview-summary" aria-label="Instrument overview">
