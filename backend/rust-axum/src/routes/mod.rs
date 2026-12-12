@@ -1237,6 +1237,18 @@ pub(crate) async fn run(){
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
+    let market_provider_worker_leases:Collection<Document>=db.collection("market_provider_worker_leases");
+    market_provider_worker_leases.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"worker_key":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("one distributed lease per provider stream worker");
+    market_provider_worker_leases.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"lease_expires_at_ms":1}).build(),
+        None,
+    ).await.expect("provider worker lease recovery index");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"desired_state":1,"lease_expires_at_ms":1}).build(),None).await.expect("scanner lease acquisition index");
     let market_instrument_definitions:Collection<Document>=db.collection("market_instrument_definitions");
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
