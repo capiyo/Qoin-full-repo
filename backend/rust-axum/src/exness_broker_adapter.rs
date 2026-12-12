@@ -684,6 +684,130 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         })
     }
 
+    async fn execution_reports(
+        &self, owner_uid: &str, account_id: &str, broker_order_id: &str,
+        from_ms: i64, to_ms: i64,
+    ) -> Result<Vec<crate::broker_contract::BrokerExecutionReport>, ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() || broker_order_id.trim().is_empty()
+            || from_ms <= 0 || to_ms <= from_ms {
+            return Err(ContractError::InvalidOrder("Exness execution reconciliation range or identity is invalid".into()));
+        }
+        let orders = self.database.collection::<mongodb::bson::Document>("orders");
+        let order = orders.find_one(doc! {
+            "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+            "broker_receipt.broker_order_id": broker_order_id
+        }, None).await.map_err(|_| ContractError::Broker("owner-scoped Exness order lookup failed".into()))?
+            .ok_or_else(|| ContractError::Unsupported("no durable owner order maps this Exness operation ID".into()))?;
+        let client_order_id = order.get_str("client_order_id")
+            .map_err(|_| ContractError::Broker("durable Exness order omitted client-order identity".into()))?;
+        let request = order.get_document("request")
+            .map_err(|_| ContractError::Broker("durable Exness order omitted its request".into()))?;
+        let normalized = request.get_document("order")
+            .map_err(|_| ContractError::Broker("durable Exness request omitted normalized order".into()))?;
+        let expected_instrument = Self::symbol(normalized.get_str("instrument_id")
+            .map_err(|_| ContractError::Broker("durable Exness order omitted instrument identity".into()))?)?;
+        let expected_side = normalized.get_str("side")
+            .map_err(|_| ContractError::Broker("durable Exness order omitted direction".into()))?;
+        if !matches!(expected_side, "buy" | "sell") {
+            return Err(ContractError::Broker("durable Exness order direction is invalid".into()));
+        }
+        let events = self.database.collection::<mongodb::bson::Document>("broker_execution_events");
+        let event = events.find_one(doc! {
+            "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+            "client_request_id": client_order_id, "operation_id": broker_order_id,
+            "event_type": "transaction_event"
+        }, Some(mongodb::options::FindOneOptions::builder().sort(doc! { "received_at_ms": -1 }).build()))
+            .await.map_err(|_| ContractError::Broker("Exness transaction event lookup failed".into()))?
+            .ok_or_else(|| ContractError::Unsupported("authoritative Exness transaction event has not been received".into()))?;
+        if event.get_str("client_request_id").ok() != Some(client_order_id)
+            || event.get_str("operation_id").ok() != Some(broker_order_id) {
+            return Err(ContractError::Broker("Exness transaction event does not match the exact owner order and operation".into()));
+        }
+        let provider_event = event.get_document("provider_event")
+            .map_err(|_| ContractError::Broker("stored Exness transaction event is malformed".into()))?;
+        if provider_event.get_str("status").ok() != Some("success") {
+            return Err(ContractError::Unsupported("Exness transaction event is not a successful finalized execution".into()));
+        }
+        let payload = provider_event.get_document("payload")
+            .map_err(|_| ContractError::Unsupported("Exness transaction event contains no finalized payload".into()))?;
+        let deals = payload.get_array("deals")
+            .map_err(|_| ContractError::Unsupported("Exness transaction event contains no deal records".into()))?;
+        let mut parsed = Vec::new();
+        for item in deals {
+            let deal = item.as_document().ok_or_else(|| ContractError::Broker("Exness transaction contains a malformed deal".into()))?;
+            if deal.get_str("type").ok() != Some("open") { continue; }
+            let deal_id = deal.get_str("deal_id").map_err(|_| ContractError::Broker("Exness opening deal omitted deal_id".into()))?;
+            let order_id = deal.get_str("order_id").map_err(|_| ContractError::Broker("Exness opening deal omitted order_id".into()))?;
+            let instrument = deal.get_str("instrument").map_err(|_| ContractError::Broker("Exness opening deal omitted instrument".into()))?;
+            let direction = deal.get_str("direction").map_err(|_| ContractError::Broker("Exness opening deal omitted direction".into()))?;
+            if deal_id.is_empty() || order_id.is_empty() || instrument != expected_instrument || direction != expected_side {
+                return Err(ContractError::Broker("Exness deal identity does not match the submitted instrument and direction".into()));
+            }
+            let volume_raw = deal.get_str("volume").map_err(|_| ContractError::Broker("Exness deal volume is missing".into()))?;
+            let price_raw = deal.get_str("price").map_err(|_| ContractError::Broker("Exness deal price is missing".into()))?;
+            let volume = Decimal::from_str(volume_raw).map_err(|_| ContractError::Broker("Exness deal volume is invalid".into()))?;
+            let price = Decimal::from_str(price_raw).map_err(|_| ContractError::Broker("Exness deal price is invalid".into()))?;
+            let created = deal.get_str("create_time").map_err(|_| ContractError::Broker("Exness deal execution timestamp is missing".into()))?;
+            let event_time_ms = chrono::DateTime::parse_from_rfc3339(created)
+                .map_err(|_| ContractError::Broker("Exness deal execution timestamp is invalid".into()))?.timestamp_millis();
+            if event_time_ms < from_ms || event_time_ms > to_ms || volume <= Decimal::ZERO || price <= Decimal::ZERO { continue; }
+            parsed.push((deal_id.to_owned(), order_id.to_owned(), volume, price, event_time_ms));
+        }
+        if parsed.is_empty() {
+            return Err(ContractError::Unsupported("Exness transaction event has no complete opening deal fills for this order".into()));
+        }
+        parsed.sort_by_key(|fill| (fill.4, fill.0.clone()));
+        let ticks = self.database.collection::<mongodb::bson::Document>("broker_market_ticks");
+        let mut cumulative = Decimal::ZERO;
+        let mut reports = Vec::with_capacity(parsed.len());
+        let mut weighted_slippage = Decimal::ZERO;
+        let mut quote_ids = Vec::with_capacity(parsed.len());
+        let mut deal_ids = Vec::with_capacity(parsed.len());
+        for (deal_id, _provider_order_id, quantity, price, event_time_ms) in parsed {
+            let quote = ticks.find_one(doc! {
+                "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+                "instrument": &expected_instrument,
+                "provider_timestamp_ms": { "$lte": event_time_ms, "$gte": event_time_ms.saturating_sub(5_000) }
+            }, Some(mongodb::options::FindOneOptions::builder().sort(doc! { "provider_timestamp_ms": -1 }).build()))
+                .await.map_err(|_| ContractError::Broker("MongoDB Exness quote correlation lookup failed".into()))?
+                .ok_or_else(|| ContractError::Unsupported("no fresh owner-scoped Exness quote exists at or before an actual fill".into()))?;
+            let side = if expected_side == "buy" { crate::broker_contract::OrderSide::Buy } else { crate::broker_contract::OrderSide::Sell };
+            let evidence = correlate_fill_to_quote(owner_uid, account_id, &expected_instrument, side,
+                event_time_ms, price, quantity, 5_000, &quote)?;
+            cumulative = cumulative.checked_add(quantity)
+                .ok_or_else(|| ContractError::Broker("Exness cumulative fill quantity overflow".into()))?;
+            weighted_slippage = weighted_slippage.checked_add(evidence.slippage_bps.checked_mul(quantity)
+                .ok_or_else(|| ContractError::Broker("Exness weighted slippage overflow".into()))?)
+                .ok_or_else(|| ContractError::Broker("Exness weighted slippage overflow".into()))?;
+            quote_ids.push(evidence.quote_id);
+            deal_ids.push(deal_id.clone());
+            reports.push(crate::broker_contract::BrokerExecutionReport {
+                broker_id: "exness".into(), account_id: account_id.into(), broker_order_id: broker_order_id.into(),
+                execution_id: deal_id, cumulative_quantity: cumulative, last_fill_quantity: quantity,
+                last_fill_price: price, fee_amount: None, fee_currency: None, event_time_ms
+            });
+        }
+        let total_quantity = cumulative;
+        let average_slippage_bps = weighted_slippage.checked_div(total_quantity)
+            .ok_or_else(|| ContractError::Broker("Exness weighted slippage calculation failed".into()))?;
+        let evidence_doc = doc! {
+            "state": "verified", "broker_id": "exness", "account_id": account_id,
+            "client_order_id": client_order_id, "operation_id": broker_order_id,
+            "instrument": expected_instrument, "direction": expected_side,
+            "executed_quantity": total_quantity.to_string(),
+            "quantity_weighted_slippage_bps": average_slippage_bps.to_string(),
+            "deal_ids": deal_ids, "quote_ids": quote_ids,
+            "from_ms": from_ms, "to_ms": to_ms, "verified_at_ms": Self::now_ms()? 
+        };
+        let update = orders.update_one(doc! { "owner_uid": owner_uid, "client_order_id": client_order_id },
+            doc! { "$set": { "realized_slippage_evidence": evidence_doc } }, None).await
+            .map_err(|_| ContractError::Broker("verified Exness slippage evidence could not be persisted".into()))?;
+        if update.matched_count != 1 {
+            return Err(ContractError::Broker("owner order disappeared before slippage evidence persistence".into()));
+        }
+        Ok(reports)
+    }
+
     async fn order_status(
         &self, owner_uid: &str, account_id: &str, broker_order_id: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
