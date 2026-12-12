@@ -6,7 +6,7 @@ import { getQoinSessionTokenAsync } from "./qoinAuth";
 declare const process: { env: { EXPO_PUBLIC_QOIN_API_URL?: string } };
 declare const __QOIN_API_URL__: string | undefined;
 
-export type QoinWalletBalance = { currency: "KES"; balance_kes: number };
+export type QoinWalletBalance = { currency: "KES"; balance_kes: number; available_kes?: number; reserved_kes?: number; total_kes?: number };
 export type QoinPaymentTransaction = {
   id: string; type: "deposit" | "withdrawal"; amount_kes: number; phone_number: string;
   status: "initiating" | "pending" | "processing" | "succeeded" | "failed" | "rejected" | string;
