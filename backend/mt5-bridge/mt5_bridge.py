@@ -257,7 +257,9 @@ def asset_class_for_symbol_path(path: str) -> str:
         return "equity"
     if "index" in normalized:
         return "index"
-    return "forex"
+    if "forex" in normalized or "currency" in normalized or "fx" in normalized:
+        return "forex"
+    return "other"
 
 
 def instrument_spec(broker_id: str, account_id: str, symbol: str):
