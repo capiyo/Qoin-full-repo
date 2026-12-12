@@ -1,4 +1,4 @@
-//! On-demand Binance Spot aggregate-trade history for derivatives backtests.
+//! On-demand Binance Spot aggregate-trade history for cash-spot backtests.
 //! Provider pages are bounded, event-time ordered, and never persisted to MongoDB.
 use async_trait::async_trait;
 use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
@@ -285,7 +285,7 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "market_data":"aggregate trades, 1h mark-price closes, historical funding rates and 1h open interest where retained; liquidation events are unavailable",
+            "market_data":"Binance Spot aggregate trades only; Spot has no perpetual funding, mark-price index, open-interest or liquidation feed",
             "open_interest_available_from_ms":open_interest_available_from_ms,
             "position_quantity_unit":"base_asset_units",
             "simulated_capital_currency":"instrument_quote_asset",
