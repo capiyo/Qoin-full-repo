@@ -175,7 +175,7 @@ async fn load_owner_portfolio_snapshot(
     let registry = state.broker_registry.clone();
     let uid = owner_uid.to_owned();
     let selected = selected_account.clone();
-    let snapshots: Vec<BrokerAccountSnapshot> = stream::iter(account_documents.into_iter().map(|document| {
+    let snapshots: Vec<(String, String, BrokerAccountSnapshot)> = stream::iter(account_documents.into_iter().map(|document| {
         let registry = registry.clone();
         let uid = uid.clone();
         let selected = selected.clone();
@@ -189,11 +189,13 @@ async fn load_owner_portfolio_snapshot(
             if broker_id.is_empty() || account_id.is_empty() {
                 return Err("live broker account identity is incomplete".into());
             }
-            if broker_id == selected.broker_id && account_id == selected.account_id {
-                return Ok(selected);
+            if broker_id == selected.broker_id.to_ascii_lowercase() && account_id == selected.account_id {
+                return Ok((broker_id, account_id, selected));
             }
             let adapter = registry.resolve(&broker_id).map_err(|error| error.to_string())?;
-            adapter.account_snapshot(&uid, &account_id).await.map_err(|error| error.to_string())
+            let snapshot = adapter.account_snapshot(&uid, &account_id).await
+                .map_err(|error| error.to_string())?;
+            Ok((broker_id, account_id, snapshot))
         }
     })).buffer_unordered(8).try_collect().await?;
 
@@ -205,13 +207,18 @@ async fn load_owner_portfolio_snapshot(
     let mut observed_at_ms = i64::MAX;
     let portfolio_currency = selected_account.account_currency.trim().to_ascii_uppercase();
     let mut selected_seen = false;
-    for snapshot in snapshots {
-        let identity = format!("{}:{}", snapshot.broker_id.to_ascii_lowercase(), snapshot.account_id);
+    for (expected_broker_id, expected_account_id, snapshot) in snapshots {
+        let identity = format!("{}:{}", expected_broker_id, expected_account_id);
         if !seen.insert(identity) {
             return Err("duplicate broker account appeared in the owner portfolio inventory".into());
         }
-        if snapshot.broker_id.eq_ignore_ascii_case(&selected_account.broker_id)
-            && snapshot.account_id == selected_account.account_id
+        if !snapshot.broker_id.eq_ignore_ascii_case(&expected_broker_id)
+            || snapshot.account_id != expected_account_id
+        {
+            return Err("broker returned a risk snapshot for a different account identity".into());
+        }
+        if expected_broker_id == selected_account.broker_id.to_ascii_lowercase()
+            && expected_account_id == selected_account.account_id
         {
             selected_seen = true;
         }
