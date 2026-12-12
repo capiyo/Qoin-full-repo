@@ -50,6 +50,7 @@ pub enum LifecycleError {
     Arithmetic,
     MissingBrokerOrderId,
     MissingReason,
+    InvalidFee,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +61,10 @@ pub struct OrderLifecycle {
     pub requested_quantity: Decimal,
     pub filled_quantity: Decimal,
     pub average_fill_price: Option<Decimal>,
+    #[serde(default)]
+    pub total_fees: Decimal,
+    #[serde(default)]
+    pub fee_currency: Option<String>,
     pub last_reason_code: Option<String>,
     /// Persist with the order so replayed fills remain idempotent after restart.
     #[serde(default)]
@@ -81,6 +86,8 @@ impl OrderLifecycle {
             requested_quantity,
             filled_quantity: Decimal::ZERO,
             average_fill_price: None,
+            total_fees: Decimal::ZERO,
+            fee_currency: None,
             last_reason_code: None,
             seen_execution_ids: HashSet::new(),
         })
@@ -149,6 +156,42 @@ impl OrderLifecycle {
             }
         }
         Ok(true)
+    }
+
+    /// Apply a provider execution report while preserving fill-ID idempotency
+    /// and aggregating fees in the broker account currency.
+    pub fn apply_execution(
+        &mut self,
+        execution_id: String,
+        quantity: Decimal,
+        price: Decimal,
+        final_fill: bool,
+        fee_amount: Option<Decimal>,
+        fee_currency: Option<&str>,
+    ) -> Result<bool, LifecycleError> {
+        let next_fees = match (fee_amount, fee_currency) {
+            (Some(amount), Some(currency)) if !currency.trim().is_empty() && currency.len() <= 12 => {
+                if self.fee_currency.as_deref().is_some_and(|existing| existing != currency) {
+                    return Err(LifecycleError::InvalidFee);
+                }
+                Some((self.total_fees.checked_add(amount).ok_or(LifecycleError::Arithmetic)?, currency.to_owned()))
+            }
+            (None, None) => None,
+            _ => return Err(LifecycleError::InvalidFee),
+        };
+        let event = if final_fill {
+            BrokerEvent::Filled { execution_id, quantity, price }
+        } else {
+            BrokerEvent::PartialFill { execution_id, quantity, price }
+        };
+        let applied = self.apply(event)?;
+        if applied {
+            if let Some((total, currency)) = next_fees {
+                self.total_fees = total;
+                self.fee_currency = Some(currency);
+            }
+        }
+        Ok(applied)
     }
 
     fn apply_fill(
@@ -222,6 +265,21 @@ mod tests {
         assert_eq!(order.status, OrderStatus::Filled);
         assert_eq!(order.filled_quantity, d("10"));
         assert_eq!(order.average_fill_price, Some(d("106")));
+    }
+
+    #[test]
+    fn execution_fees_are_aggregated_once_per_execution_id() {
+        let mut order = accepted();
+        assert!(order.apply_execution(
+            "fee-fill-1".into(), d("4"), d("100"), false,
+            Some(d("-0.25")), Some("USD"),
+        ).unwrap());
+        assert!(!order.apply_execution(
+            "fee-fill-1".into(), d("4"), d("100"), false,
+            Some(d("-0.25")), Some("USD"),
+        ).unwrap());
+        assert_eq!(order.total_fees, d("-0.25"));
+        assert_eq!(order.fee_currency.as_deref(), Some("USD"));
     }
 
     #[test]
