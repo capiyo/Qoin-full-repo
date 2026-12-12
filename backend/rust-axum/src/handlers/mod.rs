@@ -1337,9 +1337,27 @@ pub(crate) async fn submit_live_order(
             })));
         }
     };
-    if !s.broker_environment.account_authorized(&broker_id, &submission.order.account_id) {
+    let credentials_authorized = if broker_id == "exness" {
+        let connections=s.database.collection::<Document>("broker_connections");
+        match connections.find_one(doc!{
+            "owner_uid":&owner_uid,"broker_id":"exness","account_id":&submission.order.account_id,"status":"active"
+        },None).await {
+            Ok(Some(_))=>true,
+            Ok(None)=>false,
+            Err(error)=>{
+                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before order preflight");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                    "error":"Exness credential ownership could not be verified; order rejected",
+                    "dispatch_started":false
+                })));
+            }
+        }
+    } else {
+        s.broker_environment.account_authorized(&broker_id,&submission.order.account_id)
+    };
+    if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"broker credentials or the selected subaccount are not configured by Qoin",
+            "error":"broker credentials or the selected subaccount are not linked to this Funspot user",
             "dispatch_started":false
         })));
     }
