@@ -23,7 +23,6 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 }
 function VectorCanvas({frame,selectedId,onSelect,height,replayPositions}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"]}){
   const labelSize=Math.max(8,14-frame.vectors.length*.15);
-  const byName=new Map(frame.vectors.map(v=>[v.name,v]));
   const project=(point:{x:number;y:number;z:number})=>({x:Math.max(48,Math.min(952,500+(point.x+point.z*.32)*150)),y:Math.max(42,Math.min(658,350+(point.y-point.z*.22)*150))});
   const pointFor=(index:number,v:MechanicsVector)=>{
     const spatial=replayPositions?.find(point=>point.id===index+1);
