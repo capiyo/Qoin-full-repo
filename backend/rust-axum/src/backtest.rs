@@ -1261,6 +1261,14 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                         } else if pending.action == "sell" && position <= 1e-12 && allow_short {
                             // Open or add to a short position. Gross short notional
                             // is capped at current portfolio equity (1x cash-equivalent).
+                            let equity = (cash + position * mark).max(0.0);
+                            let max_additional_quantity = if mark > 0.0 {
+                                (equity - position.abs() * mark).max(0.0) / mark
+                            } else { 0.0 };
+                            let quantity = quantity.min(max_additional_quantity);
+                            if quantity <= 0.0 {
+                                keep_pending = true;
+                            } else {
                             let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
                             let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
                             let base_execution = price * (1.0 - slippage_bps / 10_000.0);
@@ -1294,6 +1302,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                             pending.remaining_quantity = Some(remaining_after);
                             pending.status = status;
                             keep_pending = status != ReplayOrderStatus::Filled;
+                            }
                         }
                     } else {
                         pending.remaining_quantity = Some(remaining_before);
