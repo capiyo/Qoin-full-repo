@@ -1110,6 +1110,21 @@ pub(crate) async fn run(){
     let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one latest signal snapshot per canonical instrument and strategy");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
+    let market_signal_history:Collection<Document>=db.collection("market_signal_history");
+    market_signal_history.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1,"event_id":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("immutable provider-event signal identity index");
+    market_signal_history.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"created_at":1})
+            .options(IndexOptions::builder().expire_after(std::time::Duration::from_secs(600)).build())
+            .build(),
+        None,
+    ).await.expect("expire immutable signal history after Archive opportunity lifetime");
     let owner_opportunity_market_checks:Collection<Document>=db.collection("owner_opportunity_market_checks");
     owner_opportunity_market_checks.create_index(
         mongodb::IndexModel::builder()
