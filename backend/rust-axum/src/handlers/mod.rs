@@ -1081,12 +1081,20 @@ pub(crate) async fn submit_live_order(
     ).await {
         Ok(prepared) => prepared,
         Err(error) => {
+            let reconciliation_required =
+                matches!(&error, broker_contract::ContractError::ExistingOrder(_));
+            let ledger_status = if reconciliation_required {
+                "reconciliation_required"
+            } else {
+                "rejected_preflight"
+            };
             if let Err(ledger_error) = s.orders.update_one(
                 doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
                 doc!{"$set":{
-                    "status":"rejected_preflight",
+                    "status":ledger_status,
                     "preflight_error":error.to_string(),
                     "dispatch_started":false,
+                    "reconciliation_required":reconciliation_required,
                     "updated_at":mongodb::bson::DateTime::now()
                 }},
                 None
@@ -1102,15 +1110,27 @@ pub(crate) async fn submit_live_order(
             return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
                 "error":error.to_string(),
                 "client_order_id":submission.order.client_order_id,
-                "status":"rejected_preflight",
+                "status":ledger_status,
                 "dispatch_started":false,
-                "reconciliation_required":false
+                "reconciliation_required":reconciliation_required
             })));
         }
     };
     // Persist risk approval before crossing the broker boundary. A failed write
     // must stop dispatch rather than create an untracked external order.
-    let risk_document = mongodb::bson::to_bson(&prepared.risk).unwrap_or(mongodb::bson::Bson::Null);
+    let risk_document = match mongodb::bson::to_bson(&prepared.risk) {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "risk approval BSON serialization failed; broker dispatch was not started");
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error":"risk approval could not be serialized; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
     let approval_update = match s.orders.update_one(
         doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
         doc!{"$set":{

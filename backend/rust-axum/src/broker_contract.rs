@@ -352,6 +352,7 @@ pub enum ContractError {
     InvalidAccount(String),
     InvalidOrder(String),
     Broker(String),
+    ExistingOrder(String),
     Unsupported(String),
 }
 
@@ -362,6 +363,7 @@ impl fmt::Display for ContractError {
             Self::InvalidAccount(message) => write!(formatter, "invalid broker account: {message}"),
             Self::InvalidOrder(message) => write!(formatter, "invalid normalized order: {message}"),
             Self::Broker(message) => write!(formatter, "broker adapter error: {message}"),
+            Self::ExistingOrder(message) => write!(formatter, "existing broker order requires reconciliation: {message}"),
             Self::Unsupported(message) => write!(formatter, "unsupported broker capability: {message}"),
         }
     }
@@ -711,7 +713,7 @@ pub async fn preflight_risk_checked(
     if !adapter.supports_idempotency_key()
         && lookup_order_by_client_order_id(adapter, owner_uid, &order.account_id, &order.client_order_id).await?.is_some()
     {
-        return Err(ContractError::Broker(
+        return Err(ContractError::ExistingOrder(
             "client_order_id already exists at the broker; reconcile the existing order instead of submitting again".into()
         ));
     }
