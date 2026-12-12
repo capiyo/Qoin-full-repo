@@ -832,7 +832,9 @@ fn spawn_scanner_worker(state: AppState) {
                         "status": "active",
                         "$or": [
                             { "expires_at_ms": { "$lte": cleanup_now_ms } },
-                            { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } }
+                            { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } },
+                            { "validation_evidence_expires_at_ms": { "$lte": cleanup_now_ms } },
+                            { "validation_evidence_observed_at_ms": { "$lt": cleanup_fresh_cutoff_ms } }
                         ]
                     },
                     doc! { "$set": {
@@ -840,7 +842,7 @@ fn spawn_scanner_worker(state: AppState) {
                         "validation_state": "expired",
                         "execution_authorized": false,
                         "expired_at_ms": cleanup_now_ms,
-                        "expiry_reason": "signal_ttl_or_freshness_elapsed"
+                        "expiry_reason": "signal_or_owner_evidence_ttl_or_freshness_elapsed"
                     }},
                     None,
                 ).await {
@@ -891,6 +893,11 @@ fn spawn_scanner_worker(state: AppState) {
                     "risk_approved": true,
                     "net_edge_bps": { "$gt": 0.0 },
                     "signal_ts_ms": { "$gte": status_fresh_cutoff_ms, "$lte": status_now_ms + 5_000_i64 },
+                    "validation_evidence_observed_at_ms": {
+                        "$gte": status_fresh_cutoff_ms,
+                        "$lte": status_now_ms
+                    },
+                    "validation_evidence_expires_at_ms": { "$gt": status_now_ms },
                     "expires_at_ms": { "$gt": status_now_ms },
                     "execution_authorized": false
                 }, None).await {
