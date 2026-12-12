@@ -445,6 +445,7 @@ pub(crate) async fn run(){
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
     let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
+    instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
