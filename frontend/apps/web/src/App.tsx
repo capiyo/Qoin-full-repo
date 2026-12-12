@@ -386,7 +386,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
       const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":"forex";
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE)$/i,"");
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_USDM)?|PERP|FUTURE)$/i,"");
       if(isBinance&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M historical aggregate trades are a derivatives feed. Choose the instrument's supported broker provider for Forex or stocks.");return;}
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
       const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
