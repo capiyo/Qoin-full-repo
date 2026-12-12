@@ -6860,16 +6860,12 @@ pub(crate) async fn get_scanner_state(
             document.remove("_id");
             document.remove("owner_uid");
             let now_ms = chrono::Utc::now().timestamp_millis();
-            let lease_expired = scanner_lease_expired(&document, now_ms);
+            let suppress_live_count = scanner_lease_should_suppress_live_count(&document, now_ms);
             let mut state = serde_json::to_value(document).unwrap_or_default();
             // A crashed or disconnected worker must never leave a stale Live N
             // visible indefinitely. Keep desired_state intact so a recovered
             // supervisor can reclaim the generation, but suppress live counts.
-            if scanner_lease_should_suppress_live_count(&mongodb::bson::doc! {
-                "desired_state": state.get("desired_state").and_then(serde_json::Value::as_str).unwrap_or_default(),
-                "status": state.get("status").and_then(serde_json::Value::as_str).unwrap_or_default(),
-                "lease_expires_at_ms": document.get("lease_expires_at_ms").and_then(mongodb::bson::Bson::as_i64).unwrap_or_default()
-            }, now_ms) {
+            if suppress_live_count {
                 if let Some(object) = state.as_object_mut() {
                     object.insert("status".into(), serde_json::Value::String("stale".into()));
                     object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
