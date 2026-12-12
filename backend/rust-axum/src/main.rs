@@ -46,6 +46,7 @@ mod broker_allocation_policy;
 mod broker_fanout;
 mod market_data_quality;
 mod market_data_backfill;
+mod binance_historical_stream;
 mod market_data_health;
 mod v2_relationships;
 mod v2_evaluation;
