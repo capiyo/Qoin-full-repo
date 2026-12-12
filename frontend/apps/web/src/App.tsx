@@ -1748,12 +1748,14 @@ export default function App() {
       </div>
 
 
-      <nav className={"floating-navigation " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")} aria-label="Primary navigation">
+      {!selected && !accountPage && (
+      <nav className={"floating-navigation " + (!homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")} aria-label="Primary navigation">
         <button type="button" className={tab === "Archive" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Archive" aria-current={tab === "Archive" ? "page" : undefined} onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="4" rx="1.3"/><path d="M5 8.5v10.2A1.8 1.8 0 0 0 6.8 20.5h10.4A1.8 1.8 0 0 0 19 18.7V8.5M9 12h6"/></svg></button>
         <button type="button" className={tab === "Explore" && mobileMarketTab === "Forex" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Forex" aria-current={tab === "Explore" && mobileMarketTab === "Forex" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Forex"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z"/></svg></button>
         <button type="button" className={tab === "Explore" && mobileMarketTab === "Stocks" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Stocks" aria-current={tab === "Explore" && mobileMarketTab === "Stocks" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Stocks"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2"/></svg></button>
         <button type="button" className={tab === "Explore" && mobileMarketTab === "Derivatives" ? "floating-nav-item active" : "floating-nav-item"} aria-label="Derivatives" aria-current={tab === "Explore" && mobileMarketTab === "Derivatives" ? "page" : undefined} onClick={() => { setAccountPage(null); setMobileMarketTab("Derivatives"); goToHomeSlide("Explore"); closeInstrument(); }}><svg className="floating-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5M4 21h16"/></svg></button>
       </nav>
+      )}
 
 
 
