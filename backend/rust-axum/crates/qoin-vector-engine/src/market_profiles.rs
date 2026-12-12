@@ -425,9 +425,9 @@ pub fn evaluate_market_snapshot(
     if snapshot.event_time_cutoff_ms <= 0
         || snapshot.variables.iter().any(|item| {
             item.event_time_ms
-                .is_some_and(|time| time > snapshot.event_time_cutoff_ms)
+                .is_some_and(|time| time <= 0 || time > snapshot.event_time_cutoff_ms)
                 || item.available_at_ms
-                    .is_some_and(|time| time > snapshot.event_time_cutoff_ms)
+                    .is_some_and(|time| time <= 0 || time > snapshot.event_time_cutoff_ms)
                 || item.available_at_ms
                     .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
                 || (item.value.is_some()
@@ -685,6 +685,22 @@ mod tests {
     fn observations_not_available_at_the_decision_cutoff_are_rejected() {
         let mut input = snapshot(MarketProfile::Forex);
         input.variables[0].available_at_ms = Some(10_001);
+        assert_eq!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidTimestamp)
+        );
+    }
+
+    #[test]
+    fn observed_values_reject_nonpositive_provenance_timestamps() {
+        let mut input = snapshot(MarketProfile::Forex);
+        input.variables[0].event_time_ms = Some(0);
+        assert_eq!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidTimestamp)
+        );
+        input.variables[0].event_time_ms = Some(9_000);
+        input.variables[0].available_at_ms = Some(-1);
         assert_eq!(
             evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
             Err(MarketMechanicsError::InvalidTimestamp)
