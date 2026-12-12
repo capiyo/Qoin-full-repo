@@ -42,7 +42,7 @@ test("web and mobile renderers derive their geometry from the authoritative seve
   assert.match(web, /function makeScene/);
   assert.match(web, /decision\?\.attention/);
   assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
-  assert.match(mobile, /buildMechanicsFrame\(decision\)/);
+  assert.match(mobile, /buildMechanicsFrame\(visibleDecision\)/);
   assert.match(mobile, /frame\.vectors/);
   assert.match(mobile, /pairWires\.map/);
   for (const source of [web, mobile]) {
