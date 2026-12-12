@@ -359,8 +359,8 @@ fn event_execution_price(event: &ReplayEvent, action: &str) -> Option<f64> {
 fn event_available_liquidity(event: &ReplayEvent, action: &str) -> Option<f64> {
     let quantity = match (event.event_type.as_str(), action) {
         ("trade", "buy" | "sell") => event.size,
-        ("book", "buy") => event.ask_size.or_else(|| event.ask.filter(|value| value.is_finite() && *value > 0.0).map(|_| f64::MAX / 4.0)),
-        ("book", "sell") => event.bid_size.or_else(|| event.bid.filter(|value| value.is_finite() && *value > 0.0).map(|_| f64::MAX / 4.0)),
+        ("book", "buy") => event.ask_size,
+        ("book", "sell") => event.bid_size,
         _ => None,
     };
     quantity.filter(|value| value.is_finite() && *value > 0.0)
@@ -1065,10 +1065,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 && event.ts_ms >= pending.submitted_ts_ms.saturating_add(latency_ms);
             let mut keep_pending = true;
             if eligible {
-                if let (Some(price), Some(available_liquidity)) = (
-                    event_execution_price(event, &pending.action),
-                    event_available_liquidity(event, &pending.action),
-                ) {
+                if let Some(price) = event_execution_price(event, &pending.action) {
                     let mark = current_mark_price.unwrap_or(price);
                     let target_quantity = pending.target_quantity.unwrap_or_else(|| {
                         let equity = (cash + position * mark).max(0.0);
@@ -1084,7 +1081,19 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     });
                     pending.target_quantity = Some(target_quantity);
                     let remaining_before = (target_quantity - pending.filled_quantity).max(0.0);
-                    let liquidity_cap = available_liquidity * max_participation_rate;
+                    let observed_liquidity = event_available_liquidity(event, &pending.action);
+                    let quote_only = observed_liquidity.is_none() && event.event_type == "book";
+                    // When the provider supplies only a top-of-book quote, use a
+                    // bounded per-observation participation cadence rather than
+                    // inventing unlimited displayed depth.
+                    let available_liquidity = observed_liquidity.unwrap_or_else(|| {
+                        if quote_only { target_quantity } else { 0.0 }
+                    });
+                    let liquidity_cap = if quote_only {
+                        target_quantity * max_participation_rate
+                    } else {
+                        available_liquidity * max_participation_rate
+                    };
                     let quantity = remaining_before.min(liquidity_cap);
                     if quantity > 0.0 {
                         if pending.action == "buy" && position < -1e-12 {
@@ -1120,7 +1129,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                                     order_id: pending.order_id.clone(), status,
                                     ts_ms: event.ts_ms, event_id: event.event_id.clone(), action: "BUY_TO_COVER".into(),
                                     price: execution, quantity, fee, slippage_cost: slip, realized_pnl,
-                                    equity_after: cash + position * mark, reason: pending.reason.clone(),
+                                    equity_after: cash + position * mark, reason: if quote_only { format!("{}; quote-only cadence proxy", pending.reason) } else { pending.reason.clone() },
                                     decision_ts_ms: pending.decision_ts_ms,
                                     decision_event_id: pending.decision_event_id.clone(),
                                     submitted_ts_ms: pending.submitted_ts_ms,
