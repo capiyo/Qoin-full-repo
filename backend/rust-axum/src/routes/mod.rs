@@ -834,7 +834,9 @@ fn spawn_scanner_worker(state: AppState) {
                             { "expires_at_ms": { "$lte": cleanup_now_ms } },
                             { "signal_ts_ms": { "$lt": cleanup_fresh_cutoff_ms } },
                             { "validation_evidence_expires_at_ms": { "$lte": cleanup_now_ms } },
-                            { "validation_evidence_observed_at_ms": { "$lt": cleanup_fresh_cutoff_ms } }
+                            { "validation_evidence_expires_at_ms": { "$exists": false } },
+                            { "validation_evidence_observed_at_ms": { "$lt": cleanup_fresh_cutoff_ms } },
+                            { "validation_evidence_observed_at_ms": { "$exists": false } }
                         ]
                     },
                     doc! { "$set": {
