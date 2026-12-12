@@ -6793,8 +6793,11 @@ pub(crate) async fn get_scanner_state(
             "desired_state":"stopped",
             "status":"stopped",
             "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
             "scanner_worker":"not_started",
             "execution_enabled":false,
+            "execution_mode":"disabled",
             "message":"Scanner is stopped. No worker lease is held."
         }))),
         Err(error) => {
@@ -6835,6 +6838,9 @@ pub(crate) async fn start_scanner(
             "desired_state":"running",
             "status":"requested",
             "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
+            "scanner_worker":"requested",
             "execution_enabled":false,
             "execution_mode":"disabled",
             "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
@@ -6867,13 +6873,17 @@ pub(crate) async fn stop_scanner(
         }}, None).await {
         Ok(result) if result.matched_count == 0 => (StatusCode::OK, Json(serde_json::json!({
             "desired_state":"stopped","status":"stopped","active_opportunities":0,
-            "execution_enabled":false,"message":"Scanner was already stopped."
+            "instruments_observed":0,"directional_signals_observed":0,
+            "execution_enabled":false,"execution_mode":"disabled","message":"Scanner was already stopped."
         }))),
         Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
             "desired_state":"stopped",
             "status":"stop_requested",
             "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
             "execution_enabled":false,
+            "execution_mode":"disabled",
             "message":"Stop requested. Existing positions are not force-closed; no new entries are authorized."
         }))),
         Err(error) => {
