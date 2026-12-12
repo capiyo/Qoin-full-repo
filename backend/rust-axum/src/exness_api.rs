@@ -639,6 +639,21 @@ fn validate_instrument(instrument: &str) -> Result<(), String> {
 /// Bounded candle-page adapter for Exness Forex history. Candles are fetched
 /// in short intervals on demand and converted to quote-proxy observations;
 /// no synthetic aggressor side, traded volume or order-book depth is invented.
+fn exness_max_candles_per_request(limits: &Value) -> Option<u32> {
+    let payload = limits.get("data").unwrap_or(limits);
+    let limits_payload = payload.get("limits").unwrap_or(payload);
+    let rest_limits = limits_payload.get("rest").unwrap_or(limits_payload);
+    let methods = rest_limits.get("methods")?.as_array()?;
+    let method = methods.iter().find(|item| {
+        item.get("api_operation_id").and_then(Value::as_str)
+            .is_some_and(|id| id.to_ascii_lowercase().contains("candle"))
+            || item.get("path").and_then(Value::as_str)
+                .is_some_and(|path| path.ends_with("/candles"))
+    })?;
+    let count = method.get("limits")?.get("max_candles_per_request")?.as_u64()?;
+    u32::try_from(count).ok().filter(|value| *value > 0 && *value <= 10_000)
+}
+
 fn extract_currency_code(value: &Value, keys: &[&str]) -> Option<String> {
     fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
         if depth == 0 { return None; }
@@ -669,6 +684,7 @@ pub(crate) struct ExnessHistoricalCandleStream {
     instrument: String,
     timeframe: String,
     bar_interval_ms: i64,
+    max_candles_per_request: u32,
     intervals: std::collections::VecDeque<(i64, i64)>,
     pending: std::collections::VecDeque<crate::models::MarketEvent>,
 }
@@ -680,6 +696,7 @@ impl ExnessHistoricalCandleStream {
         timeframe: String,
         from_ms: i64,
         to_ms: i64,
+        max_candles_per_request: u32,
     ) -> Result<Self, String> {
         if from_ms <= 0 || to_ms <= from_ms
             || !matches!(timeframe.as_str(), "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1")
@@ -691,8 +708,11 @@ impl ExnessHistoricalCandleStream {
             "M30" => 1_800_000, "H1" => 3_600_000, "H4" => 14_400_000,
             "D1" => 86_400_000, _ => unreachable!(),
         };
-        // Bound provider pages to 1,000 completed candles per request.
-        let page_ms = interval_ms.saturating_mul(1_000);
+        if max_candles_per_request == 0 || max_candles_per_request > 10_000 {
+            return Err("Exness configured candle limit is invalid".into());
+        }
+        let page_intervals = i64::from(max_candles_per_request.saturating_sub(1).max(1));
+        let page_ms = interval_ms.saturating_mul(page_intervals);
         let mut intervals = std::collections::VecDeque::new();
         let mut cursor = from_ms;
         while cursor <= to_ms {
@@ -706,6 +726,7 @@ impl ExnessHistoricalCandleStream {
             instrument,
             timeframe,
             bar_interval_ms: interval_ms,
+            max_candles_per_request,
             intervals,
             pending: std::collections::VecDeque::new(),
         })
@@ -747,7 +768,7 @@ impl ExnessHistoricalCandleStream {
             // open-time interval back one bar and timestamp each observation at
             // its close so the engine never consumes a candle before it completed.
             let request_from_ms = from_ms.saturating_sub(self.bar_interval_ms);
-            let request_to_ms = to_ms.saturating_sub(self.bar_interval_ms);
+            let request_to_ms = to_ms.saturating_sub(self.bar_interval_ms).saturating_add(1);
             let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(request_from_ms)
                 .ok_or_else(|| "Exness page start timestamp is invalid".to_owned())?
                 .to_rfc3339();
@@ -892,6 +913,14 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Some(value) => value,
         None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"Exness account currency could not be verified; backtest was stopped rather than assuming a currency"}))),
     };
+    let candle_limits = match client.get_limits().await {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":format!("Exness candle limits lookup failed: {error}")}))),
+    };
+    let max_candles_per_request = match exness_max_candles_per_request(&candle_limits) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"Exness API limits did not provide max_candles_per_request; refusing to guess the provider page size"}))),
+    };
     let instrument_conditions = match client.get_instrument_conditions(&instrument).await {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":format!("Exness instrument currency lookup failed: {error}")}))),
@@ -924,6 +953,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
     );
     let first_stream = match ExnessHistoricalCandleStream::new(
         client.clone(), instrument.clone(), timeframe.clone(), request.from_ms, request.to_ms,
+        max_candles_per_request,
     ) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
@@ -1007,6 +1037,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         config.insert("account_currency".into(), serde_json::json!(account_currency));
         config.insert("instrument_quote_currency".into(), serde_json::json!(quote_currency));
         config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
+        config.insert("max_candles_per_request".into(), serde_json::json!(max_candles_per_request));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
             "fee_bps":request.fee_bps.unwrap_or(10.0),
