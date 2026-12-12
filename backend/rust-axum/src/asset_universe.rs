@@ -270,6 +270,29 @@ mod tests {
     }
 
     #[test]
+    fn restored_states_survive_restart_and_reject_older_snapshots() {
+        let source = ConcurrentWeightBook::default();
+        let persisted = source.update(update(AssetClass::Forex, "USDJPY", 50, 0.8)).unwrap();
+        let recovered = ConcurrentWeightBook::default();
+        recovered.restore_state(persisted.clone()).unwrap();
+        let older = InstrumentWeightState { updated_at_ms: 40, observations: 1, ..persisted.clone() };
+        recovered.restore_state(older).unwrap();
+        let snapshot = recovered.snapshot().unwrap();
+        assert_eq!(snapshot.instruments.len(), 1);
+        assert_eq!(snapshot.instruments[0].updated_at_ms, 50);
+        assert_eq!(snapshot.instruments[0].weights, persisted.weights);
+    }
+
+    #[test]
+    fn duplicate_timestamps_do_not_double_count_observations() {
+        let book = ConcurrentWeightBook::default();
+        let first = book.update(update(AssetClass::Stock, "MSFT", 100, 0.7)).unwrap();
+        let duplicate = book.update(update(AssetClass::Stock, "MSFT", 100, -0.7)).unwrap();
+        assert_eq!(duplicate.observations, first.observations);
+        assert_eq!(duplicate.weights, first.weights);
+    }
+
+    #[test]
     fn invalid_non_finite_or_unbounded_inputs_are_rejected() {
         let book = ConcurrentWeightBook::default();
         let mut invalid = update(AssetClass::Derivative, "ES", 1, 1.0);
