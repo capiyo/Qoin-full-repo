@@ -1364,3 +1364,86 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+
+
+/* WhatsApp-style expandable market search in the app header. */
+#root .qoin-shell > .topbar .header-search-toggle {
+  display: inline-flex;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #B7BDC6;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#root .qoin-shell > .topbar .header-search-toggle:hover,
+#root .qoin-shell > .topbar .header-search-toggle:focus-visible {
+  color: #F0B90B;
+  background: transparent;
+  outline: none;
+}
+#root .qoin-shell > .topbar .header-search-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+#root .qoin-shell > .topbar .header-search-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px;
+  padding: 0 10px;
+  border: 1px solid #2B3139;
+  border-radius: 22px;
+  background: #181A20;
+  color: #848E9C;
+}
+#root .qoin-shell > .topbar .header-search-icon {
+  flex: 0 0 auto;
+  color: #848E9C;
+  font-size: 22px;
+  line-height: 1;
+}
+#root .qoin-shell > .topbar .header-search-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+  font: inherit;
+  font-size: 13px;
+}
+#root .qoin-shell > .topbar .header-search-input::placeholder { color: #848E9C; }
+#root .qoin-shell > .topbar .header-search-close {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #B7BDC6;
+  font-size: 22px;
+  line-height: 1;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar:has(.header-search-wrap) .mobile-header-menu { display: none !important; }
+  #root .qoin-shell > .topbar .header-search-wrap { margin-left: 4px; margin-right: 4px; }
+}
