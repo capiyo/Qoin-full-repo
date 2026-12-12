@@ -79,8 +79,24 @@ pub(super) async fn get_broker_readiness(
             continue;
         }
         let account_id = account.get_str("account_id").unwrap_or_default();
-        if !s.broker_environment.account_authorized(&broker_id, account_id) {
-            account_blockers.push(format!("{broker_id}: account is not in the server-side provider allowlist"));
+        let credentials_authorized = if broker_id == "exness" {
+            let connections=s.database.collection::<Document>("broker_connections");
+            match connections.find_one(doc!{
+                "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
+            },None).await {
+                Ok(Some(_))=>true,
+                Ok(None)=>false,
+                Err(error)=>{
+                    tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed during readiness");
+                    account_blockers.push("exness: credential ownership could not be verified".to_string());
+                    continue;
+                }
+            }
+        } else {
+            s.broker_environment.account_authorized(&broker_id,account_id)
+        };
+        if !credentials_authorized {
+            account_blockers.push(format!("{broker_id}: no active credential connection is linked to this Funspot user"));
             continue;
         }
         let adapter = match s.broker_registry.resolve(&broker_id) {
@@ -146,7 +162,7 @@ pub(super) async fn get_broker_readiness(
     }
     if execution_ready_count < selected.len() {
         blockers.extend(account_blockers);
-        blockers.push("Every selected provider needs a mapped, allowlisted, healthy live account with a fresh provider snapshot.".to_string());
+        blockers.push("Every selected provider needs a mapped, owner-authorized, healthy live account with a fresh provider snapshot.".to_string());
     }
     if !release_approved {
         blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled; provider sandbox conformance and production release approval are still required.".to_string());
