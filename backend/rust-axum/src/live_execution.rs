@@ -65,6 +65,18 @@ fn validate_decision_record(
     if venue.trim().is_empty() {
         return Err("state-paced decision is missing its market venue");
     }
+    let size = decision.get_f64("size").unwrap_or_default();
+    if !size.is_finite() || size <= 0.0 {
+        return Err("state-paced decision has no positive finite risk-approved size");
+    }
+    let daily_loss_available = decision
+        .get_document("risk_results")
+        .ok()
+        .and_then(|risk| risk.get_bool("daily_realized_loss_bps_available").ok())
+        == Some(true);
+    if !daily_loss_available {
+        return Err("authoritative daily realized-loss source is unavailable");
+    }
     Ok(())
 }
 
