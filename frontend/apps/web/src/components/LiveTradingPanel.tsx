@@ -17,6 +17,7 @@ import {
   type QoinForexRoutePreview,
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
+import ExnessCredentialConnect from "./ExnessCredentialConnect";
 
 type Props = { symbol: string; name: string; assetClass: string };
 
@@ -318,7 +319,13 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active eligible live broker account is mapped to this Qoin user. An operator must verify and map an account before orders can be sent.</p> : <>
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><ExnessCredentialConnect onConnected={async () => {
+        const result = await getQoinBrokerAccounts();
+        const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active" && item.trading_enabled);
+        setAccounts(liveAccounts);
+        if (liveAccounts[0]) setAccountKey(liveAccounts[0].broker_id + ":" + liveAccounts[0].account_id);
+      }} />
+      {accounts.length === 0 ? <p>No eligible live account is connected yet. Connect an Exness platform account above. Real-money orders remain locked until all funding and execution checks pass.</p> : <>
         <label>Live broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
@@ -362,7 +369,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           <p>This submits a real-money market position to the selected broker. Qoin will run server-side quote, margin, instrument and portfolio-risk checks first.</p>
           <button type="button" disabled={!canReview || busy} onClick={() => void commitOrder()}>{busy ? "Submitting…" : "Confirm & submit live order"}</button>
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
-      </>}
+      </>}</>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Check execution status"}</button></div> : null}
