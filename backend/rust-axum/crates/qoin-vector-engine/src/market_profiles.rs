@@ -497,7 +497,7 @@ pub fn evaluate_market_snapshot(
     let coverage = observed as f64 / 7.0;
 
     let mut attention = vec![vec![0.0; 7]; 7];
-    let mut attended = vec![0.0; 7];
+    let mut attended = [0.0; 7];
     if observed > 0 {
         for row in 0..7 {
             if let Some(row_value) = values[row] {
