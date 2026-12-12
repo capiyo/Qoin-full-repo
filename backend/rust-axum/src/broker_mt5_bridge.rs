@@ -839,7 +839,9 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "contract_multiplier":contract_multiplier,
             "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
             "minimum_quantity_enforced":false,
-            "quantity_step_enforced":false
+            "quantity_step_enforced":false,
+            "margin_model":"cash-funded long-only exposure; leverage, margin calls, swap, borrow and corporate actions are not modeled",
+            "live_orders_submitted":false
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
