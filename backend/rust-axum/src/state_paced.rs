@@ -26,7 +26,9 @@ pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 pub(crate) fn normalize_bson_json_numbers(value: &mut serde_json::Value) -> Result<(), String> {
     match value {
         serde_json::Value::Number(number) if number.is_u64() => {
-            let unsigned = number.as_u64().ok_or_else(|| "invalid unsigned JSON integer".to_owned())?;
+            let unsigned = number
+                .as_u64()
+                .ok_or_else(|| "invalid unsigned JSON integer".to_owned())?;
             let signed = i64::try_from(unsigned)
                 .map_err(|_| "unsigned JSON integer exceeds BSON signed 64-bit range".to_owned())?;
             *number = serde_json::Number::from(signed);
