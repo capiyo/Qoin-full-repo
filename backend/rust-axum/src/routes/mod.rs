@@ -662,6 +662,21 @@ fn spawn_scanner_worker(state: AppState) {
                         0_i64
                     }
                 };
+                let commission_schedules_discovered = match market_checks.count_documents(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "expires_at_ms": { "$gt": now_ms },
+                        "commission_schedule_verified": true
+                    },
+                    None,
+                ).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner commission schedule evidence count failed");
+                        0_i64
+                    }
+                };
                 let pending_validation_checks = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
@@ -688,6 +703,7 @@ fn spawn_scanner_worker(state: AppState) {
                     doc! { "$set": {
                         "broker_accounts_discovered": owner_account_documents.len() as i64,
                         "fresh_market_checks": fresh_market_checks,
+                        "commission_schedules_discovered": commission_schedules_discovered,
                         "pending_validation_checks": pending_validation_checks,
                         "instruments_observed": observed,
                         "directional_signals_observed": directional_signals,
