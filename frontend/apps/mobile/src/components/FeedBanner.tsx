@@ -10,7 +10,7 @@ export function FeedBanner({ status }: { status: FeedStatus }) {
     <View
       style={[
         styles.banner,
-        { borderColor: isStale ? colors.warning : colors.bearish, backgroundColor: isStale ? "#181A20" : "rgba(240,185,11,0.12)" },
+        { borderColor: "transparent", backgroundColor: "transparent" },
       ]}
     >
       <Text style={{ color: isStale ? colors.warning : colors.bearish, fontSize: 12, fontWeight: "600" }}>
@@ -21,5 +21,5 @@ export function FeedBanner({ status }: { status: FeedStatus }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12 },
+  banner: { borderWidth: 0, borderRadius: 0, padding: 10, marginBottom: 12 },
 });
