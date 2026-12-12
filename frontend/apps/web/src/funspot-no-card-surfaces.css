@@ -431,3 +431,42 @@
   color: var(--fs-yellow, #F0B90B) !important;
   border: 0 !important;
 }
+
+
+/* Header scanner action: Binance-yellow text only, never a filled pill. */
+#root .qoin-shell > .topbar .market-scan-toggle,
+#root .qoin-shell > .topbar .market-scan-toggle.is-live {
+  min-width: 0 !important;
+  height: auto !important;
+  padding: 6px 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  box-shadow: none !important;
+  outline: 0;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  letter-spacing: .01em;
+}
+#root .qoin-shell > .topbar .market-scan-toggle strong {
+  color: var(--fs-yellow, #F0B90B) !important;
+  font-weight: 900 !important;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:hover:not(:disabled),
+#root .qoin-shell > .topbar .market-scan-toggle:focus-visible {
+  background: transparent !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  opacity: .82;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:focus-visible {
+  outline: 1px solid var(--fs-yellow, #F0B90B) !important;
+  outline-offset: 3px;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:disabled {
+  background: transparent !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  opacity: .55;
+}
