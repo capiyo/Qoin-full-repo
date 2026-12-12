@@ -1116,6 +1116,46 @@ mod tests {
     }
 
     #[test]
+    fn every_feeder_relationship_can_contribute_to_the_validated_composed_decision() {
+        let mut config = AdaptiveConfig::default();
+        config.enable_learned_influence = true;
+        config.validation_passed = true;
+        config.risk_checks_passed = true;
+        let values = MarketFeature::ALL.iter()
+            .enumerate()
+            .map(|(index, feature)| (*feature, 0.1 + (index as f64 * 0.01)))
+            .collect::<Vec<_>>();
+        let first = vector(1_000, &values);
+        let mut state = AdaptiveModelState::new(&first, &config).unwrap();
+        let source = MarketFeature::OrderFlowImbalance;
+        let target = MarketFeature::MacroSurprise;
+        let key = relationship_key(source, target);
+        state.relationship_weights.insert(key.clone(), 0.5);
+        state.relationships.push(RelationshipCell {
+            source, target, observations: 1,
+            contemporaneous_product_mean: 0.25,
+            source_leads_target_product_mean: 0.0,
+            target_leads_source_product_mean: 0.0,
+            low_volatility_product_mean: None, high_volatility_product_mean: None,
+            low_volatility_observations: 0, high_volatility_observations: 0,
+            low_volume_product_mean: None, high_volume_product_mean: None,
+            low_volume_observations: 0, high_volume_observations: 0,
+            reversed_across_volatility_regimes: false,
+            reversed_across_volume_regimes: false,
+            last_contemporaneous_product: 0.25, samples: Vec::new(),
+            last_event_time_ms: 1_000, last_available_at_ms: 1_000,
+        });
+        state.last_event_time_ms = state.warmup.started_at_ms + config.warmup_ms;
+        state.warmup.stable_observation_count = config.minimum_stable_observations;
+        let decision = state.decision(0.0, &config).unwrap();
+        assert!(decision.trading_enabled);
+        assert!(decision.composition.learned_influence_enabled);
+        assert!(decision.learned_score > 0.0);
+        assert!(decision.composition.effective_score > 0.0);
+        assert_eq!(decision.relationship_weights[&key], 0.5);
+    }
+
+    #[test]
     fn missing_and_not_applicable_coordinates_are_never_zero_filled() {
         let mut v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.4)]);
         v.set_not_applicable(MarketFeature::FundingPressure);
