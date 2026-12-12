@@ -5,7 +5,7 @@ import type { Candle } from "@qoin/core";
 
 // Dependency-light SVG candlestick chart shared in spirit with apps/web's TradingChart.
 export function CandleChart({ candles, width = 340, height = 220 }: { candles: Candle[]; width?: number; height?: number }) {
-  if (!candles.length) return <View style={{width,height,alignItems:"center",justifyContent:"center",backgroundColor:"transparent"}}><Text style={{color:"#7B8494",fontSize:11}}>Waiting for live market trades…</Text></View>;
+  if (!candles.length) return <View style={{width,height,alignItems:"center",justifyContent:"center",backgroundColor:"transparent"}}><Text style={{color:"#848E9C",fontSize:11}}>Waiting for live market trades…</Text></View>;
   const padding = 12;
   const lows = candles.map((c) => c.low);
   const highs = candles.map((c) => c.high);
@@ -23,7 +23,7 @@ export function CandleChart({ candles, width = 340, height = 220 }: { candles: C
       {candles.map((c, i) => {
         const x = padding + i * slotW + slotW / 2;
         const up = c.close >= c.open;
-        const color = up ? "#2563EB" : "#64748B";
+        const color = up ? "#0ECB81" : "#F6465D";
         const bodyTop = y(Math.max(c.open, c.close));
         const bodyBottom = y(Math.min(c.open, c.close));
         return (
