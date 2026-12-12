@@ -960,6 +960,7 @@ export type QoinStatePacedBacktestResult = {
   };
   events_processed: number; windows_processed: number; valid_windows: number;
   decisions: QoinStatePacedBacktestDecision[];
+  decisions_total_count?: number; decisions_truncated?: boolean;
 };
 export type QoinMt5StatePacedBacktestRequest = {
   broker_id: string; account_id: string; instrument: string;
