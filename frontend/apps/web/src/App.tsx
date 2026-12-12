@@ -1010,7 +1010,8 @@ export default function App() {
   const [vectorHistory, setVectorHistory] = useState<QoinVectorHistory[]>([]);
   const [rawEvents, setRawEvents] = useState<QoinMarketEvent[]>([]);
   const [showRawEvents, setShowRawEvents] = useState(true);
-  const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
+  const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
+  const [marketScanning, setMarketScanning] = useState(false);
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
@@ -1238,6 +1239,11 @@ export default function App() {
     }
   }
   const unreadNotifications = notifications.filter((item) => !item.read).length;
+  const activeLiveCount = Object.values(liveBySymbol).filter((item) => {
+    const action = (item.decision?.action || "").toUpperCase();
+    const age = Date.now() - (item.updatedAtMs || 0);
+    return (action === "BUY" || action === "SELL") && age >= 0 && age <= 120_000;
+  }).length;
 
   function addNotification(notification: QoinNotification) {
     setNotifications((current) => current.some((item) => item.id === notification.id) ? current : [notification, ...current].slice(0, 100));
@@ -1398,6 +1404,7 @@ export default function App() {
   }, [selected?.engineSymbol, selectedAlgorithmId]);
 
   useEffect(() => {
+    if (!marketScanning) { setStreamStatus("stopped"); return; }
     const symbols = Array.from(new Set([...instruments.map(item => item.engineSymbol), ...(selected?.engineSymbol ? [selected.engineSymbol] : [])]));
     if (!symbols.length) return;
     let active = true;
@@ -1420,7 +1427,7 @@ export default function App() {
             addNotification({ id: "liquidation-" + eventId, symbol, title: symbol + " liquidation event", body: "Liquidation side: " + (update.event.liquidation_side || update.event.side || "not supplied") + ". Price: " + (update.event.price ?? "not supplied") + ".", kind: "liquidation", createdAt: update.event.ts_ms || update.server_ts_ms || Date.now(), read: false, details: JSON.stringify(update.event, null, 2) });
           }
         }
-        setLiveBySymbol(current => ({ ...current, [symbol]: { state: update.state, decision: update.decision, event: update.event } }));
+        setLiveBySymbol(current => ({ ...current, [symbol]: { state: update.state, decision: update.decision, event: update.event, updatedAtMs: update.server_ts_ms || Date.now() } }));
         if (selected?.engineSymbol.toUpperCase() === symbol) {
           if (update.state) setMarketState(update.state);
           if (update.event) {
@@ -1522,7 +1529,7 @@ export default function App() {
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img className="mobile-header-avatar" src={qoinUser.photoURL} alt="" /> : <span aria-hidden="true">☰</span>}</button>
-        <div className="topbar-right"><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+        <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => setMarketScanning((value) => !value)}>{marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
