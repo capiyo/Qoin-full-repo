@@ -218,3 +218,84 @@
   padding-right: 0 !important;
 }
 #root .qoin-shell .qoin-replay-feature-trace { padding-left: 0 !important; padding-right: 0 !important; }
+
+
+/* Sign-in is a functional dialog, not a content card. Keep it on Binance surfaces. */
+#root .qoin-shell .auth-overlay {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+  background: rgba(3, 6, 10, .72) !important;
+  backdrop-filter: blur(8px);
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth {
+  position: relative !important;
+  width: min(420px, 100%) !important;
+  max-height: min(90dvh, 820px) !important;
+  overflow: auto !important;
+  padding: 30px !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  box-shadow: 0 24px 70px rgba(0,0,0,.48) !important;
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth h2 { color: var(--fs-text, #EAECEF) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-gate-copy,
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-gate-footnote { color: var(--fs-muted, #848E9C) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .eyebrow { color: var(--fs-yellow, #F0B90B) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-dialog-close {
+  position: absolute !important;
+  top: 12px !important;
+  right: 14px !important;
+  margin: 0 !important;
+  color: var(--fs-muted, #848E9C) !important;
+}
+#root .qoin-shell .qoin-auth-sheet-handle { display: none; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .qoin-email-auth-button {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fs-yellow, #F0B90B);
+  color: #181A20;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth .qoin-email-auth-button:disabled { opacity: .5; cursor: wait; }
+@media (max-width: 650px) {
+  #root .qoin-shell .auth-overlay {
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 !important;
+  }
+  #root .qoin-shell .auth-dialog.qoin-google-auth {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 90dvh !important;
+    margin: 0 !important;
+    padding: 16px 22px calc(24px + env(safe-area-inset-bottom)) !important;
+    border-radius: 26px 26px 0 0 !important;
+    background: var(--fs-surface, #181A20) !important;
+    box-shadow: 0 -16px 48px rgba(0,0,0,.4) !important;
+    animation: funspot-auth-sheet-in .22s ease-out both;
+  }
+  #root .qoin-shell .qoin-auth-sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    margin: 0 auto 18px;
+    border-radius: 4px;
+    background: #5E6673;
+  }
+}
+@keyframes funspot-auth-sheet-in {
+  from { transform: translateY(28px); opacity: .85; }
+  to { transform: translateY(0); opacity: 1; }
+}
