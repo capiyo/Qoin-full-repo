@@ -314,7 +314,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
 
   return <section className="qoin-live-trading" aria-label="Live broker trading">
     <div className="qoin-live-trading-heading">
-      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Orders go to your mapped broker account, not the Qoin M-Pesa wallet.</p></div>
+      <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Your wallet and broker balance are separate. Live orders stay locked until a wallet-to-broker transfer is confirmed and reconciled in this account.</p></div>
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
