@@ -961,6 +961,28 @@ export type QoinStatePacedBacktestResult = {
   events_processed: number; windows_processed: number; valid_windows: number;
   decisions: QoinStatePacedBacktestDecision[];
 };
+export type QoinMt5StatePacedBacktestRequest = {
+  broker_id: string; account_id: string; instrument: string;
+  asset_class: "forex" | "derivatives" | "stocks";
+  from_ms: number; to_ms: number; max_events?: number;
+  initial_capital?: number; fee_bps?: number; slippage_bps?: number;
+  latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
+};
+export type QoinStatePacedExecutionSummary = {
+  mode: "simulated_only"; orders_submitted: false; fills: unknown[];
+  equity_curve: Array<{ ts_ms: number; equity: number; mark_price: number; exposure_pct: number }>;
+  final_equity: number; net_pnl: number; net_return_pct: number;
+  max_drawdown_pct: number; trade_count: number; win_rate_pct: number | null;
+  profit_factor: number | null; fees_paid: number; slippage_paid: number;
+  assumptions: string[];
+};
+/** Fetches bounded MT5 tick-history pages on demand, replays state-paced decisions, then simulates fills. */
+export function runQoinMt5StatePacedBacktest(input: QoinMt5StatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced/mt5-stream", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 /** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
 export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
   return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
