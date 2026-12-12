@@ -535,6 +535,18 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response(),
     };
+    let lock_id = format!("{}:{}", std::process::id(), ObjectId::new().to_hex());
+    if let Err(reason) = acquire_owner_portfolio_risk_lock(
+        &state, &owner_uid, &lock_id, now_ms,
+    ).await {
+        tracing::warn!(owner_uid=%owner_uid, reason=%reason,
+            "concurrent live order blocked by owner portfolio risk reservation");
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("owner portfolio risk is currently reserved by another live order: {reason}"),
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let response = async {
     let portfolio_snapshot = match load_owner_portfolio_snapshot(
         &state,
         &owner_uid,
@@ -630,7 +642,11 @@ pub(crate) async fn submit_state_paced_live_order(
             }))).into_response();
         }
     }
-    handlers::submit_live_order(State(state), headers, Json(submission)).await.into_response()
+    handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission)).await.into_response()
+
+    }.await;
+    release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
+    response
 }
 
 #[cfg(test)]
