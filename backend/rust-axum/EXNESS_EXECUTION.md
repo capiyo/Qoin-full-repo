@@ -18,7 +18,7 @@ Set `QOIN_EXNESS_STREAM_ENABLED=true` to start account-scoped Exness tick subscr
 
 ## Exness internal transfers
 
-The authenticated endpoint `POST /internal/brokers/exness/transfers` creates an Exness `own_account` transfer. It requires the signed-in owner, both source and destination account IDs mapped to that same owner, both IDs on the server-side allowlist, an explicit `confirm_transfer: true`, a positive amount, and a UUID idempotency key. `GET /internal/brokers/exness/transfers?account_id=<destination>&transfer_id=<id>` reads the provider status. The transfer intent is persisted before calling Exness; uncertain outcomes must be retried only with the same key and identical payload.
+The authenticated endpoint `POST /internal/brokers/exness/transfers` creates an Exness `own_account` transfer. It requires the signed-in owner, both source and destination account IDs mapped to that same owner, both IDs on the server-side allowlist, an explicit `confirm_transfer: true`, a positive amount, and a UUID idempotency key. `GET /internal/brokers/exness/transfers?account_id=<source>&transfer_id=<id>` reads the provider status. The transfer intent is persisted before calling Exness; uncertain outcomes must be retried only with the same key and identical payload.
 
 Exness reports `processing`, `done`, or `rejected`. A 201 response only means the transfer was created; it is not proof that funds arrived. Qoin records a destination balance check only after Exness reports `done`. Exness internal transfers are irreversible through the API and the API supports only Exness-platform accounts. MT4/MT5 source or destination accounts are not supported.
 
