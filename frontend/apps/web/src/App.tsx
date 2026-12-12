@@ -430,13 +430,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
         <option value="exness">Exness · Forex candle history</option>
         <option value="binance_spot">Binance Spot · crypto aggregate trades</option>
-        <option value="binance_usdm">Binance USD-M · futures aggregate trades (1x long-only cash-equivalent execution)</option>
+        <option value="binance_usdm">Binance USD-M · futures aggregate trades (1x long/short cash-equivalent execution)</option>
         <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
         {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId}>MT5 · {brokerId.toUpperCase()} (linked broker feed)</option>)}
       </select></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={sourceProvider.includes("binance")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
-      {sourceProvider.includes("binance_usdm")?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long-only cash-equivalent simulation; leverage, short positions, maintenance margin and liquidation are not modeled.</p>:null}
+      {sourceProvider.includes("binance_usdm")?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
       {sourceProvider.includes("exness")?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
@@ -581,7 +581,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   </article>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
-  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"adapter_pending", detail:"Server-side credentials and a conformance-tested Qoin adapter are required.", selectable:true },
+  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"historical_backtest_available", detail:"On-demand historical aggregate trades through Qoin state-paced decisions and fully funded long-only cash simulation; no live exchange order adapter.", selectable:true },
+  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand trades, funding, mark price and recent open interest; 1x long/short cash-equivalent simulation only, without exchange margin or liquidation.", selectable:true },
+  { id:"binance_coinm", name:"Binance COIN-M", category:"Crypto exchange", status:"inverse_execution_pending", detail:"Historical ingestion exists; inverse-contract settlement and verified contract metadata are still required before backtesting.", selectable:false },
   { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Qoin adapter pending.", selectable:true },
   { id:"kraken_spot", name:"Kraken Spot", category:"Crypto exchange", status:"adapter_pending", detail:"Spot REST/WebSocket; Qoin adapter pending.", selectable:true },
   { id:"bybit", name:"Bybit", category:"Crypto exchange", status:"adapter_pending", detail:"V5 REST/WebSocket; Qoin adapter pending.", selectable:true },
