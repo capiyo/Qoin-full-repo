@@ -1153,7 +1153,7 @@ export default function App() {
       await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
       const decision=await getQoinAlgorithmDecision(item.engineSymbol);
       setAlgorithmDecisions((current)=>({...current,[item.engineSymbol.toUpperCase()]:decision}));
-      if(selected?.symbol===item.symbol){setVector(decision);setMechanicsTab("vector");}
+      if(selected?.symbol===item.symbol&&!selected.signalSnapshotId){setVector(decision);setMechanicsTab("vector");}
     }catch(error){
       setAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
       setAuthError(error instanceof Error?error.message:"Algorithm selection could not be saved.");
