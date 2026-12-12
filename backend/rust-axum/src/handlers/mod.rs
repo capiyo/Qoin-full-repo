@@ -950,6 +950,36 @@ pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: Head
     (StatusCode::OK, Json(serde_json::json!({"items":items})))
 }
 
+fn broker_receipt_lifecycle(
+    receipt: &broker_contract::BrokerOrderReceipt,
+    requested_quantity: rust_decimal::Decimal,
+) -> Result<Option<crate::execution_lifecycle::OrderLifecycle>, String> {
+    let status = receipt.status.trim().to_ascii_lowercase();
+    let event = match status.as_str() {
+        "accepted" | "open" | "working" | "pending" | "partially_filled" => {
+            crate::execution_lifecycle::BrokerEvent::Accepted {
+                broker_order_id: receipt.broker_order_id.clone(),
+            }
+        }
+        "rejected" => crate::execution_lifecycle::BrokerEvent::Rejected {
+            reason_code: receipt.raw_status.clone().unwrap_or_else(|| "broker_rejected".to_owned()),
+        },
+        "failed" => crate::execution_lifecycle::BrokerEvent::Failed {
+            reason_code: receipt.raw_status.clone().unwrap_or_else(|| "broker_failed".to_owned()),
+        },
+        // A status label alone is not a fill report. Never invent quantities,
+        // prices, fees, or a position transition from a terminal status string.
+        _ => return Ok(None),
+    };
+    let mut lifecycle = crate::execution_lifecycle::OrderLifecycle::new(
+        receipt.client_order_id.clone(),
+        requested_quantity,
+    ).map_err(|error| format!("order lifecycle initialization failed: {error:?}"))?;
+    lifecycle.apply(event)
+        .map_err(|error| format!("broker receipt lifecycle transition failed: {error:?}"))?;
+    Ok(Some(lifecycle))
+}
+
 pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1230,14 +1260,55 @@ pub(crate) async fn submit_live_order(
                     })));
                 }
             };
+            let lifecycle = match broker_receipt_lifecycle(&receipt, submission.order.quantity) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker receipt lifecycle could not be initialized");
+                    let _ = s.orders.update_one(
+                        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                        doc!{"$set":{"status":"reconciliation_required","reconciliation_required":true,
+                            "lifecycle_error":error,"updated_at":mongodb::bson::DateTime::now()}},
+                        None
+                    ).await;
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but order lifecycle could not be initialized; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let mut fields = doc!{
+                "status":if receipt.status.eq_ignore_ascii_case("rejected") { "rejected" }
+                    else if receipt.status.eq_ignore_ascii_case("failed") { "failed" }
+                    else { "accepted" },
+                "broker_receipt":stored,
+                "reconciliation_required":false,
+                "updated_at":mongodb::bson::DateTime::now()
+            };
+            if let Some(lifecycle) = lifecycle {
+                match mongodb::bson::to_bson(&lifecycle) {
+                    Ok(value) => { fields.insert("execution_lifecycle", value); }
+                    Err(error) => {
+                        tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                            "broker lifecycle serialization failed");
+                        let _ = s.orders.update_one(
+                            doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                            doc!{"$set":{"status":"reconciliation_required","reconciliation_required":true,
+                                "lifecycle_error":error.to_string(),"updated_at":mongodb::bson::DateTime::now()}},
+                            None
+                        ).await;
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"broker acknowledgement received but execution lifecycle could not be stored; reconcile before retrying",
+                            "client_order_id":submission.order.client_order_id,
+                            "reconciliation_required":true
+                        })));
+                    }
+                }
+            }
             let ledger_update = s.orders.update_one(
                 doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
-                doc!{"$set":{
-                    "status":"accepted",
-                    "broker_receipt":stored,
-                    "reconciliation_required":false,
-                    "updated_at":mongodb::bson::DateTime::now()
-                }},
+                doc!{"$set":fields},
                 None
             ).await;
             match ledger_update {
