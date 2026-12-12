@@ -1014,7 +1014,6 @@ export default function App() {
   const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap|index|indices|commodity/i.test([item.market, item.symbol, item.description, item.venue, item.engineVenue].join(" "))), [instruments]);
   const mobileMarketInstruments = mobileMarketTab === "Forex" ? forexInstruments : mobileMarketTab === "Stocks" ? exploreStocks : derivativeInstruments;
   const searchMatches = (item: Instrument) => `${item.name} ${item.symbol} ${item.market} ${item.venue}`.toLowerCase().includes(instrumentSearch.trim().toLowerCase());
-  const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
   const filteredMobileMarketInstruments = useMemo(() => instrumentSearch.trim() ? mobileMarketInstruments.filter(searchMatches) : mobileMarketInstruments, [mobileMarketInstruments, instrumentSearch]);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
@@ -1612,6 +1611,7 @@ export default function App() {
     });
     return [...DEMO_ARCHIVE_INSTRUMENTS, ...validated];
   }, [instruments, validatedOpportunities]);
+  const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
 
   // Desktop always opens a real mechanics view for the first Archive item.
   // This keeps the right-hand workspace useful on a fresh/anonymous visit.
