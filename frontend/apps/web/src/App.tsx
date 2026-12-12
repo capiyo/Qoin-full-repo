@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -369,7 +369,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   const [manifestError,setManifestError]=useState("");
   useEffect(()=>{setMode(historicalDataMode(provider,venue));setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
-  useEffect(()=>{if(!sourceProvider.startsWith("mt5_"))return;const brokerId=sourceProvider.slice(4);const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
+  useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");setDatasetManifests([]);setManifestError("");
     getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical coverage unavailable.");});
     getQoinDatasetManifests({symbol,venue,limit:5}).then(value=>{if(active)setDatasetManifests(value.items);}).catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset manifests unavailable.");});
@@ -386,20 +386,23 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     }
     setBusy(true);setStatus("");setResult(null);
     try{
-      if(!sourceProvider.startsWith("mt5_")){
-        setStatus("On-demand streaming is not connected for this provider yet. Select a linked MT5 provider (mt5_hfm, mt5_xm, mt5_fxpesa or mt5_fxtm). No Mongo history fallback is used.");
+      const isMt5=sourceProvider.startsWith("mt5_");
+      const isExness=sourceProvider.includes("exness");
+      if(!isMt5&&!isExness){
+        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex or a linked MT5 provider for supported Forex, derivative and stock instruments. Mongo history fallback is disabled.");
         return;
       }
-      const brokerId=sourceProvider.slice(4);
+      const brokerId=isMt5?sourceProvider.slice(4):"exness";
       const linkedAccount=brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
-      if(!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected MT5 provider before streaming its historical data.");return;}
+      if(!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
       const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity/i.test(assetClass)?"stocks":"forex";
-      const output=await runQoinMt5StatePacedBacktest({
-        broker_id:brokerId,account_id:linkedAccount.account_id,instrument:symbol,
-        asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000
-      });
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM)$/i,"");
+      if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose a linked MT5 provider for this asset class.");return;}
+      const output=isExness
+        ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount.account_id,instrument,asset_class:"forex",timeframe:"M1",from_ms:start,to_ms:end,max_events:250000})
+        : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000});
       setResult(output);
-      setStatus("Completed: state-paced decisions and simulated portfolio execution. No live broker orders were submitted.");
+      setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{setBusy(false);}
   };
@@ -415,8 +418,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
-      {sourceProvider.startsWith("mt5_")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===sourceProvider.slice(4)).map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
+      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="exness, mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
+      {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===sourceProvider.slice(4)).map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Dataset ID · optional <input value={datasetId} onChange={event=>setDatasetId(event.target.value)} placeholder="Exact immutable dataset ID"/></label>
       {datasetManifests.length?<label>Available immutable dataset <select value={datasetId} onChange={event=>setDatasetId(event.target.value)}><option value="">Choose a dataset manifest</option>{datasetManifests.map(item=><option key={item.dataset_version} value={item.dataset_version}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events · {item.quality_status}</option>)}</select></label>:<p className="disclaimer">{manifestError||"No saved dataset manifests for this instrument. Use the exact provider ID and bounded dates."}</p>}
       <label>Observation mode <select value={mode} onChange={event=>setMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level</option><option value="proxy">Quote / proxy</option></select></label>
