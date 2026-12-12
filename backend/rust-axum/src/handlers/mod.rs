@@ -5005,7 +5005,8 @@ async fn build_instrument_registry() -> serde_json::Value {
         "finnhub_stocks": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
         "finnhub_forex": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
         "binance_usdm": "pending",
-        "binance_coinm": "pending"
+        "binance_coinm": "pending",
+        "binance_options": "pending"
     });
 
     if let Some(client) = http.as_ref() {
@@ -5146,6 +5147,43 @@ async fn build_instrument_registry() -> serde_json::Value {
         }
     }
 
+    match fetch_registry_json(client, "https://eapi.binance.com/eapi/v1/exchangeInfo", &[], 16 * 1024 * 1024).await {
+        Ok(payload) => {
+            if let Some(rows) = payload.get("optionSymbols").and_then(|v| v.as_array()) {
+                let mut added = 0usize;
+                for row in rows {
+                    if row.get("status").and_then(|v| v.as_str()) != Some("TRADING") { continue; }
+                    let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
+                    let underlying = row.get("underlying").and_then(|v| v.as_str()).unwrap_or("");
+                    let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("USDT");
+                    let side = row.get("side").and_then(|v| v.as_str()).unwrap_or("");
+                    let strike = row.get("strikePrice").and_then(|v| v.as_str()).unwrap_or("");
+                    let expiry = row.get("expiryDate").and_then(|v| v.as_i64());
+                    if symbol.is_empty() || underlying.is_empty() || !["CALL", "PUT"].contains(&side) || expiry.is_none() {
+                        continue;
+                    }
+                    let base = underlying.strip_suffix(quote).unwrap_or(underlying);
+                    let contract_type = row.get("contractType").and_then(|v| v.as_str()).unwrap_or("CRYPTO_OPTIONS");
+                    items.push(serde_json::json!({
+                        "symbol": symbol, "engine_symbol": symbol, "name": format!("{base} {side} {strike}"),
+                        "asset_class": "Derivatives", "venue": "Binance Options", "venue_id": "binance_options",
+                        "provider": "Binance public options exchangeInfo", "provider_status": "catalogue_available",
+                        "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry}"),
+                        "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry,
+                        "strike_price": strike, "option_right": side, "contract_type": contract_type
+                    }));
+                    added += 1;
+                }
+                provider_status["binance_options"] = serde_json::json!({"status":"ok","count":added});
+            } else {
+                provider_status["binance_options"] = serde_json::json!({"status":"invalid_response"});
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error=%error, "Binance options catalogue unavailable");
+            provider_status["binance_options"] = serde_json::json!({"status":"unavailable","message":error});
+        }
+    }
     for row in &mut items {
         let venue_id = row.get("venue_id").and_then(|v| v.as_str()).unwrap_or_default();
         if venue_id == "coinbase_advanced_trade" {
@@ -5156,6 +5194,8 @@ async fn build_instrument_registry() -> serde_json::Value {
             row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
         } else if venue_id == "binance_usdm" {
             row["provider_status"] = serde_json::json!(if binance_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "binance_options" || venue_id == "binance_coinm" {
+            row["provider_status"] = serde_json::json!("catalogue_available_quote_stream_not_configured");
         } else if venue_id == "finnhub" && row.get("provider_status").and_then(|v| v.as_str()) != Some("catalogue_available") {
             row["provider_status"] = serde_json::json!(if finnhub_key.trim().is_empty() {"seed_only_requires_FINNHUB_API_KEY"} else {"provider_key_configured"});
         }
