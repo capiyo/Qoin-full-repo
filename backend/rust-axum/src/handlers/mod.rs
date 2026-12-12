@@ -1544,7 +1544,8 @@ pub(crate) async fn submit_live_order(
     ).await;
     match result {
         Ok(receipt) => {
-            let stored = match mongodb::bson::to_bson(&receipt) {
+            let broker_receipt = &receipt.broker_receipt;
+            let stored = match mongodb::bson::to_bson(broker_receipt) {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
@@ -1566,7 +1567,7 @@ pub(crate) async fn submit_live_order(
                     })));
                 }
             };
-            let lifecycle = match broker_receipt_lifecycle(&receipt, submission.order.quantity) {
+            let lifecycle = match broker_receipt_lifecycle(broker_receipt, submission.order.quantity) {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
@@ -1585,8 +1586,8 @@ pub(crate) async fn submit_live_order(
                 }
             };
             let mut fields = doc!{
-                "status":broker_receipt_ledger_status(&receipt.status),
-                "broker_status":receipt.status,
+                "status":broker_receipt_ledger_status(&broker_receipt.status),
+                "broker_status":broker_receipt.status.clone(),
                 "broker_receipt":stored,
                 "reconciliation_required":false,
                 "updated_at":mongodb::bson::DateTime::now()
@@ -1618,7 +1619,7 @@ pub(crate) async fn submit_live_order(
             ).await;
             match ledger_update {
                 Ok(result) if result.matched_count == 1 => {
-                    (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
+                    (StatusCode::OK, Json(serde_json::to_value(broker_receipt).unwrap_or_default()))
                 }
                 Ok(_) => {
                     tracing::error!(client_order_id=%submission.order.client_order_id,
