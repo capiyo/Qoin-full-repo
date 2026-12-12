@@ -4928,10 +4928,43 @@ pub(crate) async fn get_vector_history(State(s):State<AppState>,Query(q):Query<H
     items.reverse();
     (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"items":items,"count":items.len(),"limit":limit})))
 }
-pub(crate) async fn get_instruments()->impl IntoResponse {
-    let finnhub_configured=env::var("FINNHUB_API_KEY").map(|v|!v.trim().is_empty()).unwrap_or(false);
-    let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
-    let mut items=serde_json::json!([
+async fn fetch_registry_json(
+    client: &reqwest::Client,
+    url: &str,
+    query: &[(&str, &str)],
+    max_bytes: usize,
+) -> Result<serde_json::Value, String> {
+    let response = client.get(url).query(query).send().await
+        .map_err(|error| format!("provider request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("provider returned HTTP {}", status.as_u16()));
+    }
+    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
+        return Err("provider response exceeded the registry size limit".into());
+    }
+    let bytes = response.bytes().await
+        .map_err(|error| format!("provider response read failed: {error}"))?;
+    if bytes.len() > max_bytes {
+        return Err("provider response exceeded the registry size limit".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "provider returned invalid JSON".into())
+}
+
+async fn build_instrument_registry() -> serde_json::Value {
+    use std::{sync::OnceLock, time::Instant};
+    static REGISTRY_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, serde_json::Value)>>> = OnceLock::new();
+    let cache = REGISTRY_CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut cached = cache.lock().await;
+    if let Some((created_at, payload)) = cached.as_ref() {
+        if created_at.elapsed() < std::time::Duration::from_secs(300) {
+            return payload.clone();
+        }
+    }
+
+    let finnhub_key = env::var("FINNHUB_API_KEY").unwrap_or_default();
+    let binance_enabled = stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
+    let mut items = serde_json::json!([
       {"symbol":"BTC/USD","engine_symbol":"BTCUSDT","name":"Bitcoin","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Bitcoin perpetual · USDT quote","quote_currency":"USDT"},
       {"symbol":"ETH/USD","engine_symbol":"ETHUSDT","name":"Ethereum","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Ether perpetual · USDT quote","quote_currency":"USDT"},
       {"symbol":"BTC/USD","engine_symbol":"BTCUSD_COINBASE","name":"Bitcoin","asset_class":"Crypto","venue":"Coinbase Advanced Trade","venue_id":"coinbase_advanced_trade","provider":"Coinbase public market stream","description":"Bitcoin spot · USD quote","quote_currency":"USD"},
@@ -4964,61 +4997,181 @@ pub(crate) async fn get_instruments()->impl IntoResponse {
       {"symbol":"WTI","engine_symbol":"OANDA:WTICO_USD","name":"WTI Crude Oil","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"US crude oil reference","quote_currency":"USD"},
       {"symbol":"BRENT","engine_symbol":"OANDA:BCO_USD","name":"Brent Crude","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Brent crude oil reference","quote_currency":"USD"},
       {"symbol":"NATGAS","engine_symbol":"OANDA:NATGAS_USD","name":"Natural Gas","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Natural gas reference","quote_currency":"USD"}
-    ]);
-    if let Some(rows)=items.as_array_mut() {
-        for row in rows {
-            let venue_id=row.get("venue_id").and_then(|v|v.as_str()).unwrap_or_default();
-            if venue_id=="coinbase_advanced_trade" {
-                let enabled=stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
-                row["provider_status"]=serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
-            } else if venue_id=="kraken_spot" {
-                let enabled=stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
-                row["provider_status"]=serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
-            } else if venue_id=="binance_usdm" {
-                row["provider_status"]=serde_json::json!(if binance_enabled {"public_stream_enabled"} else {"stream_disabled"});
+    ]).as_array().cloned().unwrap_or_default();
+
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
+        .build().ok();
+    let mut provider_status = serde_json::json!({
+        "finnhub_stocks": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
+        "finnhub_forex": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
+        "binance_usdm": "pending",
+        "binance_coinm": "pending"
+    });
+
+    if let Some(client) = http.as_ref() {
+        if !finnhub_key.trim().is_empty() {
+            match fetch_registry_json(client, "https://finnhub.io/api/v1/stock/symbol",
+                &[("exchange", "US"), ("token", finnhub_key.as_str())], 24 * 1024 * 1024).await {
+                Ok(payload) => {
+                    if let Some(rows) = payload.as_array() {
+                        let mut added = 0usize;
+                        for row in rows {
+                            let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            let kind = row.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if symbol.is_empty() || symbol.len() > 48
+                                || !(kind.eq_ignore_ascii_case("Common Stock") || kind.eq_ignore_ascii_case("ETF") || kind.eq_ignore_ascii_case("ADR")) {
+                                continue;
+                            }
+                            let name = row.get("description").and_then(|v| v.as_str()).unwrap_or(symbol);
+                            let venue = row.get("mic").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or("US listed");
+                            let currency = row.get("currency").and_then(|v| v.as_str()).unwrap_or("USD");
+                            items.push(serde_json::json!({
+                                "symbol": row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol),
+                                "engine_symbol": symbol, "name": name, "asset_class": "Equities",
+                                "venue": venue, "venue_id": "finnhub", "provider": "Finnhub symbol catalogue",
+                                "provider_status": "catalogue_available", "description": format!("{kind} · {name}"),
+                                "quote_currency": currency
+                            }));
+                            added += 1;
+                        }
+                        provider_status["finnhub_stocks"] = serde_json::json!({"status":"ok","count":added});
+                    } else {
+                        provider_status["finnhub_stocks"] = serde_json::json!({"status":"invalid_response"});
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error=%error, "Finnhub stock symbol catalogue unavailable");
+                    provider_status["finnhub_stocks"] = serde_json::json!({"status":"unavailable","message":error});
+                }
+            }
+
+            let mut forex_count = 0usize;
+            let mut forex_failures = Vec::new();
+            for exchange in ["OANDA", "FXCM", "FOREXCOM"] {
+                match fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
+                    &[("exchange", exchange), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await {
+                    Ok(payload) => {
+                        if let Some(rows) = payload.as_array() {
+                            for row in rows {
+                                let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                if symbol.is_empty() || symbol.len() > 64 { continue; }
+                                let display = row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol);
+                                let name = row.get("description").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(display);
+                                let quote = display.split('/').nth(1).unwrap_or("USD");
+                                items.push(serde_json::json!({
+                                    "symbol": display, "engine_symbol": symbol, "name": name, "asset_class": "FX",
+                                    "venue": exchange, "venue_id": "finnhub", "provider": "Finnhub FX symbol catalogue",
+                                    "provider_status": "catalogue_available", "description": format!("Spot FX · {exchange}"),
+                                    "quote_currency": quote
+                                }));
+                                forex_count += 1;
+                            }
+                        } else {
+                            forex_failures.push(format!("{exchange}: invalid response"));
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(exchange, error=%error, "Finnhub FX symbol catalogue unavailable");
+                        forex_failures.push(format!("{exchange}: {error}"));
+                    }
+                }
+            }
+            provider_status["finnhub_forex"] = if forex_failures.is_empty() {
+                serde_json::json!({"status":"ok","count":forex_count})
             } else {
-                row["provider_status"]=serde_json::json!(if finnhub_configured {"provider_key_configured"} else {"requires_FINNHUB_API_KEY"});
+                serde_json::json!({"status":"partial","count":forex_count,"errors":forex_failures})
+            };
+        }
+
+        for (venue_id, url, status_key) in [
+            ("binance_usdm", "https://fapi.binance.com/fapi/v1/exchangeInfo", "binance_usdm"),
+            ("binance_coinm", "https://dapi.binance.com/dapi/v1/exchangeInfo", "binance_coinm"),
+        ] {
+            match fetch_registry_json(client, url, &[], 16 * 1024 * 1024).await {
+                Ok(payload) => {
+                    if let Some(rows) = payload.get("symbols").and_then(|v| v.as_array()) {
+                        let mut added = 0usize;
+                        for row in rows {
+                            if row.get("status").and_then(|v| v.as_str()) != Some("TRADING") { continue; }
+                            let contract_type = row.get("contractType").and_then(|v| v.as_str()).unwrap_or("");
+                            if !["PERPETUAL", "CURRENT_QUARTER", "NEXT_QUARTER"].contains(&contract_type) { continue; }
+                            let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
+                            let base = row.get("baseAsset").and_then(|v| v.as_str()).unwrap_or("");
+                            let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("");
+                            if symbol.is_empty() || base.is_empty() || quote.is_empty() { continue; }
+                            let margin = row.get("marginAsset").and_then(|v| v.as_str()).unwrap_or(quote);
+                            let display = if contract_type == "PERPETUAL" { format!("{base}/{quote} PERP") } else { format!("{base}/{quote} {contract_type}") };
+                            items.push(serde_json::json!({
+                                "symbol": display, "engine_symbol": symbol, "name": format!("{base} {contract_type}"),
+                                "asset_class": "Derivatives", "venue": if venue_id == "binance_usdm" {"Binance USD-M"} else {"Binance COIN-M"},
+                                "venue_id": venue_id, "provider": "Binance public exchangeInfo",
+                                "provider_status": "catalogue_available",
+                                "description": format!("{contract_type} futures contract · {margin} margined"),
+                                "quote_currency": quote
+                            }));
+                            added += 1;
+                        }
+                        provider_status[status_key] = serde_json::json!({"status":"ok","count":added});
+                    } else {
+                        provider_status[status_key] = serde_json::json!({"status":"invalid_response"});
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(venue_id, error=%error, "Binance derivatives catalogue unavailable");
+                    provider_status[status_key] = serde_json::json!({"status":"unavailable","message":error});
+                }
             }
         }
-    }
-    (StatusCode::OK,Json(serde_json::json!({"source":"Qoin instrument registry","items":items,"count":items.as_array().map(|v|v.len()).unwrap_or(0)})))
-}
-pub(crate) async fn get_stock_instruments()->impl IntoResponse {
-    // Reuse the canonical registry so Stocks never drifts from the instruments
-    // used by the vector engine. This endpoint only narrows the asset class.
-    let response=get_instruments().await.into_response();
-    let (parts,body)=response.into_parts();
-    let bytes=match axum::body::to_bytes(body,1_048_576).await {
-        Ok(value)=>value,
-        Err(error)=>{
-            tracing::error!(error=%error,"stock instrument registry response could not be read");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
-                "source":"Qoin instrument registry","status":"unavailable","items":[],"count":0
-            })));
-        }
-    };
-    let mut payload:serde_json::Value=match serde_json::from_slice(&bytes) {
-        Ok(value)=>value,
-        Err(error)=>{
-            tracing::error!(error=%error,"stock instrument registry response was invalid");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
-                "source":"Qoin instrument registry","status":"unavailable","items":[],"count":0
-            })));
-        }
-    };
-    if let Some(items)=payload.get_mut("items").and_then(serde_json::Value::as_array_mut) {
-        items.retain(|item|item.get("asset_class").and_then(serde_json::Value::as_str)==Some("Equities"));
-        let count=items.len();
-        if let Some(object)=payload.as_object_mut() {
-            object.insert("source".into(),serde_json::json!("Qoin equities registry"));
-            object.insert("count".into(),serde_json::json!(count));
-        }
-        (parts.status,Json(payload))
     } else {
-        (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
-            "source":"Qoin instrument registry","status":"invalid_registry","items":[],"count":0
-        })))
+        provider_status["binance_usdm"] = serde_json::json!({"status":"http_client_unavailable"});
+        provider_status["binance_coinm"] = serde_json::json!({"status":"http_client_unavailable"});
+        if !finnhub_key.trim().is_empty() {
+            provider_status["finnhub_stocks"] = serde_json::json!({"status":"http_client_unavailable"});
+            provider_status["finnhub_forex"] = serde_json::json!({"status":"http_client_unavailable"});
+        }
     }
+
+    for row in &mut items {
+        let venue_id = row.get("venue_id").and_then(|v| v.as_str()).unwrap_or_default();
+        if venue_id == "coinbase_advanced_trade" {
+            let enabled = stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
+            row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
+        } else if venue_id == "kraken_spot" {
+            let enabled = stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
+            row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
+        } else if venue_id == "binance_usdm" {
+            row["provider_status"] = serde_json::json!(if binance_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "finnhub" && row.get("provider_status").and_then(|v| v.as_str()) != Some("catalogue_available") {
+            row["provider_status"] = serde_json::json!(if finnhub_key.trim().is_empty() {"seed_only_requires_FINNHUB_API_KEY"} else {"provider_key_configured"});
+        }
+    }
+    let count = items.len();
+    let payload = serde_json::json!({
+        "source":"Qoin multi-provider instrument registry",
+        "providers":provider_status,
+        "items":items,
+        "count":count,
+        "generated_at":chrono::Utc::now().to_rfc3339()
+    });
+    *cached = Some((Instant::now(), payload.clone()));
+    payload
+}
+
+pub(crate) async fn get_instruments() -> impl IntoResponse {
+    (StatusCode::OK, Json(build_instrument_registry().await))
+}
+
+pub(crate) async fn get_stock_instruments() -> impl IntoResponse {
+    let mut payload = build_instrument_registry().await;
+    if let Some(items) = payload.get_mut("items").and_then(serde_json::Value::as_array_mut) {
+        items.retain(|item| item.get("asset_class").and_then(|v| v.as_str()) == Some("Equities"));
+        let count = items.len();
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("source".into(), serde_json::json!("Qoin equities registry"));
+            object.insert("count".into(), serde_json::json!(count));
+        }
+    }
+    (StatusCode::OK, Json(payload))
 }
 pub(crate) async fn get_calendar()->impl IntoResponse {
     let key=env::var("FINNHUB_API_KEY").unwrap_or_default();
