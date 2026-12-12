@@ -23,15 +23,42 @@ type Domain = { name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
 
-const DOMAINS: Domain[] = [
-  { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed trade volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
-  { name: "Liquidity Imbalance", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Depth imbalance", "Bid-ask spread", "Liquidity replenishment", "Liquidity withdrawal"] },
-  { name: "Volatility", short: "Volatility", feeders: ["EWMA absolute return", "Realized range", "Return dispersion", "Volatility regime", "Volatility acceleration", "Shock sensitivity"] },
-  { name: "Funding Pressure", short: "Funding", feeders: ["Current funding rate", "Funding acceleration", "Funding persistence", "Long-side carry", "Short-side carry", "Funding divergence"] },
-  { name: "Open Interest Change", short: "Open interest", feeders: ["Current open interest", "Absolute OI change", "Relative OI change", "Price-OI divergence", "Position build-up", "Position reduction"] },
-  { name: "Liquidation Pressure", short: "Liquidations", feeders: ["Long liquidations", "Short liquidations", "Liquidation intensity", "Long-side cascade", "Short-side cascade", "Forced-flow imbalance"] },
-  { name: "Basis", short: "Basis", feeders: ["Spot-futures basis", "Annualized basis", "Basis change", "Basis dispersion", "Carry pressure", "Cross-venue basis"] },
-];
+const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
+  forex: [
+    { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed tick volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative tick delta"] },
+    { name: "Liquidity & Spread", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Bid-ask spread", "Spread widening", "Quote replenishment", "Quote withdrawal"] },
+    { name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Average true range", "Intraday range", "Return dispersion", "Volatility regime", "Volatility shock"] },
+    { name: "Rate Differential", short: "Rate differential", feeders: ["Base policy rate", "Quote policy rate", "Rate spread", "Rate-spread change", "Short-term yield spread", "Forward-rate repricing"] },
+    { name: "Macro Divergence", short: "Macro", feeders: ["Inflation surprise gap", "Growth surprise gap", "Employment surprise gap", "Central-bank repricing", "Risk sentiment", "Macro event shock"] },
+    { name: "Session Momentum", short: "Session", feeders: ["Asia session return", "London session return", "New York session return", "Session range expansion", "Session overlap flow", "Time-of-day liquidity"] },
+    { name: "Currency & Risk Pressure", short: "Currency pressure", feeders: ["Currency basket strength", "Cross-pair confirmation", "Safe-haven demand", "Risk-on/risk-off shift", "Correlated pair flow", "Carry unwind pressure"] },
+  ],
+  stocks: [
+    { name: "Equity Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed share volume", "Trade-size imbalance", "Block trade activity", "Cumulative volume delta"] },
+    { name: "Market Depth & Liquidity", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Quoted spread", "Effective spread", "Depth replenishment", "Liquidity withdrawal"] },
+    { name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Intraday range", "Overnight gap", "Return dispersion", "Volatility regime", "Volatility shock"] },
+    { name: "Earnings & Revisions", short: "Earnings", feeders: ["EPS surprise", "Revenue surprise", "Forward EPS revisions", "Guidance revisions", "Estimate dispersion", "Earnings drift"] },
+    { name: "Valuation Pressure", short: "Valuation", feeders: ["Forward P/E deviation", "Price-to-sales deviation", "Free-cash-flow yield", "Valuation percentile", "Multiple expansion", "Multiple compression"] },
+    { name: "Sector Relative Strength", short: "Sector strength", feeders: ["Stock versus sector return", "Sector breadth", "Industry momentum", "Benchmark-relative return", "Relative volume", "Leadership rotation"] },
+    { name: "Institutional & Short Flow", short: "Positioning", feeders: ["Institutional net flow", "ETF creation/redemption", "Short interest change", "Borrow utilization", "Insider transaction flow", "Ownership concentration"] },
+  ],
+  derivatives: [
+    { name: "Open Interest Change", short: "Open interest", feeders: ["Current open interest", "Absolute OI change", "Relative OI change", "Price-OI divergence", "Position build-up", "Position reduction"] },
+    { name: "Funding Pressure", short: "Funding", feeders: ["Current funding rate", "Funding acceleration", "Funding persistence", "Long-side carry", "Short-side carry", "Funding divergence"] },
+    { name: "Liquidation Pressure", short: "Liquidations", feeders: ["Long liquidations", "Short liquidations", "Liquidation intensity", "Long-side cascade", "Short-side cascade", "Forced-flow imbalance"] },
+    { name: "Options Implied Volatility", short: "Implied volatility", feeders: ["At-the-money IV", "IV term structure", "IV skew", "Volatility-of-volatility", "IV versus realized vol", "Volatility risk premium"] },
+    { name: "Put/Call Pressure", short: "Put/call", feeders: ["Put-call volume ratio", "Put-call OI ratio", "Call-side demand", "Put-side demand", "25-delta risk reversal", "Options volume imbalance"] },
+    { name: "Futures Basis & Carry", short: "Basis", feeders: ["Spot-futures basis", "Annualized basis", "Basis change", "Calendar spread", "Perpetual premium", "Cross-venue basis"] },
+    { name: "Derivative Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed contract volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
+  ],
+};
+
+function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
+  const value = market.toLowerCase().replace(/[^a-z]/g, "");
+  if (/(forex|fx|currency|currencies|foreignexchange)/.test(value)) return "forex";
+  if (/(stock|stocks|equity|equities|shares)/.test(value)) return "stocks";
+  return "derivatives";
+}
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (v: Vec3): Vec3 => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
@@ -48,7 +75,7 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
     return [Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius];
   });
 }
-function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null): { nodes: SceneNode[]; edges: SceneEdge[] } {
+function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[]): { nodes: SceneNode[]; edges: SceneEdge[] } {
   const attended = decision?.attended_features ?? [];
   const influence = (index: number) => {
     const value = attended[index];
@@ -60,7 +87,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   };
   if (mode === "main") {
     const positions = fibonacciSphere(7, 2.45, 0.42);
-    const nodes = DOMAINS.map((domain, i): SceneNode => {
+    const nodes = domains.map((domain, i): SceneNode => {
       const value = influence(i);
       const base = positions[i];
       return {
@@ -94,7 +121,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     }
     return { nodes, edges };
   }
-  const domain = DOMAINS[domainIndex];
+  const domain = domains[domainIndex];
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
     ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((base, i): SceneNode => {
@@ -165,7 +192,7 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions }: {
+function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, domains }: {
   mode: "main" | "feeder";
   domainIndex: number;
   onSelect?: (index: number) => void;
@@ -177,7 +204,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions }:
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
-  const scene = useMemo(() => makeScene(mode, domainIndex, decision), [mode, domainIndex, decision]);
+  const scene = useMemo(() => makeScene(mode, domainIndex, decision, domains), [mode, domainIndex, decision, domains]);
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
     : null, [replayPositions]);
@@ -422,7 +449,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {\n  const mechanicsMarket = resolveMechanicsMarket(market);\n  const domains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
@@ -444,7 +471,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
+  const activeDomain = selectedDomain == null ? null : domains[selectedDomain];
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
     const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
@@ -469,7 +496,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket.toUpperCase()} · 7 MARKET VARIABLES</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
@@ -499,14 +526,14 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
     <section className="qoin-mechanics-decision-card" aria-label="Mechanics decision summary">
       <div className="qoin-mechanics-decision-copy">
-        <span>COMBINED VARIABLE OUTCOME</span>
+        <span>{mechanicsMarket.toUpperCase()} · COMBINED VARIABLE OUTCOME</span>
         <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "NEUTRAL").toUpperCase()}</strong>
-        <small>All seven main variables contribute through the connected vector field.</small>
+        <small>All seven {mechanicsMarket} variables interact through the market-specific connected vector field.</small>
       </div>
       <div className="qoin-mechanics-decision-metrics">
         {typeof visibleDecision?.score === "number" && Number.isFinite(visibleDecision.score)
@@ -532,7 +559,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div> : null}
