@@ -6831,6 +6831,7 @@ pub(crate) async fn start_scanner(
     let update = doc!{"$set":{
         "desired_state":"running",
         "status":"requested",
+        "scanner_worker":"requested",
         "updated_at_ms":now_ms,
         "last_error":mongodb::bson::Bson::Null,
         "active_opportunities":0,
@@ -6879,6 +6880,7 @@ pub(crate) async fn stop_scanner(
         doc!{"$set":{
             "desired_state":"stopped",
             "status":"stop_requested",
+            "scanner_worker":"stop_requested",
             "updated_at_ms":now_ms,
             "active_opportunities":0,
             "instruments_observed":0,
@@ -6894,6 +6896,7 @@ pub(crate) async fn stop_scanner(
         Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
             "desired_state":"stopped",
             "status":"stop_requested",
+            "scanner_worker":"stop_requested",
             "active_opportunities":0,
             "instruments_observed":0,
             "directional_signals_observed":0,
