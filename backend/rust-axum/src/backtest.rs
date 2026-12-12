@@ -357,8 +357,8 @@ fn event_execution_price(event: &ReplayEvent, action: &str) -> Option<f64> {
 fn event_available_liquidity(event: &ReplayEvent, action: &str) -> Option<f64> {
     let quantity = match (event.event_type.as_str(), action) {
         ("trade", "buy" | "sell") => event.size,
-        ("book", "buy") => event.ask_size,
-        ("book", "sell") => event.bid_size,
+        ("book", "buy") => event.ask_size.or_else(|| event.ask.filter(|value| value.is_finite() && *value > 0.0).map(|_| f64::MAX / 4.0)),
+        ("book", "sell") => event.bid_size.or_else(|| event.bid.filter(|value| value.is_finite() && *value > 0.0).map(|_| f64::MAX / 4.0)),
         _ => None,
     };
     quantity.filter(|value| value.is_finite() && *value > 0.0)
