@@ -1310,31 +1310,140 @@ pub(super) struct ExnessCandlesQuery {
 fn default_price_type() -> String { "both".into() }
 
 async fn authorized_client(
-    state: &crate::models::AppState,
-    headers: &HeaderMap,
-    account_id: &str,
+    state: &crate::models::AppState, headers: &HeaderMap, account_id: &str,
 ) -> Result<ExnessApiClient, (StatusCode, &'static str)> {
-    let owner_uid = qoin_uid_from_headers(state.identity_verifier.as_ref(), headers).await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "valid Qoin sign-in is required"))?;
-    ensure_user_record(&state.users, &owner_uid).await
-        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "Qoin account is unavailable"))?;
-    let mapped = state.broker_accounts.find_one(
-        doc! {"owner_uid": &owner_uid, "broker_id":"exness", "account_id":account_id, "status":"active"},
-        None
-    ).await.map_err(|error| {
-        tracing::error!(error=%error, "Exness account mapping lookup failed");
-        (StatusCode::SERVICE_UNAVAILABLE, "broker account lookup is unavailable")
-    })?;
-    if mapped.is_none() || !state.broker_environment.account_authorized("exness", account_id) {
-        return Err((StatusCode::FORBIDDEN, "Exness account is not linked to this Qoin user"));
+    let owner_uid=qoin_uid_from_headers(state.identity_verifier.as_ref(),headers).await
+        .map_err(|_|(StatusCode::UNAUTHORIZED,"valid Funspot sign-in is required"))?;
+    ensure_user_record(&state.users,&owner_uid).await
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Funspot account is unavailable"))?;
+    let mapped=state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker account lookup is unavailable"))?;
+    if mapped.is_none(){return Err((StatusCode::FORBIDDEN,"Exness account is not linked to this Funspot user"));}
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    if let Some(record)=connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","status":"active","account_id":account_id},None).await
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker credential connection is unavailable"))? {
+        let envelope_doc=record.get_document("sealed_envelope")
+            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential envelope is invalid"))?;
+        let envelope=mongodb::bson::from_document::<crate::broker_credentials::SealedCredentialEnvelope>(envelope_doc.clone())
+            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential envelope is invalid"))?;
+        let payload=crate::broker_credentials::decrypt_exness_credentials(&envelope)
+            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credentials cannot be decrypted"))?;
+        if payload.account_id!=account_id{return Err((StatusCode::FORBIDDEN,"Exness credentials do not authorize this account"));}
+        let credentials=crate::broker_env::BrokerCredentials::from_user_exness_credentials(
+            payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
+            payload.trader_gateway.clone(),payload.payments_api_host.clone())
+            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential configuration is invalid"))?;
+        return ExnessApiClient::from_credentials(&credentials,account_id)
+            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration is invalid"));
     }
-    let credentials = state.broker_environment.credentials("exness")
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Exness API credentials are not configured"))?;
-    ExnessApiClient::from_credentials(credentials, account_id)
-        .map_err(|error| {
-            tracing::error!(error=%error, "Exness client configuration rejected");
-            (StatusCode::SERVICE_UNAVAILABLE, "Exness API configuration is incomplete or invalid")
-        })
+    if state.broker_environment.account_authorized("exness",account_id) {
+        if let Some(credentials)=state.broker_environment.credentials("exness") {
+            return ExnessApiClient::from_credentials(credentials,account_id)
+                .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration is incomplete or invalid"));
+        }
+    }
+    Err((StatusCode::SERVICE_UNAVAILABLE,"connect and validate your own Exness API credentials first"))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ExnessCredentialConnectRequest {
+    sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
+}
+
+pub(crate) async fn get_broker_credential_public_key() -> impl IntoResponse {
+    match crate::broker_credentials::public_key_pem() {
+        Ok(public_key_pem)=>(StatusCode::OK,Json(serde_json::json!({"algorithm":"RSA-OAEP-256+A256GCM","version":1,"public_key_pem":public_key_pem}))),
+        Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"secure broker credential connections are not configured on this server"}))),
+    }
+}
+
+pub(crate) async fn connect_exness_credentials(
+    State(state):State<crate::models::AppState>,headers:HeaderMap,Json(request):Json<ExnessCredentialConnectRequest>,
+)->impl IntoResponse {
+    let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await{
+        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users,&owner_uid).await.is_err(){
+        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Funspot account is unavailable"})));
+    }
+    if let Err(error)=crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials){
+        return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error})));
+    }
+    let payload=match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials){
+        Ok(value)=>value,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"encrypted Exness credentials could not be opened; refresh the form and try again"}))),
+    };
+    let account_id=payload.account_id.clone();
+    let credentials=match crate::broker_env::BrokerCredentials::from_user_exness_credentials(
+        payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
+        payload.trader_gateway.clone(),payload.payments_api_host.clone()){
+        Ok(value)=>value,Err(error)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error}))),
+    };
+    let client=match ExnessApiClient::from_credentials(&credentials,&account_id){
+        Ok(value)=>value,Err(error)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error}))),
+    };
+    let account=match client.get_account_details().await{
+        Ok(value)=>value,Err(error)=>{
+            tracing::warn!(error=%error,owner_uid=%owner_uid,"Exness credential validation failed");
+            return(StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Exness rejected the credentials or account access; check API scopes and assigned Gateway host"})));
+        }
+    };
+    let instruments=match client.get_instruments().await{
+        Ok(value)=>value,Err(error)=>{
+            tracing::warn!(error=%error,owner_uid=%owner_uid,"Exness instrument validation failed");
+            return(StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Exness account authenticated but instrument access could not be verified"})));
+        }
+    };
+    let settings=account.get("settings").cloned().unwrap_or_else(||account.clone());
+    let trade_mode=settings.get("trade_mode").or_else(||account.get("trade_mode")).and_then(Value::as_str).unwrap_or("unknown").to_ascii_lowercase();
+    let account_type=if trade_mode.contains("real")||trade_mode.contains("live"){"live"}else if trade_mode.contains("demo")||trade_mode.contains("trial"){"demo"}else{"unknown"};
+    let currency=settings.get("currency").or_else(||account.get("currency")).and_then(Value::as_str).unwrap_or("").to_ascii_uppercase();
+    let account_name=account.get("account_name").and_then(Value::as_str).unwrap_or("Exness account");
+    let envelope=match mongodb::bson::to_document(&request.sealed_credentials){
+        Ok(value)=>value,Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"credential envelope could not be stored"}))),
+    };
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let existing=match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},None).await{
+        Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection lookup failed"}))),
+    };
+    if existing.as_ref().is_some_and(|doc|doc.get_str("account_id").ok().is_some_and(|id|id!=account_id)){
+        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"a different Exness account is already connected; disconnect it before replacing it"})));
+    }
+    let record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active",
+        "credential_version":1,"encryption_algorithm":"RSA-OAEP-256+A256GCM","sealed_envelope":envelope,
+        "validated_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()};
+    if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},doc!{"$set":record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
+        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
+    }
+    let account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
+        "account_name":account_name,"account_type":account_type,"base_currency":currency,
+        "status":"active","trading_enabled":account_type=="live","credential_connection":"owner_encrypted",
+        "updated_at":mongodb::bson::DateTime::now()};
+    if state.broker_accounts.update_one(doc!{"broker_id":"exness","account_id":&account_id},doc!{"$set":account_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
+        let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},
+            doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
+        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"Exness account is already linked to another Funspot user or could not be mapped"})));
+    }
+    (StatusCode::OK,Json(serde_json::json!({"connected":true,"broker_id":"exness","account_id":account_id,
+        "account_name":account_name,"account_type":account_type,"base_currency":currency,"instrument_count":instruments.len(),
+        "message":"Exness credentials validated and stored encrypted for this Funspot account. Trading remains subject to separate funding and live-execution gates."})))
+}
+
+pub(crate) async fn disconnect_exness_credentials(
+    State(state):State<crate::models::AppState>,headers:HeaderMap,
+)->impl IntoResponse{
+    let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await{
+        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},
+        doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await.is_err(){
+        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness connection could not be revoked"})));
+    }
+    let _=state.broker_accounts.update_many(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},
+        doc!{"$set":{"status":"revoked","trading_enabled":false,"updated_at":mongodb::bson::DateTime::now()}},None).await;
+    (StatusCode::OK,Json(serde_json::json!({"connected":false,"broker_id":"exness"})))
 }
 
 #[derive(Debug, Deserialize)]
