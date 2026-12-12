@@ -3487,24 +3487,24 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
 
 
 /* Funspot login: replace remaining blue auth accents with Binance yellow. */
-.qoin-shell .auth-dialog .qoin-auth-brand,
-.qoin-shell .auth-dialog .qoin-email-auth-button,
-.qoin-shell .auth-dialog button[type="submit"] {
+.auth-dialog .qoin-auth-brand,
+.auth-dialog .qoin-email-auth-button,
+.auth-dialog button[type="submit"] {
   background: #F0B90B !important;
   border-color: #F0B90B !important;
   color: #0B0E11 !important;
 }
-.qoin-shell .auth-dialog .qoin-auth-brand {
+.auth-dialog .qoin-auth-brand {
   display: grid;
   place-items: center;
 }
-.qoin-shell .auth-dialog input:focus,
-.qoin-shell .auth-dialog input:focus-visible {
+.auth-dialog input:focus,
+.auth-dialog input:focus-visible {
   border-color: #F0B90B !important;
   outline-color: #F0B90B !important;
   box-shadow: 0 0 0 2px rgba(240,185,11,.16) !important;
 }
-.qoin-shell .auth-dialog .auth-gate-mark {
+.auth-dialog .auth-gate-mark {
   background: #F0B90B !important;
   color: #0B0E11 !important;
 }
