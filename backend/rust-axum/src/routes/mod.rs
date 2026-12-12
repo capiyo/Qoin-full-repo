@@ -103,6 +103,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "lease_expires_at_ms": now_ms + 30_000_i64,
                     "heartbeat_at_ms": now_ms,
                     "status": "scanning",
+                    "scanner_worker": "leased",
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
                     "execution_enabled": false,
@@ -132,6 +133,7 @@ fn spawn_scanner_worker(state: AppState) {
                         "heartbeat_at_ms": now_ms,
                         "lease_expires_at_ms": now_ms + 30_000_i64,
                         "status": "scanning",
+                        "scanner_worker": "leased",
                         "execution_enabled": false,
                         "execution_mode": "disabled"
                     }},
@@ -147,6 +149,7 @@ fn spawn_scanner_worker(state: AppState) {
                 doc! { "desired_state": "stopped", "status": "stop_requested" },
                 doc! { "$set": {
                     "status": "stopped",
+                    "scanner_worker": "not_started",
                     "lease_owner": mongodb::bson::Bson::Null,
                     "lease_expires_at_ms": 0_i64,
                     "heartbeat_at_ms": now_ms,
