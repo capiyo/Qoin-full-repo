@@ -415,8 +415,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
 export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
-  const [resolving, setResolving] = useState(false);
-  const [resolved, setResolved] = useState(false);
+  const [resolving] = useState(true);
   const [replayIndex, setReplayIndex] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
@@ -436,10 +435,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
-
-  useEffect(() => () => { if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current); }, []);
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
     const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
@@ -461,17 +457,11 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDomain(null); };
     window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close);
   }, [selectedDomain]);
-  const runResolve = () => {
-    if (!result || resolving) return;
-    setResolved(false); setResolving(true);
-    if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
-    resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
-  };
-
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong></div>
+      {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
     </header>
 
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
@@ -496,19 +486,10 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
         aria-label="Select historical replay event" />
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
-    <section className={"qoin-vector-field-stage" + (resolving ? " is-resolving" : "")}>
+    <section className="qoin-vector-field-stage">
       <FieldCanvas mode="main" domainIndex={0} resolving={resolving} onSelect={setSelectedDomain} decision={visibleDecision} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <section className="qoin-vector-terminal" aria-live="polite">
-      <div className="qoin-vector-terminal-copy"><span>3D SPATIAL FUNCTION</span><strong>{resolved && result ? "Engine field resolved" : resolving ? "Resolving spatial field…" : "Terminal resolution"}</strong><small>{historicalReplay ? "Historical engine output from the selected replay. Only values returned by the replay are shown; unavailable geometry inputs are not reconstructed." : resolved ? "Terminal outcome returned by the Qoin engine decision. The 3D geometry is shaped by engine attended features and attention weights." : "The live engine decision drives the spatial field. BUY / SELL appears only at the terminal output."}</small></div>
-      <div className="qoin-vector-terminal-action">
-        {resolved && result ? <div className={"qoin-vector-outcome " + result.toLowerCase()}>{result}</div> : <button type="button" onClick={runResolve} disabled={!result || resolving}>{resolving ? "Resolving…" : "Run 3D resolve"}</button>}
-      </div>
-      {resolving ? <div className="qoin-vector-progress-track"><i /></div> : null}
-      {!result ? <small className="qoin-vector-no-result">Waiting for a valid engine decision; no terminal output is fabricated.</small> : null}
-      {resolved ? <small className="qoin-vector-research-note">{"Qoin engine decision · no order submitted · score " + (visibleDecision?.score?.toFixed(5) ?? "—")}</small> : null}
-    </section>
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
