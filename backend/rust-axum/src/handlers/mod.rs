@@ -5292,6 +5292,55 @@ async fn build_instrument_registry() -> serde_json::Value {
     payload
 }
 
+
+/// Register or replace an explicit canonical market instrument mapping.
+/// Protected by the internal ingestion credential; this does not enable execution.
+pub(crate) async fn put_market_instrument_definition(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(definition): Json<crate::market_instrument::InstrumentDefinition>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if let Err(error) = definition.validate() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"invalid_instrument_definition","detail":error.to_string()
+        })));
+    }
+    if crate::asset_universe::AssetClass::from_market_class(definition.market_class).is_none() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"unsupported_weight_asset_class",
+            "detail":"Only canonical Forex, equity, and derivative definitions enter the shared weight book."
+        })));
+    }
+    let filter = doc! {
+        "venue_id": &definition.venue_id,
+        "native_symbol": &definition.native_symbol,
+    };
+    let document = match mongodb::bson::to_document(&definition) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"instrument_definition_serialization_failed"}))),
+    };
+    match s.market_instrument_definitions.replace_one(
+        filter, document, mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+    ).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
+            "status":"registered",
+            "instrument_id":definition.instrument_id,
+            "market_class":definition.market_class,
+            "venue_id":definition.venue_id,
+            "native_symbol":definition.native_symbol,
+            "execution_enabled":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
+                "canonical instrument definition persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"instrument_registry_unavailable"})))
+        }
+    }
+}
+
 pub(crate) async fn get_instruments() -> impl IntoResponse {
     (StatusCode::OK, Json(build_instrument_registry().await))
 }
