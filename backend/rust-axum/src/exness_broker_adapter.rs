@@ -284,7 +284,22 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     ) -> Result<BrokerQuote, ContractError> {
         let client = self.client(owner_uid, account_id)?;
         let symbol = Self::symbol(instrument_id)?;
-        let tick = client.latest_cached_tick(&symbol, 5_000).map_err(ContractError::Broker)?;
+        let tick = match client.latest_cached_tick(&symbol, 5_000) {
+            Ok(tick) => tick,
+            Err(_) => {
+                client.ensure_tick_stream(&symbol).await.map_err(ContractError::Broker)?;
+                tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        if let Ok(tick) = client.latest_cached_tick(&symbol, 5_000) {
+                            break Ok(tick);
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                }).await.map_err(|_| ContractError::Broker(
+                    "timed out waiting for a fresh Exness WebSocket tick".into()
+                ))?.map_err(ContractError::Broker)?
+            }
+        };
         Ok(BrokerQuote {
             broker_id: "exness".into(),
             account_id: account_id.into(),
