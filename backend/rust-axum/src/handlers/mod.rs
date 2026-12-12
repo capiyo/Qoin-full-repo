@@ -5169,8 +5169,8 @@ async fn build_instrument_registry() -> serde_json::Value {
                         let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("USDT");
                         let side = row.get("side").and_then(|v| v.as_str()).unwrap_or("");
                         let strike = row.get("strikePrice").and_then(|v| v.as_str()).unwrap_or("");
-                        let expiry = row.get("expiryDate").and_then(|v| v.as_i64());
-                        if symbol.is_empty() || underlying.is_empty() || !["CALL", "PUT"].contains(&side) || expiry.is_none() {
+                        let Some(expiry_ts_ms) = row.get("expiryDate").and_then(|v| v.as_i64()) else { continue; };
+                        if symbol.is_empty() || underlying.is_empty() || !["CALL", "PUT"].contains(&side) {
                             continue;
                         }
                         let base = underlying.strip_suffix(quote).unwrap_or(underlying);
@@ -5179,8 +5179,8 @@ async fn build_instrument_registry() -> serde_json::Value {
                             "symbol": symbol, "engine_symbol": symbol, "name": format!("{base} {side} {strike}"),
                             "asset_class": "Derivatives", "venue": "Binance Options", "venue_id": "binance_options",
                             "provider": "Binance public options exchangeInfo", "provider_status": "catalogue_available",
-                            "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry}"),
-                            "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry,
+                            "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
+                            "quote_currency": quote, "underlying": underlying, "expiry_ts_ms",
                             "strike_price": strike, "option_right": side, "contract_type": contract_type
                         }));
                         added += 1;
