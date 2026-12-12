@@ -63,7 +63,8 @@ fn spawn_scanner_worker(state: AppState) {
             } else {
                 match signal_snapshots.count_documents(doc! {
                     "decision": { "$in": ["BUY", "SELL"] },
-                    "event_ts_ms": { "$gte": fresh_cutoff_ms },
+                    "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+                    "data_quality": { "$gte": 0.8 },
                     "weight_evidence_quality": { "$gte": 0.8 },
                     "weight_observations": { "$gte": 30_i64 },
                     "diagnostics.spread_present": true,
