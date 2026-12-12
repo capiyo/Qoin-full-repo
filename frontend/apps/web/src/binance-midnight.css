@@ -331,3 +331,93 @@ button.primary,[data-variant="primary"]) {
 @media(max-width:800px) {
   #root .qoin-shell { padding-bottom: 108px !important; }
 }
+
+/* Dedicated trading panels: no leftover blue/navy sub-themes. */
+#root .qoin-shell :where(.qoin-live-trading,.qoin-live-trading-body,.qoin-live-readiness,
+.qoin-live-order-review,.qoin-live-receipt,.qoin-derivatives-panel,.qoin-derivatives-result,
+.qoin-derivatives-metrics>div,.qoin-derivatives-single-value,.qoin-market-coverage,
+.qoin-market-coverage-item,.qoin-payments-page,.qoin-wallet-balance,.qoin-payment-history,
+.qoin-vector-field-stage,.qoin-replay-timeline,.qoin-vector-terminal,.qoin-vector-modal) {
+  background: var(--fs-surface) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(.qoin-vector-field-screen) {
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-derivatives-heading h2,.qoin-derivatives-result-heading strong,
+.qoin-derivatives-metrics strong,.qoin-derivatives-single-value strong,
+.qoin-live-trading-heading h3,.qoin-live-readiness strong,.qoin-live-order-review>strong,
+.qoin-live-order-review>span,.qoin-live-receipt strong,.qoin-live-order-history-heading>strong,
+.qoin-vector-title strong,.qoin-vector-stage-heading h1,.qoin-vector-terminal-copy strong,
+.qoin-wallet-balance strong,.qoin-payment-history article strong,.qoin-payments-page h1,
+.qoin-payments-page h2,.qoin-market-coverage-item-top strong) {
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-derivatives-heading span,.qoin-live-trading-heading .eyebrow,
+.qoin-live-order-review>button,.qoin-vector-stage-heading span,.qoin-vector-terminal-copy>span,
+.qoin-vector-modal-header>div>span,.qoin-vector-quiet,.qoin-vector-back,
+.qoin-derivatives-form button,.qoin-payment-switch button.active,.qoin-payment-message,
+.qoin-payment-status.succeeded,.qoin-market-coverage-item .has-adapter) {
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell :where(.qoin-derivatives-heading p,.qoin-derivatives-form label,
+.qoin-derivatives-result>p,.qoin-derivatives-footnote,.qoin-live-trading-heading p,
+.qoin-live-trading-body>label,.qoin-live-order-fields>label,.qoin-live-account-state,
+.qoin-live-readiness small,.qoin-live-order-review>p,.qoin-live-receipt span,
+.qoin-live-receipt small,.qoin-live-order-history>p,.qoin-vector-title span,
+.qoin-vector-stage-heading p,.qoin-vector-stage-heading>small,.qoin-vector-stage-foot,
+.qoin-vector-terminal-copy small,.qoin-vector-no-result,.qoin-vector-research-note,
+.qoin-market-coverage-heading p,.qoin-market-coverage-item p,
+.qoin-market-coverage-item small,.qoin-market-coverage-footnote,
+.qoin-market-coverage-message,.qoin-wallet-balance span,.qoin-wallet-balance small,
+.qoin-payment-form label,.qoin-payment-form p,.account-page-status,
+.qoin-payment-history article small,.qoin-payment-status) {
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell :where(.qoin-live-trading-heading>button,.qoin-live-review-button,
+.qoin-live-order-review>button,.qoin-derivatives-form button,.qoin-payment-form .primary-button,
+.qoin-vector-terminal-action button,.qoin-replay-timeline-actions button.primary) {
+  background: var(--fs-yellow) !important;
+  border-color: var(--fs-yellow) !important;
+  color: #0b0e11 !important;
+}
+#root .qoin-shell :where(.qoin-live-trading-body select,.qoin-live-order-fields input,
+.qoin-derivatives-form input,.qoin-derivatives-form select,.qoin-payment-form input,
+.qoin-vector-replay-timeline-actions select,.qoin-replay-timeline-actions select) {
+  background: var(--fs-surface-2) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-live-side-switch,.qoin-live-side-switch button,
+.qoin-payment-switch button,.qoin-vector-quiet,.qoin-vector-back,
+.qoin-replay-timeline-actions button,.qoin-replay-timeline-actions select) {
+  background: var(--fs-surface-2) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text-secondary) !important;
+}
+#root .qoin-shell :where(.qoin-live-side-switch button.active,.qoin-payment-switch button.active) {
+  background: var(--fs-yellow-soft) !important;
+  border-color: var(--fs-yellow) !important;
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell :where(.qoin-vector-field-stage,.qoin-vector-modal) {
+  background: radial-gradient(ellipse at 50% 42%, #1e2329 0%, #0e1116 58%, #0b0e11 100%) !important;
+}
+#root .qoin-shell :where(.qoin-vector-field-stage,.qoin-vector-terminal,.qoin-vector-modal,
+.qoin-replay-timeline,.qoin-live-trading-body,.qoin-live-order-review,.qoin-live-receipt,
+.qoin-derivatives-result,.qoin-market-coverage-item) {
+  border: 1px solid var(--fs-border) !important;
+}
+#root .qoin-shell :where(.qoin-vector-webgl-label.feeder,.qoin-vector-key.feeder) { color: var(--fs-yellow) !important; }
+#root .qoin-shell :where(.qoin-vector-key.main,.qoin-vector-key.center) { color: var(--fs-green) !important; }
+#root .qoin-shell :where(.qoin-vector-outcome.buy) { color: var(--fs-green) !important; }
+#root .qoin-shell :where(.qoin-vector-outcome.sell) { color: var(--fs-red) !important; }
+#root .qoin-shell :where(.qoin-derivatives-error,.qoin-live-error,.qoin-payment-error) { color: var(--fs-red) !important; }
+#root .qoin-shell :where(.qoin-derivatives-form input:focus,.qoin-derivatives-form select:focus,
+.qoin-live-trading-body select:focus,.qoin-live-order-fields input:focus,.qoin-payment-form input:focus) {
+  border-color: var(--fs-yellow) !important;
+  box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
+}
