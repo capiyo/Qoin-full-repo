@@ -1392,4 +1392,19 @@ mod exness_stream_currency_tests {
         let payload = serde_json::json!({"data":{"currency":"USDT"}});
         assert_eq!(extract_currency_code(&payload, &["currency"]), None);
     }
+
+    #[test]
+    fn reads_dynamic_exness_candle_page_and_request_rate_limits() {
+        let limits = serde_json::json!({
+            "data":{"limits":{"rest":{
+                "global_account_rate":{"limit":60,"window_seconds":60},
+                "methods":[{
+                    "api_operation_id":"getCandleHistory",
+                    "rate_limit":{"limit":30,"window_seconds":60},
+                    "limits":{"max_candles_per_request":500}
+                }]
+            }}}
+        });
+        assert_eq!(exness_candle_limits(&limits), Some((500, 2_000)));
+    }
 }
