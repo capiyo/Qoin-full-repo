@@ -175,7 +175,7 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
   return <View style={styles.mobileBacktest}>
     <View style={styles.liveHeading}><Text style={styles.attentionTitle}>State-paced historical replay</Text><Text style={styles.attentionCaption}>{symbol} · {mode} · decision only</Text></View>
     <Text style={styles.disclaimer}>Same rolling-window engine as live ingestion. Historical source is read-only; MongoDB retains compact run metadata only. No fills or broker orders are simulated.</Text>
-    <View style={{gap:7,padding:10,borderRadius:10,backgroundColor: "#181A20"}}>
+    <View style={{gap:7,padding:10,borderRadius:0,backgroundColor:"transparent"}}>
       <Text style={styles.engineLabel}>HISTORICAL SOURCE COVERAGE</Text>
       {coverage?<><Text style={styles.engineValue}>{coverage.historical_event_count.toLocaleString()} stored historical events · {coverage.status}</Text>
         <Text style={styles.coverageDisclaimer}>{coverage.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleString():"No start timestamp"} — {coverage.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleString():"No end timestamp"}</Text>
@@ -258,9 +258,9 @@ function MobileBrokerCollectionPanel() {
   },[selected]);
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
-  return <View style={{gap:11,padding:14,borderWidth:1,borderColor:"#2B3139",borderRadius:15,backgroundColor: "#0B0E11"}}>
+  return <View style={{gap:11,padding:14,borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"}}>
     <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
-    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:1,borderTopColor:"#2B3139"}}>
+    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
         {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"rgba(240,185,11,0.12)":"rgba(240,185,11,0.08)"}}><Text style={{color:selected.includes(broker.id)?"#F0B90B":"#F0B90B",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
@@ -268,8 +268,8 @@ function MobileBrokerCollectionPanel() {
       {broker.minimumDeposit?<Text style={{color: "#848E9C",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
       {broker.fundingStatus?<Text style={{color: "#848E9C",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
     </View>)}
-    <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:11,backgroundColor: "#181A20"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
-    <View style={{gap:7,padding:11,borderRadius:11,backgroundColor: "#0B0E11"}}>
+    <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:0,backgroundColor:"transparent"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
+    <View style={{gap:7,padding:11,borderRadius:0,backgroundColor:"transparent"}}>
       <Text style={styles.engineLabel}>PORTFOLIO BASE CURRENCY</Text>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#1E2329":"#1E2329",borderWidth:1,borderColor:currency===value?"#F0B90B":"#2B3139"}}><Text style={{color:currency===value?"#F0B90B":"#848E9C",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
       <Text style={styles.engineLabel}>EQUAL TARGET NOTIONAL · {currency} · PREVIEW</Text>
@@ -350,13 +350,13 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 
 function DemoMechanicsChatLibrary() {
   const [expanded,setExpanded]=useState<string|null>(null);
-  return <View style={{marginTop:18,padding:12,borderRadius:14,backgroundColor: "#181A20",borderWidth:1,borderColor: "#2B3139",gap:8}}>
+  return <View style={{marginTop:18,padding:12,borderRadius:0,backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",gap:8}}>
     <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
     <Text style={{color: "#EAECEF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
     <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
-    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:10,backgroundColor: "#0B0E11",overflow:"hidden"}}>
+    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:0,backgroundColor:"transparent",overflow:"hidden"}}>
       <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color: "#F0B90B",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
-      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:8,backgroundColor: "#181A20"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:8,backgroundColor: "#181A20"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
+      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
     </View>)}
     <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
   </View>;
@@ -829,7 +829,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
                 <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
-                <View style={{ padding: 14, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 }}>
+                <View style={{ padding: 14, borderRadius: 0, backgroundColor: "transparent", gap: 7 }}>
                   <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>{mode === "Archive" ? "VALIDATED NET EDGE" : "LATEST OBSERVATION"}</Text>
                   <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{mode === "Archive" ? (archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
                   <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{mode === "Archive" ? (archiveAction || "VALIDATION UNAVAILABLE") : (decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA")}</Text>
@@ -864,14 +864,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
-          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:12,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#181A20",gap:9}}>
+          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:9}}>
             <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
-            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:8,backgroundColor: "#0B0E11"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
+            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
             <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
-            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:1,borderTopColor:"#2B3139",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
+            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:0,borderTopColor:"transparent",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
             <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
           </View>
-          <View style={{padding:12,borderRadius:12,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#181A20",gap:8}}>
+          <View style={{padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:8}}>
             <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
             <Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
             {notificationPreferences ? ([
@@ -895,7 +895,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>{"BACKTEST ARENA"}</Text><Text style={styles.modalTitle}>{selected.name + " · Backtest"}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
-            <View style={{ padding: 14, borderRadius: 14, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#0B0E11", gap: 8 }}>
+            <View style={{ padding: 14, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", gap: 8 }}>
               <Text style={styles.kicker}>UNDERSTAND THIS INSTRUMENT</Text>
               <Text style={{ color: "#EAECEF", fontSize: 12, lineHeight: 18 }}>{selected.detail || "A plain-language description has not been published in the instrument registry yet."}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
