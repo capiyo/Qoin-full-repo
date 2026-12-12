@@ -3081,7 +3081,7 @@ html, body, #root {
 /* Signed-in account connections: show the exact broker accounts mapped to this Qoin user. */
 .qoin-connected-broker-accounts{display:grid;gap:12px}
 .qoin-connected-broker-list{display:grid;gap:8px}
-.qoin-connected-broker-list>article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #E8EDF4;border-radius:12px;background:#FFFFFF}
+.qoin-connected-broker-list>article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border:0;border-radius:0;background:transparent}
 .qoin-connected-broker-list>article>div{display:grid;gap:4px;min-width:0}
 .qoin-connected-broker-list strong{overflow:hidden;color:#1D4ED8;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
 .qoin-connected-broker-list small{color:#8794A7;font-size:9px;letter-spacing:.04em}
@@ -3405,7 +3405,7 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
 .archive-card-backtest-face .trace-table-wrap{max-width:100%;overflow:auto}
 .archive-card-backtest-face .trace-table{font-size:10px}
 .archive-card-backtest-face .trace-table th,.archive-card-backtest-face .trace-table td{padding:5px 7px;white-space:nowrap}
-.backtest-last-decision{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 11px;border-radius:12px;background:rgba(73,132,201,.10)}
+.backtest-last-decision{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border:0;border-radius:0;background:transparent}
 .backtest-last-decision>div{display:grid;gap:3px;min-width:0}
 .backtest-last-decision span{font-size:9px;letter-spacing:.08em;opacity:.7}
 .backtest-last-decision strong{font-size:13px}
@@ -3421,7 +3421,7 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
  .backtest-mechanics-dialog{border-radius:0;width:100%}
 }
 
-.qoin-replay-feature-trace{margin:14px 18px 22px;padding:12px;border-radius:12px;background:rgba(73,132,201,.08);min-width:0}
+.qoin-replay-feature-trace{margin:14px 18px 22px;padding:12px 0;border:0;border-radius:0;background:transparent;min-width:0}
 .qoin-replay-feature-trace>header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:9px}
 .qoin-replay-feature-trace>header strong{font-size:13px}
 .qoin-replay-feature-trace>header span{font-size:10px;opacity:.7;overflow-wrap:anywhere}
