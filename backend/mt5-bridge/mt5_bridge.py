@@ -247,6 +247,8 @@ def snapshot(broker_id: str, account_id: str):
 
 def asset_class_for_symbol_path(path: str) -> str:
     normalized = (path or "").lower()
+    if any(term in normalized for term in ("future", "derivative", "option", "perpetual", "swap")):
+        return "derivative"
     if "commodit" in normalized or "metal" in normalized or "energy" in normalized:
         return "commodity"
     if "crypto" in normalized or "cryptocurrency" in normalized:
@@ -255,8 +257,6 @@ def asset_class_for_symbol_path(path: str) -> str:
         return "equity"
     if "index" in normalized:
         return "index"
-    if "future" in normalized or "derivative" in normalized or "option" in normalized:
-        return "derivative"
     return "forex"
 
 
