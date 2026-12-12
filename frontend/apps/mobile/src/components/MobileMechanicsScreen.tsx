@@ -21,8 +21,11 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   const angle=Math.atan2(to.y-from.y,to.x-from.x),baseX=to.x-Math.cos(angle)*size,baseY=to.y-Math.sin(angle)*size;
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
-function VectorCanvas({frame,selectedId,onSelect,height,replayPositions,outcome}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;replayPositions?:QoinReplayFrame["mechanics_3d"];outcome:string}){
-  const labelSize=Math.max(8,Math.min(12,14-frame.vectors.length*.15));
+function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,outcome}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;width:number;replayPositions?:QoinReplayFrame["mechanics_3d"];outcome:string}){
+  // Keep the variable glyphs compact on narrow phones while scaling smoothly
+  // across compact, regular, and large mobile/tablet viewports.
+  const glyphScale=Math.max(0.72,Math.min(1.08,Math.min(width/390,height/520)));
+  const labelSize=Math.max(7,Math.min(10,10.5-frame.vectors.length*.08))*glyphScale;
   const project=(point:{x:number;y:number;z:number})=>({x:Math.max(54,Math.min(946,500+(point.x+point.z*.32)*142)),y:Math.max(58,Math.min(642,350+(point.y-point.z*.22)*142))});
   const pointFor=(index:number,v:MechanicsVector)=>{
     const spatial=replayPositions?.find(point=>point.id===index+1);
@@ -31,12 +34,12 @@ function VectorCanvas({frame,selectedId,onSelect,height,replayPositions,outcome}
   return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
       {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
-      <Circle cx={500} cy={350} r={18} fill="#F0B90B"/><SvgText x={500} y={379} fill="#F0B90B" fontSize="17" fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"force"}</SvgText>
+      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"force"}</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
-          <Circle cx={o.x} cy={o.y} r={(active?8:5)+depth*2} fill="rgba(240,185,11,0.12)"/>
-          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={v.weight==null?1.4:1.1+Math.min(1,Math.abs(v.weight))*4}/><Polygon points={arrowHead(o,e,11)} fill="#F0B90B"/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+2:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+          <Circle cx={o.x} cy={o.y} r={((active?6:3.8)+depth*1.4)*glyphScale} fill="rgba(240,185,11,0.12)"/>
+          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={(v.weight==null?1.1:0.85+Math.min(1,Math.abs(v.weight))*2.8)*glyphScale}/><Polygon points={arrowHead(o,e,8*glyphScale)} fill="#F0B90B"/></>:null}
+          <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+1.2*glyphScale:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
@@ -112,7 +115,7 @@ export default function MobileMechanicsScreen({decision,demo=false,symbol,title,
       {outcome?<Text style={{color:"#F0B90B",fontSize:12,fontWeight:"800",letterSpacing:1,textTransform:"lowercase"}}>{outcome}</Text>:null}
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
-      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
+      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
     </View>
     {historicalReplay || demo ? <Text style={styles.detailLabel}>{demo ? "Demo instrument · sample archive data only. Broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : <OrderTicket symbol={symbol} />}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
