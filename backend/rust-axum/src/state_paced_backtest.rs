@@ -170,8 +170,14 @@ impl<S: HistoricalStream> WindowSource for StreamingHistoricalWindowSource<S> {
             return Err("historical provider stream exceeds max_events; narrow the range or raise the bounded limit".to_owned());
         }
         validate_source_event(&event, &self.metadata)?;
-        if self.metadata.range_start_ms.is_some_and(|start| event.ts_ms < start)
-            || self.metadata.range_end_ms.is_some_and(|end| event.ts_ms > end)
+        if self
+            .metadata
+            .range_start_ms
+            .is_some_and(|start| event.ts_ms < start)
+            || self
+                .metadata
+                .range_end_ms
+                .is_some_and(|end| event.ts_ms > end)
         {
             return Err("provider stream event is outside the requested time range".to_owned());
         }
@@ -179,8 +185,15 @@ impl<S: HistoricalStream> WindowSource for StreamingHistoricalWindowSource<S> {
         self.usable_events_seen |= usable;
         self.trade_events_seen |= trade;
         let key = (event.ts_ms, event.event_id.clone());
-        if self.last_order_key.as_ref().is_some_and(|previous| key <= *previous) {
-            return Err("historical provider stream must be strictly ordered by timestamp and event ID".to_owned());
+        if self
+            .last_order_key
+            .as_ref()
+            .is_some_and(|previous| key <= *previous)
+        {
+            return Err(
+                "historical provider stream must be strictly ordered by timestamp and event ID"
+                    .to_owned(),
+            );
         }
         self.last_order_key = Some(key);
         self.events_returned += 1;
@@ -1032,8 +1045,11 @@ mod tests {
             range_start_ms: Some(from_ms),
             range_end_ms: Some(to_ms),
         };
-        let stream = FixtureHistoricalStream { events: events.clone().into() };
-        let mut source = StreamingHistoricalWindowSource::new(metadata, stream, events.len() as i64).unwrap();
+        let stream = FixtureHistoricalStream {
+            events: events.clone().into(),
+        };
+        let mut source =
+            StreamingHistoricalWindowSource::new(metadata, stream, events.len() as i64).unwrap();
         let mut returned = 0usize;
         while source.next_event().await.unwrap().is_some() {
             returned += 1;
@@ -1049,7 +1065,9 @@ mod tests {
             range_start_ms: Some(from_ms),
             range_end_ms: Some(to_ms),
         };
-        let stream = FixtureHistoricalStream { events: events.into() };
+        let stream = FixtureHistoricalStream {
+            events: events.into(),
+        };
         let mut bounded = StreamingHistoricalWindowSource::new(metadata, stream, 1).unwrap();
         assert!(bounded.next_event().await.unwrap().is_some());
         assert!(bounded.next_event().await.is_err());
