@@ -373,6 +373,7 @@ pub(crate) struct BinanceUsdMStatePacedBacktestRequest {
     pub from_ms: i64,
     pub to_ms: i64,
     pub max_events: Option<i64>,
+    pub window_minutes: Option<u32>,
     pub initial_capital: Option<f64>,
     pub fee_bps: Option<f64>,
     pub slippage_bps: Option<f64>,
@@ -396,6 +397,12 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     );
     let open_interest_available_from_ms = (open_interest_start <= request.to_ms).then_some(open_interest_start);
     let max_events = request.max_events.unwrap_or(250_000);
+    let window_minutes = request.window_minutes.unwrap_or(5);
+    if !(1..=1_440).contains(&window_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"window_minutes must be between 1 and 1440"})));
+    }
+    let mut state_paced_config = state.state_paced_config.clone();
+    state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
     if !(1..=1_000_000).contains(&max_events) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
     }
@@ -417,7 +424,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
     let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
-        &mut source, &state.state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
+        &mut source, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
     ).await {
         Ok(result) => result,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
@@ -458,6 +465,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
         config.insert("asset_class".into(), serde_json::json!("derivatives"));
+        config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("provider".into(), serde_json::json!("binance_usdm"));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
