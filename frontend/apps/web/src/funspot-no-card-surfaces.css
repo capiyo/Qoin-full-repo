@@ -1201,3 +1201,47 @@
     opacity: 1 !important;
   }
 }
+
+/* Card likes: a bare heart and count, never a filled or selected button. */
+#root .qoin-shell .qoin-instrument-card .like-button,
+#root .qoin-shell .qoin-instrument-card .like-btn,
+#root .qoin-shell .instrument-card .like-button,
+#root .qoin-shell .instrument-card .like-btn,
+#root .qoin-shell .archive-card .like-button,
+#root .qoin-shell .archive-card .like-btn,
+#root .qoin-shell [class*="like"] button {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  color: #848E9C !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell .qoin-instrument-card .like-button.active,
+#root .qoin-shell .qoin-instrument-card .like-btn.active,
+#root .qoin-shell .instrument-card .like-button.active,
+#root .qoin-shell .instrument-card .like-btn.active,
+#root .qoin-shell .archive-card .like-button.active,
+#root .qoin-shell .archive-card .like-btn.active,
+#root .qoin-shell [class*="like"] button[aria-pressed="true"] {
+  color: #F6465D !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-instrument-card [class*="like"] svg,
+#root .qoin-shell .instrument-card [class*="like"] svg,
+#root .qoin-shell .archive-card [class*="like"] svg {
+  fill: none !important;
+  background: transparent !important;
+}
+#root .qoin-shell .qoin-instrument-card [class*="like"] span,
+#root .qoin-shell .instrument-card [class*="like"] span,
+#root .qoin-shell .archive-card [class*="like"] span {
+  background: transparent !important;
+  padding: 0 !important;
+}
