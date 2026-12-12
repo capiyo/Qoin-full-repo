@@ -120,11 +120,11 @@ export default function TradingChart({ symbol, market, name, venue, mode = "live
     const params = new URLSearchParams({
       symbol: tvSymbol,
       interval: "60",
-      theme: "light",
+      theme: "dark",
       style: "1",
       locale: "en",
       timezone: "Etc/UTC",
-      toolbarbg: "F7F9FC",
+      toolbarbg: "070B16",
       hidesidetoolbar: "0",
       symboledit: "1",
       saveimage: "0",
