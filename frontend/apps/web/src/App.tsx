@@ -397,8 +397,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         return;
       }
       const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const normalizedAssetClass=/deriv|crypto/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":"forex";
+      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":/crypto/i.test(assetClass)?"crypto_spot":"forex";
       const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_USDM)?|PERP|FUTURE)$/i,"");
+      if(normalizedAssetClass==="crypto_spot"){setStatus("Crypto spot streaming is not implemented in this backtest path. Select derivatives for Binance USD-M or use a linked MT5 CFD provider.");return;}
       if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
       if(isBinanceUsdM&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M is a derivatives feed. Choose a linked MT5 provider for Forex or stock CFDs.");return;}
       const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
