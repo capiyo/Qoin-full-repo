@@ -6,7 +6,7 @@ type InstrumentOption = {
   symbol: string; name: string; market: string; engineSymbol: string; venue: string; engineVenue: string;
 };
 type Props = { instruments: InstrumentOption[] };
-const palette = { panel: "#FFFFFF", border: "#E5EAF2", accent: "#2563EB", text: "#1D4ED8", muted: "#7B8494", waiting: "#94A3B8" };
+const palette = { panel: "#181A20", border: "#2B3139", accent: "#F0B90B", text: "#EAECEF", muted: "#848E9C", waiting: "#848E9C" };
 const keyOf = (item: InstrumentOption) => item.engineSymbol + "::" + item.engineVenue;
 
 export function MultiHorizonPanel({ instruments }: Props) {
@@ -111,15 +111,15 @@ const styles = StyleSheet.create({
   caption: { color: palette.muted, fontSize: 10, lineHeight: 15 },
   badge: { color: palette.accent, fontSize: 10, fontWeight: "800" },
   instrumentList: { gap: 8, paddingVertical: 2 },
-  instrumentChip: { paddingVertical: 8, paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: palette.border, backgroundColor: "#F4F6FA", gap: 3 },
-  instrumentChipActive: { borderColor: palette.accent, backgroundColor: "#E5EAF2" },
+  instrumentChip: { paddingVertical: 8, paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: palette.border, backgroundColor: "#1E2329", gap: 3 },
+  instrumentChipActive: { borderColor: palette.accent, backgroundColor: "#2B3139" },
   instrumentName: { color: palette.text, fontSize: 10, fontWeight: "700" },
   instrumentNameActive: { color: palette.accent },
   instrumentMeta: { color: palette.muted, fontSize: 8 },
   controls: { flexDirection: "row", alignItems: "flex-end", gap: 9 },
   inputGroup: { flex: 1, gap: 5 },
   inputLabel: { color: palette.muted, fontSize: 9, fontWeight: "700" },
-  input: { minHeight: 38, borderRadius: 10, borderWidth: 1, borderColor: palette.border, paddingHorizontal: 10, color: palette.text, backgroundColor: "#F4F6FA", fontSize: 12 },
+  input: { minHeight: 38, borderRadius: 10, borderWidth: 1, borderColor: palette.border, paddingHorizontal: 10, color: palette.text, backgroundColor: "#1E2329", fontSize: 12 },
   loadButton: { minHeight: 38, borderRadius: 999, backgroundColor: palette.accent, paddingHorizontal: 14, justifyContent: "center", alignItems: "center" },
   loadText: { color: palette.panel, fontSize: 10, fontWeight: "800" },
   disabled: { opacity: 0.5 },
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
   summary: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   summaryText: { color: palette.accent, fontSize: 9, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  card: { width: "48%", minWidth: 140, flexGrow: 1, borderRadius: 12, borderWidth: 1, borderColor: palette.border, backgroundColor: "#F4F6FA", padding: 10, gap: 5 },
+  card: { width: "48%", minWidth: 140, flexGrow: 1, borderRadius: 12, borderWidth: 1, borderColor: palette.border, backgroundColor: "#1E2329", padding: 10, gap: 5 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", gap: 4 },
   cardTitle: { color: palette.text, fontSize: 10, fontWeight: "800", textTransform: "capitalize" },
   ready: { fontSize: 8, fontWeight: "900" },
