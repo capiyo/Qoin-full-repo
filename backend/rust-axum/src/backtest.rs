@@ -2815,6 +2815,34 @@ mod signed_position_backtest_tests {
     }
 
     #[test]
+    fn long_only_policy_does_not_open_a_short_from_a_sell_signal() {
+        let events = vec![
+            book_event("sell-signal", 1_000, 100.0),
+            book_event("next-observation", 2_000, 90.0),
+        ];
+        let result = replay_with_decider_policy(
+            events,
+            "spot-test".into(),
+            "spot-test-v1".into(),
+            |_symbol, _state, event| Ok(ReplayDecision {
+                action: if event.event_id == "sell-signal" { "sell" } else { "wait" }.into(),
+                reason: "long-only policy test".into(),
+                score: None,
+                alignment: None,
+                angle_radians: None,
+                feature_trace: None,
+                measure_trace: None,
+                engine_mechanics: None,
+            }),
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0, false,
+            &mut |_, _| Ok(()),
+        ).expect("long-only replay should succeed");
+        assert!(result.fills.is_empty());
+        assert!((result.final_equity - 1_000.0).abs() < 1e-9);
+        assert!(result.unfilled_pending_order.is_none());
+    }
+
+    #[test]
     fn positive_funding_rate_credits_short_positions() {
         assert!((funding_cashflow(-100.0, 90.0, 0.001) - 9.0).abs() < 1e-10);
         assert!((funding_cashflow(100.0, 90.0, 0.001) + 9.0).abs() < 1e-10);
