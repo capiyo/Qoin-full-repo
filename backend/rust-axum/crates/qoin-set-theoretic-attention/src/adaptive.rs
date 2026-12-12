@@ -1426,7 +1426,7 @@ mod tests {
         assert_eq!(state.variables.len(), QUALIFIED_FEATURES.len());
         assert!(state.variables.len() <= MAX_ADAPTIVE_VARIABLES);
         assert!(state.variables.iter().all(|feature| QUALIFIED_FEATURES.contains(feature)));
-        assert!(state.variables.iter().all(|feature| v.availability(*feature) == FeatureAvailability::Observed));
+        assert!(state.variables.iter().all(|feature| v.coordinates.get(feature).is_some_and(|coordinate| coordinate.status == FeatureAvailability::Observed)));
     }
 
     #[test]
