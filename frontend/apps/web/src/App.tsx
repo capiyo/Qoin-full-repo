@@ -1240,9 +1240,10 @@ export default function App() {
   }
   const unreadNotifications = notifications.filter((item) => !item.read).length;
   const activeLiveCount = Object.values(liveBySymbol).filter((item) => {
-    const action = (item.decision?.action || "").toUpperCase();
+    const decision = item.decision as (QoinVectorDecision & { edge_validated?: boolean; edge_status?: string }) | undefined;
     const age = Date.now() - (item.updatedAtMs || 0);
-    return (action === "BUY" || action === "SELL") && age >= 0 && age <= 120_000;
+    return decision?.edge_validated === true && decision.edge_status === "active" &&
+      age >= 0 && age <= 120_000;
   }).length;
 
   function addNotification(notification: QoinNotification) {
@@ -1302,7 +1303,33 @@ export default function App() {
     let active = true;
     getQoinStocksInstruments()
       .then(({ items }) => {
-        if (active) setStockRegistrySymbols(items.map(item => item.engine_symbol.toUpperCase()));
+        if (!active) return;
+        const colors = ["#F0B90B", "#848E9C", "#F8D12F", "#B7BDC6"];
+        const equities = items
+          .filter((item) => item.asset_class === "Equities" && item.venue_id.trim().length > 0)
+          .map((item, index): Instrument => ({
+            symbol: item.symbol,
+            engineSymbol: item.engine_symbol,
+            name: item.name,
+            market: item.asset_class,
+            description: item.description || "Canonical stock exchange instrument.",
+            venue: item.venue,
+            engineVenue: item.venue_id,
+            provider: item.provider,
+            providerStatus: item.provider_status,
+            quoteCurrency: item.quote_currency,
+            archived: archivedSymbolsRef.current?.includes(item.symbol) ?? false,
+            color: colors[index % colors.length],
+            demo: false,
+          }));
+        setStockRegistrySymbols(equities.map((item) => item.engineSymbol.toUpperCase()));
+        setInstruments((current) => {
+          const retained = current.filter((item) =>
+            item.engineVenue === "exness" ||
+            !equities.some((equity) => equity.engineVenue === item.engineVenue && equity.engineSymbol === item.engineSymbol)
+          );
+          return [...retained, ...equities];
+        });
       })
       .catch(() => {
         if (active) setStockRegistrySymbols([]);
