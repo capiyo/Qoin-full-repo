@@ -1392,10 +1392,21 @@ pub(crate) async fn submit_live_order(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"durable order ledger unavailable; no order submitted"})));
         }
     }
+    let risk_policy = match broker_contract::PortfolioRiskPolicy::from_env() {
+        Ok(policy) => policy,
+        Err(error) => {
+            tracing::error!(error=%error, "live broker risk policy configuration is invalid");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live risk policy configuration is invalid; no broker order was submitted",
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
     let prepared = match broker_contract::preflight_risk_checked(
         adapter.as_ref(),
         &owner_uid,
-        &broker_contract::PortfolioRiskPolicy::default(),
+        &risk_policy,
         submission.order.clone(),
         submission.preflight.clone(),
     ).await {

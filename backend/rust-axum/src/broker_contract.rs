@@ -411,6 +411,63 @@ impl Default for PortfolioRiskPolicy {
         }
     }
 }
+impl PortfolioRiskPolicy {
+    /// Load the live pre-trade limits from environment configuration. Missing
+    /// values retain conservative defaults; malformed values fail closed.
+    pub fn from_env() -> Result<Self, ContractError> {
+        fn decimal_value(name: &str, fallback: Decimal) -> Result<Decimal, ContractError> {
+            match std::env::var(name) {
+                Ok(value) => value.trim().parse::<Decimal>()
+                    .map_err(|_| ContractError::InvalidOrder(format!("{name} is not a valid decimal"))),
+                Err(std::env::VarError::NotPresent) => Ok(fallback),
+                Err(_) => Err(ContractError::InvalidOrder(format!("{name} is not valid UTF-8"))),
+            }
+        }
+        fn integer_value(name: &str, fallback: i64) -> Result<i64, ContractError> {
+            match std::env::var(name) {
+                Ok(value) => value.trim().parse::<i64>()
+                    .map_err(|_| ContractError::InvalidOrder(format!("{name} is not a valid integer"))),
+                Err(std::env::VarError::NotPresent) => Ok(fallback),
+                Err(_) => Err(ContractError::InvalidOrder(format!("{name} is not valid UTF-8"))),
+            }
+        }
+        let defaults = Self::default();
+        let max_open_positions = integer_value(
+            "QOIN_RISK_MAX_OPEN_POSITIONS",
+            i64::try_from(defaults.max_open_positions).unwrap_or(5),
+        )?;
+        let max_market_data_age_ms = integer_value(
+            "QOIN_RISK_MAX_MARKET_DATA_AGE_MS",
+            defaults.max_market_data_age_ms,
+        )?;
+        if max_open_positions <= 0 || max_market_data_age_ms < 0 {
+            return Err(ContractError::InvalidOrder("configured position count or market-data age is invalid".into()));
+        }
+        let policy = Self {
+            max_risk_fraction: decimal_value("QOIN_RISK_MAX_RISK_FRACTION", defaults.max_risk_fraction)?,
+            max_order_notional_fraction: decimal_value("QOIN_RISK_MAX_ORDER_NOTIONAL_FRACTION", defaults.max_order_notional_fraction)?,
+            max_gross_leverage: decimal_value("QOIN_RISK_MAX_GROSS_LEVERAGE", defaults.max_gross_leverage)?,
+            max_daily_loss_fraction: decimal_value("QOIN_RISK_MAX_DAILY_LOSS_FRACTION", defaults.max_daily_loss_fraction)?,
+            max_open_positions: usize::try_from(max_open_positions)
+                .map_err(|_| ContractError::InvalidOrder("configured position count is out of range".into()))?,
+            max_market_data_age_ms,
+            max_spread_bps: decimal_value("QOIN_RISK_MAX_SPREAD_BPS", defaults.max_spread_bps)?,
+        };
+        let fractions = [
+            policy.max_risk_fraction,
+            policy.max_order_notional_fraction,
+            policy.max_daily_loss_fraction,
+        ];
+        if fractions.iter().any(|value| *value <= Decimal::ZERO || *value > Decimal::ONE)
+            || policy.max_gross_leverage <= Decimal::ZERO
+            || policy.max_spread_bps <= Decimal::ZERO
+            || policy.max_spread_bps > Decimal::from(1_000)
+        {
+            return Err(ContractError::InvalidOrder("configured portfolio risk limits are outside their permitted ranges".into()));
+        }
+        Ok(policy)
+    }
+}
 #[derive(Debug, Clone)]
 pub struct RiskCheckInput {
     pub reference_price: Decimal,
