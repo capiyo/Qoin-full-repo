@@ -89,7 +89,7 @@ export function MarketCoveragePanel() {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: colors.bgSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, marginBottom: 12 },
+  panel: { backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 0, padding: 0, marginBottom: 18 },
   heading: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 12 },
   headingCopy: { flex: 1, paddingRight: 8 },
   eyebrow: { color: colors.textMuted, fontSize: 9, fontWeight: "700", letterSpacing: 1.1, marginBottom: 4 },
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
   subtitle: { color: colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   scope: { color: colors.textMuted, fontSize: 8, fontWeight: "700", letterSpacing: .5, marginTop: 3 },
   list: { gap: 8, paddingRight: 4 },
-  item: { width: 154, minHeight: 94, padding: 10, borderRadius: 9, backgroundColor: colors.bgPrimary },
+  item: { width: 154, minHeight: 94, padding: 10, borderRadius: 0, backgroundColor: "transparent" },
   market: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
   status: { fontSize: 10, fontWeight: "700", marginTop: 7 },
   connected: { color: colors.accentCyan },
