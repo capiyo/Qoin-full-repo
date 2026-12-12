@@ -669,3 +669,34 @@
   border-color: rgba(132, 142, 156, .24) !important;
   color: var(--fs-text, #EAECEF) !important;
 }
+
+/* The chart is part of Mechanics' Binance-dark canvas. The embedded TradingView
+   document receives its own dark theme; these rules cover the host and replay SVG. */
+#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet,
+#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-content,
+#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-panel,
+#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame,
+#root .qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame iframe {
+  display: block !important;
+  width: 100% !important;
+  min-height: 360px !important;
+  border: 0 !important;
+  background: #0B0E11 !important;
+  color-scheme: dark !important;
+}
+#root .qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame svg {
+  display: block !important;
+  width: 100% !important;
+  background: #0B0E11 !important;
+  color-scheme: dark !important;
+}
+#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header,
+#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header button {
+  color: #EAECEF !important;
+}
