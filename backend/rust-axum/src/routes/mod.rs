@@ -158,6 +158,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "scanner_worker": "not_started",
                     "lease_owner": mongodb::bson::Bson::Null,
                     "lease_expires_at_ms": 0_i64,
+                    "lease_generation": 0_i64,
                     "heartbeat_at_ms": now_ms,
                     "active_opportunities": 0_i64,
                     "execution_enabled": false,
