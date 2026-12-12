@@ -161,12 +161,12 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
     if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid bounded start and end date.");return;}
-    if(!sourceProvider.trim()){setStatus("Enter the exact historical provider ID.");return;}
+    if(!sourceProvider.trim()){setStatus("Backtest data source is unavailable.");return;}
     setBusy(true);setStatus("");setResult(null);
     try{
       const output=await runQoinStatePacedBacktest({provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:dataMode,max_events:250000});
-      setResult(output);setStatus("Completed with the shared state-paced engine. Decision-only; no orders were submitted.");
-    }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
+      setResult(output);setStatus("Backtest complete.");
+    }catch(error){setStatus(error instanceof Error?error.message:"Backtest failed.");}
     finally{setBusy(false);}
   };
   return <View style={styles.mobileBacktest}>
@@ -887,7 +887,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol} · {selected.market}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
             <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
           </ScrollView>
