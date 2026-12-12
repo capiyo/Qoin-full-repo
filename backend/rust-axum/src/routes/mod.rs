@@ -235,6 +235,7 @@ pub(crate) async fn run(){
         .route("/internal/brokers/mt5/connection",get(broker_mt5_bridge::get_mt5_connection))
         .route("/internal/brokers/mt5/instruments",get(broker_mt5_bridge::get_mt5_instruments))
         .route("/internal/brokers/mt5/candles",get(broker_mt5_bridge::get_mt5_candles))
+        .route("/internal/backtest/state-paced/mt5-stream",post(broker_mt5_bridge::run_mt5_state_paced_backtest))
         .route("/internal/notifications",get(notifications::list))
         .route("/internal/derivatives/price",post(derivatives_api::price))
         .route("/internal/forex/route-preview",get(forex_routing::preview))
