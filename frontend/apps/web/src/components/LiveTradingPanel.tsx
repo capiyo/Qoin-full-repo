@@ -216,6 +216,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     && liveDecision.state_paced_authoritative === true
     && liveDecision.decision_authority === "state_paced_live"
     && (liveDecision.decision === "BUY" || liveDecision.decision === "SELL")
+    && liveDecision.risk_results?.daily_realized_loss_bps_available === true
+    && typeof liveDecision.size === "number" && liveDecision.size > 0
     && (!fxPair || (!routeLoading && !!routePreview?.routes.some(route => route.broker_id === selectedAccount.broker_id && route.account_id === selectedAccount.account_id)))
     && (!lastClientOrderId || (
       ["confirmed", "rejected", "failed", "filled", "cancelled", "canceled", "expired"].includes(reconciledReceipt?.status ?? "")
@@ -317,8 +319,14 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
           <strong>Authoritative state-paced vector signal</strong>
           {decisionLoading ? <p>Loading the latest seven-force decision…</p>
             : liveDecision?.decision === "BUY" || liveDecision?.decision === "SELL"
-              ? <p>{liveDecision.decision} · score {typeof liveDecision.score === "number" ? liveDecision.score.toFixed(4) : "—"} · {liveDecision.model_version ?? "state-paced vector engine"}</p>
+              ? <p>{liveDecision.decision} · score {typeof liveDecision.score === "number" ? liveDecision.score.toFixed(4) : "—"} · {liveDecision.model_version ?? "state-paced vector engine"} · size {liveDecision.size ?? 0}</p>
               : <p>{liveDecision?.decision ?? "WAIT"} · No executable BUY/SELL signal. Live order review remains disabled.</p>}
+          {liveDecision && liveDecision.risk_results?.daily_realized_loss_bps_available !== true
+            ? <small>Blocked: state-paced daily realized-loss validation is unavailable.</small>
+            : null}
+          {liveDecision && !(typeof liveDecision.size === "number" && liveDecision.size > 0)
+            ? <small>Blocked: the state-paced engine has not approved a position size.</small>
+            : null}}
           {liveDecision?.decision_id ? <small>Decision {liveDecision.decision_id}</small> : null}
         </div>
         <div className="qoin-live-order-fields">
