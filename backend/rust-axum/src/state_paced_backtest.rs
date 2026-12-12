@@ -107,6 +107,46 @@ pub(crate) trait HistoricalStream: Send {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
 }
 
+/// A bounded in-memory tape captured during the same provider pass that
+/// produces state-paced decisions. The tape is consumed by simulated execution;
+/// it is never persisted as raw market history.
+pub(crate) type CapturedEventBuffer =
+    std::sync::Arc<std::sync::Mutex<Vec<MarketEvent>>>;
+
+pub(crate) fn new_captured_event_buffer() -> CapturedEventBuffer {
+    std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
+}
+
+pub(crate) fn take_captured_events(buffer: CapturedEventBuffer) -> Result<Vec<MarketEvent>, String> {
+    let mutex = std::sync::Arc::try_unwrap(buffer)
+        .map_err(|_| "historical event capture is still in use".to_owned())?;
+    mutex.into_inner().map_err(|_| "historical event capture lock was poisoned".to_owned())
+}
+
+pub(crate) struct CapturingHistoricalStream<S: HistoricalStream> {
+    inner: S,
+    captured: CapturedEventBuffer,
+}
+
+impl<S: HistoricalStream> CapturingHistoricalStream<S> {
+    pub(crate) fn new(inner: S, captured: CapturedEventBuffer) -> Self {
+        Self { inner, captured }
+    }
+}
+
+#[async_trait]
+impl<S: HistoricalStream> HistoricalStream for CapturingHistoricalStream<S> {
+    async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
+        let event = self.inner.next_event().await?;
+        if let Some(event) = event.as_ref() {
+            self.captured.lock()
+                .map_err(|_| "historical event capture lock was poisoned".to_owned())?
+                .push(event.clone());
+        }
+        Ok(event)
+    }
+}
+
 /// Adapts any provider's historical stream to the exact WindowSource consumed
 /// by the authoritative state-paced runner. Provider-specific authentication,
 /// pagination and rate limiting stay outside the engine.
