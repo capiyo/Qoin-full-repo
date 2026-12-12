@@ -1072,12 +1072,106 @@ pub(crate) async fn submit_live_order(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"durable order ledger unavailable; no order submitted"})));
         }
     }
-    let result = broker_contract::submit_risk_checked(
+    let prepared = match broker_contract::preflight_risk_checked(
         adapter.as_ref(),
         &owner_uid,
         &broker_contract::PortfolioRiskPolicy::default(),
         submission.order.clone(),
         submission.preflight.clone(),
+    ).await {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            if let Err(ledger_error) = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                doc!{"$set":{
+                    "status":"rejected_preflight",
+                    "preflight_error":error.to_string(),
+                    "dispatch_started":false,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
+                None
+            ).await {
+                tracing::error!(error=%ledger_error,client_order_id=%submission.order.client_order_id,
+                    "preflight rejection could not be persisted");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"preflight was rejected and the order ledger could not be updated; no broker order was submitted",
+                    "client_order_id":submission.order.client_order_id,
+                    "dispatch_started":false
+                })));
+            }
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                "error":error.to_string(),
+                "client_order_id":submission.order.client_order_id,
+                "status":"rejected_preflight",
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    // Persist risk approval before crossing the broker boundary. A failed write
+    // must stop dispatch rather than create an untracked external order.
+    let risk_document = mongodb::bson::to_bson(&prepared.risk).unwrap_or(mongodb::bson::Bson::Null);
+    let approval_update = match s.orders.update_one(
+        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
+        doc!{"$set":{
+            "status":"risk_approved",
+            "risk_approval":risk_document,
+            "dispatch_started":false,
+            "updated_at":mongodb::bson::DateTime::now()
+        }},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => result,
+        Ok(_) => {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"order ledger state changed before dispatch; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "risk approval persistence failed; broker dispatch was not started");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"risk approval could not be persisted; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let _ = approval_update;
+    let dispatch_update = match s.orders.update_one(
+        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"risk_approved"},
+        doc!{"$set":{"dispatch_started":true,"status":"submitting","updated_at":mongodb::bson::DateTime::now()}},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => result,
+        Ok(_) => {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"order ledger dispatch marker was not reserved; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "dispatch marker persistence failed; broker dispatch was not started");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker dispatch marker could not be persisted; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let _ = dispatch_update;
+    let result = broker_contract::submit_prepared_order(
+        adapter.as_ref(),
+        &owner_uid,
+        prepared,
     ).await;
     match result {
         Ok(receipt) => {
