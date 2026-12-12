@@ -335,6 +335,17 @@ pub struct BrokerCapabilities {
     pub streaming_execution_reports: bool,
 }
 
+/// Provider-published commission schedule for one account/instrument pair.
+/// This is a source input, not a completed order-cost estimate: quantity and
+/// currency normalization are still required before it can enter net-edge math.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerCommissionSchedule {
+    pub commission_type: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub observed_at_ms: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrokerOrderReceipt {
     pub broker_id: String,
@@ -907,6 +918,13 @@ pub trait BrokerAdapter: Send + Sync {
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
     /// Fresh provider quote for the authenticated user's connected account.
     async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError>;
+    /// Current provider-published commission terms for this exact account and
+    /// instrument. Adapters without a trustworthy schedule return None.
+    async fn commission_schedule(
+        &self, _owner_uid: &str, _account_id: &str, _instrument_id: &str,
+    ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
+        Ok(None)
+    }
     /// Broker-native initial margin for this exact order, normalized to account currency.
     async fn required_margin_account_currency(&self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal) -> Result<Decimal, ContractError>;
     /// Submit entry and protective stop as one native/bracket transaction.
