@@ -9,7 +9,7 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 - Axum verifies the existing Qoin signed session and active Qoin account before any wallet operation.
 - MongoDB stores `qoin_wallets` and `qoin_payment_transactions`.
 - Deposits use Daraja STK Push and are credited only after a validated STK callback or a successful Daraja STK status query. An Axum background worker queries pending STK requests so a missed callback does not permanently strand a successful deposit.
-- Withdrawals reserve the wallet amount before sending a Daraja B2C request. A failed B2C result refunds the reservation once. A missing or ambiguous B2C result leaves funds reserved until the provider transaction status is reconciled; it is never automatically refunded on timeout.
+- Withdrawals reserve the wallet amount before sending a Daraja B2C request. The payout destination must exactly match the user's server-recorded `verified_mpesa_phone`, which is set only after a successful STK deposit callback or status reconciliation confirms the amount and originating phone. A client cannot choose an arbitrary withdrawal destination. A failed B2C result refunds the reservation once. A missing or ambiguous B2C result leaves funds reserved until the provider transaction status is reconciled; it is never automatically refunded on timeout.
 - Transaction requests require an `Idempotency-Key`. The database enforces one transaction per Qoin user and key.
 - Safaricom callbacks require the configured random callback token in their URL query string.
 
