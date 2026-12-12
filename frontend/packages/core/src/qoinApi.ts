@@ -934,11 +934,6 @@ export type QoinReplayFrame = {
   equity: number; state: QoinReplayFrameState; decision: QoinReplayDecision;
   mechanics_3d: Array<{ id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }>;
 };
-export type QoinStatePacedBacktestRequest = {
-  provider: string; dataset_id?: string; symbol: string; venue: string;
-  range_start_ms: number; range_end_ms: number;
-  data_mode: "trade_level" | "proxy"; max_events?: number;
-};
 export type QoinStatePacedBacktestDecision = {
   decision_at_ms: number; decision_event_id: string; window_start_ms: number; window_end_ms: number;
   valid_windows: number; action: string; score: number | null;
@@ -1017,13 +1012,6 @@ export type QoinBinanceUsdMStatePacedBacktestRequest = {
 /** Streams Binance USD-M aggregate trades for derivatives backtests without Mongo history writes. */
 export function runQoinBinanceUsdMStatePacedBacktest(input: QoinBinanceUsdMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
   return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-usdm-stream", {
-    method: "POST", body: JSON.stringify(input),
-  });
-}
-
-/** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
-export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
-  return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
     method: "POST", body: JSON.stringify(input),
   });
 }
