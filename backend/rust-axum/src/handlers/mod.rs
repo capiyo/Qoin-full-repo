@@ -5385,7 +5385,7 @@ async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value
             Err(error) => { tracing::warn!(error=%error, "registry definition serialization failed"); skipped += 1; continue; }
         };
         match state.market_instrument_definitions.replace_one(
-            filter, document, mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
         ).await {
             Ok(_) => registered += 1,
             Err(error) => { tracing::warn!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
@@ -5425,7 +5425,7 @@ pub(crate) async fn put_market_instrument_definition(
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"instrument_definition_serialization_failed"}))),
     };
     match s.market_instrument_definitions.replace_one(
-        filter, document, mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
     ).await {
         Ok(_) => (StatusCode::OK, Json(serde_json::json!({
             "status":"registered",
