@@ -621,3 +621,39 @@
   #root .qoin-shell .archive-swipe-card .archive-market-summary { gap: 5px !important; }
   #root .qoin-shell .archive-swipe-card .archive-market-summary strong { font-size: 10px !important; }
 }
+
+/* Archive typography follows the compact 11px app-header scale. */
+#root .qoin-shell .archive-swipe-card {
+  font-family: inherit !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  .archive-instrument-identity .asset-copy strong,
+  .archive-market-summary strong,
+  .archive-card-topline strong,
+  .archive-card-face h2,
+  .archive-card-face h3,
+  .archive-card-face h4,
+  .backtest-last-decision strong,
+  .backtest-metrics strong
+) {
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  letter-spacing: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  p,span,label,small,dt,dd,th,td,
+  .archive-algorithm-label,.archive-data-label,
+  .backtest-controls label,.backtest-panel .disclaimer,
+  .trace-table,.trace-details summary
+) {
+  font-size: 10px !important;
+  line-height: 1.35 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  button,input,select,textarea
+) {
+  font-family: inherit !important;
+  font-size: 10px !important;
+}
