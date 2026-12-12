@@ -18,14 +18,23 @@ use async_trait::async_trait;
 use rust_decimal::Decimal;
 use serde_json::Value;
 use mongodb::bson::doc;
-use std::{str::FromStr, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, str::FromStr, time::{SystemTime, UNIX_EPOCH}};
 
 pub struct ExnessBrokerAdapter {
     database: mongodb::Database,
+    // instrument_spec already fetches the provider conditions document. Reuse
+    // its commission terms for the scanner instead of spending a second REST
+    // quota unit for the same account/instrument pair.
+    commission_cache: tokio::sync::Mutex<HashMap<String, (i64, Option<crate::broker_contract::BrokerCommissionSchedule>)>>,
 }
 
 impl ExnessBrokerAdapter {
-    pub fn new(database: mongodb::Database) -> Self { Self { database } }
+    pub fn new(database: mongodb::Database) -> Self {
+        Self {
+            database,
+            commission_cache: tokio::sync::Mutex::new(HashMap::new()),
+        }
+    }
 
     async fn client(&self, owner_uid: &str, account_id: &str) -> Result<ExnessApiClient, ContractError> {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
@@ -284,6 +293,12 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     ) -> Result<InstrumentSpec, ContractError> {
         let client = self.client(owner_uid, account_id).await?;
         let (symbol, conditions) = Self::conditions(&client, instrument_id).await?;
+        let conditions_observed_at_ms = Self::now_ms()?;
+        let commission_schedule = Self::parse_commission_schedule(&conditions, conditions_observed_at_ms)?;
+        let cache_key = format!("{account_id}:{instrument_id}");
+        self.commission_cache.lock().await.insert(
+            cache_key, (conditions_observed_at_ms, commission_schedule)
+        );
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let account_settings = details.get("settings").unwrap_or(&details);
         let account_currency = account_settings.get("currency").or_else(||details.get("currency"))
@@ -329,9 +344,21 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn commission_schedule(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<Option<crate::broker_contract::BrokerCommissionSchedule>, ContractError> {
+        let now_ms = Self::now_ms()?;
+        let cache_key = format!("{account_id}:{instrument_id}");
+        if let Some((observed_at_ms, schedule)) = self.commission_cache.lock().await.get(&cache_key).cloned() {
+            if observed_at_ms > 0 && observed_at_ms <= now_ms
+                && now_ms.saturating_sub(observed_at_ms) <= 15_000
+            {
+                return Ok(schedule);
+            }
+        }
         let client = self.client(owner_uid, account_id).await?;
         let (_, conditions) = Self::conditions(&client, instrument_id).await?;
-        Self::parse_commission_schedule(&conditions, Self::now_ms()?)
+        let observed_at_ms = Self::now_ms()?;
+        let schedule = Self::parse_commission_schedule(&conditions, observed_at_ms)?;
+        self.commission_cache.lock().await.insert(cache_key, (observed_at_ms, schedule.clone()));
+        Ok(schedule)
     }
 
     async fn latest_quote(
