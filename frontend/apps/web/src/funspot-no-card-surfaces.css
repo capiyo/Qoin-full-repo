@@ -124,3 +124,29 @@
 }
 /* The vector modal/sheet, account popovers, navigation and form controls are
    intentional interaction surfaces and retain their Binance styling. */
+
+/* Outrank legacy desktop archive selectors that used to repaint card faces. */
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card:hover,
+#root .qoin-shell .qoin-home-columns .instrument-card,
+#root .qoin-shell .qoin-home-columns .instrument-card:hover,
+#root .qoin-shell .qoin-home-slide .instrument-card,
+#root .qoin-shell .qoin-home-slide .instrument-card:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+#root .qoin-shell :is(.qoin-payments-page,.qoin-derivatives-metrics > div) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
