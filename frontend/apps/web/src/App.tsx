@@ -644,9 +644,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
       <header className="archive-card-topline">
         <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
-          <button type="button" className="active" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
-          <button type="button" className={historyOpen ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
+          <button type="button" className="active archive-card-live-label" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
         </div>
+        <button type="button" className="archive-card-history-button" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
       </header>
       <div className="archive-instrument-header">
         <div className="archive-instrument-identity">
