@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
 type Props = {
@@ -417,6 +418,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
 
 export default function MechanicsScreen({ decision, symbol, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
+  const [chartOpen, setChartOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
@@ -474,6 +476,7 @@ export default function MechanicsScreen({ decision, symbol, name, historicalRepl
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong></div>
+      <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open price chart" title="Chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></svg></button>
     </header>
 
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
@@ -517,6 +520,13 @@ export default function MechanicsScreen({ decision, symbol, name, historicalRepl
       <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Feature</th><th>Raw input</th><th>Normalized</th><th>Directional contribution</th></tr></thead>
         <tbody>{visibleDecision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
     </section> : null}
+
+    {chartOpen ? <div className="qoin-chart-sheet-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
+      <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={name + " price chart"}>
+        <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
+        <div className="qoin-chart-sheet-content"><TradingChart symbol={symbol} market={market} name={name} mode={historicalReplay ? "backtest" : "live"} /></div>
+      </section>
+    </div> : null}
 
     {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
