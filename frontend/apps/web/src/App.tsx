@@ -342,13 +342,17 @@ function historicalProviderId(provider: string, venue: string): string {
   if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
   return id;
 }
+
+function localDateTimeValue(date:Date):string {
+  return new Date(date.getTime()-date.getTimezoneOffset()*60_000).toISOString().slice(0,16);
+}
 function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequireAuth}:{
   symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
   assetClass:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
  
 }) {
-  const [from,setFrom]=useState("");
-  const [to,setTo]=useState("");
+  const [from,setFrom]=useState(()=>localDateTimeValue(new Date(Date.now()-30*24*60*60_000)));
+  const [to,setTo]=useState(()=>localDateTimeValue(new Date(Date.now()-5*60_000)));
   const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
