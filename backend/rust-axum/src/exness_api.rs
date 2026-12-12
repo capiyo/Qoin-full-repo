@@ -13,6 +13,7 @@ use ed25519_dalek::pkcs8::DecodePrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use async_trait::async_trait;
 use std::{collections::HashMap, sync::{Arc, OnceLock, RwLock}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
@@ -632,6 +633,309 @@ fn validate_instrument(instrument: &str) -> Result<(), String> {
         return Err("invalid Exness instrument identifier".into());
     }
     Ok(())
+}
+
+
+/// Bounded candle-page adapter for Exness Forex history. Candles are fetched
+/// in short intervals on demand and converted to quote-proxy observations;
+/// no synthetic aggressor side, traded volume or order-book depth is invented.
+pub(crate) struct ExnessHistoricalCandleStream {
+    client: ExnessApiClient,
+    instrument: String,
+    timeframe: String,
+    intervals: std::collections::VecDeque<(i64, i64)>,
+    pending: std::collections::VecDeque<crate::models::MarketEvent>,
+}
+
+impl ExnessHistoricalCandleStream {
+    pub(crate) fn new(
+        client: ExnessApiClient,
+        instrument: String,
+        timeframe: String,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Self, String> {
+        if from_ms <= 0 || to_ms <= from_ms
+            || !matches!(timeframe.as_str(), "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1")
+        {
+            return Err("Exness historical stream requires a supported timeframe and bounded range".into());
+        }
+        let interval_ms = match timeframe.as_str() {
+            "M1" => 60_000_i64, "M5" => 300_000, "M15" => 900_000,
+            "M30" => 1_800_000, "H1" => 3_600_000, "H4" => 14_400_000,
+            "D1" => 86_400_000, _ => unreachable!(),
+        };
+        // Keep every provider request below 360 candles, even for M1 history.
+        let page_ms = interval_ms.saturating_mul(360);
+        let mut intervals = std::collections::VecDeque::new();
+        let mut cursor = from_ms;
+        while cursor <= to_ms {
+            let end = cursor.saturating_add(page_ms).min(to_ms);
+            intervals.push_back((cursor, end));
+            if end == to_ms { break; }
+            cursor = end.saturating_add(1);
+        }
+        Ok(Self {
+            client,
+            instrument,
+            timeframe,
+            intervals,
+            pending: std::collections::VecDeque::new(),
+        })
+    }
+
+    fn candle_timestamp(row: &serde_json::Value) -> Option<i64> {
+        let value = ["time_ms", "timestamp_ms", "time", "timestamp", "from", "t"]
+            .iter().find_map(|key| row.get(*key))?;
+        if let Some(raw) = value.as_str() {
+            if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+                return Some(parsed.timestamp_millis());
+            }
+            if let Ok(number) = raw.parse::<i64>() {
+                return Some(if number > 10_000_000_000 { number } else { number.saturating_mul(1000) });
+            }
+        }
+        value.as_i64().map(|number| {
+            if number > 10_000_000_000 { number } else { number.saturating_mul(1000) }
+        })
+    }
+
+    fn candle_number(value: Option<&serde_json::Value>) -> Option<f64> {
+        value.and_then(|item| item.as_f64().or_else(|| {
+            item.as_str().and_then(|raw| raw.parse::<f64>().ok())
+        })).filter(|number| number.is_finite() && *number > 0.0)
+    }
+
+    fn close_value(row: &serde_json::Value, side: &str) -> Option<f64> {
+        let value = row.get(side);
+        Self::candle_number(value.and_then(|item| {
+            item.get("close").or_else(|| item.get("c")).or(Some(item))
+        }))
+    }
+
+    async fn load_next_page(&mut self) -> Result<bool, String> {
+        while let Some((from_ms, to_ms)) = self.intervals.pop_front() {
+            let from = chrono::DateTime::from_timestamp_millis(from_ms)
+                .ok_or_else(|| "Exness page start timestamp is invalid".to_owned())?
+                .to_rfc3339();
+            let to = chrono::DateTime::from_timestamp_millis(to_ms)
+                .ok_or_else(|| "Exness page end timestamp is invalid".to_owned())?
+                .to_rfc3339();
+            let rows = self.client.get_candles(
+                &self.instrument, &self.timeframe, &from, Some(&to), None, "both",
+            ).await?;
+            let mut events = Vec::with_capacity(rows.len());
+            for (index, row) in rows.iter().enumerate() {
+                let timestamp = Self::candle_timestamp(row)
+                    .ok_or_else(|| format!("Exness candle {index} omitted a valid timestamp"))?;
+                if timestamp < from_ms || timestamp > to_ms {
+                    return Err("Exness provider returned a candle outside the requested page interval".into());
+                }
+                let bid = Self::close_value(row, "bid")
+                    .or_else(|| Self::candle_number(row.get("bid_close")));
+                let ask = Self::close_value(row, "ask")
+                    .or_else(|| Self::candle_number(row.get("ask_close")));
+                let close = Self::candle_number(row.get("close").or_else(|| row.get("c")));
+                let valid_quote = matches!((bid, ask), (Some(bid), Some(ask)) if ask >= bid);
+                let price = if valid_quote {
+                    bid.zip(ask).map(|(bid, ask)| (bid + ask) / 2.0)
+                } else {
+                    close.or(bid).or(ask)
+                };
+                if price.is_none() {
+                    return Err(format!("Exness candle {index} contains no usable close or bid/ask quote"));
+                }
+                events.push(crate::models::MarketEvent {
+                    event_id: format!("exness-candle:{timestamp}"),
+                    venue: "exness".into(),
+                    symbol: self.instrument.clone(),
+                    event_type: if valid_quote { "book" } else { "mark_price" }.into(),
+                    ts_ms: timestamp,
+                    price,
+                    size: None,
+                    side: None,
+                    bid: if valid_quote { bid } else { None },
+                    ask: if valid_quote { ask } else { None },
+                    bid_size: None,
+                    ask_size: None,
+                    funding_rate: None,
+                    open_interest: None,
+                    liquidation_side: None,
+                });
+            }
+            events.sort_by(|left, right| left.ts_ms.cmp(&right.ts_ms)
+                .then_with(|| left.event_id.cmp(&right.event_id)));
+            self.pending.extend(events);
+            if !self.pending.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+#[async_trait]
+impl crate::state_paced_backtest::HistoricalStream for ExnessHistoricalCandleStream {
+    async fn next_event(&mut self) -> Result<Option<crate::models::MarketEvent>, String> {
+        if let Some(event) = self.pending.pop_front() {
+            return Ok(Some(event));
+        }
+        if !self.load_next_page().await? {
+            return Ok(None);
+        }
+        Ok(self.pending.pop_front())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ExnessStatePacedBacktestRequest {
+    pub(crate) account_id: String,
+    pub(crate) instrument: String,
+    pub(crate) asset_class: String,
+    pub(crate) timeframe: Option<String>,
+    pub(crate) from_ms: i64,
+    pub(crate) to_ms: i64,
+    pub(crate) max_events: Option<i64>,
+    pub(crate) initial_capital: Option<f64>,
+    pub(crate) fee_bps: Option<f64>,
+    pub(crate) slippage_bps: Option<f64>,
+    pub(crate) latency_ms: Option<i64>,
+    pub(crate) max_participation_rate: Option<f64>,
+    pub(crate) market_impact_bps: Option<f64>,
+}
+
+pub(crate) async fn run_exness_state_paced_backtest(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ExnessStatePacedBacktestRequest>,
+) -> impl IntoResponse {
+    let asset_class = request.asset_class.trim().to_ascii_lowercase();
+    let instrument = request.instrument.trim().to_ascii_uppercase();
+    let timeframe = request.timeframe.as_deref().unwrap_or("M1").trim().to_ascii_uppercase();
+    let max_events = request.max_events.unwrap_or(250_000);
+    if asset_class != "forex" || instrument.is_empty() || instrument.len() > 11
+        || !instrument.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        || request.from_ms <= 0 || request.to_ms <= request.from_ms
+        || !(1..=1_000_000).contains(&max_events)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"Exness streaming supports Forex instruments with a positive bounded range and max_events 1..=1000000"
+        })));
+    }
+    let client = match authorized_client(&state, &headers, &request.account_id).await {
+        Ok(client) => client,
+        Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
+    };
+    let metadata = crate::state_paced_backtest::WindowSourceMetadata {
+        provider: "exness_account_historical_candles".into(),
+        dataset_id: None,
+        symbol: instrument.clone(),
+        venue: "exness".into(),
+        data_mode: crate::state_paced::BacktestDataMode::Proxy,
+        range_start_ms: Some(request.from_ms),
+        range_end_ms: Some(request.to_ms),
+    };
+    let first_stream = match ExnessHistoricalCandleStream::new(
+        client.clone(), instrument.clone(), timeframe.clone(), request.from_ms, request.to_ms,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut source = match crate::state_paced_backtest::StreamingHistoricalWindowSource::new(
+        metadata, first_stream, max_events,
+    ) {
+        Ok(source) => source,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
+        &mut source, &state.state_paced_config, &state.signal_config,
+        crate::state_paced::DEFAULT_MODEL_VERSION,
+    ).await {
+        Ok(result) => result,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    let mut execution_stream = match ExnessHistoricalCandleStream::new(
+        client, instrument.clone(), timeframe, request.from_ms, request.to_ms,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut replay_events = Vec::new();
+    while let Some(event) = match crate::state_paced_backtest::HistoricalStream::next_event(&mut execution_stream).await {
+        Ok(event) => event,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
+    } {
+        if replay_events.len() as i64 >= max_events {
+            return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"Exness history exceeded max_events during execution replay"})));
+        }
+        replay_events.push(crate::backtest::ReplayEvent {
+            event_id:event.event_id, venue:event.venue, symbol:event.symbol,
+            event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
+            side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
+            ask_size:event.ask_size, funding_rate:event.funding_rate,
+            open_interest:event.open_interest, liquidation_side:event.liquidation_side,
+        });
+    }
+    let execution = match crate::backtest::replay_with_state_paced_decisions(
+        replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
+        request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
+        request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
+        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0),
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
+        config.insert("asset_class".into(), serde_json::json!("forex"));
+        config.insert("broker_id".into(), serde_json::json!("exness"));
+        config.insert("account_id".into(), serde_json::json!(request.account_id));
+        config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
+        config.insert("execution_assumptions".into(), serde_json::json!({
+            "initial_capital":request.initial_capital.unwrap_or(10_000.0),
+            "fee_bps":request.fee_bps.unwrap_or(10.0),
+            "slippage_bps":request.slippage_bps.unwrap_or(5.0),
+            "latency_ms":request.latency_ms.unwrap_or(0),
+            "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
+            "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
+            "quote_only_fill_assumption":"observed bid/ask quote is sufficient when provider omits depth"
+        }));
+    }
+    result.run.aggregate_metrics["execution"] = serde_json::json!({
+        "mode":"simulated_only","orders_submitted":false,"fills":execution.fills.len(),
+        "trade_count":execution.trade_count,"initial_capital":execution.initial_capital,
+        "final_equity":execution.final_equity,"net_pnl":execution.net_pnl,
+        "net_return_pct":execution.net_return_pct,"max_drawdown_pct":execution.max_drawdown_pct,
+        "sharpe_ratio":execution.sharpe_ratio,"win_rate_pct":execution.win_rate_pct,
+        "profit_factor":execution.profit_factor,"fees_paid":execution.fees_paid,
+        "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid
+    });
+    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
+        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
+    );
+    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+        tracing::error!(error=%error,run_id=%result.run.run_id,"Exness streaming backtest metadata persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
+    }
+    if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(
+        &state.backtest_runs, state.state_paced_config.backtest_retention,
+    ).await {
+        tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
+    }
+    let mut payload = serde_json::to_value(result).unwrap_or_default();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("execution".into(), serde_json::json!({
+            "mode":"simulated_only","orders_submitted":false,"fills":execution.fills,
+            "equity_curve":execution.equity_curve,"final_equity":execution.final_equity,
+            "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
+            "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
+            "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
+            "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+            "assumptions":execution.assumptions
+        }));
+    }
+    (StatusCode::OK, Json(payload))
 }
 
 pub(crate) async fn get_latest_quote(
