@@ -670,6 +670,15 @@ fn spawn_scanner_worker(state: AppState) {
                         "expired owner market evidence cleanup failed");
                 }
 
+                if lease_lost {
+                    // The lease is no longer ours. Do not publish counts or a
+                    // heartbeat that could overwrite the new worker's state.
+                    continue;
+                }
+                // Use a fresh timestamp after the provider scan; the original
+                // cycle timestamp may be older than the 30-second lease window.
+                let status_now_ms = chrono::Utc::now().timestamp_millis();
+                let status_fresh_cutoff_ms = status_now_ms - 120_000_i64;
                 // Only fully validated, fresh, cost-verified and risk-approved records
                 // count as active opportunities. Raw directional signals never inflate Live N.
                 let active_opportunities = match opportunities.count_documents(doc! {
@@ -680,7 +689,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "cost_model_verified": true,
                     "risk_approved": true,
                     "net_edge_bps": { "$gt": 0.0 },
-                    "signal_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+                    "signal_ts_ms": { "$gte": status_fresh_cutoff_ms, "$lte": status_now_ms + 5_000_i64 },
                     "execution_authorized": false
                 }, None).await {
                     Ok(count) => count as i64,
@@ -689,15 +698,10 @@ fn spawn_scanner_worker(state: AppState) {
                         0_i64
                     }
                 };
-                if lease_lost {
-                    // The lease is no longer ours. Do not publish counts or a
-                    // heartbeat that could overwrite the new worker's state.
-                    continue;
-                }
                 let fresh_market_checks = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
-                        "expires_at_ms": { "$gt": now_ms },
+                        "expires_at_ms": { "$gt": status_now_ms },
                         "market_inputs_verified": true
                     },
                     None,
@@ -712,7 +716,7 @@ fn spawn_scanner_worker(state: AppState) {
                 let commission_schedules_discovered = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
-                        "expires_at_ms": { "$gt": now_ms },
+                        "expires_at_ms": { "$gt": status_now_ms },
                         "commission_schedule_verified": true
                     },
                     None,
@@ -727,7 +731,7 @@ fn spawn_scanner_worker(state: AppState) {
                 let pending_validation_checks = match market_checks.count_documents(
                     doc! {
                         "owner_uid": &owner_uid,
-                        "expires_at_ms": { "$gt": now_ms },
+                        "expires_at_ms": { "$gt": status_now_ms },
                         "validation_state": "awaiting_commission_slippage_and_position_sizing"
                     },
                     None,
@@ -755,8 +759,8 @@ fn spawn_scanner_worker(state: AppState) {
                         "instruments_observed": observed,
                         "directional_signals_observed": directional_signals,
                         "active_opportunities": active_opportunities,
-                        "heartbeat_at_ms": now_ms,
-                        "lease_expires_at_ms": now_ms + 30_000_i64,
+                        "heartbeat_at_ms": status_now_ms,
+                        "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
                         "execution_enabled": false,
