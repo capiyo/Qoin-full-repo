@@ -13,7 +13,7 @@ const BINANCE_FUTURES_AGG_TRADES: &str = "https://fapi.binance.com/fapi/v1/aggTr
 const BINANCE_FUTURES_FUNDING: &str = "https://fapi.binance.com/fapi/v1/fundingRate";
 const BINANCE_FUTURES_OPEN_INTEREST: &str = "https://fapi.binance.com/futures/data/openInterestHist";
 const BINANCE_FUTURES_MARK_PRICE_KLINES: &str = "https://fapi.binance.com/fapi/v1/markPriceKlines";
-const OPEN_INTEREST_HISTORY_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+const OPEN_INTEREST_HISTORY_MS: i64 = 29 * 24 * 60 * 60 * 1_000;
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
 
