@@ -2747,7 +2747,10 @@ mod state_paced_decision_tests {
         assert_eq!(result.decisions, 4);
         assert_eq!(result.buy_decisions, 1);
         assert_eq!(result.sell_decisions, 1);
-        assert_eq!(result.fills.len(), 2, "fills={:?}; pending={:?}", result.fills, result.unfilled_pending_order);
+        assert_eq!(result.fills.len(), 2);
+        assert_eq!(result.fills[0].action, "BUY");
+        assert_eq!(result.fills[1].action, "SELL");
+        assert!(result.unfilled_pending_order.is_none());
         assert!(result.fills.iter().all(|fill| fill.ts_ms > fill.decision_ts_ms));
         assert!(result.final_equity.is_finite());
         assert!(result.equity_curve.len() >= 2);
