@@ -150,9 +150,24 @@ async fn apply_deposit(s: &AppState, uid: &str, transaction_id: &str, amount: i6
 async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
     wallet_collection(s).update_one(
         doc!{"_id":uid,"reserved_transactions":transaction_id,"refunded_transactions":{"$ne":transaction_id}},
-        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
+        doc!{"$inc":{"balance_kes":amount},"$addToSet":{"refunded_transactions":transaction_id},
+            "$pull":{"reserved_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
         None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-    transaction_collection(s).update_one(doc!{"_id":transaction_id},doc!{"$set":{"wallet_refunded":true}},None)
+    transaction_collection(s).update_one(doc!{"_id":transaction_id},
+        doc!{"$set":{"wallet_refunded":true,"wallet_released":true}},None)
+        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+
+async fn release_withdrawal_reservation(s: &AppState, uid: &str, transaction_id: &str) -> Result<(), StatusCode> {
+    // Successful B2C means the wallet debit is final, so remove only the
+    // reservation marker; never credit the balance back.
+    wallet_collection(s).update_one(
+        doc!{"_id":uid},
+        doc!{"$pull":{"reserved_transactions":transaction_id},"$set":{"updated_at":DateTime::now()}},
+        None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    transaction_collection(s).update_one(doc!{"_id":transaction_id},
+        doc!{"$set":{"wallet_released":true}},None)
         .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
@@ -188,6 +203,15 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
         let uid=item.get_str("user_id").unwrap_or_default();
         let amount=item.get_i64("amount_kes").unwrap_or(0);
         apply_deposit(s,uid,id,amount).await?;
+    }
+    let mut succeeded_withdrawals=transaction_collection(s).find(
+        doc!{"type":"withdrawal","status":"succeeded","wallet_released":{"$ne":true}},
+        Some(mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(100).build())
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    while let Some(item)=succeeded_withdrawals.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id=item.get_str("_id").unwrap_or_default();
+        let uid=item.get_str("user_id").unwrap_or_default();
+        release_withdrawal_reservation(s,uid,id).await?;
     }
     let mut failed=transaction_collection(s).find(
         doc!{"type":"withdrawal","status":"failed","wallet_refunded":{"$ne":true}},
@@ -285,14 +309,19 @@ pub(crate) async fn balance(State(s): State<AppState>, headers: HeaderMap) -> Re
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let available_kes = wallet.get_i64("balance_kes").unwrap_or(0);
     use futures_util::TryStreamExt;
-    let mut cursor = transaction_collection(&s).find(
-        doc!{"user_id":&uid,"type":"withdrawal","status":{"$in":["reserving","pending","processing"]},"wallet_refunded":{"$ne":true}},
-        Some(mongodb::options::FindOptions::builder().projection(doc!{"amount_kes":1}).build())
-    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let reserved_ids = wallet.get_array("reserved_transactions").ok()
+        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>())
+        .unwrap_or_default();
     let mut reserved_kes = 0_i64;
-    while let Some(transaction) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
-        reserved_kes = reserved_kes.checked_add(transaction.get_i64("amount_kes").unwrap_or(0))
-            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    if !reserved_ids.is_empty() {
+        let mut cursor = transaction_collection(&s).find(
+            doc!{"_id":{"$in":&reserved_ids},"user_id":&uid,"type":"withdrawal"},
+            Some(mongodb::options::FindOptions::builder().projection(doc!{"amount_kes":1}).build())
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        while let Some(transaction) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+            reserved_kes = reserved_kes.checked_add(transaction.get_i64("amount_kes").unwrap_or(0))
+                .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        }
     }
     let total_kes = available_kes.checked_add(reserved_kes).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(json!({
@@ -548,13 +577,17 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
             tracing::error!(transaction_id=%id,"Safaricom B2C callback did not match the recorded payout");
             return StatusCode::BAD_REQUEST;
         }
-        if current_status=="succeeded" { return StatusCode::OK; }
+        if current_status=="succeeded" {
+            if release_withdrawal_reservation(&s,&uid,&id).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
+            return StatusCode::OK;
+        }
         match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","processing"]}},
             doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(""),"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
                 Ok(updated) if updated.matched_count>0 => {},
                 Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR
             }
+        if release_withdrawal_reservation(&s,&uid,&id).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
     } else {
         if current_status=="succeeded" { return StatusCode::OK; }
         if current_status!="failed" {
