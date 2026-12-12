@@ -994,6 +994,56 @@ fn broker_receipt_lifecycle(
     Ok(Some(lifecycle))
 }
 
+fn apply_broker_execution_reports(
+    existing: Option<crate::execution_lifecycle::OrderLifecycle>,
+    receipt: &broker_contract::BrokerOrderReceipt,
+    requested_quantity: rust_decimal::Decimal,
+    reports: &[broker_contract::BrokerExecutionReport],
+) -> Result<Option<crate::execution_lifecycle::OrderLifecycle>, String> {
+    let mut lifecycle = match existing {
+        Some(value) => value,
+        None => match broker_receipt_lifecycle(receipt, requested_quantity)? {
+            Some(value) => value,
+            None if !receipt.broker_order_id.trim().is_empty() => {
+                let mut value = crate::execution_lifecycle::OrderLifecycle::new(
+                    receipt.client_order_id.clone(), requested_quantity,
+                ).map_err(|error| format!("order lifecycle initialization failed: {error:?}"))?;
+                value.apply(crate::execution_lifecycle::BrokerEvent::Accepted {
+                    broker_order_id: receipt.broker_order_id.clone(),
+                }).map_err(|error| format!("broker acceptance transition failed: {error:?}"))?;
+                value
+            }
+            None => return Ok(None),
+        },
+    };
+    let mut ordered = reports.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|report| (report.event_time_ms, report.execution_id.clone()));
+    for report in ordered {
+        if !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+            || report.account_id != receipt.account_id
+            || report.broker_order_id != receipt.broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.event_time_ms <= 0
+            || report.cumulative_quantity <= rust_decimal::Decimal::ZERO
+            || report.cumulative_quantity > requested_quantity
+        {
+            return Err("broker execution report identity, timestamp or cumulative quantity is invalid".into());
+        }
+        let applied = lifecycle.apply_execution(
+            report.execution_id.clone(),
+            report.last_fill_quantity,
+            report.last_fill_price,
+            report.cumulative_quantity == requested_quantity,
+            report.fee_amount,
+            report.fee_currency.as_deref(),
+        ).map_err(|error| format!("broker execution lifecycle transition failed: {error:?}"))?;
+        if applied && lifecycle.filled_quantity != report.cumulative_quantity {
+            return Err("broker execution cumulative quantity does not match the durable lifecycle".into());
+        }
+    }
+    Ok(Some(lifecycle))
+}
+
 #[cfg(test)]
 mod broker_receipt_lifecycle_tests {
     use super::*;
@@ -1519,6 +1569,35 @@ pub(crate) async fn reconcile_live_order(
         adapter.as_ref(), &owner_uid, &submission.order.account_id, &client_order_id
     ).await {
         Ok(Some(receipt)) => {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
+            let execution_reports = match adapter.execution_reports(
+                &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
+                from_ms, now_ms,
+            ).await {
+                Ok(reports) => reports,
+                Err(broker_contract::ContractError::Unsupported(_)) => Vec::new(),
+                Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+                    "error":error.to_string(),"client_order_id":client_order_id,
+                    "reconciliation_required":true
+                }))),
+            };
+            let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+            let lifecycle = match apply_broker_execution_reports(
+                existing_lifecycle, &receipt, submission.order.quantity, &execution_reports,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%client_order_id,
+                        "broker execution reports failed lifecycle validation");
+                    return (StatusCode::CONFLICT, Json(serde_json::json!({
+                        "error":error,"client_order_id":client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
             let receipt_document = match mongodb::bson::to_bson(&receipt) {
                 Ok(value) => value,
                 Err(error) => {
@@ -1531,12 +1610,26 @@ pub(crate) async fn reconcile_live_order(
                     })));
                 }
             };
+            let mut fields = doc!{
+                "status":broker_receipt_ledger_status(&receipt.status),
+                "broker_status":&receipt.status,
+                "broker_receipt":receipt_document,
+                "reconciliation_required":false,
+                "reconciled_at":mongodb::bson::DateTime::now(),
+                "updated_at":mongodb::bson::DateTime::now()
+            };
+            if let Some(lifecycle) = lifecycle {
+                match mongodb::bson::to_bson(&lifecycle) {
+                    Ok(value) => { fields.insert("execution_lifecycle", value); }
+                    Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":format!("execution lifecycle serialization failed: {error}"),
+                        "client_order_id":client_order_id,"reconciliation_required":true
+                    }))),
+                }
+            }
             if let Err(error) = s.orders.update_one(
                 doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
-                doc!{"$set":{"status":broker_receipt_ledger_status(&receipt.status),
-                    "broker_status":&receipt.status,"broker_receipt":receipt_document,
-                    "reconciliation_required":false,"reconciled_at":mongodb::bson::DateTime::now(),
-                    "updated_at":mongodb::bson::DateTime::now()}},
+                doc!{"$set":fields},
                 None
             ).await {
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
