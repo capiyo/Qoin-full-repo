@@ -373,13 +373,14 @@ fn spawn_scanner_worker(state: AppState) {
                                     }
                                 }
                             }
+                            let market_check_now_ms = chrono::Utc::now().timestamp_millis();
                             let already_fresh = market_checks.find_one(
                                 doc! {
                                     "owner_uid": &owner_uid,
                                     "signal_snapshot_id": signal_id_for_check.clone(),
                                     "broker_id": &broker_id,
                                     "account_id": &account_id,
-                                    "expires_at_ms": { "$gt": now_ms }
+                                    "expires_at_ms": { "$gt": market_check_now_ms }
                                 },
                                 None,
                             ).await;
