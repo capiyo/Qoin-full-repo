@@ -165,3 +165,36 @@
   content: none !important;
   display: none !important;
 }
+
+/* Restore the Binance page canvas on desktop workspace columns. */
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-profile-sidebar,
+#root .qoin-shell .qoin-workspace > .desktop-profile-column,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column,
+#root .qoin-shell .qoin-workspace > .desktop-mechanics-dock {
+  background: var(--fs-bg) !important;
+  background-color: var(--fs-bg) !important;
+}
+/* Remaining research and execution summaries are unboxed content groups. */
+#root .qoin-shell :is(
+  .archive-market-summary,.trace-table-wrap,.trace-gates > div,
+  .backtest-panel,.backtest-metrics > div,.disclaimer,
+  .qoin-live-trading-body
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* The vector market modal stays a Binance modal, but its chart contents do not
+   inherit a second nested panel surface. Inputs and buttons keep their styling. */
+#root .qoin-shell .qoin-vector-market-modal .qoin-trading-chart-panel,
+#root .qoin-shell .qoin-vector-market-modal .qoin-trading-chart-panel :not(button):not(input):not(select):not(textarea):not(svg):not(canvas) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
