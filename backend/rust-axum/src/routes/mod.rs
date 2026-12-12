@@ -331,8 +331,11 @@ async fn verify_scanner_order_risk(
     if stop_price <= Decimal::ZERO {
         return Err("protective_stop_price_is_not_positive".into());
     }
-    let risk_per_unit = instrument.notional_in_account_currency(Decimal::ONE, execution_price
-        .checked_sub(stop_price).unwrap_or_else(|| stop_price - execution_price))
+    let stop_delta = match side {
+        OrderSide::Buy => execution_price.checked_sub(stop_price),
+        OrderSide::Sell => stop_price.checked_sub(execution_price),
+    }.ok_or_else(|| "protective_stop_distance_arithmetic_failed".to_owned())?;
+    let risk_per_unit = instrument.notional_in_account_currency(Decimal::ONE, stop_delta)
         .map_err(|error| error.to_string())?;
     let notional_per_unit = instrument.notional_in_account_currency(Decimal::ONE, execution_price)
         .map_err(|error| error.to_string())?;
