@@ -320,6 +320,31 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 }
 
+                // Expire opportunities as soon as either their explicit TTL or the
+                // originating signal freshness window elapses. This prevents old
+                // validated records remaining active in Archive or Live N.
+                if let Err(error) = opportunities.update_many(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "status": "active",
+                        "$or": [
+                            { "expires_at_ms": { "$lte": now_ms } },
+                            { "signal_ts_ms": { "$lt": fresh_cutoff_ms } }
+                        ]
+                    },
+                    doc! { "$set": {
+                        "status": "expired",
+                        "validation_state": "expired",
+                        "execution_authorized": false,
+                        "expired_at_ms": now_ms,
+                        "expiry_reason": "signal_ttl_or_freshness_elapsed"
+                    }},
+                    None,
+                ).await {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                        "scanner opportunity expiry sweep failed");
+                }
+
                 // Only fully validated, fresh, cost-verified and risk-approved records
                 // count as active opportunities. Raw directional signals never inflate Live N.
                 let active_opportunities = match opportunities.count_documents(doc! {
@@ -446,6 +471,7 @@ pub(crate) async fn run(){
     let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
+    instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"expires_at_ms":1}).build(),None).await.expect("validated opportunity expiry index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
