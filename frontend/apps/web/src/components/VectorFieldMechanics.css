@@ -700,3 +700,21 @@
 #root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header button {
   color: #EAECEF !important;
 }
+
+
+/* Final surface lock: the outcome beneath the 3D field is page content, never a card. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card::before,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card::after {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
