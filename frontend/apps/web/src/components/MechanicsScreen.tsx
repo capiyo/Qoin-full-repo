@@ -472,6 +472,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
+  const decisionAction = String(visibleDecision?.decision ?? visibleDecision?.action ?? "").toUpperCase();
+  const collectiveOutcome = decisionAction === "BUY" || decisionAction === "SELL" ? decisionAction : "NEUTRAL";
   const activeDomain = selectedDomain == null ? null : domains[selectedDomain];
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
@@ -533,7 +535,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     <section className="qoin-mechanics-decision-card" aria-label="Mechanics decision summary">
       <div className="qoin-mechanics-decision-copy">
         <span>{mechanicsMarket.toUpperCase()} · COMBINED VARIABLE OUTCOME</span>
-        <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "NEUTRAL").toUpperCase()}</strong>
+        <strong>{collectiveOutcome}</strong>
         <small>All seven {mechanicsMarket} variables interact through the market-specific connected vector field.</small>
       </div>
       <div className="qoin-mechanics-decision-metrics">
