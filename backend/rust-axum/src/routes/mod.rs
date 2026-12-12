@@ -770,6 +770,13 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                     let opportunity = doc! {
                         "owner_uid": &owner_uid,
+                        // Preserve immutable source/evidence identities so Archive can
+                        // trace every promoted row back to its shared signal and this
+                        // owner's exact verified risk/cost evidence.
+                        "signal_snapshot_id": candidate.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                        "validation_evidence_id": owner_evidence.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                        "validation_evidence_observed_at_ms": owner_evidence.get_i64("observed_at_ms").unwrap_or_default(),
+                        "validation_evidence_expires_at_ms": owner_evidence.get_i64("expires_at_ms").unwrap_or_default(),
                         "instrument_id": &instrument_id,
                         "venue_id": candidate.get_str("venue_id").unwrap_or_default(),
                         "native_symbol": candidate.get_str("native_symbol").unwrap_or_default(),
