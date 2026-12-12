@@ -40,3 +40,46 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+
+
+/* Compact card rhythm and typography across all market pages. */
+.qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .empty-state, .archive-card-face, .archive-card-live-face,
+  .archive-card-chart-face, .archive-card-backtest-face,
+  .qoin-card-pager, .archive-card-pager, .archive-broker-section,
+  .archive-broker-item
+) {
+  padding-block: 10px !important;
+  margin-block: 0 8px !important;
+  gap: 8px !important;
+  font-size: 0.96em !important;
+  line-height: 1.38 !important;
+}
+.qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .empty-state, .archive-card-face, .archive-card-live-face,
+  .archive-card-chart-face, .archive-card-backtest-face,
+  .qoin-card-pager, .archive-card-pager, .archive-broker-section,
+  .archive-broker-item
+) :is(h1,h2,h3,h4,p,span,strong,small,label,button) {
+  line-height: 1.38 !important;
+}
+.qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .empty-state, .archive-card-face, .archive-card-live-face,
+  .archive-card-chart-face, .archive-card-backtest-face,
+  .qoin-card-pager, .archive-card-pager, .archive-broker-section,
+  .archive-broker-item
+) :is(h1,h2,h3,h4,p,span,strong,small,label,button) {
+  font-size: 0.96em !important;
+}
+.qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,.explore-compact-card) > * + * {
+  margin-top: 5px !important;
+}
