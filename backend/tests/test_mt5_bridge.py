@@ -157,6 +157,13 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(reports[1]["last_fill_quantity"], "0.4")
         self.assertEqual(reports[0]["fee_amount"], "-0.2")
 
+    def test_active_order_state_preserves_partial_fill_status(self):
+        terminal = FakeTerminal()
+        partial = SimpleNamespace(state=terminal.ORDER_STATE_PARTIAL)
+        self.assertEqual(BRIDGE.order_state_name(terminal, partial), "partially_filled")
+        filled = SimpleNamespace(state=terminal.ORDER_STATE_FILLED)
+        self.assertEqual(BRIDGE.order_state_name(terminal, filled), "filled")
+
     def test_timestamp_is_positive_milliseconds(self):
         self.assertGreater(BRIDGE.now_ms(), 1_700_000_000_000)
 

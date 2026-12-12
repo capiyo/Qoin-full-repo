@@ -604,7 +604,10 @@ def order_status(broker_id: str, account_id: str, ticket: str):
     active = terminal.orders_get(ticket=int(ticket))
     if active:
         order = active[0]
-        return _receipt(broker_id, account_id, client_id, ticket, "accepted", order.state)
+        return _receipt(
+            broker_id, account_id, client_id, ticket,
+            order_state_name(terminal, order), order.state,
+        )
     history = terminal.history_orders_get(datetime.now(timezone.utc)-timedelta(days=90), datetime.now(timezone.utc))
     if history:
         for order in history:
