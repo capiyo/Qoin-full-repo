@@ -299,3 +299,27 @@
   from { transform: translateY(28px); opacity: .85; }
   to { transform: translateY(0); opacity: 1; }
 }
+
+
+/* Payment form controls retain affordance but use Binance Midnight, not legacy white. */
+#root .qoin-shell .qoin-payments-page { color: var(--fs-text, #EAECEF) !important; }
+#root .qoin-shell .qoin-payment-form label,
+#root .qoin-shell .qoin-payment-history article small,
+#root .qoin-shell .qoin-payments-page .qoin-wallet-balance span,
+#root .qoin-shell .qoin-payments-page .qoin-wallet-balance small { color: var(--fs-muted, #848E9C) !important; }
+#root .qoin-shell .qoin-payment-form input {
+  background: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 1px solid var(--fs-border, #2B3139) !important;
+}
+#root .qoin-shell .qoin-payment-switch button {
+  border-color: var(--fs-border, #2B3139) !important;
+  background: transparent !important;
+  color: var(--fs-muted, #848E9C) !important;
+}
+#root .qoin-shell .qoin-payment-switch button.active {
+  border-color: var(--fs-yellow, #F0B90B) !important;
+  background: var(--fs-surface-2, #1E2329) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+}
+#root .qoin-shell .qoin-payment-message { color: var(--fs-green, #0ECB81) !important; }
