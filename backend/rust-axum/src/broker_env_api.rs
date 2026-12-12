@@ -374,7 +374,7 @@ pub(super) async fn get_broker_quote(
                 liquidation_side:None,
             };
             let mut ingestion_headers = HeaderMap::new();
-            let ingestion_header_value = match ingestion_token.parse() {
+            let ingestion_header_value = match ingestion_token.parse::<axum::http::HeaderValue>() {
                 Ok(value) => value,
                 Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                     "error":"state-paced live market ingestion token is invalid",
