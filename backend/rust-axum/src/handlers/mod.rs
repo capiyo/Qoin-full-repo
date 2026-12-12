@@ -1588,11 +1588,18 @@ pub(crate) async fn submit_live_order(
                     })));
                 }
             };
+            let terminal_without_fills = matches!(
+                broker_receipt.status.trim().to_ascii_lowercase().as_str(),
+                "rejected" | "failed"
+            );
             let mut fields = doc!{
                 "status":broker_receipt_ledger_status(&broker_receipt.status),
                 "broker_status":broker_receipt.status.clone(),
                 "broker_receipt":stored,
-                "reconciliation_required":false,
+                // A broker ACK is not a fill report. Keep order history actionable
+                // until the authoritative execution history has been reconciled.
+                "reconciliation_required":!terminal_without_fills,
+                "execution_reports_complete":terminal_without_fills,
                 "updated_at":mongodb::bson::DateTime::now()
             };
             if let Some(lifecycle) = lifecycle {
