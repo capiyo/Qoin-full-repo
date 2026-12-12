@@ -647,13 +647,18 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="active" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
           <button type="button" className={historyOpen ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
         </div>
-        <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
+        <span className="archive-card-open-hint">OPEN MECHANICS <span aria-hidden="true">↗</span></span>
       </header>
       <div className="archive-instrument-header">
         <div className="archive-instrument-identity">
           <span className="asset-mark">{item.symbol.slice(0, 1)}</span>
-          <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}{item.demo ? " · SAMPLE" : ""}</small></div>
+          <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol}</small></div>
         </div>
+      </div>
+      <div className="archive-card-meta" aria-label="Instrument metadata">
+        <span>{item.market}</span>
+        <span>{item.demo ? "DEMO ONLY" : (item.providerStatus || item.provider || "REGISTERED")}</span>
+        <span>{item.demo ? "NO LIVE FEED" : (item.venue || "MARKET DATA")}</span>
       </div>
       <section className="archive-market-summary" aria-label={archiveFeatures ? "Validated opportunity" : "Market snapshot"}>
         <div><span className="archive-data-label">{item.demo ? "SAMPLE DATA" : archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{item.demo ? "—" : archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
