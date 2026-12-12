@@ -414,6 +414,19 @@ fn spawn_scanner_worker(state: AppState) {
                         "scanner opportunity expiry sweep failed");
                 }
 
+                // Numeric millisecond expiry fields cannot use MongoDB's Date-based TTL
+                // index. Remove expired private evidence per owner during that owner's scan.
+                if let Err(error) = validation_evidence.delete_many(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "expires_at_ms": { "$lte": now_ms }
+                    },
+                    None,
+                ).await {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                        "expired owner validation evidence cleanup failed");
+                }
+
                 // Only fully validated, fresh, cost-verified and risk-approved records
                 // count as active opportunities. Raw directional signals never inflate Live N.
                 let active_opportunities = match opportunities.count_documents(doc! {
