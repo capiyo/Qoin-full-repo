@@ -1090,6 +1090,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn capturing_stream_reuses_the_exact_events_consumed_by_the_engine() {
+        let events = synthetic_fixture_events("BTCUSDT", "binance_spot", 300_000, 2, 2);
+        let buffer = new_captured_event_buffer();
+        let mut stream = CapturingHistoricalStream::new(
+            FixtureHistoricalStream { events: events.clone().into() },
+            buffer.clone(),
+        );
+        let mut returned_ids = Vec::new();
+        while let Some(event) = stream.next_event().await.unwrap() {
+            returned_ids.push((event.ts_ms, event.event_id));
+        }
+        drop(stream);
+        let captured = take_captured_events(buffer).unwrap();
+        let captured_ids = captured.into_iter()
+            .map(|event| (event.ts_ms, event.event_id))
+            .collect::<Vec<_>>();
+        assert_eq!(captured_ids, returned_ids);
+    }
+
+    #[tokio::test]
     async fn provider_historical_stream_adapter_is_bounded_and_ordered() {
         let events = synthetic_fixture_events("EURUSD", "exness", 300_000, 2, 2);
         let from_ms = events.first().unwrap().ts_ms;
