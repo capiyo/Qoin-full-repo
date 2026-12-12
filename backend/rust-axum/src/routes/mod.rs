@@ -121,6 +121,10 @@ fn spawn_scanner_worker(state: AppState) {
         let weights = state.instrument_weight_states.clone();
         let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
         let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
+        // Shared signal snapshots contain market evidence only. User-specific cost
+        // and portfolio-risk decisions live separately and are joined by owner + signal id.
+        let validation_evidence: Collection<Document> =
+            state.database.collection("owner_opportunity_validation_evidence");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let mut requested = match controls.find(
@@ -228,7 +232,6 @@ fn spawn_scanner_worker(state: AppState) {
                 // Shared market snapshots are not user risk approvals. Require owner-scoped evidence
                 // before promotion so one user cannot inherit another user’s validation.
                 let mut candidates = match signal_snapshots.find(doc! {
-                    "owner_uid": &owner_uid,
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
@@ -258,6 +261,42 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 };
                 for mut candidate in candidate_documents {
+                    // Never attach one user's approval to another user's signal.
+                    // The evidence record is keyed by the immutable shared snapshot id
+                    // and the authenticated scanner owner.
+                    let Some(signal_id) = candidate.get("_id").cloned() else {
+                        continue;
+                    };
+                    let owner_evidence = match validation_evidence.find_one(
+                        doc! {
+                            "owner_uid": &owner_uid,
+                            "signal_snapshot_id": signal_id,
+                            "evidence_state": "verified",
+                            "expires_at_ms": { "$gt": now_ms }
+                        },
+                        None,
+                    ).await {
+                        Ok(Some(evidence)) => evidence,
+                        Ok(None) => continue,
+                        Err(error) => {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                "owner-scoped opportunity validation evidence lookup failed");
+                            continue;
+                        }
+                    };
+                    for key in [
+                        "portfolio_risk_approved",
+                        "portfolio_risk_snapshot_id",
+                        "cost_inputs_verified",
+                        "expected_edge_bps",
+                        "spread_cost_bps",
+                        "commission_cost_bps",
+                        "slippage_cost_bps",
+                    ] {
+                        if let Some(value) = owner_evidence.get(key).cloned() {
+                            candidate.insert(key, value);
+                        }
+                    }
                     let Some(economics) = validate_opportunity_economics(&candidate) else {
                         continue;
                     };
@@ -471,6 +510,18 @@ pub(crate) async fn run(){
     let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1,"strategy_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one latest signal snapshot per canonical instrument and strategy");
     market_signal_snapshots.create_index(mongodb::IndexModel::builder().keys(doc!{"event_ts_ms":-1,"decision":1,"weight_evidence_quality":-1}).build(),None).await.expect("fresh directional signal scanner index");
+    let owner_opportunity_validation_evidence:Collection<Document>=db.collection("owner_opportunity_validation_evidence");
+    owner_opportunity_validation_evidence.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"signal_snapshot_id":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("one owner-scoped validation evidence record per shared signal");
+    owner_opportunity_validation_evidence.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"evidence_state":1,"expires_at_ms":1}).build(),
+        None,
+    ).await.expect("owner-scoped validation evidence freshness index");
     let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
