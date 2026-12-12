@@ -5094,7 +5094,7 @@ async fn build_instrument_registry() -> serde_json::Value {
                             let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
                             let kind = row.get("type").and_then(|v| v.as_str()).unwrap_or("");
                             if symbol.is_empty() || symbol.len() > 48
-                                || !(kind.eq_ignore_ascii_case("Common Stock") || kind.eq_ignore_ascii_case("ETF") || kind.eq_ignore_ascii_case("ADR")) {
+                                || !kind.eq_ignore_ascii_case("Common Stock") {
                                 continue;
                             }
                             let name = row.get("description").and_then(|v| v.as_str()).unwrap_or(symbol);
@@ -5194,6 +5194,14 @@ async fn build_instrument_registry() -> serde_json::Value {
                             let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("");
                             if symbol.is_empty() || base.is_empty() || quote.is_empty() { continue; }
                             let margin = row.get("marginAsset").and_then(|v| v.as_str()).unwrap_or(quote);
+                            let expiry_ts_ms = row.get("deliveryDate").and_then(|v| v.as_i64()).filter(|value| *value > 0);
+                            let filters = row.get("filters").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                            let filter_value = |filter_type: &str, field: &str| filters.iter()
+                                .find(|filter| filter.get("filterType").and_then(|v| v.as_str()) == Some(filter_type))
+                                .and_then(|filter| filter.get(field)).and_then(|v| v.as_str());
+                            let tick_size = filter_value("PRICE_FILTER", "tickSize").unwrap_or("");
+                            let quantity_step = filter_value("LOT_SIZE", "stepSize").unwrap_or("");
+                            let contract_size = row.get("contractSize").and_then(|v| v.as_str()).unwrap_or("1");
                             let display = if contract_type == "PERPETUAL" { format!("{base}/{quote} PERP") } else { format!("{base}/{quote} {contract_type}") };
                             items.push(serde_json::json!({
                                 "symbol": display, "engine_symbol": symbol, "name": format!("{base} {contract_type}"),
@@ -5201,7 +5209,10 @@ async fn build_instrument_registry() -> serde_json::Value {
                                 "venue_id": venue_id, "provider": "Binance public exchangeInfo",
                                 "provider_status": "catalogue_available",
                                 "description": format!("{contract_type} futures contract · {margin} margined"),
-                                "quote_currency": quote
+                                "quote_currency": quote, "base_currency": base, "settlement_currency": margin,
+                                "contract_type": contract_type, "contract_multiplier": contract_size,
+                                "tick_size": tick_size, "quantity_step": quantity_step,
+                                "expiry_ts_ms": expiry_ts_ms
                             }));
                             added += 1;
                         }
@@ -5240,7 +5251,9 @@ async fn build_instrument_registry() -> serde_json::Value {
                             "provider": "Binance public options exchangeInfo", "provider_status": "catalogue_available",
                             "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
                             "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry_ts_ms,
-                            "strike_price": strike, "option_right": side, "contract_type": contract_type
+                            "strike_price": strike, "option_right": side, "contract_type": contract_type,
+                            "base_currency": base, "settlement_currency": quote,
+                            "contract_multiplier": "1", "tick_size": "0.00000001", "quantity_step": "0.00000001"
                         }));
                         added += 1;
                     }
@@ -5293,6 +5306,87 @@ async fn build_instrument_registry() -> serde_json::Value {
 }
 
 
+
+fn canonical_definition_from_registry_item(
+    item: &serde_json::Value,
+) -> Option<crate::market_instrument::InstrumentDefinition> {
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+    use crate::market_instrument::{InstrumentDefinition, MarketClass, OptionRight, SettlementType};
+    let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let asset_class = text("asset_class")?;
+    let venue_id = text("venue_id")?;
+    let native_symbol = text("engine_symbol")?;
+    let quote_currency = text("quote_currency")?.to_ascii_uppercase();
+    let settlement_currency = text("settlement_currency").unwrap_or(&quote_currency).to_ascii_uppercase();
+    let decimal = |key: &str| text(key).and_then(|value| Decimal::from_str(value).ok()).filter(|value| *value > Decimal::ZERO);
+    let contract_multiplier = decimal("contract_multiplier").unwrap_or(Decimal::ONE);
+    let tick_size = decimal("tick_size")?;
+    let quantity_step = decimal("quantity_step")?;
+    let (market_class, base_currency, underlying_instrument_id, expiry_ts_ms, strike_price, option_right, settlement_type) =
+        match asset_class {
+            "FX" => {
+                let pair = text("symbol")?.split('/').collect::<Vec<_>>();
+                if pair.len() != 2 { return None; }
+                (MarketClass::Forex, Some(pair[0].to_ascii_uppercase()), None, None, None, None, None)
+            }
+            "Equities" => (MarketClass::Equity, None, None, None, None, None, None),
+            "Derivatives" => {
+                let contract_type = text("contract_type")?;
+                let base = text("base_currency")?.to_ascii_uppercase();
+                let underlying = text("underlying").map(str::to_owned)
+                    .unwrap_or_else(|| format!("{base}{quote_currency}"));
+                if contract_type == "CRYPTO_OPTIONS" || text("option_right").is_some() {
+                    let right = match text("option_right")? {
+                        "CALL" => OptionRight::Call, "PUT" => OptionRight::Put, _ => return None,
+                    };
+                    let expiry = item.get("expiry_ts_ms").and_then(serde_json::Value::as_i64).filter(|v| *v > 0)?;
+                    let strike = decimal("strike_price")?;
+                    (MarketClass::Option, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        Some(expiry), Some(strike), Some(right), Some(SettlementType::Cash))
+                } else if contract_type == "PERPETUAL" {
+                    (MarketClass::PerpetualSwap, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        None, None, None, Some(SettlementType::Cash))
+                } else {
+                    let expiry = item.get("expiry_ts_ms").and_then(serde_json::Value::as_i64).filter(|v| *v > 0)?;
+                    (MarketClass::Future, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        Some(expiry), None, None, Some(SettlementType::Cash))
+                }
+            }
+            _ => return None,
+        };
+    let definition = InstrumentDefinition {
+        instrument_id: format!("{venue_id}:{native_symbol}"),
+        market_class, venue_id: venue_id.to_owned(), native_symbol: native_symbol.to_owned(),
+        underlying_instrument_id, base_currency, quote_currency, settlement_currency,
+        contract_multiplier, tick_size, quantity_step, expiry_ts_ms, strike_price, option_right, settlement_type,
+    };
+    definition.validate().ok()?;
+    Some(definition)
+}
+
+async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value) -> (usize, usize) {
+    let Some(items) = payload.get("items").and_then(serde_json::Value::as_array) else { return (0, 0); };
+    let mut registered = 0usize;
+    let mut skipped = 0usize;
+    for item in items {
+        let Some(definition) = canonical_definition_from_registry_item(item) else { skipped += 1; continue; };
+        let filter = doc! { "venue_id": &definition.venue_id, "native_symbol": &definition.native_symbol };
+        let document = match mongodb::bson::to_document(&definition) {
+            Ok(value) => value,
+            Err(error) => { tracing::warn!(error=%error, "registry definition serialization failed"); skipped += 1; continue; }
+        };
+        match state.market_instrument_definitions.replace_one(
+            filter, document, mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+        ).await {
+            Ok(_) => registered += 1,
+            Err(error) => { tracing::warn!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
+                "provider catalogue instrument registration failed"); skipped += 1; }
+        }
+    }
+    (registered, skipped)
+}
+
 /// Register or replace an explicit canonical market instrument mapping.
 /// Protected by the internal ingestion credential; this does not enable execution.
 pub(crate) async fn put_market_instrument_definition(
@@ -5341,12 +5435,17 @@ pub(crate) async fn put_market_instrument_definition(
     }
 }
 
-pub(crate) async fn get_instruments() -> impl IntoResponse {
-    (StatusCode::OK, Json(build_instrument_registry().await))
+pub(crate) async fn get_instruments(State(state): State<AppState>) -> impl IntoResponse {
+    let payload = build_instrument_registry().await;
+    let (registered, skipped) = sync_registry_definitions(&state, &payload).await;
+    tracing::info!(registered, skipped, "provider instrument catalogue synchronized to canonical MongoDB registry");
+    (StatusCode::OK, Json(payload))
 }
 
-pub(crate) async fn get_stock_instruments() -> impl IntoResponse {
+pub(crate) async fn get_stock_instruments(State(state): State<AppState>) -> impl IntoResponse {
     let mut payload = build_instrument_registry().await;
+    let (registered, skipped) = sync_registry_definitions(&state, &payload).await;
+    tracing::info!(registered, skipped, "stock instrument catalogue synchronized to canonical MongoDB registry");
     if let Some(items) = payload.get_mut("items").and_then(serde_json::Value::as_array_mut) {
         items.retain(|item| item.get("asset_class").and_then(|v| v.as_str()) == Some("Equities"));
         let count = items.len();
