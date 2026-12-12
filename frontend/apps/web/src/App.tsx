@@ -566,13 +566,20 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, mode = "live", onSwitchMode }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
-  const archiveViewportRef = useRef<HTMLDivElement | null>(null);
-  const [activeArchiveFace, setActiveArchiveFace] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
   useEffect(() => {
-    const viewport = archiveViewportRef.current;
-    const activeFace = viewport?.children[activeArchiveFace] as HTMLElement | undefined;
-    if (viewport && activeFace) viewport.style.height = `${activeFace.scrollHeight}px`;
-  }, [activeArchiveFace]);
+    if (!historyOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHistoryOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [historyOpen]);
 
   if (!archiveFeatures) {
     const comments = social?.comments || [];
@@ -610,35 +617,39 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       }
     }}
   >
-    <div ref={archiveViewportRef} className="archive-card-face-viewport" aria-label={item.name + " research views"} onScroll={(event) => { const viewport = event.currentTarget; const page = Math.round(viewport.scrollLeft / Math.max(1, viewport.clientWidth)); setActiveArchiveFace(Math.min(1, Math.max(0, page))); }}>
-      <div className="archive-card-face-track">
-        <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
-          <header className="archive-card-topline">
-            <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
-              <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
-              <button type="button" className={mode === "backtest" ? "active" : ""} aria-pressed={mode === "backtest"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("backtest"); }}>History</button>
-            </div>
-            <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
-          </header>
-          <div className="archive-instrument-header">
-            <div className="archive-instrument-identity">
-              <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
-              <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}{item.demo ? " · SAMPLE" : ""}</small></div>
-            </div>
-          </div>
-          <section className="archive-market-summary" aria-label={archiveFeatures ? "Validated opportunity" : "Market snapshot"}>
-            <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
-            <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
-            <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
-          </section>
-          {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
-        </section>
-        <section className="archive-card-face archive-card-backtest-face" aria-label={item.name + " backtesting"}>
-          <header className="archive-card-page-heading"><div><span>HISTORICAL RESEARCH</span><strong>Backtesting · {item.symbol}</strong></div><span>02 / 02</span></header>
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
-        </section>
+    <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
+      <header className="archive-card-topline">
+        <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
+          <button type="button" className={mode === "live" ? "active" : ""} aria-pressed={mode === "live"} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
+          <button type="button" className={historyOpen || mode === "backtest" ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
+        </div>
+        <span className="archive-algorithm-label">{algorithmName} · {algorithmVersion}</span>
+      </header>
+      <div className="archive-instrument-header">
+        <div className="archive-instrument-identity">
+          <span className="asset-mark">{item.symbol.slice(0, 1)}</span>
+          <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} <span>·</span> {item.market}{item.demo ? " · SAMPLE" : ""}</small></div>
+        </div>
       </div>
-    </div>
+      <section className="archive-market-summary" aria-label={archiveFeatures ? "Validated opportunity" : "Market snapshot"}>
+        <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{archiveFeatures ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
+        <div><span className="archive-data-label">{archiveFeatures ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={archiveFeatures ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{archiveFeatures ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
+        <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
+      </section>
+      {item.description ? <p className="archive-instrument-description">{item.description}</p> : null}
+    </section>
+    {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+      <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " historical research"}>
+        <div className="funspot-history-sheet-handle" aria-hidden="true" />
+        <header className="funspot-history-sheet-header">
+          <div><span>HISTORICAL RESEARCH</span><strong>{item.symbol} · History</strong></div>
+          <button type="button" className="funspot-history-sheet-close" aria-label="Close historical research" onClick={() => setHistoryOpen(false)}>×</button>
+        </header>
+        <div className="funspot-history-sheet-content">
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
+        </div>
+      </section>
+    </div> : null}
   </article>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
