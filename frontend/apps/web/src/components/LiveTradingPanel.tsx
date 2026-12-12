@@ -4,7 +4,7 @@ import {
   getQoinBrokerReadiness,
   getQoinAlgorithmDecision,
   type QoinVectorDecision,
-  getQoinExnessQuote,
+  getQoinBrokerQuote,
   getQoinForexRoutePreview,
   submitQoinOrder,
   reconcileQoinOrder,
@@ -90,7 +90,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         if (!active) return;
         const liveAccounts = result.items.filter((item) =>
           item.account_type === "live" && item.status === "active" && item.trading_enabled &&
-          (fxPair !== null || item.broker_id === "exness")
+          true
         );
         setAccounts(liveAccounts);
         const firstLive = liveAccounts[0];
@@ -129,16 +129,22 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
       setQuoteStatus(match
         ? "Fresh FX quote · " + match.bid + " / " + match.ask + " · " + match.spread_bps + " bps"
         : "Selected account has no fresh quote for " + fxPair + ".");
-    } else if (selectedAccount.broker_id === "exness") {
-      const nativeSymbol = symbol.replace(/^exness:/i, "").replace(/_EXNESS$/i, "");
-      getQoinExnessQuote(selectedAccount.account_id, nativeSymbol)
-        .then((quote) => {
+    } else {
+      getQoinBrokerQuote(selectedAccount.broker_id, selectedAccount.account_id, orderInstrumentId)
+        .then((result) => {
           if (!active) return;
-          setQuoteReady(true); setQuoteStatus("Fresh Exness quote · " + quote.bid + " / " + quote.ask);
+          if (result.quote_ready && result.quote) {
+            setQuoteReady(true);
+            setQuoteStatus("Fresh " + selectedAccount.broker_id.toUpperCase() + " quote · " + result.quote.bid + " / " + result.quote.ask);
+          } else {
+            setQuoteReady(false);
+            setQuoteStatus("Selected broker has no fresh quote for this instrument.");
+          }
         })
         .catch(() => {
           if (!active) return;
-          setQuoteReady(false); setQuoteStatus("Waiting for a fresh Exness quote. The account tick stream must be enabled.");
+          setQuoteReady(false);
+          setQuoteStatus("Waiting for a fresh quote from the selected broker adapter.");
         });
     }
     return () => { active = false; };
@@ -300,7 +306,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
     </div>
     {open ? <div className="qoin-live-trading-body">
       {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : accounts.length === 0 ? <p>No active eligible live broker account is mapped to this Qoin user. An operator must verify and map an account before orders can be sent.</p> : <>
-        <label>{fxPair ? "Forex broker account" : "Exness account"}
+        <label>Live broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
               {account.account_name} · {account.base_currency} · {account.account_type.toUpperCase()}
