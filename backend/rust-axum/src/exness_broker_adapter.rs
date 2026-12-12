@@ -20,6 +20,66 @@ use serde_json::Value;
 use mongodb::bson::doc;
 use std::{collections::HashMap, str::FromStr, time::{SystemTime, UNIX_EPOCH}};
 
+#[derive(Debug, Clone, PartialEq)]
+struct VerifiedSlippageEvidence {
+    quote_id: String,
+    quote_timestamp_ms: i64,
+    fill_timestamp_ms: i64,
+    reference_price: Decimal,
+    fill_price: Decimal,
+    executed_quantity: Decimal,
+    slippage_bps: Decimal,
+}
+
+fn correlate_fill_to_quote(
+    owner_uid: &str, account_id: &str, instrument_id: &str,
+    side: crate::broker_contract::OrderSide, fill_timestamp_ms: i64,
+    fill_price: Decimal, executed_quantity: Decimal, max_quote_age_ms: i64,
+    quote: &mongodb::bson::Document,
+) -> Result<VerifiedSlippageEvidence, ContractError> {
+    if owner_uid.trim().is_empty() || account_id.trim().is_empty() || instrument_id.trim().is_empty()
+        || fill_timestamp_ms <= 0 || fill_price <= Decimal::ZERO || executed_quantity <= Decimal::ZERO
+        || max_quote_age_ms <= 0 {
+        return Err(ContractError::InvalidOrder("fill or quote correlation inputs are invalid".into()));
+    }
+    if quote.get_str("owner_uid").ok() != Some(owner_uid)
+        || quote.get_str("broker_id").ok() != Some("exness")
+        || quote.get_str("account_id").ok() != Some(account_id)
+        || quote.get_str("instrument").ok() != Some(instrument_id) {
+        return Err(ContractError::Broker("slippage quote does not match owner, broker, account and instrument".into()));
+    }
+    let quote_timestamp_ms = quote.get_i64("provider_timestamp_ms")
+        .map_err(|_| ContractError::Broker("slippage quote omitted provider timestamp".into()))?;
+    if quote_timestamp_ms <= 0 || quote_timestamp_ms > fill_timestamp_ms
+        || fill_timestamp_ms.saturating_sub(quote_timestamp_ms) > max_quote_age_ms {
+        return Err(ContractError::Broker("slippage quote is stale or occurs after the fill".into()));
+    }
+    let bid = Decimal::from_str(&quote.get_f64("bid")
+        .map_err(|_| ContractError::Broker("slippage quote omitted bid".into()))?.to_string())
+        .map_err(|_| ContractError::Broker("slippage bid is invalid".into()))?;
+    let ask = Decimal::from_str(&quote.get_f64("ask")
+        .map_err(|_| ContractError::Broker("slippage quote omitted ask".into()))?.to_string())
+        .map_err(|_| ContractError::Broker("slippage ask is invalid".into()))?;
+    if bid <= Decimal::ZERO || ask < bid {
+        return Err(ContractError::Broker("slippage quote prices are invalid or crossed".into()));
+    }
+    let reference_price = match side {
+        crate::broker_contract::OrderSide::Buy => ask,
+        crate::broker_contract::OrderSide::Sell => bid,
+    };
+    let adverse_difference = match side {
+        crate::broker_contract::OrderSide::Buy => fill_price.checked_sub(reference_price),
+        crate::broker_contract::OrderSide::Sell => reference_price.checked_sub(fill_price),
+    }.ok_or_else(|| ContractError::Broker("slippage arithmetic overflow".into()))?;
+    let slippage_bps = adverse_difference.checked_mul(Decimal::from(10_000))
+        .and_then(|value| value.checked_div(reference_price))
+        .ok_or_else(|| ContractError::Broker("slippage basis-point calculation failed".into()))?;
+    let quote_id = quote.get_str("_id").map(str::to_owned)
+        .map_err(|_| ContractError::Broker("slippage quote has no durable source identity".into()))?;
+    Ok(VerifiedSlippageEvidence { quote_id, quote_timestamp_ms, fill_timestamp_ms,
+        reference_price, fill_price, executed_quantity, slippage_bps })
+}
+
 pub struct ExnessBrokerAdapter {
     database: mongodb::Database,
     // instrument_spec already fetches the provider conditions document. Reuse
@@ -652,6 +712,36 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn correlates_buy_and_sell_fills_against_executable_quote_sides() {
+        let quote = doc! { "_id":"tick-1", "owner_uid":"owner-1", "broker_id":"exness",
+            "account_id":"12345", "instrument":"EURUSD", "provider_timestamp_ms":10_000_i64,
+            "bid":1.1000_f64, "ask":1.1002_f64 };
+        let buy = correlate_fill_to_quote("owner-1","12345","EURUSD",
+            crate::broker_contract::OrderSide::Buy,10_500,Decimal::from_str("1.1003").unwrap(),
+            Decimal::new(1,1),1_000,&quote).unwrap();
+        assert!(buy.slippage_bps > Decimal::ZERO);
+        assert_eq!(buy.reference_price,Decimal::from_str("1.1002").unwrap());
+        assert_eq!(buy.quote_id,"tick-1");
+        let sell = correlate_fill_to_quote("owner-1","12345","EURUSD",
+            crate::broker_contract::OrderSide::Sell,10_500,Decimal::from_str("1.0999").unwrap(),
+            Decimal::new(1,1),1_000,&quote).unwrap();
+        assert!(sell.slippage_bps > Decimal::ZERO);
+        assert_eq!(sell.reference_price,Decimal::from_str("1.1").unwrap());
+    }
+
+    #[test]
+    fn rejects_stale_future_and_cross_account_slippage_quotes() {
+        let quote = doc! { "_id":"tick-2", "owner_uid":"owner-1", "broker_id":"exness",
+            "account_id":"12345", "instrument":"EURUSD", "provider_timestamp_ms":1_000_i64,
+            "bid":1.1_f64, "ask":1.1002_f64 };
+        let args = ("owner-1","12345","EURUSD",crate::broker_contract::OrderSide::Buy,10_000,
+            Decimal::from_str("1.1003").unwrap(),Decimal::ONE,500_i64);
+        assert!(correlate_fill_to_quote(args.0,args.1,args.2,args.3,args.4,args.5,args.6,args.7,&quote).is_err());
+        assert!(correlate_fill_to_quote("owner-1","99999","EURUSD",args.3,10_500,args.5,args.6,10_000,&quote).is_err());
+        assert!(correlate_fill_to_quote("owner-2","12345","EURUSD",args.3,10_500,args.5,args.6,10_000,&quote).is_err());
+    }
 
     #[test]
     fn account_snapshot_requires_an_explicit_active_orders_array() {
