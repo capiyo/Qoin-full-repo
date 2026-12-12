@@ -62,12 +62,14 @@ impl BinanceUsdMHistoricalStream {
         let mut cursor = self.from_ms;
         let mut funding = Vec::new();
         loop {
-            let mut query = url::form_urlencoded::Serializer::new(String::new());
-            query.append_pair("symbol", &self.symbol);
-            query.append_pair("startTime", &cursor.to_string());
-            query.append_pair("endTime", &self.to_ms.to_string());
-            query.append_pair("limit", "1000");
-            let encoded_query = query.finish();
+            let encoded_query = {
+                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                query.append_pair("symbol", &self.symbol);
+                query.append_pair("startTime", &cursor.to_string());
+                query.append_pair("endTime", &self.to_ms.to_string());
+                query.append_pair("limit", "1000");
+                query.finish()
+            };
             let url = format!("{BINANCE_FUTURES_FUNDING}?{encoded_query}");
             let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
                 .send().await.map_err(|error| format!("Binance funding history request failed: {error}"))?;
