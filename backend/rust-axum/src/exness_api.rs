@@ -452,6 +452,11 @@ impl ExnessApiClient {
         collection.create_index(mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "client_request_id": 1 })
             .build(), None).await.map_err(|_| "could not create Exness transaction event index".to_string())?;
+        collection.create_index(mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! { "received_at": 1 })
+            .options(mongodb::options::IndexOptions::builder()
+                .expire_after(Some(Duration::from_secs(180 * 24 * 60 * 60))).build())
+            .build(), None).await.map_err(|_| "could not create Exness transaction event retention index".to_string())?;
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
         let client = self.clone();
         let task = tokio::spawn(async move {
@@ -516,6 +521,7 @@ impl ExnessApiClient {
                         "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
                         "event_type": event_type, "client_request_id": client_request_id,
                         "operation_id": operation_id, "provider_event": raw, "received_at_ms": received_at_ms,
+                        "received_at": mongodb::bson::DateTime::from_millis(received_at_ms),
                         "source": "exness_server_events_transactions"
                     } }, mongodb::options::UpdateOptions::builder().upsert(true).build()).await
                         .map_err(|_| "MongoDB could not persist Exness transaction event; fill reconciliation is unavailable".to_string())?;
