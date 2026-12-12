@@ -5010,7 +5010,7 @@ async fn fetch_registry_json(
     serde_json::from_slice(&bytes).map_err(|_| "provider returned invalid JSON".into())
 }
 
-async fn build_instrument_registry() -> serde_json::Value {
+pub(crate) async fn build_instrument_registry() -> serde_json::Value {
     use std::{sync::OnceLock, time::Instant};
     static REGISTRY_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, serde_json::Value)>>> = OnceLock::new();
     let cache = REGISTRY_CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
@@ -5373,7 +5373,7 @@ fn canonical_definition_from_registry_item(
     Some(definition)
 }
 
-async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value) -> (usize, usize) {
+pub(crate) async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value) -> (usize, usize) {
     use futures_util::StreamExt;
     let Some(items) = payload.get("items").and_then(serde_json::Value::as_array) else { return (0, 0); };
     let definitions = items.iter().filter_map(canonical_definition_from_registry_item).collect::<Vec<_>>();
