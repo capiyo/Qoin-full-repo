@@ -6123,6 +6123,98 @@ pub(crate) async fn spawn_binance_options_stream(axum_addr: String, symbols: Vec
     }
 }
 
+fn parse_binance_derivatives_message(
+    envelope: &serde_json::Value,
+    venue: &str,
+) -> Option<MarketEvent> {
+    let data = envelope.get("data").unwrap_or(envelope);
+    let event_name = data.get("e").and_then(|value| value.as_str()).unwrap_or_default();
+    let symbol = data.get("s").and_then(|value| value.as_str())
+        .or_else(|| envelope.get("stream").and_then(|value| value.as_str())
+            .and_then(|stream| stream.split('@').next()))
+        .unwrap_or_default().to_ascii_uppercase();
+    if symbol.is_empty() { return None; }
+    let timestamp = data.get("E").and_then(|value| value.as_i64())
+        .or_else(|| data.get("T").and_then(|value| value.as_i64()))?;
+    let depth_side = |levels: Option<&Vec<serde_json::Value>>| -> Option<(f64, f64)> {
+        let levels = levels?;
+        let mut total = 0.0_f64;
+        let mut best = None;
+        for level in levels {
+            let pair = level.as_array()?;
+            let price = stream_number(pair.first())?;
+            let quantity = stream_number(pair.get(1))?;
+            if price <= 0.0 || quantity < 0.0 { return None; }
+            if best.is_none() { best = Some(price); }
+            total += quantity;
+        }
+        best.filter(|price| *price > 0.0).map(|price| (price, total))
+    };
+    if data.get("b").and_then(|value| value.as_array()).is_some()
+        && data.get("a").and_then(|value| value.as_array()).is_some() {
+        let (bid, bid_depth) = depth_side(data.get("b").and_then(|value| value.as_array()))?;
+        let (ask, ask_depth) = depth_side(data.get("a").and_then(|value| value.as_array()))?;
+        let update_id = data.get("u").or_else(|| data.get("lastUpdateId"))
+            .map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("depth20:{symbol}:{update_id}"), venue: venue.into(), symbol,
+            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
+            bid: Some(bid), ask: Some(ask), bid_size: Some(bid_depth), ask_size: Some(ask_depth),
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "trade" {
+        let id = data.get("t").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("trade:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "trade".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
+            size: stream_number(data.get("q")),
+            side: Some(if data.get("m").and_then(|value| value.as_bool()).unwrap_or(false) { "sell" } else { "buy" }.into()),
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if data.get("b").is_some() && data.get("a").is_some() && data.get("u").is_some() {
+        let id = data.get("u").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("book:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
+            bid: stream_number(data.get("b")), ask: stream_number(data.get("a")),
+            bid_size: stream_number(data.get("B")), ask_size: stream_number(data.get("A")),
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "markPriceUpdate" {
+        return Some(MarketEvent {
+            event_id: format!("funding:{symbol}:{timestamp}"), venue: venue.into(), symbol,
+            event_type: "mark_price".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
+            size: None, side: None, bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: stream_number(data.get("r")), open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "forceOrder" {
+        let order = data.get("o").unwrap_or(data);
+        let side = order.get("S").and_then(|value| value.as_str()).unwrap_or_default();
+        let liquidation_side = match side { "SELL" => Some("long"), "BUY" => Some("short"), _ => None };
+        let id = format!(
+            "{}:{}:{}:{}",
+            order.get("T").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string()),
+            side,
+            order.get("p").and_then(|value| value.as_str()).unwrap_or(""),
+            order.get("q").and_then(|value| value.as_str()).unwrap_or("")
+        );
+        return Some(MarketEvent {
+            event_id: format!("liquidation:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "liquidation".into(),
+            ts_ms: order.get("T").and_then(|value| value.as_i64()).unwrap_or(timestamp),
+            price: stream_number(order.get("p")), size: stream_number(order.get("q")), side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None, funding_rate: None,
+            open_interest: None, liquidation_side: liquidation_side.map(str::to_owned),
+        });
+    }
+    None
+}
+
 async fn spawn_binance_derivatives_stream(
     axum_addr: String,
     symbols: Vec<String>,
@@ -6169,88 +6261,7 @@ async fn spawn_binance_derivatives_stream(
                             continue;
                         }
                     };
-                    let data = envelope.get("data").unwrap_or(&envelope);
-                    let event_name = data.get("e").and_then(|value| value.as_str()).unwrap_or_default();
-                    let symbol = data.get("s").and_then(|value| value.as_str())
-                        .or_else(|| envelope.get("stream").and_then(|value| value.as_str())
-                            .and_then(|stream| stream.split('@').next()))
-                        .unwrap_or_default().to_ascii_uppercase();
-                    if symbol.is_empty() { continue; }
-                    let Some(timestamp) = data.get("E").and_then(|value| value.as_i64())
-                        .or_else(|| data.get("T").and_then(|value| value.as_i64())) else { continue; };
-                    let depth_side = |levels: Option<&Vec<serde_json::Value>>| -> Option<(f64, f64)> {
-                        let levels = levels?;
-                        let mut total = 0.0_f64;
-                        let mut best = None;
-                        for level in levels {
-                            let pair = level.as_array()?;
-                            let price = stream_number(pair.first())?;
-                            let quantity = stream_number(pair.get(1))?;
-                            if price <= 0.0 || quantity < 0.0 { return None; }
-                            if best.is_none() { best = Some(price); }
-                            total += quantity;
-                        }
-                        best.filter(|price| *price > 0.0).map(|price| (price, total))
-                    };
-                    let event = if data.get("b").and_then(|value| value.as_array()).is_some()
-                        && data.get("a").and_then(|value| value.as_array()).is_some() {
-                        let Some((bid, bid_depth)) = depth_side(data.get("b").and_then(|value| value.as_array())) else { continue; };
-                        let Some((ask, ask_depth)) = depth_side(data.get("a").and_then(|value| value.as_array())) else { continue; };
-                        let update_id = data.get("u").or_else(|| data.get("lastUpdateId")).map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
-                        Some(MarketEvent {
-                            event_id: format!("depth20:{symbol}:{update_id}"), venue: venue.into(), symbol: symbol.clone(),
-                            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
-                            bid: Some(bid), ask: Some(ask), bid_size: Some(bid_depth), ask_size: Some(ask_depth),
-                            funding_rate: None, open_interest: None, liquidation_side: None,
-                        })
-                    } else if event_name == "trade" {
-                        let id = data.get("t").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
-                        Some(MarketEvent {
-                            event_id: format!("trade:{symbol}:{id}"), venue: venue.into(), symbol: symbol.clone(),
-                            event_type: "trade".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
-                            size: stream_number(data.get("q")),
-                            side: Some(if data.get("m").and_then(|value| value.as_bool()).unwrap_or(false) { "sell" } else { "buy" }.into()),
-                            bid: None, ask: None, bid_size: None, ask_size: None,
-                            funding_rate: None, open_interest: None, liquidation_side: None,
-                        })
-                    } else if data.get("b").is_some() && data.get("a").is_some() && data.get("u").is_some() {
-                        let id = data.get("u").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
-                        Some(MarketEvent {
-                            event_id: format!("book:{symbol}:{id}"), venue: venue.into(), symbol: symbol.clone(),
-                            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
-                            bid: stream_number(data.get("b")), ask: stream_number(data.get("a")),
-                            bid_size: stream_number(data.get("B")), ask_size: stream_number(data.get("A")),
-                            funding_rate: None, open_interest: None, liquidation_side: None,
-                        })
-                    } else if event_name == "markPriceUpdate" {
-                        Some(MarketEvent {
-                            event_id: format!("funding:{symbol}:{timestamp}"), venue: venue.into(), symbol: symbol.clone(),
-                            event_type: "mark_price".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
-                            size: None, side: None, bid: None, ask: None, bid_size: None, ask_size: None,
-                            funding_rate: stream_number(data.get("r")), open_interest: None, liquidation_side: None,
-                        })
-                    } else if event_name == "forceOrder" {
-                        let order = data.get("o").unwrap_or(data);
-                        let side = order.get("S").and_then(|value| value.as_str()).unwrap_or_default();
-                        let liquidation_side = match side { "SELL" => Some("long"), "BUY" => Some("short"), _ => None };
-                        let id = format!(
-                            "{}:{}:{}:{}",
-                            order.get("T").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string()),
-                            side,
-                            order.get("p").and_then(|value| value.as_str()).unwrap_or(""),
-                            order.get("q").and_then(|value| value.as_str()).unwrap_or("")
-                        );
-                        Some(MarketEvent {
-                            event_id: format!("liquidation:{symbol}:{id}"), venue: venue.into(), symbol: symbol.clone(),
-                            event_type: "liquidation".into(),
-                            ts_ms: order.get("T").and_then(|value| value.as_i64()).unwrap_or(timestamp),
-                            price: stream_number(order.get("p")), size: stream_number(order.get("q")), side: None,
-                            bid: None, ask: None, bid_size: None, ask_size: None, funding_rate: None,
-                            open_interest: None, liquidation_side: liquidation_side.map(str::to_owned),
-                        })
-                    } else { None };
-                    if let Some(event) = event {
-                        submit_market_event(&client, &endpoint, &event, provider_source).await;
+                    if let Some(event) = parse_binance_derivatives_message(&envelope, venue) {                        submit_market_event(&client, &endpoint, &event, provider_source).await;
                     }
                 }
             }
@@ -7262,5 +7273,60 @@ pub(crate) async fn stop_scanner(
             tracing::error!(error=%error, "scanner stop request persistence failed");
             (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner stop request could not be saved"})))
         }
+    }
+}
+
+
+#[cfg(test)]
+mod binance_derivatives_stream_tests {
+    use super::*;
+
+    #[test]
+    fn coinm_trade_event_keeps_venue_and_contract_identity() {
+        let payload = serde_json::json!({
+            "stream": "btcusd_perp@trade",
+            "data": {
+                "e": "trade", "E": 1_800_000_000_123_i64, "T": 1_800_000_000_122_i64,
+                "s": "BTCUSD_PERP", "t": 77, "p": "65000.5", "q": "2", "m": false
+            }
+        });
+        let event = parse_binance_derivatives_message(&payload, "binance_coinm").unwrap();
+        assert_eq!(event.venue, "binance_coinm");
+        assert_eq!(event.symbol, "BTCUSD_PERP");
+        assert_eq!(event.event_type, "trade");
+        assert_eq!(event.side.as_deref(), Some("buy"));
+        assert_eq!(event.event_id, "trade:BTCUSD_PERP:77");
+        assert_eq!(event.price, Some(65000.5));
+        assert_eq!(event.size, Some(2.0));
+    }
+
+    #[test]
+    fn options_depth_event_preserves_real_bid_ask_and_sequence() {
+        let payload = serde_json::json!({
+            "stream": "btc-270101-100000-c@depth20@100ms",
+            "data": {
+                "e": "depthUpdate", "E": 1_800_000_000_123_i64, "T": 1_800_000_000_122_i64,
+                "s": "BTC-270101-100000-C", "u": 987,
+                "b": [["125.5", "4"], ["125.0", "6"]],
+                "a": [["126.0", "3"], ["126.5", "5"]]
+            }
+        });
+        let event = parse_binance_derivatives_message(&payload, "binance_options").unwrap();
+        assert_eq!(event.venue, "binance_options");
+        assert_eq!(event.symbol, "BTC-270101-100000-C");
+        assert_eq!(event.event_type, "book");
+        assert_eq!(event.event_id, "depth20:BTC-270101-100000-C:987");
+        assert_eq!(event.bid, Some(125.5));
+        assert_eq!(event.ask, Some(126.0));
+        assert_eq!(event.bid_size, Some(10.0));
+        assert_eq!(event.ask_size, Some(8.0));
+    }
+
+    #[test]
+    fn derivative_event_without_provider_timestamp_is_rejected() {
+        let payload = serde_json::json!({
+            "data": { "e": "trade", "s": "BTCUSD_PERP", "p": "65000", "q": "1", "t": 5 }
+        });
+        assert!(parse_binance_derivatives_message(&payload, "binance_coinm").is_none());
     }
 }
