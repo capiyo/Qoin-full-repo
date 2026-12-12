@@ -679,9 +679,11 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "error":format!("MT5 account currency could not be verified: {error}")
         }))),
     };
-    if instrument_spec.quote_currency != account_snapshot.account_currency {
+    if instrument_spec.quote_currency != account_snapshot.account_currency
+        || (instrument_spec.price_currency_to_account_rate.to_f64().unwrap_or(0.0) - 1.0).abs() > 1e-9
+    {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"historical FX conversion is unavailable for this backtest; instrument quote currency must match the broker account currency",
+            "error":"historical FX conversion is unavailable for this backtest; instrument quote currency must match the broker account currency at a 1:1 conversion rate",
             "instrument_quote_currency":instrument_spec.quote_currency,
             "account_currency":account_snapshot.account_currency
         })));
