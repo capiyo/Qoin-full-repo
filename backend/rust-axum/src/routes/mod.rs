@@ -655,7 +655,7 @@ fn spawn_scanner_worker(state: AppState) {
                         "desired_state": "running"
                     },
                     doc! { "$set": {
-                        "broker_accounts_checked": owner_account_documents.len() as i64,
+                        "broker_accounts_discovered": owner_account_documents.len() as i64,
                         "fresh_market_checks": fresh_market_checks,
                         "pending_validation_checks": pending_validation_checks,
                         "instruments_observed": observed,
