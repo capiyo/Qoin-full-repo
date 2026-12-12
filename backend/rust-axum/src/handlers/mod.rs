@@ -1376,11 +1376,14 @@ pub(crate) async fn submit_live_order(
             let dispatch_started = existing.as_ref()
                 .and_then(|record|record.get_bool("dispatch_started").ok())
                 .unwrap_or(false);
-            let reconciliation_required = match existing_status {
-                "preflight_pending" | "risk_approved" | "rejected_preflight" | "accepted" | "reconciled" => false,
-                "submitting" | "reconciliation_required" => true,
-                _ => true,
-            };
+            let reconciliation_required = existing.as_ref()
+                .and_then(|record|record.get_bool("reconciliation_required").ok())
+                .unwrap_or_else(|| match existing_status {
+                    "preflight_pending" | "risk_approved" | "rejected_preflight"
+                    | "accepted" | "rejected" | "failed" | "partially_filled"
+                    | "filled" | "cancelled" | "cancel_pending" | "confirmed" => false,
+                    _ => dispatch_started,
+                });
             return (StatusCode::CONFLICT, Json(serde_json::json!({
                 "error":"client_order_id has already been reserved; an existing order is never resubmitted",
                 "client_order_id":submission.order.client_order_id,
