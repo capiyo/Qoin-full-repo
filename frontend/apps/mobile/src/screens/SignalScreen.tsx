@@ -53,7 +53,7 @@ export function SignalScreen() {
       const result = await evaluateQoinSignal({ observation: forces, has_open_position: false });
       setSignal(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reach the Qoin API.");
+      setError(err instanceof Error ? err.message : "Could not reach Funspot.");
     } finally {
       setBusy(false);
     }
