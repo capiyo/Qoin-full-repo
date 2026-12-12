@@ -510,6 +510,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
             "market_data":"aggregate trades, 1h mark-price closes, historical funding rates and 1h open interest where retained; liquidation events are unavailable",
             "open_interest_available_from_ms":open_interest_available_from_ms,
+            "liquidity_assumption":"aggregate trade volume is a participation-cap proxy; resting order-book depth and queue position are not modeled",
             "position_quantity_unit":"base_asset_units",
             "simulated_capital_currency":"instrument_quote_asset",
             "margin_model":"1x fully-funded long-only cash-equivalent; leverage, liquidation and short positions are not modeled",
