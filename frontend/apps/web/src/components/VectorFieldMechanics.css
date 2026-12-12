@@ -54,3 +54,39 @@
 .qoin-vector-market-modal .qoin-historical-chart-note { color: #8199b8 !important; }
 .qoin-vector-market-modal .qoin-historical-chart-frame { border: 0 !important; border-radius: 0 !important; }
 .qoin-vector-market-modal .qoin-historical-chart-frame svg { background: transparent !important; }
+
+
+/* Mobile feeder geometry stays a compact dialog over Mechanics, not a full-page takeover. */
+@media (max-width:650px) {
+  .qoin-vector-modal-backdrop {
+    padding: 18px !important;
+    place-items: center;
+  }
+  .qoin-vector-modal {
+    width: min(100%, 520px);
+    max-height: min(78dvh, 620px);
+    border-radius: 16px;
+  }
+  .qoin-vector-modal-header {
+    flex: 0 0 auto;
+    padding: 11px 12px 9px;
+    gap: 10px;
+  }
+  .qoin-vector-modal-header h2 { font-size: 15px; }
+  .qoin-vector-modal-header p { font-size: 9px; }
+  .qoin-vector-modal-header > button {
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+  }
+  .qoin-vector-modal .qoin-vector-field-canvas {
+    height: min(42dvh, 340px);
+    min-height: 230px;
+    flex: 0 1 auto;
+  }
+  .qoin-vector-modal-foot {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    gap: 6px 10px;
+  }
+}
