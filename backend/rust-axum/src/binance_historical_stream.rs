@@ -429,6 +429,14 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         Ok(result) => result,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
+    if result.valid_windows < state_paced_config.min_valid_windows {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"insufficient valid state-paced windows for a meaningful backtest",
+            "valid_windows":result.valid_windows,
+            "required_valid_windows":state_paced_config.min_valid_windows,
+            "window_minutes":window_minutes
+        })));
+    }
 
     // Re-fetch bounded pages for the fill pass instead of retaining a second
     // raw event archive. The simulator input is capped by max_events.
