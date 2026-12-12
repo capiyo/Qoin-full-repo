@@ -85,6 +85,19 @@ test("seven-force attention exposes all 49 directed links in canonical feature o
   assert.ok(frame.wires.every((wire) => Number.isFinite(wire.weight)));
 });
 
+test("web and mobile Mechanics render the complete seven-variable peer network without floating pulses", () => {
+  const frame = buildMechanicsFrame(payload(7));
+  const pairs = new Set(frame.wires.filter(wire => wire.from !== wire.to).map(wire => [wire.from, wire.to].sort().join(":")));
+  assert.equal(pairs.size, 21);
+
+  const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
+  const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
+  assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
+  assert.doesNotMatch(web, /pulses\.forEach|requestAnimationFrame\(tick\)/);
+  assert.match(mobile, /pairWires\.map/);
+  assert.match(mobile, /frame\.wires/);
+});
+
 test("adaptive lagged relationships render only the explicitly supplied direction and weight", () => {
   const input = {
     ...payload(2),
