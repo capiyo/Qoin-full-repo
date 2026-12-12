@@ -983,6 +983,20 @@ export function runQoinMt5StatePacedBacktest(input: QoinMt5StatePacedBacktestReq
   });
 }
 
+export type QoinExnessStatePacedBacktestRequest = {
+  account_id: string; instrument: string; asset_class: "forex";
+  timeframe?: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
+  from_ms: number; to_ms: number; max_events?: number;
+  initial_capital?: number; fee_bps?: number; slippage_bps?: number;
+  latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
+};
+/** Fetches bounded Exness Forex candle pages on demand, then runs state-paced decisions and simulated fills. */
+export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced/exness-stream", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 /** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
 export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
   return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
