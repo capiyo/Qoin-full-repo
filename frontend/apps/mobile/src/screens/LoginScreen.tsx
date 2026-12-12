@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
 import * as Google from "expo-auth-session/providers/google";
@@ -51,7 +51,7 @@ export function LoginScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
-        <View style={styles.card}>
+        <ScrollView style={styles.cardScroll} contentContainerStyle={styles.card} keyboardShouldPersistTaps="handled">
           <View style={styles.sheetHandle} />
           <Text style={styles.brand}>Funspot</Text>
           <Text style={styles.subtitle}>Sign in or create your account to keep your research in sync.</Text>
@@ -78,7 +78,7 @@ export function LoginScreen() {
           </Pressable>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {!firebaseConfigured ? <Text style={styles.hint}>Google sign-in needs Firebase configuration. Email sign-in remains available when the API email service is configured.</Text> : null}
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -86,7 +86,8 @@ export function LoginScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#0B0E11", justifyContent: "flex-end", padding: 0 },
   keyboard: { flex: 1, width: "100%", justifyContent: "flex-end" },
-  card: { width: "100%", backgroundColor: "#181A20", borderTopLeftRadius: 26, borderTopRightRadius: 26, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, padding: 24, paddingTop: 14, paddingBottom: 32, borderWidth: 0, elevation: 0 },
+  cardScroll: { width: "100%", maxHeight: "92%", flexGrow: 0, backgroundColor: "#181A20", borderTopLeftRadius: 26, borderTopRightRadius: 26, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, overflow: "hidden" },
+  card: { padding: 24, paddingTop: 14, paddingBottom: 32 },
   sheetHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#5E6673", marginBottom: 18 },
   brand: { color: "#EAECEF", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
   subtitle: { color: "#848E9C", fontSize: 14, textAlign: "center", marginBottom: 24 },
