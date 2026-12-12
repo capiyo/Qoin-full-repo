@@ -1,0 +1,87 @@
+/* Funspot global card-surface contract.
+   Cards are content groupings, never painted containers. This file is imported last
+   so legacy themes and platform parity layers cannot reintroduce card chrome. */
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+  .explore-compact-card,.qoin-demo-instrument,.algorithm-card,.coverage-card,
+  .market-pulse-panel,.explore-note,.empty-state,.archive-card-face,
+  .archive-card-live-face,.archive-card-chart-face,.archive-card-backtest-face,
+  .qoin-card-pager,.archive-card-pager,.archive-broker-section,.archive-broker-item,
+  .archive-chart-placeholder,.qoin-model-primary,.qoin-model-stat-grid > div,
+  .engine-metrics > div,.attention-panel,.live-state-panel,.feature-space-panel,
+  .strategy-map-panel,.contribution-panel,.macro-item,.news-item,.provider-empty,
+  .raw-tape,.raw-tape-toggle,.trace-panel,.trace-source,.trace-gate,
+  .decision-trace-panel,.decision-insight-panel,.mechanics-panel,
+  .qoin-live-data-panel,.qoin-mechanics-decision-strip,.qoin-trading-chart-panel,
+  .qoin-home-card,.qoin-stat-card,.qoin-metric-card,.qoin-data-card,
+  .qoin-panel,.qoin-surface-card,.qoin-content-card,.qoin-section-card,
+  .qoin-list-card,.qoin-position-card,.qoin-order-card,.qoin-portfolio-card
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+  .explore-compact-card,.qoin-demo-instrument,.algorithm-card,.coverage-card,
+  .market-pulse-panel,.explore-note,.empty-state,.archive-card-face,
+  .archive-card-live-face,.archive-card-chart-face,.archive-card-backtest-face,
+  .qoin-card-pager,.archive-card-pager,.archive-broker-section,.archive-broker-item,
+  .archive-chart-placeholder,.qoin-model-primary,.qoin-model-stat-grid > div,
+  .engine-metrics > div,.attention-panel,.live-state-panel,.feature-space-panel,
+  .strategy-map-panel,.contribution-panel,.macro-item,.news-item,.provider-empty,
+  .raw-tape,.trace-panel,.decision-trace-panel,.decision-insight-panel,
+  .mechanics-panel,.qoin-live-data-panel,.qoin-mechanics-decision-strip,
+  .qoin-trading-chart-panel,.qoin-home-card,.qoin-stat-card,.qoin-metric-card,
+  .qoin-data-card,.qoin-panel,.qoin-surface-card,.qoin-content-card,
+  .qoin-section-card,.qoin-list-card,.qoin-position-card,.qoin-order-card,
+  .qoin-portfolio-card
+):is(:hover,:focus,:focus-within,:active) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+/* Catch legacy and newly introduced card wrappers by their semantic class names.
+   Functional modal sheets, overlays and form controls retain their own treatment. */
+#root .qoin-shell :where(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop)
+ :not(button):not(input):not(select):not(textarea) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :where(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop)
+ :not(button):not(input):not(select):not(textarea):is(:hover,:focus,:focus-within,:active) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+/* No pseudo-element card frames, gradients or decorative outlines. */
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.qoin-demo-instrument,.algorithm-card,
+.coverage-card,.market-pulse-panel,.explore-note,.empty-state,.qoin-panel,
+.qoin-surface-card,.qoin-content-card,.qoin-section-card)::before,
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.qoin-demo-instrument,.algorithm-card,
+.coverage-card,.market-pulse-panel,.explore-note,.empty-state,.qoin-panel,
+.qoin-surface-card,.qoin-content-card,.qoin-section-card)::after {
+  content: none !important;
+  display: none !important;
+}
