@@ -225,6 +225,10 @@ impl ExnessApiClient {
             "source_identity": source, "source": "exness_trader_api_websocket"
         };
         collection.insert_one(document, None).await.map_err(|_| "MongoDB failed to persist an Exness tick; live quote evidence is unavailable".to_string())?;
+        // Publish only after durable persistence succeeds.
+        let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
+            .insert((owner_uid.clone(), self.account_id.clone(), tick.instrument.clone()), tick.clone());
         Ok(())
     }
 
@@ -789,9 +793,7 @@ impl ExnessApiClient {
                     if let Some(tick) = parse_exness_tick(&value) {
                         if !instruments.iter().any(|instrument| instrument == &tick.instrument) { continue; }
                         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
-                        let owner_uid = self.tick_persistence.as_ref().map(|(_, owner)| owner.as_str()).unwrap_or("unscoped");
-                        cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
-                            .insert((owner_uid.to_owned(), self.account_id.clone(), tick.instrument.clone()), tick.clone());
+                        // The receiver persists the tick before publishing it to the quote cache.
                         sender.send(tick).await.map_err(|_| "Qoin tick receiver closed".to_string())?;
                     }
                 }
