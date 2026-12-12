@@ -4256,80 +4256,22 @@ pub(crate) async fn run_synthetic_state_paced_backtest(
 
 
 pub(crate) async fn run_mongo_state_paced_backtest(
-    State(s): State<AppState>,
-    headers: HeaderMap,
-    Json(request): Json<MongoStatePacedBacktestRequest>,
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+    Json(_request): Json<MongoStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
-    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
-        Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
-    };
-    let provider = request.provider.trim().to_ascii_lowercase();
-    let symbol = request.symbol.trim().to_ascii_uppercase();
-    let venue = request.venue.trim().to_ascii_lowercase();
-    let dataset_id = request.dataset_id.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
-    let max_events = request.max_events.unwrap_or(250_000);
-    let data_mode = match request.data_mode.trim().to_ascii_lowercase().as_str() {
-        "trade_level" => crate::state_paced::BacktestDataMode::TradeLevel,
-        "proxy" => crate::state_paced::BacktestDataMode::Proxy,
-        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"data_mode must be trade_level or proxy; synthetic fixtures are not accepted"
-        }))),
-    };
-    let valid_token = |value: &str, max_len: usize| {
-        !value.is_empty() && value.len() <= max_len
-            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':'))
-    };
-    if !valid_token(&provider, 64) || !valid_token(&symbol, 32) || !valid_token(&venue, 64)
-        || dataset_id.as_deref().is_some_and(|value| !valid_token(value, 128))
-        || request.range_start_ms <= 0 || request.range_end_ms <= request.range_start_ms
-        || !(1..=1_000_000).contains(&max_events)
-    {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"provider, symbol, venue, dataset, time range or max_events is invalid; ranges must be bounded"
-        })));
-    }
-    let metadata = crate::state_paced_backtest::WindowSourceMetadata {
-        provider: provider.clone(),
-        dataset_id,
-        symbol: symbol.clone(),
-        venue: venue.clone(),
-        data_mode,
-        range_start_ms: Some(request.range_start_ms),
-        range_end_ms: Some(request.range_end_ms),
-    };
-    let mut source = match crate::state_paced_backtest::MongoHistoricalWindowSource::new(
-        s.events.clone(), metadata, max_events,
-    ).await {
-        Ok(source) => source,
-        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
-    };
-    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
-        &mut source, &s.state_paced_config, &s.signal_config, crate::state_paced::DEFAULT_MODEL_VERSION,
-    ).await {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::warn!(error=%error,provider=%provider,symbol=%symbol,venue=%venue,
-                "Mongo-backed state-paced backtest rejected its historical source");
-            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error})));
-        }
-    };
-    if let Some(config) = result.run.config.as_object_mut() {
-        config.insert("owner_uid".to_owned(), serde_json::json!(owner_uid));
-        config.insert("source_kind".to_owned(), serde_json::json!("mongodb_historical_events"));
-    }
-    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
-        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
-    );
-    if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&s.backtest_runs, &result.run).await {
-        tracing::error!(error=%error,run_id=%result.run.run_id,"Mongo-backed state-paced run metadata persistence failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
-    }
-    if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(&s.backtest_runs, s.state_paced_config.backtest_retention).await {
-        tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
-    }
-    (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default()))
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"MongoDB historical-event backtesting is disabled. Historical runs must use an on-demand provider stream; MongoDB stores compact run metadata only.",
+            "supported_stream_routes":[
+                "/api/v1/backtest/state-paced/exness-stream",
+                "/api/v1/backtest/state-paced/mt5-stream",
+                "/api/v1/backtest/state-paced/binance-usdm-stream"
+            ],
+            "raw_market_history_persisted":false
+        })),
+    )
 }
 
 pub(crate) async fn run_backtest(
