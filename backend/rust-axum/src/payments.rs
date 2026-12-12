@@ -156,6 +156,10 @@ async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount
         .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
+fn withdrawal_phone_matches(user: &Document, phone: &str) -> bool {
+    user.get_str("verified_mpesa_phone").ok() == Some(phone)
+}
+
 fn validate_amount(amount: i64) -> Result<(), StatusCode> {
     if !(MIN_AMOUNT_KES..=MAX_AMOUNT_KES).contains(&amount) { return Err(StatusCode::BAD_REQUEST); }
     Ok(())
@@ -387,7 +391,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let phone = normalize_phone(&input.phone_number)?;
     let user = s.users.find_one(doc!{"_id":&uid,"status":"active"},None).await
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
-    if user.get_str("verified_mpesa_phone").ok() != Some(phone.as_str()) {
+    if !withdrawal_phone_matches(&user, &phone) {
         return Err(StatusCode::FORBIDDEN);
     }
     let key = headers.get("idempotency-key").and_then(|v|v.to_str().ok())
@@ -592,6 +596,14 @@ mod tests {
         assert_eq!(normalize_phone("0812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("254812345678"), Err(StatusCode::BAD_REQUEST));
         assert_eq!(normalize_phone("+25471234"), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn withdrawals_only_match_the_stk_verified_phone() {
+        let user = doc!{"verified_mpesa_phone":"254712345678"};
+        assert!(withdrawal_phone_matches(&user, "254712345678"));
+        assert!(!withdrawal_phone_matches(&user, "254711111111"));
+        assert!(!withdrawal_phone_matches(&doc!{}, "254712345678"));
     }
 
     #[test]
