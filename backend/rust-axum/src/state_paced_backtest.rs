@@ -110,17 +110,20 @@ pub(crate) trait HistoricalStream: Send {
 /// A bounded in-memory tape captured during the same provider pass that
 /// produces state-paced decisions. The tape is consumed by simulated execution;
 /// it is never persisted as raw market history.
-pub(crate) type CapturedEventBuffer =
-    std::sync::Arc<std::sync::Mutex<Vec<MarketEvent>>>;
+pub(crate) type CapturedEventBuffer = std::sync::Arc<std::sync::Mutex<Vec<MarketEvent>>>;
 
 pub(crate) fn new_captured_event_buffer() -> CapturedEventBuffer {
     std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
 }
 
-pub(crate) fn take_captured_events(buffer: CapturedEventBuffer) -> Result<Vec<MarketEvent>, String> {
+pub(crate) fn take_captured_events(
+    buffer: CapturedEventBuffer,
+) -> Result<Vec<MarketEvent>, String> {
     let mutex = std::sync::Arc::try_unwrap(buffer)
         .map_err(|_| "historical event capture is still in use".to_owned())?;
-    mutex.into_inner().map_err(|_| "historical event capture lock was poisoned".to_owned())
+    mutex
+        .into_inner()
+        .map_err(|_| "historical event capture lock was poisoned".to_owned())
 }
 
 pub(crate) struct CapturingHistoricalStream<S: HistoricalStream> {
@@ -139,7 +142,8 @@ impl<S: HistoricalStream> HistoricalStream for CapturingHistoricalStream<S> {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String> {
         let event = self.inner.next_event().await?;
         if let Some(event) = event.as_ref() {
-            self.captured.lock()
+            self.captured
+                .lock()
                 .map_err(|_| "historical event capture lock was poisoned".to_owned())?
                 .push(event.clone());
         }
@@ -1099,7 +1103,9 @@ mod tests {
         let events = synthetic_fixture_events("BTCUSDT", "binance_spot", 300_000, 2, 2);
         let buffer = new_captured_event_buffer();
         let mut stream = CapturingHistoricalStream::new(
-            FixtureHistoricalStream { events: events.clone().into() },
+            FixtureHistoricalStream {
+                events: events.clone().into(),
+            },
             buffer.clone(),
         );
         let mut returned_ids = Vec::new();
@@ -1108,7 +1114,8 @@ mod tests {
         }
         drop(stream);
         let captured = take_captured_events(buffer).unwrap();
-        let captured_ids = captured.into_iter()
+        let captured_ids = captured
+            .into_iter()
             .map(|event| (event.ts_ms, event.event_id))
             .collect::<Vec<_>>();
         assert_eq!(captured_ids, returned_ids);
