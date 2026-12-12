@@ -997,6 +997,18 @@ export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBackt
   });
 }
 
+export type QoinBinanceUsdMStatePacedBacktestRequest = {
+  symbol: string; from_ms: number; to_ms: number; max_events?: number;
+  initial_capital?: number; fee_bps?: number; slippage_bps?: number;
+  latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
+};
+/** Streams Binance USD-M aggregate trades for derivatives backtests without Mongo history writes. */
+export function runQoinBinanceUsdMStatePacedBacktest(input: QoinBinanceUsdMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-usdm-stream", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
 /** Runs the shared state-paced engine over a bounded, read-only Mongo historical dataset. */
 export function runQoinStatePacedBacktest(input: QoinStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
   return authenticatedQoinRequest("/api/v1/backtest/state-paced", {
