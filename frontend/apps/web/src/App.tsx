@@ -440,7 +440,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         <option value="binance_spot">Binance Spot · crypto aggregate trades</option>
         <option value="binance_usdm">Binance USD-M · futures aggregate trades (1x long-only cash-equivalent execution)</option>
         <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
-        {brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=><option key={account.broker_id} value={"mt5_"+account.broker_id}>MT5 · {account.broker_id.toUpperCase()} (linked broker feed)</option>)}
+        {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId}>MT5 · {brokerId.toUpperCase()} (linked broker feed)</option>)}
       </select></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={sourceProvider.includes("binance")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
