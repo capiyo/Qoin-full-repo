@@ -1566,7 +1566,7 @@ pub(crate) async fn run(){
         .route("/internal/investment-plan",get(get_investment_plan).put(put_investment_plan))
         .route("/internal/market-horizons",get(get_market_horizons))
         .route("/internal/multi-horizon",post(evaluate_multi_horizon_inputs))
-        .with_state(state).layer(TraceLayer::new_for_http());
+        .with_state(state.clone()).layer(TraceLayer::new_for_http());
     let addr=env::var("QOIN_AXUM_ADDR").unwrap_or_else(|_|"127.0.0.1:8081".into());
     // Bind address may be 0.0.0.0 inside a container; provider callbacks must
     // connect through a concrete local interface instead of the wildcard address.
