@@ -164,11 +164,11 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
       <svg viewBox="0 0 100 100" role="img" aria-label="Qoin engine bullish and bearish vector space with native Rust motion on desktop">
         <defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth=".45" /></pattern></defs>
         <rect width="100" height="100" fill="url(#grid)" />
-        <path d="M10 8V90H94" fill="none" stroke="#4b82bd" strokeWidth=".8" />
-        <path d="M10 90L94 90 M10 90L10 8" stroke="#4b82bd" strokeWidth=".5" strokeDasharray="2 2" />
-        {points.length > 1 && <polyline points={trajectory} fill="none" stroke="#82b7ff" strokeWidth="1.1" strokeLinejoin="round" />}
-        {nativeMotion.length ? nativeMotion.map((item) => <circle key={item.id} cx={10 + (item.x + 1) * 40} cy={90 - (item.y + 1) * 40} r="1.25" fill="#82b7ff" opacity=".78" style={{ transition: "cx 420ms ease, cy 420ms ease" }} />) : history.map((item, index) => { const [px, py] = project(item); return <circle key={item.stored_at || index} cx={px} cy={py} r="1.5" fill="#82b7ff" />; })}
-        {decision?.decision_vector ? <><line x1="10" y1="90" x2={x} y2={y} stroke="#82b7ff" strokeWidth="1.8" /><circle cx={x} cy={y} r="3.8" fill="#82b7ff" stroke="white" strokeWidth="1.2" /><circle cx="10" cy="90" r="2" fill="#91a2b9" /></> : <text x="50" y="48" textAnchor="middle" fill="#91a2b9" fontSize="5">NO VECTOR YET</text>}
+        <path d="M10 8V90H94" fill="none" stroke="#F0B90B" strokeWidth=".8" />
+        <path d="M10 90L94 90 M10 90L10 8" stroke="#F0B90B" strokeWidth=".5" strokeDasharray="2 2" />
+        {points.length > 1 && <polyline points={trajectory} fill="none" stroke="#F0B90B" strokeWidth="1.1" strokeLinejoin="round" />}
+        {nativeMotion.length ? nativeMotion.map((item) => <circle key={item.id} cx={10 + (item.x + 1) * 40} cy={90 - (item.y + 1) * 40} r="1.25" fill="#F0B90B" opacity=".78" style={{ transition: "cx 420ms ease, cy 420ms ease" }} />) : history.map((item, index) => { const [px, py] = project(item); return <circle key={item.stored_at || index} cx={px} cy={py} r="1.5" fill="#F0B90B" />; })}
+        {decision?.decision_vector ? <><line x1="10" y1="90" x2={x} y2={y} stroke="#F0B90B" strokeWidth="1.8" /><circle cx={x} cy={y} r="3.8" fill="#F0B90B" stroke="white" strokeWidth="1.2" /><circle cx="10" cy="90" r="2" fill="#848E9C" /></> : <text x="50" y="48" textAnchor="middle" fill="#848E9C" fontSize="5">NO VECTOR YET</text>}
       </svg>
       <div className="axis-label axis-top">BEARISH COMPONENT ↑</div>
       <div className="axis-label axis-bottom">BULLISH COMPONENT →</div>
@@ -194,13 +194,13 @@ function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
       {[14, 24, 34].map((radius) => <polygon key={radius} points={labels.map((_, i) => {
         const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
         return (50 + Math.cos(angle) * radius) + "," + (50 + Math.sin(angle) * radius);
-      }).join(" ")} fill="none" stroke="rgba(255,255,255,.10)" strokeWidth=".5" />)}
+      }).join(" ")} fill="none" stroke="rgba(132,142,156,.14)" strokeWidth=".5" />)}
       {labels.map((label, i) => {
         const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
-        return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="rgba(255,255,255,.10)" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#91a2b9" fontSize="4.5">{label}</text></g>;
+        return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="rgba(132,142,156,.14)" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#848E9C" fontSize="4.5">{label}</text></g>;
       })}
-      {completeProfile && <><polygon points={polygon} fill="#4b82bd" fillOpacity=".16" stroke="#82b7ff" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#82b7ff" /> : null)}</>}
-      {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#91a2b9" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
+      {completeProfile && <><polygon points={polygon} fill="#F0B90B" fillOpacity=".16" stroke="#F0B90B" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#F0B90B" /> : null)}</>}
+      {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#848E9C" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
     </svg>
     <div className="feature-space-values">{labels.map((label,index) => <span key={label} title={explainQoinFeature(QOIN_FEATURE_NAMES[index])}>{label} <strong>{rawValues[index]?.toFixed(3) ?? "—"}</strong></span>)}</div>
     <p className="disclaimer">OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</p>
@@ -306,23 +306,23 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
     }] : []),
   ].sort((left, right) => (right.timestamp ?? -1) - (left.timestamp ?? -1)).slice(0, 40);
   const formatTime = (value: number | null) => value != null && Number.isFinite(value) ? new Date(value).toLocaleString() : "Timestamp unavailable";
-  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(255,255,255,.045)", borderRadius: 16, background: "#FFFFFF" }}>
+  return <section aria-label="Research decision and evidence ledger" style={{ display: "grid", gap: 12, padding: 16, border: "1px solid rgba(132,142,156,.14)", borderRadius: 16, background: "#181A20" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-      <div><strong style={{ color: "#eaf2ff", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#91a2b9", fontSize: 10 }}>A readable history of state-paced decisions and recent in-memory stream observations.</p></div>
-      <span style={{ color: "#82b7ff", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
+      <div><strong style={{ color: "#EAECEF", fontSize: 14 }}>Decision &amp; evidence ledger</strong><p style={{ margin: "4px 0 0", color: "#848E9C", fontSize: 10 }}>A readable history of state-paced decisions and recent in-memory stream observations.</p></div>
+      <span style={{ color: "#F0B90B", fontSize: 10, fontWeight: 800 }}>{records.length} RECORDS</span>
     </div>
     {records.length ? <div style={{ display: "grid", gap: 8 }}>
-      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid rgba(255,255,255,.045)", borderRadius: 11, background: record.kind === "decision" ? "#FFFFFF" : "#FFFFFF" }}>
+      {records.map((record) => <details key={record.id} style={{ padding: "11px 12px", border: "1px solid rgba(132,142,156,.14)", borderRadius: 11, background: record.kind === "decision" ? "#181A20" : "#181A20" }}>
         <summary style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer", listStyle: "none", flexWrap: "wrap" }}>
-          <span style={{ minWidth: 76, color: record.kind === "decision" ? "#82b7ff" : "#91a2b9", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
-          <strong style={{ flex: "1 1 180px", color: "#cbd8eb", fontSize: 11, textTransform: "capitalize" }}>{record.title}</strong>
-          <small style={{ color: "#91a2b9", fontSize: 9 }}>{formatTime(record.timestamp)}</small>
+          <span style={{ minWidth: 76, color: record.kind === "decision" ? "#F0B90B" : "#848E9C", fontSize: 9, fontWeight: 800, textTransform: "uppercase" }}>{record.kind}</span>
+          <strong style={{ flex: "1 1 180px", color: "#B7BDC6", fontSize: 11, textTransform: "capitalize" }}>{record.title}</strong>
+          <small style={{ color: "#848E9C", fontSize: 9 }}>{formatTime(record.timestamp)}</small>
         </summary>
-        <p style={{ margin: "9px 0 5px", color: "#c5d0c7", fontSize: 10, lineHeight: 1.5 }}>{record.summary}</p>
-        <small style={{ color: "#91a2b9", fontSize: 9 }}>Source reference · {record.reference}</small>
+        <p style={{ margin: "9px 0 5px", color: "#B7BDC6", fontSize: 10, lineHeight: 1.5 }}>{record.summary}</p>
+        <small style={{ color: "#848E9C", fontSize: 9 }}>Source reference · {record.reference}</small>
       </details>)}
-    </div> : <div style={{ padding: 16, borderRadius: 11, background: "#FFFFFF", color: "#91a2b9", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
-    <p style={{ margin: 0, color: "#91a2b9", fontSize: 9, lineHeight: 1.5 }}>Read-only state-paced decision history. Recent observations are held in a bounded client-side stream buffer.</p>
+    </div> : <div style={{ padding: 16, borderRadius: 11, background: "#181A20", color: "#848E9C", fontSize: 11 }}>No persisted evidence or decision records are available for this instrument yet.</div>}
+    <p style={{ margin: 0, color: "#848E9C", fontSize: 9, lineHeight: 1.5 }}>Read-only state-paced decision history. Recent observations are held in a bounded client-side stream buffer.</p>
   </section>;
 }
 
@@ -331,7 +331,7 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  void algorithmId;
  const values=(decision?.feature_trace||[]).filter(x=>x.directional_contribution!=null).map(x=>({name:x.name,value:x.directional_contribution??0}));
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
- return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#82b7ff":"#b4bac4"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
+ return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#F0B90B":"#848E9C"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
@@ -1189,7 +1189,7 @@ export default function App() {
     let active = true;
     getQoinInstruments().then(({ items }) => {
       if (!active) return;
-      const colors = ["#9299a5", "#82b7ff", "#4b82bd", "#91a2b9", "#82b7ff", "#cbd8eb"];
+      const colors = ["#848E9C", "#F0B90B", "#F0B90B", "#848E9C", "#F0B90B", "#B7BDC6"];
       const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
         typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
       const canonical = canonicalItems.map((item, index) => ({
@@ -1229,7 +1229,7 @@ export default function App() {
         }
         const connection = await getQoinExnessConnection(account.account_id);
         if (!active) return;
-        const colors = ["#82b7ff", "#6da8f2", "#4b82bd", "#91a2b9", "#cbd8eb"];
+        const colors = ["#F0B90B", "#F8D12F", "#F0B90B", "#848E9C", "#B7BDC6"];
         const mapped = [...new Set(connection.instruments)].slice(0, 120).map((instrument, index) => {
           const normalized = instrument.toUpperCase();
           const market = classifyExnessInstrument(normalized);
@@ -1463,18 +1463,18 @@ export default function App() {
           <h2 id="qoin-auth-title">Welcome to Funspot</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
           <form onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
-            <label htmlFor="funspot-auth-email" style={{ display:"block", color:"#667085", fontSize:13, marginBottom:6 }}>Email address</label>
-            <input id="funspot-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #D0D5DD", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#FFFFFF", color:"#172033" }} />
+            <label htmlFor="funspot-auth-email" style={{ display:"block", color:"#848E9C", fontSize:13, marginBottom:6 }}>Email address</label>
+            <input id="funspot-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF" }} />
             {authCodeSent ? <>
               <p className="auth-gate-copy">Enter the six-digit code sent to {authEmail}. It expires in 10 minutes.</p>
-              <input aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/[^0-9]/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #D0D5DD", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#FFFFFF", color:"#172033", letterSpacing:6, textAlign:"center" }} />
+              <input aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/[^0-9]/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF", letterSpacing:6, textAlign:"center" }} />
             </> : null}
             <button type="submit" className="qoin-email-auth-button" disabled={authBusy || (authCodeSent && authCode.length !== 6)}>
               {authBusy ? "Please wait…" : authCodeSent ? "Verify email and continue" : "Continue with email"}
             </button>
           </form>
-          {authCodeSent ? <button type="button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy} style={{ background:"none", border:0, color:"#2563EB", padding:"10px 0", cursor:"pointer" }}>Resend code</button> : null}
-          <div style={{ display:"flex", alignItems:"center", gap:12, margin:"16px 0", color:"#98A2B3", fontSize:11 }}><span style={{ flex:1, height:1, background:"#EAECF0" }} />OR<span style={{ flex:1, height:1, background:"#EAECF0" }} /></div>
+          {authCodeSent ? <button type="button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy} style={{ background:"none", border:0, color:"#F0B90B", padding:"10px 0", cursor:"pointer" }}>Resend code</button> : null}
+          <div style={{ display:"flex", alignItems:"center", gap:12, margin:"16px 0", color:"#848E9C", fontSize:11 }}><span style={{ flex:1, height:1, background:"#2B3139" }} />OR<span style={{ flex:1, height:1, background:"#2B3139" }} /></div>
           <button type="button" className="qoin-email-auth-button" onClick={() => void continueWithGoogle()} disabled={authBusy}>
             {authBusy ? "Connecting…" : "Continue with Google"}
           </button>
@@ -1749,7 +1749,7 @@ export default function App() {
                           className="attention-cell"
                           key={columnName}
                           title={weight == null ? `${rowName} → ${columnName}: not reported` : `${rowName} → ${columnName}: ${weight.toFixed(3)}`}
-                          style={weight == null ? undefined : { background: `rgba(37, 99, 235, ${0.08 + weight * 0.82})`, color: "#eaf2ff" }}
+                          style={weight == null ? undefined : { background: `rgba(240, 185, 11, ${0.08 + weight * 0.82})`, color: "#EAECEF" }}
                         >{weight?.toFixed(2) ?? "—"}</span>;
                       })}
                     </Fragment>
