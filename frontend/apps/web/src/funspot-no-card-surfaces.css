@@ -357,3 +357,37 @@
   border-color: var(--fs-border, #2B3139) !important;
   color: var(--fs-text, #EAECEF) !important;
 }
+
+
+/* Remaining nested fact groups, replay snippets and mechanics readouts are plain content. */
+#root .qoin-shell :is(
+  .instrument-overview-facts > div,.decision-insight-columns > div,
+  .vector-state-insights > div,.demo-profile-stats > div,
+  .archive-card-news-item,.archive-card-news-empty,.explore-comment-preview,
+  .archive-comment-preview,.explore-social-actions,.qoin-mechanics-topbar,
+  .qoin-mechanics-detail-grid > span,.qoin-mechanics-detail-row
+),
+#root .qoin-shell .trace-details pre,
+#root .qoin-shell .raw-event-list pre {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .preview-tag,
+#root .qoin-shell .coverage-status,
+#root .qoin-shell .broker-status.market_data_only {
+  background: var(--fs-yellow-soft, rgba(240,185,11,.12)) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .advanced-research-tools > summary {
+  background: var(--fs-surface-2, #1E2329) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
