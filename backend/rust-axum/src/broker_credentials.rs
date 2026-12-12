@@ -39,13 +39,16 @@ impl Drop for ExnessUserCredentials {
 }
 
 fn private_key() -> Result<RsaPrivateKey, String> {
-    let pem = std::env::var("QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM")
+    let mut pem = std::env::var("QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM")
         .map_err(|_| "per-user broker credential encryption is not configured".to_string())?;
     if pem.len() > 16_384 {
+        pem.zeroize();
         return Err("credential encryption key is invalid".into());
     }
-    RsaPrivateKey::from_pkcs8_pem(&pem)
-        .map_err(|_| "credential encryption key is invalid".to_string())
+    let parsed = RsaPrivateKey::from_pkcs8_pem(&pem)
+        .map_err(|_| "credential encryption key is invalid".to_string());
+    pem.zeroize();
+    parsed
 }
 
 pub(crate) fn public_key_pem() -> Result<String, String> {
