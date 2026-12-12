@@ -302,6 +302,8 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
         {orderHistory.slice(0, 8).map((item) => {
           const order = item.request?.order;
           const lifecycle = item.execution_lifecycle;
+          const needsReconciliation = item.reconciliation_required === true
+            || !["filled", "rejected", "failed", "cancelled", "canceled", "expired"].includes(item.status);
           return <div className="qoin-live-receipt" key={item.client_order_id}>
             <strong>{item.broker_id.toUpperCase()} · {order?.instrument_id ?? item.account_id}</strong>
             <span>{item.status} · {order?.side?.toUpperCase() ?? "ORDER"} {order?.quantity ?? ""}</span>
@@ -311,7 +313,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
               {lifecycle.total_fees && lifecycle.fee_currency ? " · fees " + lifecycle.total_fees + " " + lifecycle.fee_currency : ""}
             </small> : null}
             {item.reconciliation_required ? <small>Broker reconciliation still required; do not resubmit this order.</small> : null}
-            {item.reconciliation_required ? <button type="button" className="qoin-live-review-button"
+            {needsReconciliation ? <button type="button" className="qoin-live-review-button"
               disabled={historyBusyId === item.client_order_id}
               onClick={() => void reconcileHistoryOrder(item.client_order_id)}>
               {historyBusyId === item.client_order_id ? "Reconciling…" : "Reconcile"}
