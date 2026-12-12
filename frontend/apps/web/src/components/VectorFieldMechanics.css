@@ -424,3 +424,27 @@
 .qoin-vector-modal-header,.qoin-vector-modal-foot{border:0!important;background:transparent!important}
 .qoin-vector-modal-header{padding-left:0!important;padding-right:0!important}
 .qoin-vector-modal-foot{padding-left:0!important;padding-right:0!important}
+
+
+/* Final Mechanics 3D surface contract: the engine is geometry on the page,
+   never a framed panel or a separately colored canvas. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-surface,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-labels {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
+  isolation: auto !important;
+}
