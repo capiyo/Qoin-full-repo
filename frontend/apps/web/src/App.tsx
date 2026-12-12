@@ -333,11 +333,81 @@ function CardContributionGraph({decision,algorithmId}:{decision?:QoinVectorDecis
  const rows=values.filter(x=>Number.isFinite(x.value)).slice(0,7),max=Math.max(.000001,...rows.map(x=>Math.abs(x.value)));
  return <section className="qoin-card-graph"><div className="qoin-card-graph-heading"><strong>{"Force contributions"}</strong><span>{rows.length?"ENGINE OUTPUT":"AWAITING DATA"}</span></div>{rows.length?<svg viewBox="0 0 280 92" role="img" aria-label="Signed engine contribution graph"><line x1="114" y1="5" x2="114" y2="78" stroke="currentColor" opacity=".28" strokeDasharray="2 3"/>{rows.map((item,i)=>{const y=7+i*10,w=Math.min(76,Math.abs(item.value)/max*76),positive=item.value>=0;return <g key={item.name}><text x="108" y={y+6} textAnchor="end" fontSize="6.5" fill="currentColor">{item.name.replaceAll("_"," ").slice(0,15)}</text><rect x={positive?114:114-w} y={y} width={w} height="6" rx="2" fill={positive?"#F0B90B":"#848E9C"}/><text x="197" y={y+6} fontSize="6.5" fill="currentColor">{item.value.toFixed(3)}</text></g>})}<text x="114" y="89" textAnchor="middle" fontSize="5.5" fill="currentColor">ZERO</text></svg>:<p>Graph appears when the selected engine returns measured inputs.</p>}</section>
 }
+type HistoricalBacktestAssetClass = "forex" | "derivatives" | "stocks" | "crypto_spot";
+type HistoricalBacktestInput = {
+  providerId: string; assetClass: HistoricalBacktestAssetClass; instrument: string;
+  accountId?: string; fromMs: number; toMs: number; maxEvents: number;
+  windowMinutes: number; exnessTimeframe: "M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1";
+};
+type HistoricalBacktestOutput = Awaited<ReturnType<typeof runQoinMt5StatePacedBacktest>>;
+type HistoricalBacktestAdapter = {
+  assetClasses: readonly HistoricalBacktestAssetClass[];
+  requiresAccount: boolean;
+  maxEvents: number;
+  dataMode: string;
+  run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
+};
+
+function normalizeHistoricalAssetClass(value: string): HistoricalBacktestAssetClass {
+  if (/deriv/i.test(value)) return "derivatives";
+  if (/stock|equity|etf/i.test(value)) return "stocks";
+  if (/crypto/i.test(value)) return "crypto_spot";
+  return "forex";
+}
+
+const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = {
+  exness: {
+    assetClasses: ["forex"], requiresAccount: true, maxEvents: 250_000,
+    dataMode: "Provider candle history",
+    run: input => runQoinExnessStatePacedBacktest({
+      account_id: input.accountId!, instrument: input.instrument, asset_class: "forex",
+      timeframe: input.exnessTimeframe, from_ms: input.fromMs, to_ms: input.toMs,
+      max_events: input.maxEvents, window_minutes: input.windowMinutes,
+    }),
+  },
+  binance_spot: {
+    assetClasses: ["crypto_spot"], requiresAccount: false, maxEvents: 1_000_000,
+    dataMode: "Trade-level aggregate trades",
+    run: input => runQoinBinanceSpotStatePacedBacktest({
+      symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
+      max_events: input.maxEvents, window_minutes: input.windowMinutes,
+    }),
+  },
+  binance_usdm: {
+    assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
+    dataMode: "Trade-level aggregate trades",
+    run: input => runQoinBinanceUsdMStatePacedBacktest({
+      symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
+      max_events: input.maxEvents, window_minutes: input.windowMinutes,
+    }),
+  },
+};
+
+function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktestAdapter | null {
+  const id = providerId.trim().toLowerCase();
+  if (id.startsWith("mt5_")) {
+    const brokerId = id.slice(4);
+    if (!["hfm", "xm", "fxpesa", "fxtm"].includes(brokerId)) return null;
+    return {
+      assetClasses: ["forex", "derivatives", "stocks"], requiresAccount: true,
+      maxEvents: 250_000, dataMode: "MT5 provider quote / candle proxy",
+      run: input => runQoinMt5StatePacedBacktest({
+        broker_id: brokerId, account_id: input.accountId!, instrument: input.instrument,
+        asset_class: input.assetClass as "forex"|"derivatives"|"stocks",
+        from_ms: input.fromMs, to_ms: input.toMs, max_events: input.maxEvents,
+        window_minutes: input.windowMinutes,
+      }),
+    };
+  }
+  return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
+}
+
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
   const venueId=venue.trim().toLowerCase();
   if(id.startsWith("mt5_")) return id;
-  if(id.includes("exness")) return "exness_public_tick_history";
+  if(id.includes("exness")) return "exness";
+  if(id.includes("binance") && id.includes("spot")) return "binance_spot";
   if(id.includes("binance")) return "binance_usdm";
   if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
   return id;
@@ -388,31 +458,30 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
     }
     setBusy(true);setStatus("");setResult(null);
     try{
-      const isMt5=sourceProvider.startsWith("mt5_");
-      const isExness=sourceProvider.includes("exness");
-      const isBinanceUsdM=sourceProvider.includes("binance_usdm");
-      const isBinanceSpot=sourceProvider.includes("binance_spot");
-      const isBinance=isBinanceUsdM||isBinanceSpot;
-      if(!isMt5&&!isExness&&!isBinance){
-        setStatus("No on-demand historical stream adapter is registered for this provider. Choose Exness for Forex, Binance Spot for crypto spot, Binance USD-M for derivatives, or a linked MT5 provider for supported Forex, derivative CFDs and stock CFDs. Mongo history fallback is disabled.");
+      const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass);
+      const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
+      if(!adapter){
+        setStatus("No historical stream adapter is registered for this provider. Select a supported provider for the chosen asset class; stored Mongo history is not used as a fallback.");
         return;
       }
-      const brokerId=isMt5?sourceProvider.slice(4):"exness";
-      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity|etf/i.test(assetClass)?"stocks":/crypto/i.test(assetClass)?"crypto_spot":"forex";
+      if(!adapter.assetClasses.includes(normalizedAssetClass)){
+        setStatus("The selected provider does not support the selected asset class. Choose a provider compatible with "+normalizedAssetClass+".");
+        return;
+      }
+      const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider;
+      const linkedAccount=adapter.requiresAccount
+        ? brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active")
+        : undefined;
+      if(adapter.requiresAccount&&!linkedAccount){
+        setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");
+        return;
+      }
       const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
-      if(isBinanceSpot&&normalizedAssetClass!=="crypto_spot"){setStatus("Binance Spot is for crypto spot instruments. Choose USD-M for derivatives or a linked MT5 provider for Forex/stocks.");return;}
-      if(isExness&&normalizedAssetClass!=="forex"){setStatus("Exness historical candles currently support Forex only. Choose Binance USD-M for derivatives or a linked MT5 provider for this asset class.");return;}
-      if(isBinanceUsdM&&normalizedAssetClass!=="derivatives"){setStatus("Binance USD-M is a derivatives feed. Choose Binance Spot for crypto spot or a linked MT5 provider for Forex/stocks.");return;}
-      const linkedAccount=isBinance?null:brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
-      if(!isBinance&&!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");return;}
-      const maxEvents=isBinance?1_000_000:250_000;
-      const output=isBinanceUsdM
-        ? await runQoinBinanceUsdMStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
-        : isBinanceSpot
-          ? await runQoinBinanceSpotStatePacedBacktest({symbol:instrument,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
-        : isExness
-          ? await runQoinExnessStatePacedBacktest({account_id:linkedAccount!.account_id,instrument,asset_class:"forex",timeframe:exnessTimeframe,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes})
-          : await runQoinMt5StatePacedBacktest({broker_id:brokerId,account_id:linkedAccount!.account_id,instrument,asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:maxEvents,window_minutes:windowMinutes});
+      const output=await adapter.run({
+        providerId:sourceProvider, assetClass:normalizedAssetClass, instrument,
+        accountId:linkedAccount?.account_id, fromMs:start, toMs:end,
+        maxEvents:adapter.maxEvents, windowMinutes, exnessTimeframe,
+      });
       setResult(output);
       setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
@@ -439,9 +508,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId}>MT5 · {brokerId.toUpperCase()} (linked broker feed)</option>)}
       </select></label>
       {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
-      <label>Provider data mode <input readOnly value={sourceProvider.includes("binance")?"Trade-level aggregate trades":"Quote / candle proxy"}/></label>
-      {sourceProvider.includes("binance_usdm")?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
-      {sourceProvider.includes("exness")?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
+      <label>Provider data mode <input readOnly value={resolveHistoricalBacktestAdapter(sourceProvider)?.dataMode||"Provider not registered"}/></label>
+      {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
+      {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
     <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Streaming and simulating…":"Run on-demand state-paced backtest"}</button>
