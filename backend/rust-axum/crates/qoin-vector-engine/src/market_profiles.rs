@@ -426,9 +426,14 @@ pub fn evaluate_market_snapshot(
         || snapshot.variables.iter().any(|item| {
             item.event_time_ms
                 .is_some_and(|time| time > snapshot.event_time_cutoff_ms)
-                || item
-                    .available_at_ms
+                || item.available_at_ms
+                    .is_some_and(|time| time > snapshot.event_time_cutoff_ms)
+                || item.available_at_ms
                     .is_some_and(|time| time < item.event_time_ms.unwrap_or(0))
+                || (item.value.is_some()
+                    && (item.source.as_deref().is_none_or(|source| source.trim().is_empty())
+                        || item.event_time_ms.is_none()
+                        || item.available_at_ms.is_none()))
         })
     {
         return Err(MarketMechanicsError::InvalidTimestamp);
@@ -660,6 +665,32 @@ mod tests {
         assert_eq!(result.decision, "WAIT");
         assert_eq!(result.coverage, 3.0 / 7.0);
         assert_eq!(result.unavailable_features.len(), 4);
+    }
+
+    #[test]
+    fn observations_not_available_at_the_decision_cutoff_are_rejected() {
+        let mut input = snapshot(MarketProfile::Forex);
+        input.variables[0].available_at_ms = Some(10_001);
+        assert_eq!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidTimestamp)
+        );
+    }
+
+    #[test]
+    fn observed_values_require_explicit_source_and_causal_timestamps() {
+        let mut input = snapshot(MarketProfile::Stocks);
+        input.variables[0].source = None;
+        assert_eq!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidTimestamp)
+        );
+        input.variables[0].source = Some("provider".into());
+        input.variables[0].event_time_ms = None;
+        assert_eq!(
+            evaluate_market_snapshot(&input, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidTimestamp)
+        );
     }
 
     #[test]
