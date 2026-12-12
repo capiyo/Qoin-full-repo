@@ -2673,6 +2673,7 @@ pub(crate) async fn ingest(
                                                 // instrument. This is raw decision evidence only: cost, venue,
                                                 // portfolio-risk and execution checks still gate Archive promotion.
                                                 let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
+                                                let signal_history: Collection<Document> = s.database.collection("market_signal_history");
                                                 match mongodb::bson::to_document(shadow) {
                                                     Ok(mut signal_document) => {
                                                         signal_document.remove("_id");
@@ -2680,6 +2681,7 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("market_class", mongodb::bson::to_bson(&definition.market_class).unwrap_or(mongodb::bson::Bson::Null));
                                                         signal_document.insert("venue_id", &definition.venue_id);
                                                         signal_document.insert("native_symbol", &definition.native_symbol);
+                                                        signal_document.insert("event_id", &event.event_id);
                                                         signal_document.insert("event_ts_ms", event.ts_ms);
                                                         signal_document.insert("received_at_ms", received_at_ms);
                                                         signal_document.insert("data_quality", snapshot.state_quality.clamp(0.0, 1.0));
@@ -2689,29 +2691,62 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("weight_evidence_quality", weight_state.evidence_quality);
                                                         signal_document.insert("validation_state", "awaiting_cost_and_risk_validation");
                                                         signal_document.insert("execution_authorized", false);
-                                                        let options = UpdateOptions::builder().upsert(true).build();
-                                                        let snapshot_filter = doc! {
+
+                                                        // The latest-signal document is mutable. Keep an immutable source
+                                                        // record for every provider event and point the latest document at it.
+                                                        let history_filter = doc! {
                                                             "venue_id": &definition.venue_id,
                                                             "native_symbol": &definition.native_symbol,
-                                                            "strategy_version": &shadow.strategy_version
+                                                            "strategy_version": &shadow.strategy_version,
+                                                            "event_id": &event.event_id
                                                         };
-                                                        let snapshot_update = doc! { "$set": signal_document };
-                                                        if let Err(error) = signal_snapshots.update_one(
-                                                            snapshot_filter.clone(),
-                                                            snapshot_update.clone(),
-                                                            Some(options),
-                                                        ).await {
-                                                            if error.to_string().contains("E11000") {
-                                                                if let Err(retry_error) = signal_snapshots.update_one(
-                                                                    snapshot_filter, snapshot_update, None,
-                                                                ).await {
-                                                                    tracing::warn!(error=%retry_error,venue=%event.venue,symbol=%event.symbol,
-                                                                        "market signal snapshot duplicate-key retry failed");
-                                                                }
-                                                            } else {
-                                                                tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
-                                                                    "market signal snapshot persistence failed");
-                                                            }
+                                                        let mut history_document = signal_document.clone();
+                                                        history_document.insert("created_at", mongodb::bson::DateTime::from_millis(received_at_ms));
+                                                        let history_write = signal_history.update_one(
+                                                            history_filter.clone(),
+                                                            doc! { "$setOnInsert": history_document },
+                                                            Some(UpdateOptions::builder().upsert(true).build()),
+                                                        ).await;
+                                                        match history_write {
+                                                            Ok(_) => match signal_history.find_one(history_filter, None).await {
+                                                                Ok(Some(history)) => match history.get("_id").cloned() {
+                                                                    Some(source_signal_id) => {
+                                                                        signal_document.insert("source_signal_id", source_signal_id);
+                                                                        let options = UpdateOptions::builder().upsert(true).build();
+                                                                        let snapshot_filter = doc! {
+                                                                            "venue_id": &definition.venue_id,
+                                                                            "native_symbol": &definition.native_symbol,
+                                                                            "strategy_version": &shadow.strategy_version
+                                                                        };
+                                                                        let snapshot_update = doc! { "$set": signal_document };
+                                                                        if let Err(error) = signal_snapshots.update_one(
+                                                                            snapshot_filter.clone(),
+                                                                            snapshot_update.clone(),
+                                                                            Some(options),
+                                                                        ).await {
+                                                                            if error.to_string().contains("E11000") {
+                                                                                if let Err(retry_error) = signal_snapshots.update_one(
+                                                                                    snapshot_filter, snapshot_update, None,
+                                                                                ).await {
+                                                                                    tracing::warn!(error=%retry_error,venue=%event.venue,symbol=%event.symbol,
+                                                                                        "latest market signal snapshot duplicate-key retry failed");
+                                                                                }
+                                                                            } else {
+                                                                                tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                                    "latest market signal snapshot persistence failed");
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    None => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                                                        "immutable market signal history row has no id"),
+                                                                },
+                                                                Ok(None) => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                                                    "immutable market signal history row was not readable after upsert"),
+                                                                Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                    "immutable market signal history lookup failed"),
+                                                            },
+                                                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                "immutable market signal history persistence failed; latest snapshot was not advanced"),
                                                         }
                                                     }
                                                     Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
