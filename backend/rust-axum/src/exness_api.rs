@@ -25,6 +25,7 @@ use crate::broker_env::BrokerCredentials;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String, String), ExnessTick>>> = OnceLock::new();
 static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
+static EXNESS_TRANSACTION_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
 
 #[derive(Serialize)]
 struct SignedPayload<'a> {
@@ -429,6 +430,111 @@ impl ExnessApiClient {
         });
         streams.insert(key, task);
         Ok(())
+    }
+
+    /// Start the account-scoped transaction stream before dispatch. The readiness
+    /// acknowledgement confirms the signed WebSocket and subscription were sent.
+    pub async fn ensure_transaction_stream(&self) -> Result<(), String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness transaction stream requires authenticated MongoDB context".to_string())?;
+        let key = format!("{}:{}", owner_uid, self.account_id);
+        let streams = EXNESS_TRANSACTION_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut streams = streams.lock().await;
+        if streams.get(&key).is_some_and(|task| !task.is_finished()) { return Ok(()); }
+        if let Some(task) = streams.remove(&key) { task.abort(); }
+        let collection = database.collection::<mongodb::bson::Document>("broker_execution_events");
+        collection.create_index(mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "client_request_id": 1 })
+            .build(), None).await.map_err(|_| "could not create Exness transaction event index".to_string())?;
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        let client = self.clone();
+        let task = tokio::spawn(async move {
+            if let Err(error) = client.stream_transactions_once(ready_tx).await {
+                tracing::error!(account_id=%client.account_id, error=%error, "Exness transaction event stream stopped; order fills remain unverified");
+            }
+        });
+        streams.insert(key, task);
+        match tokio::time::timeout(Duration::from_secs(5), ready_rx).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(error))) => Err(error),
+            Ok(Err(_)) => Err("Exness transaction stream ended before subscription readiness".into()),
+            Err(_) => Err("timed out waiting for Exness transaction subscription readiness".into()),
+        }
+    }
+
+    async fn stream_transactions_once(&self, ready: tokio::sync::oneshot::Sender<Result<(), String>>) -> Result<(), String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness transaction stream has no authenticated persistence context".to_string())?;
+        let path = format!("/v1/server-events/accounts/{}/ws/events", self.account_id);
+        let headers = self.signed_get_headers(&path)?;
+        let origin = self.resolve_access_point().await?;
+        let mut ws_url = url::Url::parse(&origin).map_err(|_| "invalid Exness access point")?;
+        ws_url.set_scheme("wss").map_err(|_| "could not set secure WebSocket scheme")?;
+        ws_url.set_path(&path);
+        ws_url.set_query(None);
+        let mut request = ws_url.as_str().into_client_request().map_err(|_| "could not construct Exness transaction WebSocket request")?;
+        for (name, value) in headers.iter() { request.headers_mut().insert(name.clone(), value.clone()); }
+        request.headers_mut().insert(axum::http::header::USER_AGENT, HeaderValue::from_static("Funspot/1.0"));
+        request.headers_mut().insert(HeaderName::from_static("sec-websocket-protocol"), HeaderValue::from_static("exness-ws-protocol"));
+        let (mut socket, _) = match connect_async(request).await {
+            Ok(value) => value,
+            Err(error) => { let message = format!("Exness transaction WebSocket connection failed: {error}"); let _ = ready.send(Err(message.clone())); return Err(message); }
+        };
+        let subscription = serde_json::json!({
+            "id": format!("qoin-transactions-{}", timestamp_ms()?),
+            "subscribe": {"event":"transactions"}
+        });
+        if let Err(error) = socket.send(Message::Text(subscription.to_string().into())).await {
+            let message = format!("Exness transaction subscription failed: {error}");
+            let _ = ready.send(Err(message.clone())); return Err(message);
+        }
+        let _ = ready.send(Ok(()));
+        while let Some(message) = socket.next().await {
+            match message.map_err(|error| format!("Exness transaction stream failed: {error}"))? {
+                Message::Text(text) => {
+                    let value: Value = serde_json::from_str(&text).map_err(|_| "Exness transaction stream returned invalid JSON".to_string())?;
+                    if value.get("error_message").is_some() || value.get("error").is_some() { return Err("Exness transaction stream returned a subscription error".into()); }
+                    let event_type = value.get("event_type").and_then(Value::as_str).unwrap_or_default();
+                    if !matches!(event_type, "transaction_event" | "trading_state_snapshot") { continue; }
+                    let client_request_id = value.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+                    let operation_id = value.get("operation_id").and_then(Value::as_str).unwrap_or_default();
+                    let event_json = serde_json::to_vec(&value).map_err(|_| "could not serialize Exness transaction event".to_string())?;
+                    let event_hash = format!("{:x}", Sha256::digest(&event_json));
+                    let event_id = if !client_request_id.is_empty() { format!("{}:{}:{}", owner_uid, self.account_id, client_request_id) }
+                        else if !operation_id.is_empty() { format!("{}:{}:operation:{}", owner_uid, self.account_id, operation_id) }
+                        else { format!("{}:{}:{}", owner_uid, self.account_id, event_hash) };
+                    let raw = mongodb::bson::to_bson(&value).map_err(|_| "Exness transaction event could not be encoded for MongoDB".to_string())?;
+                    let received_at_ms = timestamp_ms()?;
+                    let events = database.collection::<mongodb::bson::Document>("broker_execution_events");
+                    events.update_one(mongodb::bson::doc! { "_id": &event_id }, mongodb::bson::doc! { "$set": {
+                        "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
+                        "event_type": event_type, "client_request_id": client_request_id,
+                        "operation_id": operation_id, "provider_event": raw, "received_at_ms": received_at_ms,
+                        "source": "exness_server_events_transactions"
+                    } }, mongodb::options::UpdateOptions::builder().upsert(true).build()).await
+                        .map_err(|_| "MongoDB could not persist Exness transaction event; fill reconciliation is unavailable".to_string())?;
+                    if event_type == "transaction_event" && !client_request_id.is_empty() {
+                        let payload = value.get("payload").cloned().unwrap_or(Value::Null);
+                        let payload_bson = mongodb::bson::to_bson(&payload).map_err(|_| "Exness transaction payload could not be encoded".to_string())?;
+                        let orders = database.collection::<mongodb::bson::Document>("orders");
+                        let update = orders.update_one(mongodb::bson::doc! {
+                            "owner_uid": owner_uid, "client_order_id": client_request_id, "broker_id": "exness", "account_id": &self.account_id
+                        }, mongodb::bson::doc! { "$set": {
+                            "broker_transaction_event": payload_bson, "broker_transaction_event_type": event_type,
+                            "provider_operation_id": operation_id, "broker_transaction_event_received_at_ms": received_at_ms
+                        } }, None).await.map_err(|_| "MongoDB could not attach Exness transaction event to its owner order".to_string())?;
+                        if update.matched_count == 0 {
+                            tracing::warn!(account_id=%self.account_id, client_request_id=%client_request_id,
+                                "Exness transaction event persisted without a matching owner order; it cannot verify an application fill");
+                        }
+                    }
+                }
+                Message::Ping(payload) => socket.send(Message::Pong(payload)).await.map_err(|error| format!("Exness transaction WebSocket pong failed: {error}"))?,
+                Message::Close(_) => return Err("Exness transaction stream closed by provider".into()),
+                _ => {}
+            }
+        }
+        Err("Exness transaction stream ended unexpectedly".into())
     }
 
     pub async fn invalidate_access_point(&self) {
