@@ -513,7 +513,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "liquidity_assumption":"aggregate trade volume is a participation-cap proxy; resting order-book depth and queue position are not modeled",
             "position_quantity_unit":"base_asset_units",
             "simulated_capital_currency":"instrument_quote_asset",
-            "margin_model":"1x fully-funded long-only cash-equivalent; leverage, liquidation and short positions are not modeled",
+            "margin_model":"1x cash-equivalent long/short exposure; leverage, maintenance margin and liquidation are not modeled",
             "live_orders_submitted":false
         }));
     }
