@@ -33,6 +33,19 @@ type Instrument = {
   portfolioRiskSnapshotId?: string;
 };
 
+const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
+  {symbol:"EURUSD",engineSymbol:"EURUSD",name:"Euro / US Dollar",market:"forex" as Market,detail:"Major FX pair · sample archive instrument for inspecting currency-pair mechanics and the seven input measurements.",venue:"Demo FX venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"GBPUSD",engineSymbol:"GBPUSD",name:"British Pound / US Dollar",market:"forex" as Market,detail:"Major FX pair · sample archive instrument for reviewing sterling and dollar market mechanics.",venue:"Demo FX venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"USDJPY",engineSymbol:"USDJPY",name:"US Dollar / Japanese Yen",market:"forex" as Market,detail:"Major FX pair · sample archive instrument for reviewing yen-cross measurement inputs.",venue:"Demo FX venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"AUDUSD",engineSymbol:"AUDUSD",name:"Australian Dollar / US Dollar",market:"forex" as Market,detail:"Major FX pair · sample archive instrument for comparing commodity-linked currency dynamics.",venue:"Demo FX venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"AAPL",engineSymbol:"AAPL",name:"Apple",market:"equity" as Market,detail:"US listed equity · sample archive instrument for equity-market mechanics and measurement inspection.",venue:"Demo equity venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"MSFT",engineSymbol:"MSFT",name:"Microsoft",market:"equity" as Market,detail:"US listed equity · sample archive instrument for comparing large-cap technology shares.",venue:"Demo equity venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"NVDA",engineSymbol:"NVDA",name:"NVIDIA",market:"equity" as Market,detail:"US listed semiconductor and computing equity · sample archive instrument.",venue:"Demo equity venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"SPX500",engineSymbol:"SPX500",name:"S&P 500 Index",market:"index" as Market,detail:"Broad US large-cap equity index · sample archive instrument for index-market mechanics.",venue:"Demo index venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"XAUUSD",engineSymbol:"XAUUSD",name:"Gold / US Dollar",market:"commodity" as Market,detail:"Precious metal benchmark · sample archive instrument for reviewing gold-market measurements.",venue:"Demo metals venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true},
+  {symbol:"WTI",engineSymbol:"WTI",name:"WTI Crude Oil",market:"commodity" as Market,detail:"US crude oil benchmark · sample archive instrument for reviewing energy-market mechanics.",venue:"Demo energy venue",engineVenue:"DEMO",provider:"demo",providerStatus:"Frontend sample",archived:true,tint:"#F0B90B",demo:true}
+];
+
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
 function Text(props: TextProps) {
@@ -690,7 +703,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     const timer = setInterval(load, 15 * 60 * 1000);
     return () => { active = false; clearInterval(timer); };
   }, []);
-  const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
+  const data = mode === "Archive" ? DEMO_ARCHIVE_INSTRUMENTS : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
   void news;
   void newsStatus;
   void newsCategory;
@@ -703,9 +716,10 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   },[selected?.engineSymbol,selectedAlgorithmId]);
 
   useEffect(() => {
-    if (!selected) {
+    if (!selected || selected.demo) {
       setVector(null);
       setVectorError("");
+      setVectorLoading(false);
       return;
     }
     let current = true;
@@ -728,7 +742,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { current = false; };
   }, [selected?.engineSymbol, selectedAlgorithmId, qoinUser?.uid]);
   useEffect(() => {
-    if (!selected) { setMarketState(null); setLastEvent(null); return; }
+    if (!selected || selected.demo) { setMarketState(null); setLastEvent(null); return; }
     let active = true;
     getQoinMarketState(selected.engineSymbol, selected.engineVenue).then(state=>{if(active)setMarketState(state);}).catch(()=>undefined);
     return()=>{active=false;};
@@ -824,9 +838,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
                 <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
                 <View style={{ padding: 14, borderRadius: 0, backgroundColor: "transparent", gap: 7 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>{mode === "Archive" ? "VALIDATED NET EDGE" : "LATEST OBSERVATION"}</Text>
-                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{mode === "Archive" ? (archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
-                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{mode === "Archive" ? (archiveAction || "VALIDATION UNAVAILABLE") : (decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA")}</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>{mode === "Archive" ? (item.demo ? "DEMO INSTRUMENT" : "VALIDATED NET EDGE") : "LATEST OBSERVATION"}</Text>
+                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{mode === "Archive" ? (item.demo ? "SAMPLE" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
+                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{mode === "Archive" ? (item.demo ? "FRONTEND MOCK · NO LIVE DATA" : archiveAction || "VALIDATION UNAVAILABLE") : (decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA")}</Text>
                 </View>
               </Pressable>
               <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#F0B90B" }}>
