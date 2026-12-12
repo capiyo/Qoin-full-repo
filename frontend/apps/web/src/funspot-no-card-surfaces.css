@@ -58,9 +58,12 @@
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
 ):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea) {
+  background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
-  border-color: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 #root .qoin-shell :where(
@@ -68,11 +71,26 @@
   [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
   [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
 ):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea):is(:hover,:focus,:focus-within,:active) {
+  background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
-  border-color: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   transform: none !important;
+}
+/* Inline-styled evidence ledger is a content list, not a card surface. */
+#root .qoin-shell [aria-label="Research decision and evidence ledger"],
+#root .qoin-shell [aria-label="Research decision and evidence ledger"] details,
+#root .qoin-shell [aria-label="Research decision and evidence ledger"] > div > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 /* No pseudo-element card frames, gradients or decorative outlines. */
 #root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
