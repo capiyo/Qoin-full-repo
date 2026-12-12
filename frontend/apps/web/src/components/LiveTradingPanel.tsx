@@ -18,7 +18,7 @@ import {
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
 
-type Props = { symbol: string; name: string };
+type Props = { symbol: string; name: string; assetClass: string };
 
 function clientOrderId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -34,7 +34,7 @@ function statePacedSymbolFor(symbol: string): string {
   return symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
 }
 
-export default function LiveTradingPanel({ symbol, name }: Props) {
+export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<QoinBrokerAccount[]>([]);
   const [accountKey, setAccountKey] = useState("");
@@ -60,7 +60,7 @@ export default function LiveTradingPanel({ symbol, name }: Props) {
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [routePreview, setRoutePreview] = useState<QoinForexRoutePreview | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
-  const fxPair = forexPairFor(symbol);
+  const fxPair = /^forex$/i.test(assetClass.trim()) ? forexPairFor(symbol) : null;
   const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
 
   useEffect(() => {
