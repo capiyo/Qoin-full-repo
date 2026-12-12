@@ -56,20 +56,29 @@
 .qoin-vector-market-modal .qoin-historical-chart-frame svg { background: transparent !important; }
 
 
-/* Mobile feeder geometry stays a compact dialog over Mechanics, not a full-page takeover. */
+/* Mobile feeder geometry is a bottom sheet, anchored to the viewport bottom. */
 @media (max-width:650px) {
   .qoin-vector-modal-backdrop {
-    padding: 18px !important;
-    place-items: center;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 !important;
   }
   .qoin-vector-modal {
-    width: min(100%, 520px);
-    max-height: min(78dvh, 620px);
-    border-radius: 16px;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 78dvh !important;
+    margin: 0 !important;
+    border-radius: 22px 22px 0 0 !important;
+    border: 1px solid rgba(93,155,223,.24);
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -14px 48px rgba(0,0,0,.38);
+    animation: qoin-feeder-sheet-in .22s ease-out both;
   }
   .qoin-vector-modal-header {
     flex: 0 0 auto;
-    padding: 11px 12px 9px;
+    padding: 13px 15px 10px;
     gap: 10px;
   }
   .qoin-vector-modal-header h2 { font-size: 15px; }
@@ -80,13 +89,17 @@
     height: 30px;
   }
   .qoin-vector-modal .qoin-vector-field-canvas {
-    height: min(42dvh, 340px);
+    height: min(43dvh, 360px);
     min-height: 230px;
     flex: 0 1 auto;
   }
   .qoin-vector-modal-foot {
     flex: 0 0 auto;
-    padding: 8px 12px;
+    padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
     gap: 6px 10px;
   }
+}
+@keyframes qoin-feeder-sheet-in {
+  from { transform: translateY(28px); opacity: .8; }
+  to { transform: translateY(0); opacity: 1; }
 }
