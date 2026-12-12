@@ -971,8 +971,14 @@ pub(crate) fn replay_with_state_paced_decisions(
                     engine_mechanics: None,
                 });
             };
+            let action = match decision.action.to_ascii_lowercase().as_str() {
+                "buy" => "buy",
+                "sell" => "sell",
+                "wait" => "wait",
+                _ => return Err("state-paced engine emitted an unsupported backtest action".into()),
+            };
             Ok(ReplayDecision {
-                action: decision.action.clone(),
+                action: action.into(),
                 reason: decision.reason.clone().unwrap_or_else(|| "state-paced window decision".into()),
                 score: decision.score,
                 alignment: None,
