@@ -1398,8 +1398,24 @@ pub(crate) async fn submit_live_order(
         Ok(policy) => policy,
         Err(error) => {
             tracing::error!(error=%error, "live broker risk policy configuration is invalid");
+            if let Err(ledger_error) = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"preflight_pending"},
+                doc!{"$set":{
+                    "status":"rejected_preflight",
+                    "preflight_error":error.to_string(),
+                    "dispatch_started":false,
+                    "reconciliation_required":false,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
+                None
+            ).await {
+                tracing::error!(error=%ledger_error,client_order_id=%submission.order.client_order_id,
+                    "invalid risk policy could not be recorded in the order ledger");
+            }
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":"live risk policy configuration is invalid; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "status":"rejected_preflight",
                 "dispatch_started":false,
                 "reconciliation_required":false
             })));
