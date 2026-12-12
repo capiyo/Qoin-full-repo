@@ -1176,6 +1176,7 @@ mod tests {
     struct MockAdapter {
         submit_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         idempotency_supported: bool,
+        wide_spread: bool,
     }
 
     #[async_trait]
@@ -1186,7 +1187,9 @@ mod tests {
         async fn latest_quote(&self, _owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError> {
             Ok(BrokerQuote {
                 broker_id: "mock".into(), account_id: account_id.into(), instrument_id: instrument_id.into(),
-                bid: d("99.99"), ask: d("100.01"), observed_at_ms: current_time_ms()?,
+                bid: if self.wide_spread { d("99") } else { d("99.99") },
+                ask: if self.wide_spread { d("101") } else { d("100.01") },
+                observed_at_ms: current_time_ms()?,
             })
         }
 
@@ -1247,6 +1250,7 @@ mod tests {
         let adapter = MockAdapter {
             submit_calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             idempotency_supported: false,
+        wide_spread: false,
         };
         let result = lookup_order_by_client_order_id(&adapter, "verified-user", "account-a", "client-order-0001").await;
         assert!(matches!(result, Err(ContractError::Unsupported(_))));
@@ -1276,7 +1280,7 @@ mod tests {
     #[tokio::test]
     async fn submit_path_never_dispatches_without_authoritative_client_id_lookup() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let adapter = MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: false };
+        let adapter = MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: false, wide_spread: false };
         let selected = selected_order("account-a");
         let result = submit_risk_checked(
             &adapter,
@@ -1286,6 +1290,26 @@ mod tests {
             selected.preflight,
         ).await;
         assert!(matches!(result, Err(ContractError::Unsupported(_))));
+        assert_eq!(submit_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn wide_quote_spread_blocks_preflight_before_broker_dispatch() {
+        let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let adapter = MockAdapter {
+            submit_calls: submit_calls.clone(),
+            idempotency_supported: true,
+            wide_spread: true,
+        };
+        let selected = selected_order("account-a");
+        let result = preflight_risk_checked(
+            &adapter,
+            "verified-user",
+            &PortfolioRiskPolicy::default(),
+            selected.order,
+            selected.preflight,
+        ).await;
+        assert!(matches!(result, Err(ContractError::InvalidOrder(_))));
         assert_eq!(submit_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
@@ -1307,6 +1331,7 @@ mod tests {
         let adapter = MockAdapter {
             submit_calls: submit_calls.clone(),
             idempotency_supported: true,
+        wide_spread: false,
         };
         let selected = selected_order("account-a");
         let prepared = preflight_risk_checked(
@@ -1332,6 +1357,7 @@ mod tests {
         registry.register(std::sync::Arc::new(MockAdapter {
             submit_calls: submit_calls.clone(),
             idempotency_supported: false,
+        wide_spread: false,
         })).unwrap();
         let result = preflight_selected_orders(
             &registry,
@@ -1347,7 +1373,7 @@ mod tests {
     async fn selected_account_preflight_checks_every_account_without_submitting() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true, wide_spread: false })).unwrap();
         let prepared = preflight_selected_orders(
             &registry,
             "verified-user",
@@ -1362,7 +1388,7 @@ mod tests {
     async fn broker_calculated_margin_shortfall_blocks_the_whole_selected_set() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true, wide_spread: false })).unwrap();
         let result = preflight_selected_orders(
             &registry,
             "verified-user",
@@ -1377,7 +1403,7 @@ mod tests {
     async fn one_failed_selected_account_invalidates_the_complete_preflight_set() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
-        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true })).unwrap();
+        registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true, wide_spread: false })).unwrap();
         let result = preflight_selected_orders(
             &registry,
             "verified-user",
