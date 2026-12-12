@@ -1627,7 +1627,7 @@ export default function App() {
 
 
   return (
-    <div className={"qoin-shell " + (selected && selectedMode === "live" ? "qoin-mechanics-active" : "")}>
+    <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "")}>
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
         <button type="button" className="mobile-header-menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img className="mobile-header-avatar" src={qoinUser.photoURL} alt="" /> : <span aria-hidden="true">☰</span>}</button>
