@@ -511,9 +511,8 @@ impl ExnessApiClient {
                     let operation_id = value.get("operation_id").and_then(Value::as_str).unwrap_or_default();
                     let event_json = serde_json::to_vec(&value).map_err(|_| "could not serialize Exness transaction event".to_string())?;
                     let event_hash = format!("{:x}", Sha256::digest(&event_json));
-                    let event_id = if !client_request_id.is_empty() { format!("{}:{}:{}", owner_uid, self.account_id, client_request_id) }
-                        else if !operation_id.is_empty() { format!("{}:{}:operation:{}", owner_uid, self.account_id, operation_id) }
-                        else { format!("{}:{}:{}", owner_uid, self.account_id, event_hash) };
+                    // Keep each finalized event separately; one operation may contain multiple fills/events.
+                    let event_id = format!("{}:{}:{}", owner_uid, self.account_id, event_hash);
                     let raw = mongodb::bson::to_bson(&value).map_err(|_| "Exness transaction event could not be encoded for MongoDB".to_string())?;
                     let received_at_ms = timestamp_ms()?;
                     let events = database.collection::<mongodb::bson::Document>("broker_execution_events");
