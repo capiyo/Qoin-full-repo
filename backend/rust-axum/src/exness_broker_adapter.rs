@@ -420,7 +420,19 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             let contract_size = Self::decimal(conditions.get("contract_size"), "instrument contract size")?;
             let quote_currency = conditions.get("quote_currency").and_then(Value::as_str).unwrap_or_default();
             let conversion = Self::currency_rate(&client, quote_currency, currency)?;
-            let tick = client.latest_cached_tick(instrument, 5_000).map_err(ContractError::Broker)?;
+            let tick = match client.latest_cached_tick(instrument, 5_000) {
+                Ok(value) => value,
+                Err(_) => {
+                    client.ensure_tick_stream(instrument).await.map_err(ContractError::Broker)?;
+                    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                        loop {
+                            if let Ok(value) = client.latest_cached_tick(instrument, 5_000) { break Ok(value); }
+                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                        }
+                    }).await.map_err(|_| ContractError::Broker("timed out waiting for a durable Exness quote for an open position".into()))?
+                        .map_err(ContractError::Broker)?
+                }
+            };
             let direction = position.get("direction").and_then(Value::as_str).unwrap_or_default();
             let mark_price = if direction.eq_ignore_ascii_case("buy") { tick.ask } else if direction.eq_ignore_ascii_case("sell") { tick.bid } else {
                 return Err(ContractError::Broker("Exness position direction is missing".into()));
