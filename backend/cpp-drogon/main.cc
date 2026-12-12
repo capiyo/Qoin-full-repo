@@ -414,6 +414,24 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
     }, {drogon::Post});
 
+    // Owner-authenticated scanner controls and validated opportunity archive.
+    drogon::app().registerHandler("/api/v1/scanner", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/scanner");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/scanner/opportunities", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/scanner/opportunities");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/scanner/start", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/scanner/start");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/scanner/stop", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/scanner/stop");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/operating-cycle", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/operating-cycle");
