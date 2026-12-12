@@ -141,14 +141,15 @@ impl BinanceCoinMHistoricalStream {
         let mut cursor = self.from_ms;
         let mut mark_count = 0usize;
         loop {
-            let mut query = url::form_urlencoded::Serializer::new(String::new());
-            query.append_pair("symbol", &self.symbol);
-            query.append_pair("interval", "1h");
-            query.append_pair("startTime", &cursor.to_string());
-            query.append_pair("endTime", &self.to_ms.to_string());
-            query.append_pair("limit", "1000");
-            query.finish()
-        };
+            let encoded_query = {
+                let mut query = url::form_urlencoded::Serializer::new(String::new());
+                query.append_pair("symbol", &self.symbol);
+                query.append_pair("interval", "1h");
+                query.append_pair("startTime", &cursor.to_string());
+                query.append_pair("endTime", &self.to_ms.to_string());
+                query.append_pair("limit", "1000");
+                query.finish()
+            };
             let url = format!("{BINANCE_COINM_MARK_PRICE_KLINES}?{encoded_query}");
             let response = self.http.get(url).header(reqwest::header::ACCEPT, "application/json")
                 .send().await.map_err(|error| format!("Binance mark-price history request failed: {error}"))?;
