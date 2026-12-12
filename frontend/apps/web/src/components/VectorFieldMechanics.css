@@ -328,3 +328,4 @@
   .qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 270px; }
 }
 @keyframes qoin-chart-sheet-in { from { transform: translateY(28px); } to { transform: translateY(0); } }
+\n\n/* Keep BUY and SELL outcome labels visible at the top of the 3D field. */\n.qoin-shell .qoin-vector-webgl-labels { z-index: 3; overflow: visible; }\n.qoin-shell .qoin-vector-webgl-label.terminal-buy,\n.qoin-shell .qoin-vector-webgl-label.terminal-sell {\n  top: 0;\n  min-width: 42px;\n  text-align: center;\n  font-size: 14px !important;\n  font-weight: 900 !important;\n  letter-spacing: .1em;\n  pointer-events: none;\n}\n
