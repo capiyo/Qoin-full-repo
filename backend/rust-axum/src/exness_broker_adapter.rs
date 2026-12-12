@@ -295,7 +295,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let (symbol, conditions) = Self::conditions(&client, instrument_id).await?;
         let conditions_observed_at_ms = Self::now_ms()?;
         let commission_schedule = Self::parse_commission_schedule(&conditions, conditions_observed_at_ms)?;
-        let cache_key = format!("{account_id}:{instrument_id}");
+        let cache_key = format!("{owner_uid}:{account_id}:{instrument_id}");
         self.commission_cache.lock().await.insert(
             cache_key, (conditions_observed_at_ms, commission_schedule)
         );
@@ -345,7 +345,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<Option<crate::broker_contract::BrokerCommissionSchedule>, ContractError> {
         let now_ms = Self::now_ms()?;
-        let cache_key = format!("{account_id}:{instrument_id}");
+        let cache_key = format!("{owner_uid}:{account_id}:{instrument_id}");
         if let Some((observed_at_ms, schedule)) = self.commission_cache.lock().await.get(&cache_key).cloned() {
             if observed_at_ms > 0 && observed_at_ms <= now_ms
                 && now_ms.saturating_sub(observed_at_ms) <= 15_000
