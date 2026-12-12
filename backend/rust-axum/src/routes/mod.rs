@@ -118,7 +118,7 @@ async fn load_historical_strategy_evidence(
                 "event_type": "trade", "price": { "$gt": 0.0 }
             },
             Some(FindOneOptions::builder()
-                .projection(doc! { "price": 1, "ts_ms": 1 })
+                .projection(doc! { "price": 1, "ts_ms": 1, "event_id": 1 })
                 .build()),
         ).await.map_err(|error| error.to_string())?;
         let Some(entry) = entry else { continue; };
@@ -139,7 +139,7 @@ async fn load_historical_strategy_evidence(
             },
             Some(FindOneOptions::builder()
                 .sort(doc! { "ts_ms": 1, "event_id": 1 })
-                .projection(doc! { "price": 1, "ts_ms": 1 })
+                .projection(doc! { "price": 1, "ts_ms": 1, "event_id": 1 })
                 .build()),
         ).await.map_err(|error| error.to_string())?;
         let Some(exit) = exit else { continue; };
@@ -1259,6 +1259,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 "expected_edge_horizon_ms": historical_evidence.as_ref().map(|value| value.horizon_ms).unwrap_or(0),
                                 "expected_edge_first_sample_ts_ms": historical_evidence.as_ref().map(|value| value.first_sample_ts_ms).unwrap_or(0),
                                 "expected_edge_last_sample_ts_ms": historical_evidence.as_ref().map(|value| value.last_sample_ts_ms).unwrap_or(0),
+                                "expected_edge_sample_event_ids": historical_evidence.as_ref().map(|value| value.sample_event_ids.clone()).unwrap_or_default(),
                                 "historical_adverse_excursion_bps": historical_evidence.as_ref().map(|value| value.adverse_excursion_bps).unwrap_or(0.0),
                                 "commission_inputs_verified": commission_inputs_verified,
                                 "commission_cost_bps": order_risk.as_ref().map(|value| value.commission_cost_bps.to_string().parse::<f64>().unwrap_or(f64::NAN)).unwrap_or(0.0),
@@ -1398,6 +1399,7 @@ fn spawn_scanner_worker(state: AppState) {
                             "expected_edge_bps": check.and_then(|value| value.get("expected_edge_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "expected_edge_sample_count": check.and_then(|value| value.get("expected_edge_sample_count").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
                             "expected_edge_horizon_ms": check.and_then(|value| value.get("expected_edge_horizon_ms").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "expected_edge_sample_event_ids": check.and_then(|value| value.get("expected_edge_sample_event_ids").cloned()).unwrap_or(mongodb::bson::Bson::Array(Vec::new())),
                             "commission_inputs_verified": commission_inputs_verified,
                             "spread_cost_bps": check.and_then(|value| value.get("spread_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "commission_cost_bps": check.and_then(|value| value.get("commission_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
