@@ -615,4 +615,103 @@ mod tests {
         assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
             crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
     }
+
+    fn aggregate_risk_fixtures(now_ms: i64) -> (
+        crate::broker_contract::NormalizedOrder,
+        crate::broker_contract::ExecutionPreflight,
+        crate::broker_contract::InstrumentSpec,
+        crate::broker_contract::BrokerQuote,
+    ) {
+        use crate::broker_contract::{AssetClass, OrderSide, OrderType, QuantityUnit};
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "EURUSD".into(),
+            broker_id: "test-broker".into(),
+            venue_id: "test-fx".into(),
+            broker_symbol: "EURUSD".into(),
+            asset_class: AssetClass::Forex,
+            base_currency: Some("EUR".into()),
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            quantity_unit: QuantityUnit::Lots,
+            contract_multiplier: Decimal::from(100_000),
+            tick_size: Decimal::new(1, 5),
+            quantity_step: Decimal::new(1, 2),
+            minimum_quantity: Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: now_ms - 500,
+        };
+        let quote = crate::broker_contract::BrokerQuote {
+            broker_id: "test-broker".into(),
+            account_id: "account-1".into(),
+            instrument_id: "EURUSD".into(),
+            bid: Decimal::new(1_099_9, 4),
+            ask: Decimal::new(1_100_1, 4),
+            observed_at_ms: now_ms - 400,
+        };
+        let order = crate::broker_contract::NormalizedOrder {
+            client_order_id: "test-order-1".into(),
+            account_id: "account-1".into(),
+            instrument_id: "EURUSD".into(),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity: Decimal::new(1, 2),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        };
+        let preflight = crate::broker_contract::ExecutionPreflight {
+            protective_stop_price: Some(Decimal::new(109, 2)),
+        };
+        (order, preflight, instrument, quote)
+    }
+
+    #[test]
+    fn aggregate_risk_request_uses_fresh_matching_quote_and_protective_stop() {
+        let now_ms = 100_000;
+        let (order, preflight, instrument, quote) = aggregate_risk_fixtures(now_ms);
+        let request = build_aggregate_risk_request(
+            &order, &preflight, &instrument, &quote, now_ms,
+        ).expect("fresh matching inputs should produce a risk request");
+        assert_eq!(request.instrument_id, "EURUSD");
+        assert_eq!(request.market_data_observed_at_ms, now_ms - 500);
+        assert!(request.parent_notional_portfolio > Decimal::ZERO);
+        assert!(request.maximum_loss_at_stop_portfolio > Decimal::ZERO);
+        assert_eq!(request.additional_open_positions, 1);
+        assert!(!request.reduce_only);
+    }
+
+    #[test]
+    fn aggregate_risk_request_rejects_stale_future_and_mismatched_quotes() {
+        let now_ms = 100_000;
+        let (order, preflight, instrument, mut quote) = aggregate_risk_fixtures(now_ms);
+
+        quote.observed_at_ms = now_ms - 5_001;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.observed_at_ms = now_ms + 1;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.observed_at_ms = now_ms - 400;
+        quote.account_id = "another-account".into();
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.account_id = order.account_id.clone();
+        quote.instrument_id = "GBPUSD".into();
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+    }
+
+    #[test]
+    fn aggregate_risk_request_rejects_missing_or_wrong_side_protective_stop() {
+        let now_ms = 100_000;
+        let (order, mut preflight, instrument, quote) = aggregate_risk_fixtures(now_ms);
+
+        preflight.protective_stop_price = None;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        preflight.protective_stop_price = Some(Decimal::new(111, 2));
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+    }
+
 }
