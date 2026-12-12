@@ -459,10 +459,15 @@ export async function connectQoinExnessAccount(input: QoinExnessCredentialInput)
   const rawAesKey = new Uint8Array(await crypto.subtle.exportKey("raw", aesKey));
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(input));
-  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, plaintext));
-  const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, rawAesKey));
-  rawAesKey.fill(0);
-  plaintext.fill(0);
+  let ciphertext: Uint8Array;
+  let wrappedKey: Uint8Array;
+  try {
+    ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, plaintext));
+    wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, rawAesKey));
+  } finally {
+    rawAesKey.fill(0);
+    plaintext.fill(0);
+  }
   const envelope: QoinSealedCredentialEnvelope = {
     version: 1,
     wrapped_key: credentialBase64(wrappedKey),
