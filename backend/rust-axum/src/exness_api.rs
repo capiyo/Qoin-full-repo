@@ -1577,7 +1577,7 @@ pub(crate) async fn create_internal_transfer(
             let transfer_id=receipt.get("transfer_id").and_then(Value::as_str).unwrap_or_default();
             let status=if transfer_id.is_empty(){"unknown"}else{"processing"};
             let _=transfers.update_one(doc!{"owner_uid":&owner_uid,"idempotency_key":&input.idempotency_key},
-                doc!{"$set":{"status":status,"transfer_id":transfer_id,"provider_receipt":receipt,"updated_at":mongodb::bson::DateTime::now()}},None).await;
+                doc!{"$set":{"status":status,"transfer_id":transfer_id,"provider_receipt":mongodb::bson::to_bson(&receipt).unwrap_or(mongodb::bson::Bson::Null),"updated_at":mongodb::bson::DateTime::now()}},None).await;
             (StatusCode::ACCEPTED,Json(serde_json::json!({
                 "broker_id":"exness","source_account":input.source_account,
                 "destination_account":input.destination_account,"amount":amount,
@@ -1621,7 +1621,7 @@ pub(crate) async fn get_internal_transfer_status(
     match client.get_internal_transfer_status(&query.transfer_id).await {
         Ok(provider_status)=>{
             let status=provider_status.get("status").and_then(Value::as_str).unwrap_or("unknown");
-            let mut set=doc!{"status":status,"provider_status":provider_status.clone(),"updated_at":mongodb::bson::DateTime::now()};
+            let mut set=doc!{"status":status,"provider_status":mongodb::bson::to_bson(&provider_status).unwrap_or(mongodb::bson::Bson::Null),"updated_at":mongodb::bson::DateTime::now()};
             if status=="done" {
                 match client.get_payment_account_balance(account_id).await {
                     Ok(balance)=>{
