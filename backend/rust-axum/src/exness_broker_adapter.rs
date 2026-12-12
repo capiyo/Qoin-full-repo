@@ -121,6 +121,29 @@ impl ExnessBrokerAdapter {
         Ok((symbol, conditions))
     }
 
+    async fn cache_commission_schedule(
+        &self,
+        key: String,
+        observed_at_ms: i64,
+        schedule: Option<crate::broker_contract::BrokerCommissionSchedule>,
+    ) {
+        let mut cache = self.commission_cache.lock().await;
+        cache.retain(|_, (cached_at_ms, _)| {
+            *cached_at_ms > 0
+                && *cached_at_ms <= observed_at_ms
+                && observed_at_ms.saturating_sub(*cached_at_ms) <= 60_000
+        });
+        if cache.len() >= 4_096 {
+            if let Some(oldest_key) = cache.iter()
+                .min_by_key(|(_, (cached_at_ms, _))| *cached_at_ms)
+                .map(|(cached_key, _)| cached_key.clone())
+            {
+                cache.remove(&oldest_key);
+            }
+        }
+        cache.insert(key, (observed_at_ms, schedule));
+    }
+
     fn parse_commission_schedule(
         conditions: &Value, observed_at_ms: i64,
     ) -> Result<Option<crate::broker_contract::BrokerCommissionSchedule>, ContractError> {
@@ -296,9 +319,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let conditions_observed_at_ms = Self::now_ms()?;
         let commission_schedule = Self::parse_commission_schedule(&conditions, conditions_observed_at_ms)?;
         let cache_key = format!("{owner_uid}:{account_id}:{instrument_id}");
-        self.commission_cache.lock().await.insert(
-            cache_key, (conditions_observed_at_ms, commission_schedule)
-        );
+        self.cache_commission_schedule(cache_key, conditions_observed_at_ms, commission_schedule).await;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let account_settings = details.get("settings").unwrap_or(&details);
         let account_currency = account_settings.get("currency").or_else(||details.get("currency"))
@@ -357,7 +378,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let (_, conditions) = Self::conditions(&client, instrument_id).await?;
         let observed_at_ms = Self::now_ms()?;
         let schedule = Self::parse_commission_schedule(&conditions, observed_at_ms)?;
-        self.commission_cache.lock().await.insert(cache_key, (observed_at_ms, schedule.clone()));
+        self.cache_commission_schedule(cache_key, observed_at_ms, schedule.clone()).await;
         Ok(schedule)
     }
 
