@@ -401,6 +401,30 @@ fn spawn_scanner_worker(state: AppState) {
                                 Ok(value) => value,
                                 Err(_) => continue,
                             };
+                            // Persist the provider's actual fee schedule as a raw,
+                            // timestamped input. It is not treated as a monetary
+                            // order cost until quantity and currency conversion exist.
+                            let commission_schedule = match adapter.commission_schedule(
+                                &owner_uid, &account_id, &native_symbol
+                            ).await {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    tracing::debug!(error=%error, owner_uid=%owner_uid,
+                                        broker_id=%broker_id, account_id=%account_id,
+                                        symbol=%native_symbol,
+                                        "scanner commission schedule unavailable");
+                                    None
+                                }
+                            };
+                            let commission_schedule_verified = commission_schedule.is_some();
+                            let commission_type = commission_schedule.as_ref()
+                                .map(|value| value.commission_type.as_str()).unwrap_or("");
+                            let commission_amount = commission_schedule.as_ref()
+                                .map(|value| value.amount.to_string()).unwrap_or_default();
+                            let commission_currency = commission_schedule.as_ref()
+                                .map(|value| value.currency.as_str()).unwrap_or("");
+                            let commission_observed_at_ms = commission_schedule.as_ref()
+                                .map(|value| value.observed_at_ms).unwrap_or(0);
                             let risk_snapshot_id = format!(
                                 "{}:{}:{}",
                                 broker_id, account_id, account.observed_at_ms
@@ -428,6 +452,13 @@ fn spawn_scanner_worker(state: AppState) {
                                 "conversion_rate": instrument.price_currency_to_account_rate.to_string(),
                                 "conversion_observed_at_ms": instrument.conversion_rate_observed_at_ms,
                                 "market_inputs_verified": true,
+                                "commission_schedule_verified": commission_schedule_verified,
+                                "commission_schedule_type": commission_type,
+                                "commission_schedule_amount": commission_amount,
+                                "commission_schedule_currency": commission_currency,
+                                "commission_schedule_observed_at_ms": commission_observed_at_ms,
+                                // Still false: schedule terms alone are not a complete
+                                // order-specific commission cost without size + FX conversion.
                                 "commission_inputs_verified": false,
                                 "slippage_inputs_verified": false,
                                 "protective_stop_sizing_verified": false,
