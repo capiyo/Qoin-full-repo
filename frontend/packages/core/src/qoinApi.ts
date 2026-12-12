@@ -1050,6 +1050,19 @@ export type QoinStatePacedBacktestResult = {
   decisions: QoinStatePacedBacktestDecision[];
   decisions_total_count?: number; decisions_truncated?: boolean;
 };
+/** Legacy generic replay request retained for older mobile screens. The generic
+ * Mongo replay endpoint is disabled; callers must migrate to a provider-stream API
+ * with its required account and contract context before replay can run.
+ */
+export type QoinLegacyStatePacedBacktestRequest = {
+  provider: string; dataset_id?: string; symbol: string; venue: string;
+  range_start_ms: number; range_end_ms: number;
+  data_mode: "trade_level" | "proxy"; max_events?: number;
+};
+export function runQoinStatePacedBacktest(_input: QoinLegacyStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult> {
+  return Promise.reject(new Error("This generic historical replay path has been retired. Select a supported provider-specific stream and its account/contract before backtesting."));
+}
+
 export type QoinMt5StatePacedBacktestRequest = {
   broker_id: string; account_id: string; instrument: string;
   asset_class: "forex" | "derivatives" | "stocks";
