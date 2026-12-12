@@ -559,7 +559,9 @@ mod opportunity_economics_tests {
             "commission_inputs_verified": true,
             "slippage_inputs_verified": false,
             "protective_stop_sizing_verified": true,
-            "portfolio_risk_approved": true
+            "portfolio_risk_approved": true,
+            "pending_order_inventory_verified": true,
+            "pending_orders_count": 0_i64
         };
         assert_eq!(
             pending_validation_blockers(1, Some(&check)),
