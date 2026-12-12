@@ -620,7 +620,6 @@ pub(crate) struct Mt5StatePacedBacktestRequest {
 
 pub(crate) async fn run_mt5_state_paced_backtest(
     State(state): State<crate::models::AppState>,
-    Query(_query): Query<Mt5InstrumentQuery>,
     headers: HeaderMap,
     Json(request): Json<Mt5StatePacedBacktestRequest>,
 ) -> impl IntoResponse {
