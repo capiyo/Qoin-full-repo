@@ -147,7 +147,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn account_snapshot(
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<BrokerAccountSnapshot, ContractError> {
-        let client = self.client(owner_uid, account_id)?;
+        let client = self.client(owner_uid, account_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
         let settings = details.get("settings").unwrap_or(&details);
@@ -249,7 +249,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn instrument_spec(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<InstrumentSpec, ContractError> {
-        let client = self.client(owner_uid, account_id)?;
+        let client = self.client(owner_uid, account_id).await?;
         let (symbol, conditions) = Self::conditions(&client, instrument_id).await?;
         let details = client.get_account_details().await.map_err(ContractError::Broker)?;
         let account_settings = details.get("settings").unwrap_or(&details);
@@ -296,7 +296,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn latest_quote(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
-        let client = self.client(owner_uid, account_id)?;
+        let client = self.client(owner_uid, account_id).await?;
         let symbol = Self::symbol(instrument_id)?;
         let tick = match client.latest_cached_tick(&symbol, 5_000) {
             Ok(tick) => tick,
@@ -378,7 +378,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
                 "Exness adapter currently supports opening market positions only; pending orders and reduce-only closes are not enabled".into()
             ));
         }
-        let client = self.client(owner_uid, &order.account_id)?;
+        let client = self.client(owner_uid, &order.account_id).await?;
         let (symbol, conditions) = Self::conditions(&client, &order.instrument_id).await?;
         let volume_min = Self::decimal(conditions.get("volume_min"), "instrument minimum volume")?;
         let volume_max = Self::decimal(conditions.get("volume_max"), "instrument maximum volume")?;
@@ -428,7 +428,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn order_status(
         &self, owner_uid: &str, account_id: &str, broker_order_id: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
-        let client = self.client(owner_uid, account_id)?;
+        let client = self.client(owner_uid, account_id).await?;
         let status = client.get_operation_status(broker_order_id).await.map_err(ContractError::Broker)?;
         let operation = status.get("operation").unwrap_or(&status);
         let client_order_id = operation.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
