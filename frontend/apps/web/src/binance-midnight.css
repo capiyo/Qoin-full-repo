@@ -421,3 +421,33 @@ button.primary,[data-variant="primary"]) {
   border-color: var(--fs-yellow) !important;
   box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
 }
+
+/* Remaining vector-field modal internals and research subviews. */
+#root .qoin-shell :where(.qoin-vector-market-modal,.qoin-vector-market-modal .qoin-vector-modal-header,
+.qoin-vector-market-modal .qoin-trading-chart-panel,.qoin-vector-market-modal .qoin-trading-chart-panel *) {
+  background-color: var(--fs-surface) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text-secondary);
+}
+#root .qoin-shell :where(.qoin-vector-modal-header h2,.qoin-vector-modal-header p,
+.qoin-vector-modal-foot,.qoin-vector-modal-foot strong,.qoin-vector-market-modal h1,
+.qoin-vector-market-modal h2,.qoin-vector-market-modal h3,.qoin-vector-market-modal strong) {
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-vector-modal-header>div>span,.qoin-vector-modal-foot span,
+.qoin-vector-market-modal .eyebrow) { color: var(--fs-yellow) !important; }
+#root .qoin-shell :where(.qoin-vector-modal-header>button) {
+  background: var(--fs-surface-2) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-vector-field-screen .qoin-vector-quiet,
+.qoin-vector-field-screen .qoin-vector-back) {
+  background: var(--fs-surface-2) !important;
+  border-color: var(--fs-border) !important;
+  color: var(--fs-text) !important;
+}
+#root .qoin-shell :where(.qoin-vector-webgl-label.feeder,.qoin-vector-replay-timeline-meta strong,
+.qoin-vector-modal-foot strong) { color: var(--fs-yellow) !important; }
+#root .qoin-shell :where(.qoin-vector-progress-track) { background: var(--fs-surface-3) !important; }
+#root .qoin-shell :where(.qoin-vector-progress-track i) { background: var(--fs-yellow) !important; }
