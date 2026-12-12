@@ -104,3 +104,23 @@
   content: none !important;
   display: none !important;
 }
+
+/* Binance theme remains the sole theme; market data groupings are transparent. */
+#root .qoin-shell :is(
+  .qoin-live-trading,.qoin-live-readiness,.qoin-live-order-review,.qoin-live-receipt,
+  .qoin-derivatives-panel,.qoin-derivatives-result,.qoin-derivatives-single-value,
+  .qoin-market-coverage,.qoin-market-coverage-item,.qoin-wallet-balance,
+  .qoin-payment-history,.qoin-vector-field-stage,.qoin-vector-terminal,
+  .qoin-replay-timeline,.qm-decision,.qm-chart,.qm-live-grid > span,
+  .qm-detail-grid > span,.qm-detail-row,.qm-setting
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* The vector modal/sheet, account popovers, navigation and form controls are
+   intentional interaction surfaces and retain their Binance styling. */
