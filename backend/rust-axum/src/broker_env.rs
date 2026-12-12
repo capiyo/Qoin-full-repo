@@ -28,6 +28,7 @@ pub struct BrokerCredentials {
     passphrase: Option<Secret>,
     account_ids: Vec<String>,
     base_url: Option<String>,
+    payments_base_url: Option<String>,
 }
 
 impl BrokerCredentials {
@@ -44,6 +45,8 @@ impl BrokerCredentials {
     pub(crate) fn account_ids(&self) -> &[String] { &self.account_ids }
     #[allow(dead_code)]
     pub(crate) fn base_url(&self) -> Option<&str> { self.base_url.as_deref() }
+    #[allow(dead_code)]
+    pub(crate) fn payments_base_url(&self) -> Option<&str> { self.payments_base_url.as_deref() }
 }
 
 pub struct BrokerEnvironment {
@@ -116,9 +119,12 @@ impl BrokerEnvironment {
             let account_ids_raw = env::var(format!("{prefix}_ACCOUNT_IDS")).unwrap_or_else(|_| env::var(format!("{prefix}_ACCOUNT_ID")).unwrap_or_default());
             let passphrase = env::var(format!("{prefix}_PASSPHRASE")).ok().filter(|v| !v.trim().is_empty()).map(|v| v.trim().to_string());
             let base_url_raw = env::var(format!("{prefix}_BASE_URL")).ok().filter(|v| !v.trim().is_empty());
+            let payments_base_url_raw = if *broker_id == "exness" {
+                env::var("QOIN_BROKER_EXNESS_PAYMENTS_BASE_URL").ok().filter(|v| !v.trim().is_empty())
+            } else { None };
 
             let any_set = !key.is_empty() || !secret.is_empty() || token.is_some() || !account_ids_raw.is_empty()
-                || passphrase.is_some() || base_url_raw.is_some();
+                || passphrase.is_some() || base_url_raw.is_some() || payments_base_url_raw.is_some();
             if !any_set { continue; }
 
             let key = key.trim().to_string();
@@ -137,11 +143,14 @@ impl BrokerEnvironment {
             if key.len() > 4096 || secret.len() > 8192 || token.as_ref().is_some_and(|v| v.len() > 8192)
                 || passphrase.as_ref().is_some_and(|v| v.len() > 4096)
                 || base_url_raw.as_ref().is_some_and(|v| v.len() > 2048)
+                || payments_base_url_raw.as_ref().is_some_and(|v| v.len() > 2048)
             {
                 return Err(format!("{prefix} contains a value exceeding its configured maximum length"));
             }
             let base_url = base_url_raw.as_deref().map(validate_base_url)
                 .transpose().map_err(|error| format!("{prefix}_BASE_URL: {error}"))?;
+            let payments_base_url = payments_base_url_raw.as_deref().map(validate_base_url)
+                .transpose().map_err(|error| format!("{prefix}_PAYMENTS_BASE_URL: {error}"))?;
 
             providers.insert((*broker_id).to_string(), BrokerCredentials {
                 api_key: if key.is_empty() { None } else { Some(Secret(key)) },
@@ -150,6 +159,7 @@ impl BrokerEnvironment {
                 passphrase: passphrase.map(Secret),
                 account_ids,
                 base_url,
+                payments_base_url,
             });
         }
         Ok(Self { providers })
@@ -201,6 +211,7 @@ mod tests {
             passphrase: None,
             account_ids: vec!["private-account".into()],
             base_url: None,
+            payments_base_url: None,
         }
     }
 
