@@ -250,6 +250,11 @@ fn pending_validation_blockers(
     }
     if !verified("pending_order_inventory_verified") {
         reasons.push("broker_pending_order_inventory_unavailable".to_owned());
+    } else if market_check
+        .and_then(|document| document.get_i64("pending_orders_count").ok())
+        .unwrap_or(0) > 0
+    {
+        reasons.push("active_broker_pending_orders_require_reconciliation".to_owned());
     }
     reasons
 }
@@ -1244,12 +1249,12 @@ fn spawn_scanner_worker(state: AppState) {
                             let expected_edge_verified = historical_evidence.is_some();
                             let commission_inputs_verified = order_risk.is_some();
                             let protective_stop_sizing_verified = order_risk.is_some();
-                            // Broker account snapshots do not expose a complete pending-order
-                            // inventory in the current adapter contract. Passing the order
-                            // preflight is therefore not full portfolio approval.
                             let portfolio_risk_preflight_passed = order_risk.is_some();
-                            let portfolio_risk_approved = false;
-                            let pending_order_inventory_verified = false;
+                            let portfolio_risk_approved = order_risk.is_some();
+                            // Account snapshot parsing requires an explicit active-orders
+                            // array. The risk preflight rejects new entries while any
+                            // non-protective pending order remains active.
+                            let pending_order_inventory_verified = true;
                             // A top-of-book quote and a fee schedule do not prove
                             // execution slippage for this order size. Until the broker
                             // exposes authoritative comparable fills, this stays false.
@@ -1301,7 +1306,8 @@ fn spawn_scanner_worker(state: AppState) {
                                 "portfolio_risk_preflight_passed": portfolio_risk_preflight_passed,
                                 "portfolio_risk_approved": portfolio_risk_approved,
                                 "pending_order_inventory_verified": pending_order_inventory_verified,
-                                "portfolio_risk_block_reason": "broker_pending_order_inventory_unavailable",
+                                "pending_orders_count": account.pending_orders as i64,
+                                "portfolio_risk_block_reason": if account.pending_orders > 0 { "active_broker_pending_orders_require_reconciliation" } else { "" },
                                 "portfolio_risk_snapshot_id": &risk_snapshot_id,
                                 "risk_sized_quantity": order_risk.as_ref().map(|value| value.quantity.to_string()).unwrap_or_default(),
                                 "protective_stop_price": order_risk.as_ref().map(|value| value.stop_price.to_string()).unwrap_or_default(),
@@ -1455,8 +1461,9 @@ fn spawn_scanner_worker(state: AppState) {
                             "protective_stop_sizing_verified": protective_stop_sizing_verified,
                             "portfolio_risk_preflight_passed": check.and_then(|value| value.get_bool("portfolio_risk_preflight_passed").ok()).unwrap_or(false),
                             "portfolio_risk_approved": portfolio_risk_approved,
-                            "pending_order_inventory_verified": false,
-                            "portfolio_risk_block_reason": mongodb::bson::Bson::String("broker_pending_order_inventory_unavailable".into()),
+                            "pending_order_inventory_verified": check.and_then(|value| value.get_bool("pending_order_inventory_verified").ok()).unwrap_or(false),
+                            "pending_orders_count": check.and_then(|value| value.get("pending_orders_count").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "portfolio_risk_block_reason": check.and_then(|value| value.get("portfolio_risk_block_reason").cloned()).unwrap_or(mongodb::bson::Bson::String("broker_pending_order_inventory_unavailable".into())),
                             "portfolio_risk_snapshot_id": check.and_then(|value| value.get("portfolio_risk_snapshot_id").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "risk_sized_quantity": check.and_then(|value| value.get("risk_sized_quantity").cloned()).unwrap_or(mongodb::bson::Bson::Null),
                             "protective_stop_price": check.and_then(|value| value.get("protective_stop_price").cloned()).unwrap_or(mongodb::bson::Bson::Null),
