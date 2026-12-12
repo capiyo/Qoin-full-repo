@@ -3484,3 +3484,27 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
 .qoin-shell>.topbar .market-scan-toggle strong{font-variant-numeric:tabular-nums}
 .qoin-shell>.topbar .header-notifications:focus-visible,.qoin-shell>.topbar .market-scan-toggle:focus-visible{outline:2px solid #F0B90B;outline-offset:3px}
 @media(max-width:650px){.qoin-shell>.topbar .topbar-right{gap:6px}.qoin-shell>.topbar .market-scan-toggle{min-width:62px;height:32px;padding:0 10px;font-size:10px}.qoin-shell>.topbar .header-notifications{width:30px;height:30px;flex-basis:30px}.qoin-shell>.topbar .avatar{margin-left:0}}
+
+
+/* Funspot login: replace remaining blue auth accents with Binance yellow. */
+.qoin-shell .auth-dialog .qoin-auth-brand,
+.qoin-shell .auth-dialog .qoin-email-auth-button,
+.qoin-shell .auth-dialog button[type="submit"] {
+  background: #F0B90B !important;
+  border-color: #F0B90B !important;
+  color: #0B0E11 !important;
+}
+.qoin-shell .auth-dialog .qoin-auth-brand {
+  display: grid;
+  place-items: center;
+}
+.qoin-shell .auth-dialog input:focus,
+.qoin-shell .auth-dialog input:focus-visible {
+  border-color: #F0B90B !important;
+  outline-color: #F0B90B !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.16) !important;
+}
+.qoin-shell .auth-dialog .auth-gate-mark {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+}
