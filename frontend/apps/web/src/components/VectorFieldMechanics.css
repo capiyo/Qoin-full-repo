@@ -411,7 +411,7 @@
 
 
 /* Mechanics inherits the page surface: no nested cards, panel fills or borders. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{background:var(--fs-bg, #0B0E11)!important}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{padding-bottom:16px!important;background:var(--fs-bg, #0B0E11)!important}
 .qoin-vector-field-header{background:transparent!important;border:0!important;box-shadow:none!important}
 .qoin-vector-header-outcome{margin-left:auto;color:#F0B90B;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:lowercase}
 .qoin-vector-field-stage{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;overflow:visible!important}
