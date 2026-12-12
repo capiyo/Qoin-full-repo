@@ -245,7 +245,7 @@ pub(crate) async fn run(){
         .route("/internal/notifications/preferences",get(notifications::get_preferences).post(notifications::update_preferences))
         .route("/internal/notifications/send",post(notifications::send_internal))
         .route("/internal/admin/broker-accounts",post(broker_env_api::provision_broker_account))
-        .route("/internal/orders",post(submit_live_order))
+        .route("/internal/orders",get(get_live_orders).post(submit_live_order))
         .route("/internal/orders/:client_order_id/reconcile",get(reconcile_live_order))
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
         .route("/internal/stream",get(stream_ws))

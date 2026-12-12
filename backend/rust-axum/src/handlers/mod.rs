@@ -1206,6 +1206,57 @@ mod broker_receipt_lifecycle_tests {
     }
 }
 
+pub(crate) async fn get_live_orders(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let options = FindOptions::builder()
+        .sort(doc!{"updated_at":-1})
+        .limit(100)
+        .projection(doc!{
+            "_id":0,"owner_uid":0,
+            "client_order_id":1,"broker_id":1,"account_id":1,
+            "status":1,"broker_status":1,"dispatch_started":1,
+            "reconciliation_required":1,"request":1,"risk_approval":1,
+            "broker_receipt":1,"execution_lifecycle":1,
+            "preflight_error":1,"execution_error":1,
+            "created_at":1,"updated_at":1,"reconciled_at":1
+        })
+        .build();
+    let mut cursor = match s.orders.find(doc!{"owner_uid":&owner_uid}, Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"live order history lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => match mongodb::bson::from_document::<serde_json::Value>(document) {
+                Ok(value) => items.push(value),
+                Err(error) => {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,"live order history document conversion failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history could not be decoded"})));
+                }
+            },
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,owner_uid=%owner_uid,"live order history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history unavailable"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"limit":100})))
+}
+
 pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
     headers: HeaderMap,
