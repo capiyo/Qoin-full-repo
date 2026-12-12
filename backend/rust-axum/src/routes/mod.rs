@@ -446,7 +446,7 @@ fn spawn_scanner_worker(state: AppState) {
                             // Persist the provider's actual fee schedule as a raw,
                             // timestamped input. It is not treated as a monetary
                             // order cost until quantity and currency conversion exist.
-                            let commission_schedule = match adapter.commission_schedule(
+                            let mut commission_schedule = match adapter.commission_schedule(
                                 &owner_uid, &account_id, &native_symbol
                             ).await {
                                 Ok(value) => value,
@@ -458,6 +458,36 @@ fn spawn_scanner_worker(state: AppState) {
                                     None
                                 }
                             };
+                            // The provider fee lookup can itself take time. Recheck all
+                            // source timestamps after it returns and cap evidence expiry
+                            // at the earliest underlying observation's freshness limit.
+                            let evidence_now_ms = chrono::Utc::now().timestamp_millis();
+                            if evidence_now_ms <= 0
+                                || evidence_now_ms.saturating_sub(quote.observed_at_ms) > max_age
+                                || evidence_now_ms.saturating_sub(account.observed_at_ms) > max_age
+                                || evidence_now_ms.saturating_sub(instrument.conversion_rate_observed_at_ms) > max_age
+                            {
+                                continue;
+                            }
+                            if commission_schedule.as_ref().is_some_and(|value|
+                                value.observed_at_ms <= 0
+                                    || value.observed_at_ms > evidence_now_ms
+                                    || evidence_now_ms.saturating_sub(value.observed_at_ms) > max_age
+                            ) {
+                                commission_schedule = None;
+                            }
+                            let mut evidence_expires_at_ms = evidence_now_ms.saturating_add(15_000)
+                                .min(quote.observed_at_ms.saturating_add(max_age))
+                                .min(account.observed_at_ms.saturating_add(max_age))
+                                .min(instrument.conversion_rate_observed_at_ms.saturating_add(max_age));
+                            if let Some(schedule) = &commission_schedule {
+                                evidence_expires_at_ms = evidence_expires_at_ms.min(
+                                    schedule.observed_at_ms.saturating_add(max_age)
+                                );
+                            }
+                            if evidence_expires_at_ms <= evidence_now_ms {
+                                continue;
+                            }
                             let commission_schedule_verified = commission_schedule.is_some();
                             let commission_type = commission_schedule.as_ref()
                                 .map(|value| value.commission_type.as_str()).unwrap_or("");
@@ -507,8 +537,8 @@ fn spawn_scanner_worker(state: AppState) {
                                 "portfolio_risk_approved": false,
                                 "cost_inputs_verified": false,
                                 "validation_state": "awaiting_commission_slippage_and_position_sizing",
-                                "observed_at_ms": now,
-                                "expires_at_ms": now + 15_000_i64
+                                "observed_at_ms": evidence_now_ms,
+                                "expires_at_ms": evidence_expires_at_ms
                             };
                             if let Err(error) = market_checks.update_one(
                                 doc! {
@@ -517,7 +547,7 @@ fn spawn_scanner_worker(state: AppState) {
                                     "broker_id": &broker_id,
                                     "account_id": &account_id
                                 },
-                                doc! { "$set": check, "$setOnInsert": { "created_at_ms": now } },
+                                doc! { "$set": check, "$setOnInsert": { "created_at_ms": evidence_now_ms } },
                                 Some(UpdateOptions::builder().upsert(true).build()),
                             ).await {
                                 tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
