@@ -150,6 +150,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Text style={{color:"#F0B90B",fontSize:25,fontWeight:"500"}}>‹</Text></Pressable>
       <Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{title || symbol}</Text>
       {outcome?<Text style={{color:"#F0B90B",fontSize:12,fontWeight:"800",letterSpacing:1,textTransform:"lowercase"}}>{outcome}</Text>:null}
+      <Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable>
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
