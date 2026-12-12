@@ -540,3 +540,53 @@
     font-size: 8px !important;
   }
 }
+
+
+/* Mechanics composition: the live vector field occupies roughly three quarters
+   of the usable page, followed by a quiet, borderless decision summary. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+  gap: 12px !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
+  flex: 0 0 75vh !important;
+  min-height: 480px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
+  height: 100% !important;
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+}
+.qoin-mechanics-decision-card {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 88px;
+  padding: 14px 4px 18px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-mechanics-decision-copy { display:flex; min-width:0; flex-direction:column; gap:5px; }
+.qoin-mechanics-decision-copy > span,
+.qoin-mechanics-decision-metrics > div > span { color:var(--fs-muted,#848E9C); font-size:9px; font-weight:700; letter-spacing:.12em; }
+.qoin-mechanics-decision-copy > strong { color:var(--fs-text,#EAECEF); font-size:17px; font-weight:800; letter-spacing:.06em; }
+.qoin-mechanics-decision-copy > small { color:var(--fs-muted,#848E9C); font-size:10px; line-height:1.5; }
+.qoin-mechanics-decision-metrics { display:flex; align-items:center; gap:22px; }
+.qoin-mechanics-decision-metrics > div { display:flex; flex-direction:column; gap:5px; text-align:right; }
+.qoin-mechanics-decision-metrics > div > strong { color:var(--fs-text,#EAECEF); font-size:12px; font-variant-numeric:tabular-nums; }
+@media(max-width:650px) {
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
+    flex-basis:75svh !important;
+    min-height:420px !important;
+  }
+  .qoin-mechanics-decision-card { min-height:76px; gap:10px; padding:10px 2px 16px; }
+  .qoin-mechanics-decision-copy > small { max-width:220px; font-size:9px; }
+  .qoin-mechanics-decision-metrics { gap:12px; }
+}
