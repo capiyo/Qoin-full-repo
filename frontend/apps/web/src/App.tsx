@@ -1470,7 +1470,7 @@ export default function App() {
       }
     }, setStreamStatus);
     return () => { active = false; unsubscribe(); };
-  }, [instruments, selected?.engineSymbol, selectedAlgorithmId]);
+  }, [marketScanning, instruments, selected?.engineSymbol, selectedAlgorithmId]);
 
   useEffect(() => {
     const current = selected ? liveBySymbol[selected.engineSymbol.toUpperCase()] : undefined;
