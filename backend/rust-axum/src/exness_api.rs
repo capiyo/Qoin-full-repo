@@ -929,10 +929,19 @@ pub(crate) async fn run_exness_state_paced_backtest(
         tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
     }
+    let decisions_total_count = result.decisions.len();
+    if result.decisions.len() > 5_000 {
+        let remove_count = result.decisions.len() - 5_000;
+        result.decisions.drain(0..remove_count);
+    }
     let mut payload = serde_json::to_value(result).unwrap_or_default();
     if let Some(object) = payload.as_object_mut() {
+        object.insert("decisions_total_count".into(), serde_json::json!(decisions_total_count));
+        object.insert("decisions_truncated".into(), serde_json::json!(decisions_total_count > 5_000));
         object.insert("execution".into(), serde_json::json!({
-            "mode":"simulated_only","orders_submitted":false,"fills":execution.fills,
+            "mode":"simulated_only","orders_submitted":false,"fills":execution.fills.iter().rev().take(1_000).cloned().collect::<Vec<_>>(),
+            "fills_total":execution.fills.len(),
+            "fills_truncated":execution.fills.len() > 1_000,
             "equity_curve":execution.equity_curve,"final_equity":execution.final_equity,
             "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
             "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
