@@ -96,6 +96,9 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
   assert.doesNotMatch(web, /pulses\.forEach|requestAnimationFrame\(tick\)/);
   assert.match(mobile, /pairWires\.map/);
   assert.match(mobile, /frame\.wires/);
+  assert.match(web, /qoin-vector-chart-trigger/);
+  assert.match(web, /setChartOpen\(true\)/);
+  assert.match(web, /<TradingChart/);
 });
 
 test("adaptive lagged relationships render only the explicitly supplied direction and weight", () => {
