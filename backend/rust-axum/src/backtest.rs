@@ -972,7 +972,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
         }).collect();
     let mut emitted = std::collections::HashSet::<(i64, String)>::new();
     let version = model_version.to_owned();
-    let mut result = replay_with_decider(
+    let mut result = replay_with_decider_policy(
         events,
         "qoin-state-paced".into(),
         version.clone(),
