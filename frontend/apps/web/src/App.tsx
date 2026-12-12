@@ -647,7 +647,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="active" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
           <button type="button" className={historyOpen ? "active" : ""} aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
         </div>
-        <span className="archive-card-open-hint">OPEN MECHANICS <span aria-hidden="true">↗</span></span>
       </header>
       <div className="archive-instrument-header">
         <div className="archive-instrument-identity">
