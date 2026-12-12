@@ -651,7 +651,7 @@ fn exness_max_candles_per_request(limits: &Value) -> Option<u32> {
                 .is_some_and(|path| path.ends_with("/candles"))
     })?;
     let count = method.get("limits")?.get("max_candles_per_request")?.as_u64()?;
-    u32::try_from(count).ok().filter(|value| *value > 0 && *value <= 10_000)
+    u32::try_from(count).ok().filter(|value| *value >= 2 && *value <= 10_000)
 }
 
 fn extract_currency_code(value: &Value, keys: &[&str]) -> Option<String> {
@@ -684,7 +684,6 @@ pub(crate) struct ExnessHistoricalCandleStream {
     instrument: String,
     timeframe: String,
     bar_interval_ms: i64,
-    max_candles_per_request: u32,
     intervals: std::collections::VecDeque<(i64, i64)>,
     pending: std::collections::VecDeque<crate::models::MarketEvent>,
 }
@@ -708,10 +707,10 @@ impl ExnessHistoricalCandleStream {
             "M30" => 1_800_000, "H1" => 3_600_000, "H4" => 14_400_000,
             "D1" => 86_400_000, _ => unreachable!(),
         };
-        if max_candles_per_request == 0 || max_candles_per_request > 10_000 {
-            return Err("Exness configured candle limit is invalid".into());
+        if !(2..=10_000).contains(&max_candles_per_request) {
+            return Err("Exness configured candle limit must be between 2 and 10000".into());
         }
-        let page_intervals = i64::from(max_candles_per_request.saturating_sub(1).max(1));
+        let page_intervals = i64::from(max_candles_per_request - 1);
         let page_ms = interval_ms.saturating_mul(page_intervals);
         let mut intervals = std::collections::VecDeque::new();
         let mut cursor = from_ms;
@@ -726,7 +725,6 @@ impl ExnessHistoricalCandleStream {
             instrument,
             timeframe,
             bar_interval_ms: interval_ms,
-            max_candles_per_request,
             intervals,
             pending: std::collections::VecDeque::new(),
         })
@@ -981,6 +979,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
     }
     let mut execution_stream = match ExnessHistoricalCandleStream::new(
         client, instrument.clone(), timeframe, request.from_ms, request.to_ms,
+        max_candles_per_request,
     ) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
