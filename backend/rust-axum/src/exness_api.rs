@@ -715,10 +715,10 @@ impl ExnessHistoricalCandleStream {
 
     async fn load_next_page(&mut self) -> Result<bool, String> {
         while let Some((from_ms, to_ms)) = self.intervals.pop_front() {
-            let from = chrono::DateTime::from_timestamp_millis(from_ms)
+            let from = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(from_ms)
                 .ok_or_else(|| "Exness page start timestamp is invalid".to_owned())?
                 .to_rfc3339();
-            let to = chrono::DateTime::from_timestamp_millis(to_ms)
+            let to = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(to_ms)
                 .ok_or_else(|| "Exness page end timestamp is invalid".to_owned())?
                 .to_rfc3339();
             let rows = self.client.get_candles(
@@ -822,6 +822,10 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "error":"Exness streaming supports Forex instruments with a positive bounded range and max_events 1..=1000000"
         })));
     }
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
     let client = match authorized_client(&state, &headers, &request.account_id).await {
         Ok(client) => client,
         Err((status, message)) => return (status, Json(serde_json::json!({"error":message}))),
@@ -886,6 +890,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
         config.insert("asset_class".into(), serde_json::json!("forex"));
         config.insert("broker_id".into(), serde_json::json!("exness"));
