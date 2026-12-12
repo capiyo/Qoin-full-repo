@@ -362,7 +362,7 @@ pub(super) async fn get_broker_quote(
                 symbol,
                 event_type:"book".into(),
                 ts_ms:quote.observed_at_ms,
-                price:None,
+                price:Some(bid / 2.0 + ask / 2.0),
                 size:None,
                 side:None,
                 bid:Some(bid),
