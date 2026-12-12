@@ -108,7 +108,7 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     let mut turnover_quote = 0.0;
     for fill in fills {
         turnover_quote += fill.price * fill.quantity;
-        if fill.action == "SELL" {
+        if fill.action == "SELL" || fill.action == "BUY_TO_COVER" {
             let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
             *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
         }
@@ -1742,6 +1742,41 @@ mod tests {
     }
 
     #[test]
+    fn replay_opens_short_positions_covers_them_and_applies_signed_funding() {
+        let trade = |event_id: &str, ts_ms: i64, price: f64, size: f64, side: &str| ReplayEvent {
+            event_id: event_id.into(), venue: "binance_usdm".into(), symbol: "BTCUSDT".into(),
+            event_type: "trade".into(), ts_ms, price: Some(price), size: Some(size), side: Some(side.into()),
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        };
+        let events = vec![
+            trade("short-signal", 1, 100.0, 1.0, "sell"),
+            trade("short-fill", 2, 90.0, 100.0, "sell"),
+            trade("cover-signal", 3, 80.0, 1.0, "buy"),
+            trade("cover-fill", 4, 70.0, 100.0, "buy"),
+        ];
+        let result = replay_with_decider(
+            events, "short-test".into(), "test-v1".into(),
+            |_symbol, _state, event| Ok(ReplayDecision {
+                action: if event.event_id == "short-signal" { "sell" }
+                    else if event.event_id == "cover-signal" { "buy" } else { "wait" }.into(),
+                reason: "deterministic short/cover test".into(),
+                score: None, alignment: None, angle_radians: None,
+                feature_trace: None, measure_trace: None, engine_mechanics: None,
+            }),
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0, &mut |_, _| Ok(()),
+        ).unwrap();
+        assert_eq!(result.fills.iter().map(|fill| fill.action.as_str()).collect::<Vec<_>>(),
+            vec!["SELL_SHORT", "BUY_TO_COVER"]);
+        assert_eq!(result.trade_count, 1);
+        assert!((result.net_pnl - 200.0).abs() < 1e-9);
+        assert!((result.final_equity - 1_200.0).abs() < 1e-9);
+        assert!(result.fills[1].realized_pnl > 0.0);
+        assert!((funding_cashflow(-10.0, 90.0, 0.01) - 9.0).abs() < 1e-12);
+        assert!((funding_cashflow(-10.0, 90.0, -0.01) + 9.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn final_signal_ignores_stale_and_same_timestamp_book_events() {
         let mut strategy = EdgeStrategy::baseline();
         strategy.bullish_weights.values_mut().for_each(|weight| *weight = 5.0);
@@ -2008,7 +2043,7 @@ mod adaptive_walk_forward_harness {
         }
         let mut exits = BTreeMap::<String, f64>::new();
         for fill in &result.fills {
-            if fill.action == "SELL" {
+            if fill.action == "SELL" || fill.action == "BUY_TO_COVER" {
                 let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
                 if !net.is_finite() { return None; }
                 *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
@@ -2031,7 +2066,7 @@ mod adaptive_walk_forward_harness {
         let mut orders = HashSet::new();
         for fill in &result.fills {
             orders.insert(fill.order_id.clone());
-            if fill.action == "SELL" {
+            if fill.action == "SELL" || fill.action == "BUY_TO_COVER" {
                 let net = fill.realized_pnl - fill.fee - fill.slippage_cost - fill.market_impact_cost;
                 *exits.entry(fill.order_id.clone()).or_insert(0.0) += net;
             }
