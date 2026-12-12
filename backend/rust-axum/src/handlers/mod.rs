@@ -6823,6 +6823,8 @@ pub(crate) async fn start_scanner(
         "updated_at_ms":now_ms,
         "last_error":mongodb::bson::Bson::Null,
         "active_opportunities":0,
+        "instruments_observed":0,
+        "directional_signals_observed":0,
         "execution_enabled":false,
         "execution_mode":"disabled",
         "scanner_version":"multi-asset-v1"
@@ -6868,6 +6870,8 @@ pub(crate) async fn stop_scanner(
             "status":"stop_requested",
             "updated_at_ms":now_ms,
             "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
             "execution_enabled":false,
             "execution_mode":"disabled"
         }}, None).await {
