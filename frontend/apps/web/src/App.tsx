@@ -660,22 +660,22 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       </div>
       <div className="archive-card-meta" aria-label="Instrument metadata">
         <span>{item.market}</span>
-        <span>{item.demo ? "DEMO ONLY" : (item.providerStatus || item.provider || "REGISTERED")}</span>
-        <span>{item.demo ? "NO LIVE FEED" : (item.venue || "MARKET DATA")}</span>
+        <span>{item.demo ? "Demo only" : (item.providerStatus || item.provider || "Registered")}</span>
+        <span>{item.demo ? "No live feed" : (item.venue || "Market data")}</span>
       </div>
       <section className="archive-market-summary" aria-label={showValidatedOpportunity ? "Validated opportunity" : "Market snapshot"}>
-        <div><span className="archive-data-label">{item.demo ? "SAMPLE DATA" : showValidatedOpportunity ? "VALIDATED NET EDGE" : "LAST PRICE"}</span><strong>{item.demo ? "—" : showValidatedOpportunity ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
-        <div><span className="archive-data-label">{item.demo ? "STATUS" : showValidatedOpportunity ? "VALIDATED ACTION" : "VECTOR ACTION"}</span><strong className={showValidatedOpportunity ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{item.demo ? "DEMO ONLY" : showValidatedOpportunity ? (item.validatedDecision || "—") : (action ? action.toUpperCase() : "NO SIGNAL")}</strong></div>
-        <div><span className="archive-data-label">MARKET</span><strong>{item.market}</strong></div>
+        <div><span className="archive-data-label">{item.demo ? "Sample data" : showValidatedOpportunity ? "Validated net edge" : "Last price"}</span><strong>{item.demo ? "—" : showValidatedOpportunity ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
+        <div><span className="archive-data-label">{item.demo ? "Status" : showValidatedOpportunity ? "Validated action" : "Vector action"}</span><strong className={showValidatedOpportunity ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{item.demo ? "Demo only" : showValidatedOpportunity ? (item.validatedDecision || "—") : (action || "No signal")}</strong></div>
+        <div><span className="archive-data-label">Market</span><strong>{item.market}</strong></div>
       </section>
       <section className="archive-card-news" aria-label={item.name + " market brief"}>
-        <span className="archive-card-news-label">MARKET BRIEF</span>
+        <span className="archive-card-news-label">Market brief</span>
         <p>{item.name} · {item.symbol} is listed in the {item.market} market.</p>
-        <p>Latest engine reading: {item.demo ? "Demo sample; no validated live signal." : action ? action.toUpperCase() + " assessment recorded." : "No current engine assessment is available."}</p>
+        <p>Latest engine reading: {item.demo ? "Demo sample; no validated live signal." : action ? action + " assessment recorded." : "No current engine assessment is available."}</p>
         <p>{item.demo ? "Sample archive entry; live market data is not connected." : price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "A current market quote has not been received."}</p>
       </section>
       <footer className="archive-card-footer">
-        <div className="archive-card-footer-mechanics"><span>7 VARIABLES</span><span>7 × 7 MEASUREMENTS</span></div>
+        <div className="archive-card-footer-mechanics"><span>7 variables</span><span>7 × 7 measurements</span></div>
         <button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}><LikeHeartIcon liked={Boolean(social?.liked)} /> <span>{social?.likes ?? 0}</span></button>
       </footer>
     </section>
