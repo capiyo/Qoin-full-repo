@@ -125,7 +125,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
         ["Liquidations",fmt(replayFrame?.state.liquidation_pressure,4)],
         ["Basis",fmt(replayFrame?.state.basis_bps,4)],
         ["Events",String(replayFrame?.state.event_count??marketState?.trade_count??"—")],
-      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:9,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11"}}>
+      ].map(([label,value])=><View key={label} style={{paddingHorizontal:10,paddingVertical:7,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent"}}>
         <Text style={{color: "#848E9C",fontSize:8}}>{label}</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{value}</Text>
       </View>)}
     </ScrollView>
@@ -167,7 +167,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
 }
 const styles=StyleSheet.create({
   screen:{flex:1,backgroundColor: "#0B0E11",paddingTop:0},
-  decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:1,borderColor: "#2B3139",borderRadius:14,backgroundColor: "#0B0E11"},
+  decisionStrip:{position:"absolute",left:10,right:10,bottom:76,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"},
   decisionState:{color: "#F0B90B",fontSize:10,fontWeight:"800"},stripText:{color: "#848E9C",fontSize:8},stripValue:{color: "#EAECEF",fontSize:8,fontWeight:"700"},stale:{color:"#F6465D",fontSize:7,fontWeight:"800"},
   sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor: "#2B3139",borderTopLeftRadius:21,borderTopRightRadius:21,backgroundColor: "#0B0E11"},
   handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor: "#2B3139"},
