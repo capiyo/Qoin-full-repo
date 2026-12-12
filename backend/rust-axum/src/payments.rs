@@ -227,6 +227,41 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
         refund_withdrawal(s,uid,id,amount).await?;
     }
 
+    // A crash after wallet reservation but before the provider request
+    // leaves the transaction in "reserving". The provider is never called
+    // until the CAS to "initiating" succeeds, so an aged reserving record is
+    // safe to fail and refund with an idempotent wallet marker.
+    let stale_reservation_cutoff = DateTime::from_millis(
+        chrono::Utc::now().timestamp_millis().saturating_sub(120_000),
+    );
+    let mut stale_reservations = transaction_collection(s).find(
+        doc! {
+            "type": "withdrawal",
+            "status": "reserving",
+            "created_at": { "$lte": stale_reservation_cutoff }
+        },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc!{"created_at":1}).limit(100).build())
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    while let Some(item) = stale_reservations.try_next().await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id = item.get_str("_id").unwrap_or_default();
+        let uid = item.get_str("user_id").unwrap_or_default();
+        let amount = item.get_i64("amount_kes").unwrap_or(0);
+        let failed = transaction_collection(s).update_one(
+            doc!{"_id":id,"status":"reserving"},
+            doc!{"$set":{
+                "status":"failed",
+                "failure_reason":"reservation interrupted before provider dispatch",
+                "completed_at":DateTime::now()
+            }},
+            None,
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        if failed.matched_count > 0 {
+            refund_withdrawal(s,uid,id,amount).await?;
+        }
+    }
+
     let cutoff=DateTime::from_millis(chrono::Utc::now().timestamp_millis()-15_000);
     let pending_filter=doc!{"type":"deposit","status":"pending","checkout_request_id":{"$exists":true},"created_at":{"$lte":cutoff}};
     if transaction_collection(s).find_one(pending_filter.clone(),None).await
@@ -465,6 +500,10 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
         None,
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     if initiating.matched_count == 0 {
+        // A stale-reservation reconciler may have won the CAS before this
+        // request reached the provider. Release any wallet debit; the
+        // refunded_transactions set makes this safe to retry.
+        refund_withdrawal(&s,&uid,&id,input.amount_kes).await?;
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     let payload = json!({
