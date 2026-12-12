@@ -323,3 +323,37 @@
   color: var(--fs-yellow, #F0B90B) !important;
 }
 #root .qoin-shell .qoin-payment-message { color: var(--fs-green, #0ECB81) !important; }
+
+
+/* Last legacy web-only wrappers found in the full stylesheet audit. */
+#root .qoin-shell :is(
+  .broker-capital-preview,.vector-output-bridge,.decision-output-visual,
+  .set-cardinality-map,.relation-flow-map,.set-overlap-map,
+  .exchange-selector,.desktop-sidebar-profile
+),
+#root .qoin-shell .broker-collection-stats > div,
+#root .qoin-shell .vector-space-plot svg {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-coordinate-row,
+#root .qoin-shell .vector-interaction-summary > div {
+  border-bottom: 0 !important;
+}
+#root .qoin-shell input:not([type="checkbox"]):not([type="radio"]),
+#root .qoin-shell select,
+#root .qoin-shell textarea {
+  background-color: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+}
+#root .qoin-shell .qoin-algorithm-picker {
+  background: var(--fs-surface, #181A20) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
