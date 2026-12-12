@@ -1247,9 +1247,10 @@ export type QoinPaperSessionSnapshot = {
 };
 export type QoinScannerSnapshot = {
   desired_state: "running" | "stopped";
-  status: "requested" | "running" | "stop_requested" | "stopped" | string;
+  status: "requested" | "scanning" | "running" | "stop_requested" | "stopped";
   active_opportunities: number;
   instruments_observed?: number;
+  worker_instance?: string;
   execution_enabled: false;
   execution_mode: "disabled";
   generation?: number;
