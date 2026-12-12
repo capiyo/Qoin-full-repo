@@ -432,7 +432,8 @@ fn spawn_scanner_worker(state: AppState) {
                     // every eligible account. This is not yet a risk approval: the
                     // current adapter contract does not expose a complete commission,
                     // slippage/depth and protective-stop sizing model for scanner signals.
-                    let Some(signal_id_for_check) = candidate.get("_id").cloned() else {
+                    let Some(signal_id_for_check) = candidate.get("source_signal_id").cloned()
+                        .filter(|value| matches!(value, mongodb::bson::Bson::ObjectId(_))) else {
                         continue;
                     };
                     let native_symbol = candidate.get_str("native_symbol").unwrap_or_default().trim().to_owned();
@@ -681,7 +682,8 @@ fn spawn_scanner_worker(state: AppState) {
                     // Never attach one user's approval to another user's signal.
                     // The evidence record is keyed by the immutable shared snapshot id
                     // and the authenticated scanner owner.
-                    let Some(signal_id) = candidate.get("_id").cloned() else {
+                    let Some(signal_id) = candidate.get("source_signal_id").cloned()
+                        .filter(|value| matches!(value, mongodb::bson::Bson::ObjectId(_))) else {
                         continue;
                     };
                     // Keep a durable, owner-scoped pending record for every signal
@@ -805,7 +807,7 @@ fn spawn_scanner_worker(state: AppState) {
                         // Preserve immutable source/evidence identities so Archive can
                         // trace every promoted row back to its shared signal and this
                         // owner's exact verified risk/cost evidence.
-                        "signal_snapshot_id": candidate.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                        "signal_snapshot_id": candidate.get("source_signal_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
                         "validation_evidence_id": owner_evidence.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null),
                         "validation_evidence_observed_at_ms": owner_evidence.get_i64("observed_at_ms").unwrap_or_default(),
                         "validation_evidence_expires_at_ms": owner_evidence.get_i64("expires_at_ms").unwrap_or_default(),
