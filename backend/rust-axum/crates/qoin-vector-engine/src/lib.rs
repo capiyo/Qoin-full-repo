@@ -641,7 +641,14 @@ mod tests {
     #[test]
     fn every_nonzero_force_contributes_under_the_default_configuration() {
         let mut input = sample();
-        input.basis = 0.4;
+        // Keep the net score below score_clip so the dampener comparison is observable.
+        input.ofi = 0.4;
+        input.liquidity = 0.2;
+        input.volatility = 0.04;
+        input.funding = -0.1;
+        input.open_interest_change = 0.2;
+        input.liquidation_pressure = 0.1;
+        input.basis = 0.08;
         let result = decide(input, &EngineConfig::default(), false).unwrap();
 
         assert_eq!(result.active_force_count, 7);
