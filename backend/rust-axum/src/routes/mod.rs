@@ -298,7 +298,7 @@ pub(crate) async fn run(){
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"request.decision_id":1})
         .options(IndexOptions::builder().unique(true)
-            .partial_filter_expression(doc!{"request.decision_id":{"$type":"string"}}).build())
+            .partial_filter_expression(doc!{"request.decision_id":{"$type":"string","$gt":""}}).build())
         .build(),None).await
         .expect("one live order intent per owner and state-paced decision");
     state_paced_decisions.create_index(mongodb::IndexModel::builder()
