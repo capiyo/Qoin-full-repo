@@ -602,13 +602,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
       && item.engineSymbol.length > 0
     );
-    if (instrument) return { ...instrument, archived: true };
+    const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
+    if (instrument) return { ...instrument, archived: true, detail: opportunityDetail };
     return {
       symbol: opportunity.native_symbol,
       engineSymbol: opportunity.native_symbol,
       name: opportunity.native_symbol,
       market: (opportunity.market_class || "Unknown") as Market,
-      detail: `Validated ${opportunity.decision} opportunity · net edge ${opportunity.net_edge_bps.toFixed(2)} bps after recorded spread, commission and slippage costs.`,
+      detail: opportunityDetail,
       venue: opportunity.venue_id,
       engineVenue: opportunity.venue_id,
       provider: opportunity.venue_id,
