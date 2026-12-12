@@ -441,6 +441,7 @@ fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEcon
         "slippage_inputs_verified",
         "protective_stop_sizing_verified",
         "portfolio_risk_approved",
+        "pending_order_inventory_verified",
         "cost_inputs_verified",
     ] {
         if document.get_bool(key).ok()? != true {
@@ -523,6 +524,7 @@ mod opportunity_economics_tests {
             "slippage_inputs_verified": true,
             "protective_stop_sizing_verified": true,
             "portfolio_risk_approved": true,
+            "pending_order_inventory_verified": true,
             "portfolio_risk_snapshot_id": "risk-2026-01",
             "cost_inputs_verified": true,
             "expected_edge_bps": 12.0,
@@ -556,7 +558,10 @@ mod opportunity_economics_tests {
         };
         assert_eq!(
             pending_validation_blockers(1, Some(&check)),
-            vec!["authoritative_broker_fill_slippage_history_unavailable".to_owned()]
+            vec![
+                "authoritative_broker_fill_slippage_history_unavailable".to_owned(),
+                "broker_pending_order_inventory_unavailable".to_owned()
+            ]
         );
     }
 
