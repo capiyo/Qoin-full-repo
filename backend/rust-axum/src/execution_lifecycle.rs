@@ -307,14 +307,14 @@ mod tests {
 
     #[test]
     fn older_lifecycle_records_restore_with_zero_fee_totals() {
-        let mut order = accepted();
+        let order = accepted();
         let mut value = serde_json::to_value(&order).expect("serialize lifecycle");
         let object = value.as_object_mut().expect("lifecycle object");
         object.remove("total_fees");
         object.remove("fee_currency");
-        order = serde_json::from_value(value).expect("deserialize legacy lifecycle");
-        assert_eq!(order.total_fees, Decimal::ZERO);
-        assert_eq!(order.fee_currency, None);
+        let restored: OrderLifecycle = serde_json::from_value(value).expect("deserialize legacy lifecycle");
+        assert_eq!(restored.total_fees, Decimal::ZERO);
+        assert_eq!(restored.fee_currency, None);
     }
 
     #[test]
