@@ -619,7 +619,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
       </button> : null}
       <div className="explore-social-actions">
-        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}>{social?.liked ? "♥ Liked" : "♡ Like"} <span>{social?.likes ?? 0}</span></button> : null}
+        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}>{social?.liked ? "♥" : "♡"} <span>{social?.likes ?? 0}</span></button> : null}
         {onDiscuss ? <button type="button" className="explore-social-comment" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>Comment <span>{comments.length}</span></button> : null}
       </div>
     </article>;
