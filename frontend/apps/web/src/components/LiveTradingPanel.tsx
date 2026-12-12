@@ -113,7 +113,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           orderInstrumentId,
         );
         if (!active) return;
-        if (!quote.quote_ready || !quote.quote) {
+        if (!quote.quote_ready || !quote.quote || quote.state_paced_ingested !== true) {
           throw new Error("Selected broker has no fresh quote admitted to the state-paced engine.");
         }
         setQuoteReady(true);
