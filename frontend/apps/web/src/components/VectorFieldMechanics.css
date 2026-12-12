@@ -329,3 +329,24 @@
 }
 @keyframes qoin-chart-sheet-in { from { transform: translateY(28px); } to { transform: translateY(0); } }
 \n\n/* Keep BUY and SELL outcome labels visible at the top of the 3D field. */\n.qoin-shell .qoin-vector-webgl-labels { z-index: 3; overflow: visible; }\n.qoin-shell .qoin-vector-webgl-label.terminal-buy,\n.qoin-shell .qoin-vector-webgl-label.terminal-sell {\n  top: 0;\n  min-width: 42px;\n  text-align: center;\n  font-size: 14px !important;\n  font-weight: 900 !important;\n  letter-spacing: .1em;\n  pointer-events: none;\n}\n
+
+/* Responsive Mechanics viewport: camera fit only; backend vector coordinates remain unchanged. */
+.qoin-vector-field-stage { min-height: 0 !important; flex: 1 1 auto; }
+.qoin-vector-field-canvas { width: 100%; height: clamp(300px, 68vh, 720px) !important; min-height: 0 !important; overflow: hidden; touch-action: pan-y; }
+.qoin-vector-webgl-surface { width: 100%; height: 100%; display: block; }
+.qoin-vector-webgl-labels { overflow: visible !important; }
+.qoin-vector-webgl-label.main,.qoin-vector-webgl-label.feeder { color: #F0B90B !important; font-size: clamp(8px, .85vw, 11px) !important; font-weight: 700 !important; max-width: min(150px, 26vw); white-space: nowrap; }
+.qoin-vector-webgl-label.terminal-buy,.qoin-vector-webgl-label.terminal-sell { color: #F0B90B !important; font-size: clamp(11px, 1.1vw, 15px) !important; font-weight: 900 !important; letter-spacing: .1em; }
+.qoin-vector-webgl-label.terminal-buy::before { content: "▲"; margin-right: 4px; color: #F0B90B; }
+.qoin-vector-webgl-label.terminal-sell::before { content: "▼"; margin-right: 4px; color: #F0B90B; }
+@media (max-width: 650px) {
+ .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen { gap: 6px !important; padding: calc(8px + env(safe-area-inset-top)) 8px calc(82px + env(safe-area-inset-bottom)) !important; overflow: hidden !important; }
+ .qoin-vector-field-stage { flex: 1 1 0; min-height: 0 !important; }
+ .qoin-vector-field-canvas { height: min(66dvh, 560px) !important; min-height: 260px !important; }
+ .qoin-vector-webgl-mode { top: 6px; left: 8px; font-size: 7px; }
+ .qoin-vector-webgl-label.main,.qoin-vector-webgl-label.feeder { font-size: 8px !important; max-width: 88px; }
+ .qoin-vector-webgl-label.terminal-buy,.qoin-vector-webgl-label.terminal-sell { font-size: 11px !important; }
+ .qoin-vector-terminal { min-height: 0; padding: 8px 10px; }
+ .qoin-vector-terminal-copy small { font-size: 8px; }
+}
+@media (max-height: 650px) { .qoin-vector-field-canvas { height: min(58vh, 460px) !important; } }
