@@ -11,7 +11,7 @@ use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEF
 
 const BINANCE_FUTURES_AGG_TRADES: &str = "https://fapi.binance.com/fapi/v1/aggTrades";
 const BINANCE_FUTURES_FUNDING: &str = "https://fapi.binance.com/fapi/v1/fundingRate";
-const BINANCE_FUTURES_OPEN_INTEREST: &str = "https://futuresdata.binance.com/futures/data/openInterestHist";
+const BINANCE_FUTURES_OPEN_INTEREST: &str = "https://fapi.binance.com/futures/data/openInterestHist";
 const OPEN_INTEREST_HISTORY_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
@@ -383,7 +383,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "market_data":"aggregate trades only; funding, open interest and mark price are not supplied by this feed"
+            "market_data":"aggregate trades plus historical funding rates and 1h open interest where the provider retains it; liquidation events are unavailable",
+            "open_interest_available_from_ms":request.from_ms.max(chrono::Utc::now().timestamp_millis().saturating_sub(OPEN_INTEREST_HISTORY_MS))
         }));
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
@@ -393,7 +394,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         "net_return_pct":execution.net_return_pct,"max_drawdown_pct":execution.max_drawdown_pct,
         "sharpe_ratio":execution.sharpe_ratio,"win_rate_pct":execution.win_rate_pct,
         "profit_factor":execution.profit_factor,"fees_paid":execution.fees_paid,
-        "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid
+        "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid,
+        "net_funding_cashflow":execution.net_funding_cashflow,"funding_settlements":execution.funding_settlements
     });
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
@@ -417,6 +419,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
             "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
             "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+            "net_funding_cashflow":execution.net_funding_cashflow,
+            "funding_settlements":execution.funding_settlements,
             "assumptions":execution.assumptions
         }));
     }
