@@ -1016,6 +1016,13 @@ fn apply_broker_execution_reports(
             None => return Ok(None),
         },
     };
+    let broker_status = receipt.status.trim().to_ascii_lowercase();
+    if matches!(broker_status.as_str(), "filled" | "partially_filled")
+        && reports.is_empty()
+        && lifecycle.filled_quantity < requested_quantity
+    {
+        return Err("broker reports a fill but supplied no authoritative execution details".into());
+    }
     let mut ordered = reports.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|report| (report.event_time_ms, report.execution_id.clone()));
     for report in ordered {
@@ -1040,6 +1047,25 @@ fn apply_broker_execution_reports(
         if applied && lifecycle.filled_quantity != report.cumulative_quantity {
             return Err("broker execution cumulative quantity does not match the durable lifecycle".into());
         }
+    }
+    match broker_status.as_str() {
+        "cancel_requested" if lifecycle.status != crate::execution_lifecycle::OrderStatus::CancelPending => {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::CancelRequested)
+                .map_err(|error| format!("broker cancellation transition failed: {error:?}"))?;
+        }
+        "cancelled" | "canceled" | "expired"
+            if lifecycle.status != crate::execution_lifecycle::OrderStatus::Cancelled =>
+        {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::Cancelled)
+                .map_err(|error| format!("broker cancellation transition failed: {error:?}"))?;
+        }
+        "filled" if lifecycle.status != crate::execution_lifecycle::OrderStatus::Filled => {
+            return Err("broker reports the order filled but reconciled executions do not total the requested quantity".into());
+        }
+        "partially_filled" if lifecycle.status == crate::execution_lifecycle::OrderStatus::Filled => {
+            return Err("broker reports a partial fill but reconciled executions total the full requested quantity".into());
+        }
+        _ => {}
     }
     Ok(Some(lifecycle))
 }
@@ -1135,6 +1161,27 @@ mod broker_receipt_lifecycle_tests {
         ).expect("duplicate reports are idempotent").unwrap();
         assert_eq!(replayed.filled_quantity, lifecycle.filled_quantity);
         assert_eq!(replayed.total_fees, lifecycle.total_fees);
+    }
+
+    #[test]
+    fn cancelled_order_preserves_partial_fill_before_cancellation() {
+        let report = execution_report("deal-1", "0.4", "0.4", "100", "-0.1", 1000);
+        let mut cancelled_receipt = receipt("cancelled");
+        cancelled_receipt.status = "cancelled".to_owned();
+        let lifecycle = apply_broker_execution_reports(
+            None, &cancelled_receipt, rust_decimal::Decimal::from(1), &[report],
+        ).expect("valid partial fill followed by cancellation").unwrap();
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Cancelled);
+        assert_eq!(lifecycle.filled_quantity, "0.4".parse().unwrap());
+    }
+
+    #[test]
+    fn broker_filled_status_without_fill_reports_remains_unreconciled() {
+        let mut filled_receipt = receipt("filled");
+        filled_receipt.status = "filled".to_owned();
+        assert!(apply_broker_execution_reports(
+            None, &filled_receipt, rust_decimal::Decimal::from(1), &[],
+        ).is_err());
     }
 
     #[test]
