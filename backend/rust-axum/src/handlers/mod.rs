@@ -1091,6 +1091,66 @@ mod broker_receipt_lifecycle_tests {
         assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::ZERO);
     }
 
+    fn execution_report(
+        execution_id: &str,
+        cumulative: &str,
+        quantity: &str,
+        price: &str,
+        fee: &str,
+        time_ms: i64,
+    ) -> broker_contract::BrokerExecutionReport {
+        broker_contract::BrokerExecutionReport {
+            broker_id: "mock".to_owned(),
+            account_id: "account-1".to_owned(),
+            broker_order_id: "broker-1".to_owned(),
+            execution_id: execution_id.to_owned(),
+            cumulative_quantity: cumulative.parse().unwrap(),
+            last_fill_quantity: quantity.parse().unwrap(),
+            last_fill_price: price.parse().unwrap(),
+            fee_amount: Some(fee.parse().unwrap()),
+            fee_currency: Some("USD".to_owned()),
+            event_time_ms: time_ms,
+        }
+    }
+
+    #[test]
+    fn broker_execution_reports_update_fill_average_and_fees_idempotently() {
+        let first = execution_report("deal-1", "0.6", "0.6", "100", "-0.1", 1000);
+        let second = execution_report("deal-2", "1.0", "0.4", "110", "-0.2", 2000);
+        let lifecycle = apply_broker_execution_reports(
+            None,
+            &receipt("accepted"),
+            rust_decimal::Decimal::from(1),
+            &[second.clone(), first.clone()],
+        ).expect("valid provider reports").expect("persistable lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Filled);
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::from(1));
+        assert_eq!(lifecycle.average_fill_price, Some("104".parse().unwrap()));
+        assert_eq!(lifecycle.total_fees, "-0.3".parse().unwrap());
+        let replayed = apply_broker_execution_reports(
+            Some(lifecycle.clone()),
+            &receipt("filled"),
+            rust_decimal::Decimal::from(1),
+            &[first, second],
+        ).expect("duplicate reports are idempotent").unwrap();
+        assert_eq!(replayed.filled_quantity, lifecycle.filled_quantity);
+        assert_eq!(replayed.total_fees, lifecycle.total_fees);
+    }
+
+    #[test]
+    fn broker_execution_reports_reject_identity_and_cumulative_mismatches() {
+        let mut report = execution_report("deal-1", "0.5", "0.5", "100", "-0.1", 1000);
+        report.account_id = "another-account".to_owned();
+        assert!(apply_broker_execution_reports(
+            None, &receipt("accepted"), rust_decimal::Decimal::from(1), &[report],
+        ).is_err());
+
+        let wrong_cumulative = execution_report("deal-2", "0.8", "0.5", "100", "-0.1", 1000);
+        assert!(apply_broker_execution_reports(
+            None, &receipt("accepted"), rust_decimal::Decimal::from(1), &[wrong_cumulative],
+        ).is_err());
+    }
+
     #[test]
     fn unknown_terminal_labels_do_not_fabricate_execution_details() {
         assert!(broker_receipt_lifecycle(&receipt("filled"), rust_decimal::Decimal::from(2))
