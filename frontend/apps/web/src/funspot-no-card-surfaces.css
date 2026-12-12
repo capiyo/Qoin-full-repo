@@ -391,3 +391,44 @@
   border: 0 !important;
   box-shadow: none !important;
 }
+
+
+/* Mechanics' nested research sections share the canvas; only actual sheets stay raised. */
+#root .qoin-shell .qoin-mechanics-screen :is(
+  section,article,aside,.panel,.set-cardinality-map,.set-overlap-map,
+  .relation-flow-map,.set-relationship-visual,.set-venn-wrap,.set-ledger-panel,
+  .decision-trace-panel,.feature-space-panel,.live-state-panel,.attention-panel,
+  .backtest-panel,.backtest-method-panel,.backtest-results,.backtest-metrics,
+  .trace-table-wrap,.trace-details,.trading-chart,.chart-container,.vector-map,.chart-frame
+):not(.qoin-vector-modal):not(.qoin-chart-sheet):not(.qoin-vector-market-modal)
+ :not(.qoin-mechanics-sheet):not(.qoin-mechanics-info-sheet) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .demo-chat-item summary {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal {
+  background: var(--fs-bg, #0B0E11) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal :is(.modal-header,.modal-body,.modal-footer,.mechanics-tabs) {
+  background: transparent !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
+  background: var(--fs-yellow-soft, rgba(240,185,11,.12)) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+}
