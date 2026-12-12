@@ -616,6 +616,36 @@ fn spawn_scanner_worker(state: AppState) {
                         0_i64
                     }
                 };
+                let fresh_market_checks = match market_checks.count_documents(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "expires_at_ms": { "$gt": now_ms },
+                        "market_inputs_verified": true
+                    },
+                    None,
+                ).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner market evidence count failed");
+                        0_i64
+                    }
+                };
+                let pending_validation_checks = match market_checks.count_documents(
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "expires_at_ms": { "$gt": now_ms },
+                        "validation_state": "awaiting_commission_slippage_and_position_sizing"
+                    },
+                    None,
+                ).await {
+                    Ok(count) => count as i64,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "scanner pending validation count failed");
+                        0_i64
+                    }
+                };
                 if let Err(error) = controls.update_one(
                     doc! {
                         "owner_uid": &owner_uid,
@@ -625,6 +655,9 @@ fn spawn_scanner_worker(state: AppState) {
                         "desired_state": "running"
                     },
                     doc! { "$set": {
+                        "broker_accounts_checked": owner_account_documents.len() as i64,
+                        "fresh_market_checks": fresh_market_checks,
+                        "pending_validation_checks": pending_validation_checks,
                         "instruments_observed": observed,
                         "directional_signals_observed": directional_signals,
                         "active_opportunities": active_opportunities,
