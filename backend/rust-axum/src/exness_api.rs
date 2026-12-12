@@ -1073,7 +1073,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "latency_ms":request.latency_ms.unwrap_or(0),
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
-            "quote_only_fill_assumption":"observed bid/ask quote is sufficient when provider omits depth",
+            "quote_only_fill_assumption":"without displayed depth, each quote observation fills at most max_participation_rate of the original target order; no depth is fabricated",
             "position_quantity_unit":"base_units",
             "simulated_capital_currency":account_currency,
             "instrument_quote_currency":quote_currency,
