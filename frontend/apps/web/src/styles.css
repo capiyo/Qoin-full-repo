@@ -3508,3 +3508,33 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
   background: #F0B90B !important;
   color: #0B0E11 !important;
 }
+
+
+/* Mobile web must expose all four market destinations in the floating dock. */
+@media (max-width: 650px) {
+  .qoin-shell > .floating-navigation {
+    display: flex !important;
+    width: max-content !important;
+    max-width: calc(100vw - 16px) !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+    overflow: visible !important;
+  }
+  .qoin-shell > .floating-navigation > .floating-nav-item {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+  }
+  .qoin-shell > .floating-navigation > .floating-nav-item:nth-child(4) {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+}
