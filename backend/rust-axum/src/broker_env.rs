@@ -154,7 +154,7 @@ impl BrokerEnvironment {
             } else { None };
 
             let any_set = !key.is_empty() || !secret.is_empty() || token.is_some() || !account_ids_raw.is_empty()
-                || passphrase.is_some() || base_url_raw.is_some() || payments_base_url_raw.is_some();
+                || passphrase.is_some() || base_url_raw.is_some();
             if !any_set { continue; }
 
             let key = key.trim().to_string();
