@@ -71,6 +71,16 @@ impl ExnessBrokerAdapter {
             .map_err(|_| ContractError::Broker(format!("Exness returned invalid {field}")))
     }
 
+    /// A missing or malformed positions field is not equivalent to an empty
+    /// account. Risk snapshots must fail closed rather than understate exposure.
+    fn snapshot_positions(snapshot_payload: &Value) -> Result<&[Value], ContractError> {
+        snapshot_payload.get("positions").and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| ContractError::Broker(
+                "Exness account snapshot omitted a valid open-positions array".into()
+            ))
+    }
+
     fn symbol(instrument_id: &str) -> Result<String, ContractError> {
         let mut symbol = instrument_id.trim();
         if let Some((prefix, rest)) = symbol.split_once(':') {
@@ -239,8 +249,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .and_hms_opt(0, 0, 0)
             .ok_or_else(||ContractError::Broker("could not construct UTC day boundary".into()))?
             .and_utc().timestamp_millis();
-        let positions = snapshot_payload.get("positions").and_then(Value::as_array)
-            .cloned().unwrap_or_default();
+        let positions = Self::snapshot_positions(snapshot_payload)?;
         let mut gross_exposure = Decimal::ZERO;
         let floating_pnl = equity.checked_sub(balance)
             .ok_or_else(||ContractError::Broker("Exness floating PnL arithmetic overflow".into()))?;
@@ -547,6 +556,24 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_snapshot_requires_an_explicit_open_positions_array() {
+        let empty = serde_json::json!({"positions":[]});
+        assert!(ExnessBrokerAdapter::snapshot_positions(&empty).unwrap().is_empty());
+
+        let populated = serde_json::json!({"positions":[{"instrument":"EURUSD"}]});
+        assert_eq!(ExnessBrokerAdapter::snapshot_positions(&populated).unwrap().len(), 1);
+
+        for malformed in [
+            serde_json::json!({}),
+            serde_json::json!({"positions":null}),
+            serde_json::json!({"positions":"unknown"}),
+            serde_json::json!({"positions":{}}),
+        ] {
+            assert!(ExnessBrokerAdapter::snapshot_positions(&malformed).is_err());
+        }
+    }
 
     #[test]
     fn maps_engine_exness_symbols_to_native_instruments() {
