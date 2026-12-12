@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { simulateQoinMechanics3D, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
-import TradingChart from "./TradingChart";
-import LiveTradingPanel from "./LiveTradingPanel";
 import "./VectorFieldMechanics.css";
 
 type Props = {
@@ -414,6 +412,7 @@ function FieldCanvas({ mode, domainIndex, resolving, onSelect, decision, marketS
     const hitTest = (x: number, y: number) => {
       let best = -1, distance = 38;
       renderSceneRef.current.nodes.forEach((node, index) => {
+        if (node.kind !== "main") return;
         const point = project3(node.point, viewProjection, width, height), candidate = Math.hypot(point.x - x, point.y - y);
         if (candidate < distance) { distance = candidate; best = index; }
       });
@@ -475,9 +474,8 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, marketState, streamStatus, symbol, instrumentId, market, name, demo = false, demoPrice, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
+export default function MechanicsScreen({ decision, marketState, symbol, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
-  const [marketOpen, setMarketOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolved, setResolved] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
@@ -499,7 +497,6 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const lastPrice = replayFrame?.state.last_price ?? marketState?.last_price ?? (demo ? demoPrice : undefined);
   const resolveTimer = useRef<number | null>(null);
   const activeDomain = selectedDomain == null ? null : DOMAINS[selectedDomain];
 
@@ -531,7 +528,6 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
     if (resolveTimer.current != null) window.clearTimeout(resolveTimer.current);
     resolveTimer.current = window.setTimeout(() => { setResolving(false); setResolved(true); }, 1850);
   };
-  const streamLabel = historicalReplay ? "HISTORICAL REPLAY" : streamStatus === "connected" ? "LIVE STREAM CONNECTED" : streamStatus.toUpperCase().replaceAll("_", " ");
 
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
@@ -589,12 +585,5 @@ export default function MechanicsScreen({ decision, marketState, streamStatus, s
       </section>
     </div> : null}
 
-    {marketOpen ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setMarketOpen(false); }}>
-      <section className="qoin-vector-market-modal" role="dialog" aria-modal="true" aria-label="Market data">
-        <header className="qoin-vector-modal-header"><div><span>MARKET CONTEXT</span><h2>{name} · {symbol}</h2><p>Existing market chart and broker controls.</p></div><button type="button" onClick={() => setMarketOpen(false)} aria-label="Close market data">×</button></header>
-        <TradingChart symbol={symbol} market={market} name={name} />
-        {historicalReplay ? <small className="qoin-vector-research-note">Historical replay · broker execution is disabled. This view is read-only.</small> : demo ? <small className="qoin-vector-research-note">Demo instrument · broker execution controls are disabled for mock data.</small> : <LiveTradingPanel symbol={instrumentId || symbol} name={name} assetClass={market} />}
-      </section>
-    </div> : null}
   </main>;
 }
