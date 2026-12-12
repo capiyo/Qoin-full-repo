@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinArchivedSymbols, saveQoinArchivedSymbols, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getQoinDatasetManifests, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinStatePacedBacktest, runQoinMt5StatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinDatasetManifest, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -359,12 +359,17 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
   const [mode,setMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:{fills:unknown[];final_equity:number;net_pnl:number;net_return_pct:number;max_drawdown_pct:number;trade_count:number;win_rate_pct:number|null;profit_factor:number|null;fees_paid:number;slippage_paid:number;assumptions:string[]}})|null>(null);
+  const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
+  const [brokerAccountsError,setBrokerAccountsError]=useState("");
+  const [accountId,setAccountId]=useState("");
   const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
   const [coverageError,setCoverageError]=useState("");
   const [datasetManifests,setDatasetManifests]=useState<QoinDatasetManifest[]>([]);
   const [manifestError,setManifestError]=useState("");
   useEffect(()=>{setMode(historicalDataMode(provider,venue));setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
+  useEffect(()=>{if(!sourceProvider.startsWith("mt5_"))return;const brokerId=sourceProvider.slice(4);const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");setDatasetManifests([]);setManifestError("");
     getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical coverage unavailable.");});
     getQoinDatasetManifests({symbol,venue,limit:5}).then(value=>{if(active)setDatasetManifests(value.items);}).catch(error=>{if(active)setManifestError(error instanceof Error?error.message:"Dataset manifests unavailable.");});
@@ -381,12 +386,20 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
     }
     setBusy(true);setStatus("");setResult(null);
     try{
-      const output=await runQoinStatePacedBacktest({
-        provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,
-        symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:mode,max_events:250000
+      if(!sourceProvider.startsWith("mt5_")){
+        setStatus("On-demand streaming is not connected for this provider yet. Select a linked MT5 provider (mt5_hfm, mt5_xm, mt5_fxpesa or mt5_fxtm). No Mongo history fallback is used.");
+        return;
+      }
+      const brokerId=sourceProvider.slice(4);
+      const linkedAccount=brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active");
+      if(!linkedAccount){setStatus(brokerAccountsError||"Link an active account for the selected MT5 provider before streaming its historical data.");return;}
+      const normalizedAssetClass=/deriv/i.test(assetClass)?"derivatives":/stock|equity/i.test(assetClass)?"stocks":"forex";
+      const output=await runQoinMt5StatePacedBacktest({
+        broker_id:brokerId,account_id:linkedAccount.account_id,instrument:symbol,
+        asset_class:normalizedAssetClass,from_ms:start,to_ms:end,max_events:250000
       });
       setResult(output);
-      setStatus("Completed with the shared state-paced engine. Decision-only; no orders were submitted.");
+      setStatus("Completed: state-paced decisions and simulated portfolio execution. No live broker orders were submitted.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{setBusy(false);}
   };
@@ -402,12 +415,13 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)} placeholder="Exact provider ID"/></label>
+      <label>Historical provider ID <input value={sourceProvider} onChange={event=>setSourceProvider(event.target.value.trim().toLowerCase())} placeholder="mt5_hfm, mt5_xm, mt5_fxpesa, mt5_fxtm"/></label>
+      {sourceProvider.startsWith("mt5_")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===sourceProvider.slice(4)).map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Dataset ID · optional <input value={datasetId} onChange={event=>setDatasetId(event.target.value)} placeholder="Exact immutable dataset ID"/></label>
       {datasetManifests.length?<label>Available immutable dataset <select value={datasetId} onChange={event=>setDatasetId(event.target.value)}><option value="">Choose a dataset manifest</option>{datasetManifests.map(item=><option key={item.dataset_version} value={item.dataset_version}>{item.dataset_version.slice(0,18)}… · {item.event_count.toLocaleString()} events · {item.quality_status}</option>)}</select></label>:<p className="disclaimer">{manifestError||"No saved dataset manifests for this instrument. Use the exact provider ID and bounded dates."}</p>}
       <label>Observation mode <select value={mode} onChange={event=>setMode(event.target.value as "trade_level"|"proxy")}><option value="trade_level">Trade-level</option><option value="proxy">Quote / proxy</option></select></label>
     </div>
-    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Running state-paced replay…":"Run state-paced replay"}</button>
+    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Streaming and simulating…":"Run on-demand state-paced backtest"}</button>
     {status?<p className="disclaimer" role="status">{status}</p>:null}
     {result?<>
       <div className="backtest-metrics">
@@ -419,7 +433,15 @@ function BacktestPanel({symbol,venue,provider,authenticated,onRequireAuth}:{
       <div className="backtest-results-scroll"><table><thead><tr><th>Decision time</th><th>Window</th><th>Valid</th><th>Action</th><th>Score</th><th>Reason</th></tr></thead><tbody>
         {result.decisions.slice(-100).map((item,index)=><tr key={item.decision_at_ms+"-"+index}><td>{new Date(item.decision_at_ms).toLocaleString()}</td><td>{new Date(item.window_start_ms).toLocaleTimeString()}–{new Date(item.window_end_ms).toLocaleTimeString()}</td><td>{item.valid_windows}</td><td>{item.action.toUpperCase()}</td><td>{item.score==null?"—":item.score.toFixed(5)}</td><td>{item.reason||"—"}</td></tr>)}
       </tbody></table></div>
-      <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · decisions only.</p>
+      {result.execution?<div className="backtest-metrics">
+        <div><span>Simulated fills</span><strong>{result.execution.fills.length.toLocaleString()}</strong></div>
+        <div><span>Final equity</span><strong>{result.execution.final_equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
+        <div><span>Net P/L</span><strong>{result.execution.net_pnl.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
+        <div><span>Return / drawdown</span><strong>{result.execution.net_return_pct.toFixed(2)}% / {result.execution.max_drawdown_pct.toFixed(2)}%</strong></div>
+        <div><span>Completed trades</span><strong>{result.execution.trade_count}</strong></div>
+        <div><span>Fees / slippage</span><strong>{(result.execution.fees_paid+result.execution.slippage_paid).toFixed(2)}</strong></div>
+      </div>:null}
+      <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · simulated only; no live orders. {result.execution?.assumptions?.[0]||""}</p>
     </>:null}
   </section>;
 }
