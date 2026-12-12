@@ -1249,6 +1249,10 @@ export type QoinScannerSnapshot = {
   desired_state: "running" | "stopped";
   status: "requested" | "scanning" | "running" | "stop_requested" | "stopped" | "stale";
   active_opportunities: number;
+  broker_accounts_discovered?: number;
+  fresh_market_checks?: number;
+  commission_schedules_discovered?: number;
+  pending_validation_checks?: number;
   instruments_observed?: number;
   directional_signals_observed?: number;
   scanner_worker?: string;
