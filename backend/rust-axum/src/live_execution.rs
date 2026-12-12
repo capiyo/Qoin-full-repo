@@ -7,7 +7,9 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use mongodb::bson::{doc, Document};
+use mongodb::bson::{doc, oid::ObjectId, Document};
+use mongodb::options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument};
+use mongodb::IndexModel;
 use rust_decimal::Decimal;
 use futures_util::{stream, StreamExt, TryStreamExt};
 use std::collections::HashSet;
@@ -252,6 +254,62 @@ async fn load_owner_portfolio_snapshot(
         open_positions,
         observed_at_ms,
     })
+}
+
+async fn acquire_owner_portfolio_risk_lock(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_portfolio_risk_lock_owner".to_string()).build())
+        .build();
+    locks.create_index(index, None).await
+        .map_err(|error| format!("portfolio risk lock index unavailable: {error}"))?;
+    let filter = doc! {
+        "owner_uid": owner_uid,
+        "$or": [
+            { "lease_expires_at_ms": { "$lte": now_ms } },
+            { "lease_expires_at_ms": { "$exists": false } },
+        ]
+    };
+    let update = doc! {
+        "$set": {
+            "lease_owner": lock_id,
+            "lease_expires_at_ms": now_ms.saturating_add(120_000_i64),
+            "updated_at_ms": now_ms
+        },
+        "$setOnInsert": { "created_at_ms": now_ms }
+    };
+    match locks.find_one_and_update(
+        filter,
+        update,
+        Some(FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build()),
+    ).await {
+        Ok(Some(document)) if document.get_str("lease_owner").ok() == Some(lock_id) => Ok(()),
+        Ok(_) => Err("owner portfolio risk lock could not be confirmed".into()),
+        Err(error) if error.to_string().contains("E11000") =>
+            Err("another live order is currently reserving this owner's portfolio risk budget".into()),
+        Err(error) => Err(format!("portfolio risk lock acquisition failed: {error}")),
+    }
+}
+
+async fn release_owner_portfolio_risk_lock(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+) {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    if let Err(error) = locks.update_one(
+        doc! { "owner_uid": owner_uid, "lease_owner": lock_id },
+        doc! { "$set": { "lease_owner": "", "lease_expires_at_ms": 0_i64, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        None,
+    ).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "portfolio risk lock release failed; lease will expire");
+    }
 }
 
 fn aggregate_risk_policy(policy: PortfolioRiskPolicy) -> AggregateRiskPolicy {
