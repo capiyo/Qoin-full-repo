@@ -111,6 +111,39 @@ impl ExnessBrokerAdapter {
             .map_err(ContractError::Broker)?;
         Ok((symbol, conditions))
     }
+
+    fn parse_commission_schedule(
+        conditions: &Value, observed_at_ms: i64,
+    ) -> Result<Option<crate::broker_contract::BrokerCommissionSchedule>, ContractError> {
+        let settings = match conditions.get("commission_settings") {
+            Some(value) if value.is_object() => value,
+            _ => return Ok(None),
+        };
+        let commission_type = settings.get("commission_type")
+            .and_then(Value::as_str).unwrap_or_default();
+        if commission_type == "undefined" || commission_type.is_empty() {
+            return Ok(None);
+        }
+        if !matches!(commission_type, "per_lot_per_side" | "per_lot_per_trade" | "per_million_usd") {
+            return Err(ContractError::Broker("Exness returned an unsupported commission calculation type".into()));
+        }
+        let value = settings.get("commission_value")
+            .ok_or_else(|| ContractError::Broker("Exness commission settings omitted commission_value".into()))?;
+        let amount = Self::decimal(value.get("amount"), "commission schedule amount")?;
+        let currency = value.get("currency").and_then(Value::as_str).unwrap_or_default();
+        if amount < Decimal::ZERO || currency.len() != 3
+            || !currency.bytes().all(|byte| byte.is_ascii_uppercase())
+            || observed_at_ms <= 0
+        {
+            return Err(ContractError::Broker("Exness commission schedule amount, currency or timestamp is invalid".into()));
+        }
+        Ok(Some(crate::broker_contract::BrokerCommissionSchedule {
+            commission_type: commission_type.to_owned(),
+            amount,
+            currency: currency.to_owned(),
+            observed_at_ms,
+        }))
+    }
 }
 
 #[async_trait]
@@ -293,6 +326,14 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         Ok(spec)
     }
 
+    async fn commission_schedule(
+        &self, owner_uid: &str, account_id: &str, instrument_id: &str,
+    ) -> Result<Option<crate::broker_contract::BrokerCommissionSchedule>, ContractError> {
+        let client = self.client(owner_uid, account_id).await?;
+        let (_, conditions) = Self::conditions(&client, instrument_id).await?;
+        Self::parse_commission_schedule(&conditions, Self::now_ms()?)
+    }
+
     async fn latest_quote(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
@@ -467,5 +508,31 @@ mod tests {
     #[test]
     fn rejects_unsupported_symbol_and_bad_currency_rate() {
         assert!(ExnessBrokerAdapter::symbol("EUR/USD").is_err());
+    }
+
+    #[test]
+    fn parses_only_complete_provider_published_commission_terms() {
+        let conditions = serde_json::json!({
+            "commission_settings": {
+                "commission_type": "per_lot_per_side",
+                "commission_value": { "amount": "3.5", "currency": "USD" }
+            }
+        });
+        let schedule = ExnessBrokerAdapter::parse_commission_schedule(&conditions, 10_000)
+            .unwrap().unwrap();
+        assert_eq!(schedule.commission_type, "per_lot_per_side");
+        assert_eq!(schedule.amount, Decimal::new(35, 1));
+        assert_eq!(schedule.currency, "USD");
+        assert_eq!(schedule.observed_at_ms, 10_000);
+
+        let undefined = serde_json::json!({"commission_settings":{"commission_type":"undefined"}});
+        assert!(ExnessBrokerAdapter::parse_commission_schedule(&undefined, 10_000).unwrap().is_none());
+        let malformed = serde_json::json!({
+            "commission_settings": {
+                "commission_type": "per_lot_per_trade",
+                "commission_value": { "amount": "-1", "currency": "USD" }
+            }
+        });
+        assert!(ExnessBrokerAdapter::parse_commission_schedule(&malformed, 10_000).is_err());
     }
 }
