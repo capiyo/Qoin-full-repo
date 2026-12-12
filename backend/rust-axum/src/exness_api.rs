@@ -1078,6 +1078,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "simulated_capital_currency":account_currency,
             "instrument_quote_currency":quote_currency,
             "broker_lot_step_and_margin":"not modeled in this candle-proxy route",
+            "margin_model":"1x cash-equivalent long/short exposure; leverage and margin calls are not modeled",
             "live_orders_submitted":false
         }));
     }
