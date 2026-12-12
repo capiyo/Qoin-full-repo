@@ -1288,6 +1288,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn selected_account_preflight_fails_closed_without_idempotency_or_authoritative_lookup() {
+        let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let registry = BrokerRegistry::default();
+        registry.register(std::sync::Arc::new(MockAdapter {
+            submit_calls: submit_calls.clone(),
+            idempotency_supported: false,
+        })).unwrap();
+        let result = preflight_selected_orders(
+            &registry,
+            "verified-user",
+            &PortfolioRiskPolicy::default(),
+            vec![selected_order("account-a")],
+        ).await;
+        assert!(matches!(result, Err(ContractError::Unsupported(_))));
+        assert_eq!(submit_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
     async fn selected_account_preflight_checks_every_account_without_submitting() {
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
