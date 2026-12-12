@@ -245,22 +245,26 @@ def snapshot(broker_id: str, account_id: str):
     }
 
 
+def asset_class_for_symbol_path(path: str) -> str:
+    normalized = (path or "").lower()
+    if "commodit" in normalized or "metal" in normalized or "energy" in normalized:
+        return "commodity"
+    if "crypto" in normalized or "cryptocurrency" in normalized:
+        return "crypto"
+    if "stock" in normalized or "equity" in normalized or "etf" in normalized:
+        return "equity"
+    if "index" in normalized:
+        return "index"
+    if "future" in normalized or "derivative" in normalized or "option" in normalized:
+        return "derivative"
+    return "forex"
+
+
 def instrument_spec(broker_id: str, account_id: str, symbol: str):
     terminal, account = account_for(broker_id, account_id)
     info = symbol_for(terminal, symbol)
-    path = (getattr(info, "path", "") or "").lower()
-    if "commodit" in path or "metal" in path or "energy" in path:
-        asset_class = "commodity"
-    elif "crypto" in path or "cryptocurrency" in path:
-        asset_class = "crypto"
-    elif "stock" in path or "equity" in path or "etf" in path:
-        asset_class = "equity"
-    elif "index" in path:
-        asset_class = "index"
-    elif "future" in path or "derivative" in path or "option" in path:
-        asset_class = "derivative"
-    else:
-        asset_class = "forex"
+    path = getattr(info, "path", "") or ""
+    asset_class = asset_class_for_symbol_path(path)
     quote_currency = info.currency_profit or account.currency
     rate = conversion_rate(terminal, quote_currency, account.currency)
     tick_size = info.trade_tick_size or info.point
