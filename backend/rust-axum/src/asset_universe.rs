@@ -100,7 +100,7 @@ impl ConcurrentWeightBook {
             magnitude: 0.0, observations: 0, updated_at_ms: 0, evidence_quality: 0.0,
         });
         // Ignore out-of-order provider messages; never roll a weight vector backwards.
-        if update.updated_at_ms < state.updated_at_ms { return Ok(state.clone()); }
+        if update.updated_at_ms <= state.updated_at_ms { return Ok(state.clone()); }
         // Quality-weighted exponential accumulation. Low-quality or costly observations
         // have less influence; this is a state weight, not a trade authorization.
         let alpha = (0.05 + 0.25 * update.evidence_quality).clamp(0.05, 0.30);
