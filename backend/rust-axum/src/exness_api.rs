@@ -1302,3 +1302,35 @@ pub(crate) async fn get_instrument_conditions(
         }
     }
 }
+
+
+#[cfg(test)]
+mod exness_stream_currency_tests {
+    use super::*;
+
+    #[test]
+    fn extracts_account_currency_from_nested_account_payload() {
+        let payload = serde_json::json!({"data":{"account":{"currency":"usd"}}});
+        assert_eq!(
+            extract_currency_code(&payload, &["currency", "account_currency"]),
+            Some("USD".to_owned())
+        );
+    }
+
+    #[test]
+    fn extracts_instrument_profit_currency_without_using_base_currency() {
+        let payload = serde_json::json!({
+            "data":{"instrument":{"baseCurrency":"EUR","profitCurrency":"USD"}}
+        });
+        assert_eq!(
+            extract_currency_code(&payload, &["profit_currency", "profitCurrency", "currency_profit"]),
+            Some("USD".to_owned())
+        );
+    }
+
+    #[test]
+    fn refuses_missing_or_non_currency_values() {
+        let payload = serde_json::json!({"data":{"currency":"USDT"}});
+        assert_eq!(extract_currency_code(&payload, &["currency"]), None);
+    }
+}
