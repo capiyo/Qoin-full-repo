@@ -230,6 +230,9 @@ pub struct BrokerAccountSnapshot {
     pub daily_realized_pnl: Decimal,
     pub daily_unrealized_pnl: Decimal,
     pub open_positions: usize,
+    /// Count of broker-reported active non-protective pending orders in the same
+    /// account snapshot. A missing inventory is not represented as zero.
+    pub pending_orders: usize,
     pub observed_at_ms: i64,
 }
 
@@ -595,6 +598,11 @@ pub fn validate_portfolio_order(
     }
     if account.open_positions >= policy.max_open_positions && !order.reduce_only {
         return Err(ContractError::InvalidOrder("open-position limit reached".into()));
+    }
+    if account.pending_orders > 0 && !order.reduce_only {
+        return Err(ContractError::InvalidOrder(
+            "broker reports active pending orders; portfolio exposure must be reconciled before another entry".into()
+        ));
     }
 
     if let Some(minimum) = instrument.minimum_notional {
@@ -1119,7 +1127,7 @@ mod tests {
             account_currency: "KES".into(), account_healthy: true, trading_enabled: true, equity: d("100000"),
             available_margin: d("50000"), gross_exposure: d("20000"),
             daily_realized_pnl: d("-1000"), daily_unrealized_pnl: d("-500"),
-            open_positions: 2, observed_at_ms: 1,
+            open_positions: 2, pending_orders: 0, observed_at_ms: 1,
         };
         assert_eq!(account.current_daily_loss().unwrap(), d("1500"));
     }
@@ -1132,7 +1140,7 @@ mod tests {
             broker_id:"selected-broker".into(), account_id:"acct".into(),
             account_currency:"EUR".into(), account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"),
             gross_exposure:Decimal::ZERO, daily_realized_pnl:Decimal::ZERO,
-            daily_unrealized_pnl:Decimal::ZERO, open_positions:0, observed_at_ms:10_000
+            daily_unrealized_pnl:Decimal::ZERO, open_positions:0, pending_orders:0, observed_at_ms:10_000
         };
         let order = NormalizedOrder {
             client_order_id:"fx-order-1".into(), account_id:"acct".into(),
@@ -1148,6 +1156,35 @@ mod tests {
             }).unwrap();
         assert_eq!(approved.notional_account_currency, d("1012"));
         assert!(approved.maximum_loss_account_currency > Decimal::ZERO);
+    }
+
+    #[test]
+    fn portfolio_risk_rejects_entries_while_broker_pending_orders_exist() {
+        let spec = instrument_at(AssetClass::Equity, "ABC", "1", "1", 10_000);
+        let mut account = BrokerAccountSnapshot {
+            broker_id: "selected-broker".into(), account_id: "acct".into(),
+            account_currency: "USD".into(), account_healthy: true, trading_enabled: true,
+            equity: d("10000"), available_margin: d("5000"), gross_exposure: Decimal::ZERO,
+            daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0, pending_orders: 1, observed_at_ms: 10_000,
+        };
+        let order = NormalizedOrder {
+            client_order_id: "pending-order-risk".into(), account_id: "acct".into(),
+            instrument_id: spec.instrument_id.clone(), side: OrderSide::Buy,
+            order_type: OrderType::Market, quantity: d("1"), limit_price: None,
+            stop_price: Some(d("95")), time_in_force: None, reduce_only: false,
+        };
+        let input = RiskCheckInput {
+            reference_price: d("100"), protective_stop_price: Some(d("95")),
+            now_ms: 10_100, reference_price_observed_at_ms: 10_000,
+            protective_order_supported: true, required_margin_account_currency: d("100"),
+        };
+        assert!(matches!(
+            validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order, &input),
+            Err(ContractError::InvalidOrder(_))
+        ));
+        account.pending_orders = 0;
+        assert!(validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order, &input).is_ok());
     }
 
     #[test]
@@ -1188,7 +1225,7 @@ mod tests {
             broker_id:"selected-broker".into(), account_id:"acct".into(), account_currency:"USD".into(),
             account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"), gross_exposure:Decimal::ZERO,
             daily_realized_pnl:Decimal::ZERO, daily_unrealized_pnl:Decimal::ZERO,
-            open_positions:0, observed_at_ms:10_000
+            open_positions:0, pending_orders:0, observed_at_ms:10_000
         };
         let order = NormalizedOrder {
             client_order_id:"same-currency-1".into(), account_id:"acct".into(),
@@ -1208,7 +1245,7 @@ mod tests {
             broker_id:"selected-broker".into(), account_id:"acct".into(), account_currency:"USD".into(),
             account_healthy:true, trading_enabled:true, equity:d("1000"), available_margin:d("1000"), gross_exposure:d("2000"),
             daily_realized_pnl:Decimal::ZERO, daily_unrealized_pnl:Decimal::ZERO,
-            open_positions:5, observed_at_ms:10_000
+            open_positions:5, pending_orders:0, observed_at_ms:10_000
         };
         let order = NormalizedOrder {
             client_order_id:"close-only-1".into(), account_id:"acct".into(),
@@ -1231,7 +1268,7 @@ mod tests {
             account_currency: "USD".into(), account_healthy: true, trading_enabled: true,
             equity: d("10000"), available_margin: d("5000"), gross_exposure: Decimal::ZERO,
             daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
-            open_positions: 0, observed_at_ms: 10_000,
+            open_positions: 0, pending_orders: 0, observed_at_ms: 10_000,
         };
         let order = NormalizedOrder {
             client_order_id: "stop-budget-order".into(), account_id: "acct".into(),
@@ -1282,7 +1319,7 @@ mod tests {
                 account_healthy: account_id != "unhealthy", trading_enabled: account_id != "disabled", equity: d("10000"),
                 available_margin: d("5000"), gross_exposure: Decimal::ZERO,
                 daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
-                open_positions: 0, observed_at_ms: current_time_ms().expect("test clock"),
+                open_positions: 0, pending_orders: 0, observed_at_ms: current_time_ms().expect("test clock"),
             })
         }
 
