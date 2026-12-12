@@ -795,7 +795,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#181A20" }]}><Text style={[styles.assetMarkText, { color: "#F0B90B", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
                   <View style={styles.instrumentListCopy}>
                     <Text numberOfLines={2} style={[styles.assetName, { fontSize: 16 }]}>{item.name}</Text>
-                    <Text style={styles.assetMeta}>{item.symbol} · {item.market}</Text>
+                    <Text style={styles.assetMeta}>{item.symbol} · {item.market}{item.demo ? " · SAMPLE" : ""}</Text>
                   </View>
                 </View>
                 {mode !== "Archive" ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${item.symbol} to Archive`} onPress={() => toggle(item.symbol)} style={[styles.listAdd, { width: 38, height: 38, borderRadius: 19, marginLeft: 0, backgroundColor: "#181A20" }]}><Text style={[styles.addText, { color: "#F0B90B" }]}>＋</Text></Pressable> : null}
