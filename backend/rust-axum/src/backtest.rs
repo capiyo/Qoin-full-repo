@@ -2472,7 +2472,7 @@ mod state_paced_decision_tests {
             event_type: "trade".into(),
             ts_ms,
             price: Some(price),
-            size: Some(100.0),
+            size: Some(100_000.0),
             side: Some("buy".into()),
             bid: None,
             ask: None,
