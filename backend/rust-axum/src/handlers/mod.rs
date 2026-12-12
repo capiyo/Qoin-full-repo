@@ -1343,6 +1343,36 @@ pub(crate) async fn submit_live_order(
             "dispatch_started":false
         })));
     }
+    // Wallet eligibility is not proof that funds reached the brokerage account.
+    // Require a reconciled, broker-confirmed transfer originating from this
+    // user's Qoin wallet before allowing any real-money order to proceed.
+    let funding_transfers: Collection<Document> = s.database.collection("broker_funding_transfers");
+    let funding_confirmation = match funding_transfers.find_one(doc!{
+        "owner_uid":&owner_uid,
+        "broker_id":&broker_id,
+        "account_id":&submission.order.account_id,
+        "source":"qoin_wallet",
+        "status":"confirmed",
+        "broker_balance_verified":true,
+        "reconciled":true
+    }, Some(FindOneOptions::builder().sort(doc!{"confirmed_at":-1}).build())).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                "broker funding confirmation lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker funding status could not be verified; no order was submitted",
+                "dispatch_started":false
+            })));
+        }
+    };
+    if funding_confirmation.is_none() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"wallet funds have not been transferred to and confirmed in this broker account; live trading is locked",
+            "funding_required":true,
+            "dispatch_started":false
+        })));
+    }
     let adapter = match s.broker_registry.resolve(&broker_id) {
         Ok(adapter) => adapter,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
