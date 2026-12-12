@@ -433,7 +433,16 @@ fn spawn_scanner_worker(state: AppState) {
                                 Ok(adapter) => adapter,
                                 Err(_) => continue,
                             };
-                            let account = match adapter.account_snapshot(&owner_uid, &account_id).await {
+                            // These independent read-only provider calls run together so
+                            // quote, account and contract evidence for an instrument is
+                            // collected within one bounded scanner pass.
+                            let (account_result, instrument_result, quote_result, commission_result) = tokio::join!(
+                                adapter.account_snapshot(&owner_uid, &account_id),
+                                adapter.instrument_spec(&owner_uid, &account_id, &native_symbol),
+                                adapter.latest_quote(&owner_uid, &account_id, &native_symbol),
+                                adapter.commission_schedule(&owner_uid, &account_id, &native_symbol),
+                            );
+                            let account = match account_result {
                                 Ok(value) if value.validate().is_ok() => value,
                                 Ok(_) => continue,
                                 Err(error) => {
@@ -442,7 +451,7 @@ fn spawn_scanner_worker(state: AppState) {
                                     continue;
                                 }
                             };
-                            let instrument = match adapter.instrument_spec(&owner_uid, &account_id, &native_symbol).await {
+                            let instrument = match instrument_result {
                                 Ok(value) if value.validate().is_ok() => value,
                                 Ok(_) => continue,
                                 Err(error) => {
@@ -452,7 +461,7 @@ fn spawn_scanner_worker(state: AppState) {
                                     continue;
                                 }
                             };
-                            let quote = match adapter.latest_quote(&owner_uid, &account_id, &native_symbol).await {
+                            let quote = match quote_result {
                                 Ok(value) => value,
                                 Err(error) => {
                                     tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
@@ -483,9 +492,7 @@ fn spawn_scanner_worker(state: AppState) {
                             // Persist the provider's actual fee schedule as a raw,
                             // timestamped input. It is not treated as a monetary
                             // order cost until quantity and currency conversion exist.
-                            let mut commission_schedule = match adapter.commission_schedule(
-                                &owner_uid, &account_id, &native_symbol
-                            ).await {
+                            let mut commission_schedule = match commission_result {
                                 Ok(value) => value,
                                 Err(error) => {
                                     tracing::debug!(error=%error, owner_uid=%owner_uid,
