@@ -1396,10 +1396,6 @@ pub(crate) async fn connect_exness_credentials(
         Ok(value)=>value,Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"credential envelope could not be stored"}))),
     };
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    let existing=match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},None).await{
-        Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection lookup failed"}))),
-    };
-    let _=existing;
     let record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active",
         "credential_version":1,"encryption_algorithm":"RSA-OAEP-256+A256GCM","sealed_envelope":envelope,
         "validated_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()};
@@ -1416,7 +1412,7 @@ pub(crate) async fn connect_exness_credentials(
         return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Funspot user"})));
     }
     let account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
-        "account_name":account_name,"account_type":account_type,"base_currency":currency,
+        "account_name":account_name,"account_type":account_type,"base_currency":&currency,
         "status":"active","trading_enabled":account_type=="live","credential_connection":"owner_encrypted",
         "updated_at":mongodb::bson::DateTime::now()};
     if state.broker_accounts.update_one(doc!{"broker_id":"exness","account_id":&account_id},doc!{"$set":account_record},
