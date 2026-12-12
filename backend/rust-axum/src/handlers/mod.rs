@@ -6859,6 +6859,71 @@ pub(crate) async fn get_scanner_state(
     }
 }
 
+pub(crate) async fn get_scanner_opportunities(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let fresh_cutoff_ms = now_ms.saturating_sub(120_000);
+    let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
+    let mut cursor = match opportunities.find(
+        doc! {
+            "owner_uid": &owner_uid,
+            "status": "active",
+            "validation_state": "validated",
+            "edge_validated": true,
+            "cost_model_verified": true,
+            "risk_approved": true,
+            "net_edge_bps": { "$gt": 0.0 },
+            "signal_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+            "expires_at_ms": { "$gt": now_ms },
+            "execution_authorized": false
+        },
+        Some(FindOptions::builder().sort(doc! {"signal_ts_ms": -1}).limit(100).build()),
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "validated scanner archive query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunities are unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => {
+                items.push(serde_json::json!({
+                    "instrument_id": document.get_str("instrument_id").unwrap_or_default(),
+                    "venue_id": document.get_str("venue_id").unwrap_or_default(),
+                    "native_symbol": document.get_str("native_symbol").unwrap_or_default(),
+                    "market_class": document.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                    "decision": document.get_str("decision").unwrap_or_default(),
+                    "strategy_version": document.get_str("strategy_version").unwrap_or_default(),
+                    "signal_ts_ms": document.get_i64("signal_ts_ms").unwrap_or_default(),
+                    "gross_edge_bps": document.get_f64("gross_edge_bps").unwrap_or_default(),
+                    "spread_cost_bps": document.get_f64("spread_cost_bps").unwrap_or_default(),
+                    "commission_cost_bps": document.get_f64("commission_cost_bps").unwrap_or_default(),
+                    "slippage_cost_bps": document.get_f64("slippage_cost_bps").unwrap_or_default(),
+                    "net_edge_bps": document.get_f64("net_edge_bps").unwrap_or_default(),
+                    "validated_at_ms": document.get_i64("validated_at_ms").unwrap_or_default(),
+                    "expires_at_ms": document.get_i64("expires_at_ms").unwrap_or_default(),
+                    "validation_state": "validated"
+                }));
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "validated scanner archive cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunities are unavailable"})));
+            }
+        }
+    }
+    let count = items.len();
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count,"as_of_ms":now_ms})))
+}
+
 pub(crate) async fn start_scanner(
     State(s): State<AppState>,
     headers: HeaderMap,
