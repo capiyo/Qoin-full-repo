@@ -1449,26 +1449,26 @@
 }
 
 
-/* Market brief typography: make the three in-card editorial lines readable. */
+/* Market brief typography: larger, readable editorial lines on every card. */
 #root .qoin-shell .archive-swipe-card .archive-card-news {
-  gap: 5px !important;
+  gap: 6px !important;
 }
 #root .qoin-shell .archive-swipe-card .archive-card-news-label {
-  font-size: 10px !important;
-  line-height: 1.3 !important;
+  font-size: 12px !important;
+  line-height: 1.35 !important;
 }
 #root .qoin-shell .archive-swipe-card .archive-card-news p {
-  font-size: 12px !important;
+  font-size: 14px !important;
   line-height: 1.5 !important;
   font-weight: 500 !important;
 }
 @media (max-width: 650px) {
   #root .qoin-shell .archive-swipe-card .archive-card-news p {
-    font-size: 11.5px !important;
+    font-size: 13px !important;
     line-height: 1.45 !important;
   }
   #root .qoin-shell .archive-swipe-card .archive-card-news-label {
-    font-size: 9.5px !important;
+    font-size: 11px !important;
   }
 }
 
