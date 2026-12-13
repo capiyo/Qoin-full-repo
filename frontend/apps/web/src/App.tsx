@@ -618,7 +618,12 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {sector || "Listed equity"}</small></span>
         <span className="open-arrow" aria-hidden="true">›</span>
       </button>
-      {item.description ? <p className="explore-social-description">{item.description}</p> : null}
+      <section className="archive-card-news" aria-label={item.name + " market brief"}>
+        <span className="archive-card-news-label">Market brief</span>
+        <p>{item.demo ? "Sample instrument; no live market feed is connected." : (item.description || item.name + " is listed in the " + item.market + " market.")}</p>
+        <p>{action ? "Engine assessment: " + action + "." : "Engine assessment: no current decision is available."}</p>
+        <p>{price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "Latest observed price: not reported."}</p>
+      </section>
       {onDiscuss ? <button type="button" className="explore-comment-preview" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>
         {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
       </button> : null}
@@ -670,9 +675,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       </section>
       <section className="archive-card-news" aria-label={item.name + " market brief"}>
         <span className="archive-card-news-label">Market brief</span>
-        <p>{item.name} · {item.symbol} is listed in the {item.market} market.</p>
-        <p>Latest engine reading: {item.demo ? "Demo sample; no validated live signal." : action ? action + " assessment recorded." : "No current engine assessment is available."}</p>
-        <p>{item.demo ? "Sample archive entry; live market data is not connected." : price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "A current market quote has not been received."}</p>
+        <p>{item.demo ? "Sample instrument; no live market feed is connected." : (item.description || item.name + " is listed in the " + item.market + " market.")}</p>
+        <p>{action ? "Engine assessment: " + action + "." : "Engine assessment: no current decision is available."}</p>
+        <p>{price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "Latest observed price: not reported."}</p>
       </section>
       <footer className="archive-card-footer">
         <div className="archive-card-footer-mechanics"><span>7 variables</span><span>7 × 7 measurements</span></div>
@@ -1639,7 +1644,7 @@ export default function App() {
       <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
         <div className="topbar-main-row">
           <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
-          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={scannerRecovering ? "Scanner recovering" : scannerStarting ? "Scanner starting; stop scanner" : scannerStopping ? "Scanner stopping" : marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => void toggleMarketScanner()} disabled={scannerBusy || scannerStopping}>{scannerRecovering ? "Recovering…" : scannerStarting ? "Starting…" : scannerStopping ? "Stopping…" : marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}>{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</button></div>
+          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={scannerRecovering ? "Scanner recovering" : scannerStarting ? "Scanner starting; stop scanner" : scannerStopping ? "Scanner stopping" : marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => void toggleMarketScanner()} disabled={scannerBusy || scannerStopping}>{scannerRecovering ? "Recovering…" : scannerStarting ? "Starting…" : scannerStopping ? "Stopping…" : marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button></div>
         </div>
         <div className="header-search-wrap"><span className="header-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg></span><input className="header-search-input" type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets or symbols" aria-label="Search instruments" /></div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
