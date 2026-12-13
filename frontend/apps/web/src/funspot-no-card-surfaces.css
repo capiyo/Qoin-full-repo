@@ -1741,3 +1741,41 @@
     border-radius: 10px !important;
   }
 }
+
+
+/* Definitive four-slot mobile dock: use grid, not the previous flex layout.
+   The old grid-template-columns declaration had no effect while display was flex. */
+@media (max-width: 650px) {
+  #root nav.floating-navigation {
+    display: grid !important;
+    grid-template-columns: repeat(4, 44px) !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: 44px !important;
+    gap: 4px !important;
+    width: 198px !important;
+    min-width: 198px !important;
+    max-width: 198px !important;
+    box-sizing: border-box !important;
+    flex: 0 0 198px !important;
+    overflow: visible !important;
+    justify-content: center !important;
+  }
+  #root nav.floating-navigation > button.floating-nav-item {
+    display: grid !important;
+    place-items: center !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    flex: none !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #root nav.floating-navigation > button.floating-nav-item:nth-child(4) {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+}
