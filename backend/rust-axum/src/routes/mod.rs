@@ -1220,7 +1220,8 @@ fn spawn_scanner_worker(state: AppState) {
                 }
                 let provider_semaphores = Arc::new(provider_semaphores);
                 let prefetch_owner_uid = owner_uid.clone();
-                let prefetched = run_bounded_scanner_tasks(
+                let mut lease_heartbeat_at_ms = now_ms;
+                let prefetch_future = run_bounded_scanner_tasks(
                     provider_jobs,
                     global_limit,
                     {
@@ -1287,13 +1288,57 @@ fn spawn_scanner_worker(state: AppState) {
                             }
                         }
                     },
-                ).await;
+                );
+                tokio::pin!(prefetch_future);
+                // Prefetch may span multiple bounded batches. Keep the MongoDB
+                // ownership lease alive while it runs, and cancel outstanding
+                // futures immediately if another replica has taken ownership.
+                let prefetched = loop {
+                    tokio::select! {
+                        result = &mut prefetch_future => break Some(result),
+                        _ = tokio::time::sleep(Duration::from_secs(10)) => {
+                            let heartbeat_now_ms = chrono::Utc::now().timestamp_millis();
+                            match controls.update_one(
+                                doc! {
+                                    "owner_uid": &owner_uid,
+                                    "generation": generation,
+                                    "lease_generation": generation,
+                                    "lease_owner": &worker_id,
+                                    "desired_state": "running"
+                                },
+                                doc! { "$set": {
+                                    "heartbeat_at_ms": heartbeat_now_ms,
+                                    "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
+                                    "status": "scanning",
+                                    "scanner_worker": "leased",
+                                    "execution_enabled": false,
+                                    "execution_mode": "disabled"
+                                }},
+                                None,
+                            ).await {
+                                Ok(result) if result.matched_count == 1 => {
+                                    lease_heartbeat_at_ms = heartbeat_now_ms;
+                                }
+                                Ok(_) => {
+                                    tracing::warn!(owner_uid=%owner_uid,
+                                        "scanner lease lost during concurrent provider prefetch");
+                                    break None;
+                                }
+                                Err(error) => {
+                                    tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                        "scanner lease heartbeat failed during provider prefetch");
+                                    break None;
+                                }
+                            }
+                        }
+                    }
+                };
+                let Some(prefetched) = prefetched else { continue; };
                 let mut prefetched_market_evidence = HashMap::new();
                 for item in prefetched.into_iter().flatten() {
                     prefetched_market_evidence.insert(item.0, item.1);
                 }
 
-                let mut lease_heartbeat_at_ms = now_ms;
                 let mut lease_lost = false;
                 'candidate_scan: for mut candidate in candidate_documents {
                     // Capture fresh provider account + instrument + quote evidence for
