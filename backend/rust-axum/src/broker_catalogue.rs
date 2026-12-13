@@ -1,5 +1,6 @@
 //! Public broker/exchange directory. Catalogue membership is not account connectivity.
-use axum::{response::IntoResponse, Json};
+use axum::{extract::State, response::IntoResponse, Json};
+use crate::models::AppState;
 use serde_json::{json, Value};
 
 pub fn catalogue() -> Value {
@@ -66,6 +67,7 @@ pub fn catalogue() -> Value {
             _ => ""
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
+        "adapter_registered": false,
         "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
         "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm") {
@@ -145,14 +147,48 @@ pub fn catalogue() -> Value {
             "market_data_connected": false,
             "execution_authorized": false
         },
+        "live_execution_capability": true,
         "execution_enabled": false,
         "items": items,
-        "warning": "Qoin is multi-market, not crypto-centered. Directory entries and market-data coverage are not proof of account connectivity, licensing, execution readiness or complete instrument coverage. Qoin remains research-only."
+        "warning": "Funspot supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
     })
 }
 
-pub async fn get_brokers() -> impl IntoResponse {
-    Json(catalogue())
+pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
+    let configured = state.broker_registry.configured_brokers().unwrap_or_default();
+    let mut payload = catalogue();
+    let configured_set: std::collections::HashSet<String> =
+        configured.iter().map(|id| id.to_ascii_lowercase()).collect();
+    if let Some(items) = payload.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            let Some(id) = item.get("id").and_then(Value::as_str) else { continue; };
+            let registered = configured_set.contains(&id.to_ascii_lowercase());
+            item["adapter_registered"] = json!(registered);
+            if registered {
+                item["execution_status"] = json!(match id {
+                    "exness" => "native_execution_adapter_registered",
+                    "hfm" | "xm" | "fxpesa" | "fxtm" => "mt5_bridge_adapter_registered",
+                    _ => "execution_adapter_registered",
+                });
+            } else if matches!(id, "hfm" | "xm" | "fxpesa" | "fxtm") {
+                item["execution_status"] = json!("mt5_bridge_not_configured");
+            }
+        }
+    }
+    let release_approved = std::env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let operator_enabled = state.trading_controls.find_one(
+        mongodb::bson::doc! { "_id": "execution" }, None
+    ).await.ok().flatten().and_then(|control| control.get_bool("enabled").ok()).unwrap_or(false);
+    let execution_enabled = release_approved && operator_enabled && !configured.is_empty();
+    payload["configured_execution_adapters"] = json!(configured);
+    payload["live_execution_capability"] = json!(true);
+    payload["execution_enabled"] = json!(execution_enabled);
+    payload["warning"] = json!(
+        "Funspot supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
+    );
+    Json(payload)
 }
 
 #[cfg(test)]
@@ -192,6 +228,7 @@ mod tests {
         assert_eq!(value["derivatives_research"]["market_data_connected"], false);
         assert_eq!(value["derivatives_research"]["execution_authorized"], false);
         assert_eq!(value["max_selected"], 20);
+        assert_eq!(value["live_execution_capability"], true);
         assert_eq!(value["execution_enabled"], false);
         for id in ["hfm", "xm", "exness", "fxpesa", "fxtm"] {
             assert!(items.iter().any(|item| item["id"] == id));
