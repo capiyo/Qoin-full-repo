@@ -1812,6 +1812,7 @@ export default function App() {
               demo={selected.demo}
               demoPrice={selected.demoPrice}
               onBack={() => { if (archived[0]) setSelected(archived[0]); }}
+              onSwitchMode={(mode) => switchInstrumentMode(selected, mode)}
             />
           ) : selected ? (
             <div className="desktop-mechanics-backtest-state">
