@@ -301,8 +301,11 @@
   align-items: center;
   justify-content: center;
   padding: 18px;
-  background: rgba(10, 18, 32, .34);
-  backdrop-filter: blur(8px);
+  /* Fully cover the underlying page: it must not show through as white. */
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
 }
 .qoin-chart-sheet {
   display: flex;
