@@ -594,7 +594,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode, showValidatedOpportunity = false }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; showValidatedOpportunity?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
+  const spread = live?.state?.spread_bps;
+  const comments = social?.comments || [];
+  const latestComment = comments[comments.length - 1];
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
   useEffect(() => {
     if (!historyOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -609,94 +614,138 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     };
   }, [historyOpen]);
 
-  if (!archiveFeatures) {
-    const comments = social?.comments || [];
-    const latestComment = comments[comments.length - 1];
-    return <article className="instrument-card qoin-instrument-card explore-compact-card explore-social-card" onClick={onOpen} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(); } }}>
-      <button className="card-main" type="button" onClick={(event) => { event.stopPropagation(); onOpen(); }} aria-label={`Open ${item.name}`}>
-        <span className="asset-mark" >{item.symbol.slice(0, 1)}</span>
-        <span className="asset-copy"><strong>{item.name}</strong><small>{item.symbol} · {sector || "Listed equity"}</small></span>
-        <span className="open-arrow" aria-hidden="true">›</span>
-      </button>
-      <section className="archive-card-news" aria-label={item.name + " market brief"}>
-        <span className="archive-card-news-label">Market brief</span>
-        <p>{item.demo ? "Sample instrument; no live market feed is connected." : (item.description || item.name + " is listed in the " + item.market + " market.")}</p>
-        <p>{action ? "Engine assessment: " + action + "." : "Engine assessment: no current decision is available."}</p>
-        <p>{price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "Latest observed price: not reported."}</p>
-      </section>
-      {onDiscuss ? <button type="button" className="explore-comment-preview" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>
-        {latestComment ? <><span className="explore-comment-author">{latestComment.author}</span><span className="explore-comment-body">{latestComment.body}</span></> : <span className="explore-comment-empty">No comments yet. Start the discussion.</span>}
-      </button> : null}
-      <div className="explore-social-actions">
-        {onLike ? <button type="button" className={social?.liked ? "explore-social-like liked" : "explore-social-like"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike(); }}><LikeHeartIcon liked={Boolean(social?.liked)} /> <span>{social?.likes ?? 0}</span></button> : null}
-        {onDiscuss ? <button type="button" className="explore-social-comment" onClick={(event) => { event.stopPropagation(); onDiscuss(); }}>Comment <span>{comments.length}</span></button> : null}
-      </div>
-    </article>;
-  }
+  const copySymbol = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(item.symbol).then(() => setCopied(true)).catch(() => setCopied(false));
+  };
+  const statusLabel = item.demo ? "SAMPLE" : live?.state ? "LIVE" : action ? "SIGNAL" : "WAITING";
+  const priceLabel = item.demo
+    ? "—"
+    : showValidatedOpportunity
+      ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps")
+      : price == null
+        ? "—"
+        : price.toLocaleString(undefined, { maximumFractionDigits: 8 });
+  const actionLabel = item.demo
+    ? "Sample only"
+    : showValidatedOpportunity
+      ? (item.validatedDecision || "Not validated")
+      : (action || "No signal");
 
-  return <article
-    className="instrument-card qoin-instrument-card archive-swipe-card"
-    tabIndex={0}
-    aria-label={`Open ${item.name} 3D vector mechanics`}
-    onClick={(event) => {
-      if ((event.target as HTMLElement).closest("button, input, textarea, select, a, [contenteditable='true']")) return;
-      onOpen();
-    }}
-    onKeyDown={(event) => {
-      if (event.target !== event.currentTarget) return;
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
+  return <>
+    <article
+      className="instrument-card qoin-instrument-card funspot-market-chat-card"
+      data-card-context={archiveFeatures ? "archive" : "market"}
+      tabIndex={0}
+      role="group"
+      aria-label={"Open " + item.name + " mechanics"}
+      onClick={(event) => {
+        const target = event.target;
+        if (target instanceof Element && target.closest("button, input, textarea, select, a, [role='button'], [contenteditable='true']")) return;
         onOpen();
-      }
-    }}
-  >
-    <section className="archive-card-face archive-card-live-face" aria-label={item.name + " live view"}>
-      <header className="archive-card-topline">
-        <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
-          <button type="button" className="active archive-card-live-label" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <div className="market-card-content">
+        <header className="market-card-meta">
+          <div className="market-card-identity">
+            <span className="market-card-avatar" aria-hidden="true">{item.symbol.slice(0, 1)}</span>
+            <span className="market-card-name">
+              <strong>{item.name}</strong>
+              <small>{item.symbol}</small>
+            </span>
+          </div>
+          <span className={"market-card-status" + (item.demo ? " is-sample" : live?.state ? " is-live" : "")}>{statusLabel}</span>
+        </header>
+
+        <div className="market-card-secondary" aria-label="Market and provider">
+          <span>{sector || item.market}</span>
+          <span>{item.providerStatus || item.provider || "Provider status unavailable"}</span>
+          <span>{item.venue || "Venue unavailable"}</span>
         </div>
-        <button type="button" className="archive-card-history-button" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>Backtest</button>
-      </header>
-      <div className="archive-instrument-header">
-        <div className="archive-instrument-identity">
-          <span className="asset-mark">{item.symbol.slice(0, 1)}</span>
-          <div className="asset-copy"><strong>{item.name}</strong><small>{item.symbol}</small></div>
+
+        <div className="market-card-preview" aria-label={item.name + " market brief"}>
+          <span className="market-card-preview-mark" aria-hidden="true">●</span>
+          <div className="market-card-preview-copy">
+            <span className="market-card-preview-label">Market brief</span>
+            <p>{item.demo ? "Sample instrument; no live market feed is connected." : (item.description || item.name + " is listed in the " + item.market + " market.")}</p>
+          </div>
+        </div>
+
+        <div className="market-card-result" aria-label="Latest market snapshot">
+          <div>
+            <span className="market-card-data-label">{showValidatedOpportunity ? "Validated net edge" : "Last price"}</span>
+            <strong>{priceLabel}</strong>
+          </div>
+          <div>
+            <span className="market-card-data-label">{showValidatedOpportunity ? "Validated action" : "Engine assessment"}</span>
+            <strong className={action || item.validatedDecision ? "market-card-action-value" : "market-card-muted"}>{actionLabel}</strong>
+          </div>
+          <div>
+            <span className="market-card-data-label">Spread</span>
+            <strong>{spread == null ? "—" : spread.toFixed(2) + " bps"}</strong>
+          </div>
+        </div>
+
+        <div className="market-card-activity">
+          <span>7 variables · 7 × 7 measurements</span>
+          <span>{comments.length ? comments.length + (comments.length === 1 ? " comment" : " comments") : "Market discussion"}</span>
+        </div>
+
+        <div className="market-card-comment-preview">
+          <span className="market-card-comment-mark" aria-hidden="true">◦</span>
+          <span className="market-card-comment-text">
+            {latestComment ? <><strong>{latestComment.author}:</strong> {latestComment.body}</> : "Be the first to comment on this instrument"}
+          </span>
         </div>
       </div>
-      <div className="archive-card-meta" aria-label="Instrument metadata">
-        <span>{item.market}</span>
-        <span>{item.demo ? "Demo only" : (item.providerStatus || item.provider || "Registered")}</span>
-        <span>{item.demo ? "No live feed" : (item.venue || "Market data")}</span>
-      </div>
-      <section className="archive-market-summary" aria-label={showValidatedOpportunity ? "Validated opportunity" : "Market snapshot"}>
-        <div><span className="archive-data-label">{item.demo ? "Sample data" : showValidatedOpportunity ? "Validated net edge" : "Last price"}</span><strong>{item.demo ? "—" : showValidatedOpportunity ? (item.validatedNetEdgeBps == null ? "—" : item.validatedNetEdgeBps.toFixed(2) + " bps") : (price == null ? "—" : price.toLocaleString(undefined, { maximumFractionDigits: 8 }))}</strong></div>
-        <div><span className="archive-data-label">{item.demo ? "Status" : showValidatedOpportunity ? "Validated action" : "Vector action"}</span><strong className={showValidatedOpportunity ? "archive-action-value" : (action ? "archive-action-value" : "archive-action-muted")}>{item.demo ? "Demo only" : showValidatedOpportunity ? (item.validatedDecision || "—") : (action || "No signal")}</strong></div>
-        <div><span className="archive-data-label">Market</span><strong>{item.market}</strong></div>
-      </section>
-      <section className="archive-card-news" aria-label={item.name + " market brief"}>
-        <span className="archive-card-news-label">Market brief</span>
-        <p>{item.demo ? "Sample instrument; no live market feed is connected." : (item.description || item.name + " is listed in the " + item.market + " market.")}</p>
-        <p>{action ? "Engine assessment: " + action + "." : "Engine assessment: no current decision is available."}</p>
-        <p>{price != null ? "Latest observed price: " + price.toLocaleString(undefined, { maximumFractionDigits: 8 }) + "." : "Latest observed price: not reported."}</p>
-      </section>
-      <footer className="archive-card-footer">
-        <div className="archive-card-footer-mechanics"><span>7 variables</span><span>7 × 7 measurements</span></div>
-        <button type="button" className={social?.liked ? "archive-like-button liked" : "archive-like-button"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }}><LikeHeartIcon liked={Boolean(social?.liked)} /> <span>{social?.likes ?? 0}</span></button>
+
+      <footer className="market-card-footer">
+        <div className="market-card-footer-top">
+          <button type="button" className="market-card-comment-prompt" onClick={(event) => { event.stopPropagation(); onDiscuss?.(); }} disabled={!onDiscuss}>
+            {comments.length ? "Join the discussion" : "Add a market comment…"}
+          </button>
+          <span className="market-card-footer-symbol">{item.symbol} · {item.market}</span>
+        </div>
+        <div className="market-card-actions" aria-label="Instrument actions">
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onSwitchMode ? onSwitchMode("live") : onOpen(); }}>
+            <span aria-hidden="true">↗</span><small>Live</small>
+          </button>
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
+            <span aria-hidden="true">◷</span><small>Backtest</small>
+          </button>
+          <button type="button" className="market-card-action" onClick={copySymbol} title="Copy instrument symbol">
+            <span aria-hidden="true">⧉</span><small>{copied ? "Copied" : "Copy"}</small>
+          </button>
+          <button type="button" className={social?.liked ? "market-card-action is-liked" : "market-card-action"} aria-label={"Like instrument; " + (social?.likes ?? 0) + " likes"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }} disabled={!onLike}>
+            <span aria-hidden="true">{social?.liked ? "♥" : "♡"}</span><small>{social?.likes ?? 0}</small>
+          </button>
+          <button type="button" className="market-card-action" aria-label={"Open comments; " + comments.length + " comments"} onClick={(event) => { event.stopPropagation(); onDiscuss?.(); }} disabled={!onDiscuss}>
+            <span aria-hidden="true">☰</span><small>{comments.length}</small>
+          </button>
+        </div>
       </footer>
-    </section>
+    </article>
     {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
       <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
         <div className="funspot-history-sheet-handle" aria-hidden="true" />
         <header className="funspot-history-sheet-header">
           <div><span>BACKTEST</span><strong>{item.symbol} · Backtest</strong></div>
-          <button type="button" className="funspot-history-sheet-close" aria-label="Close historical research" onClick={() => setHistoryOpen(false)}>×</button>
+          <button type="button" className="funspot-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
         <div className="funspot-history-sheet-content">
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency||""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
         </div>
       </section>
     </div> : null}
-  </article>;
+  </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
   { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"historical_backtest_available", detail:"On-demand historical aggregate trades through Funspot state-paced decisions and fully funded long-only cash simulation; no live exchange order adapter.", selectable:true },
