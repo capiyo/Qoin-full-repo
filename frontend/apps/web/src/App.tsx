@@ -1641,7 +1641,7 @@ export default function App() {
 
   return (
     <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "")}>
-      <header className={"topbar " + (!selected && !accountPage && !homeChromeVisible ? "home-chrome-hidden" : "home-chrome-visible")}>
+      <header className="topbar home-chrome-visible">
         <div className="topbar-main-row">
           <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={scannerRecovering ? "Scanner recovering" : scannerStarting ? "Scanner starting; stop scanner" : scannerStopping ? "Scanner stopping" : marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => void toggleMarketScanner()} disabled={scannerBusy || scannerStopping}>{scannerRecovering ? "Recovering…" : scannerStarting ? "Starting…" : scannerStopping ? "Stopping…" : marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button></div>
