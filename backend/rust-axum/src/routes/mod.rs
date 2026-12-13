@@ -1615,6 +1615,11 @@ fn spawn_scanner_worker(state: AppState) {
                             "commission_schedule_observed_at_ms": check.and_then(|value| value.get("commission_schedule_observed_at_ms").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
                             "slippage_inputs_verified": slippage_inputs_verified,
                             "slippage_cost_bps": check.and_then(|value| value.get("slippage_cost_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "slippage_sample_count": check.and_then(|value| value.get("slippage_sample_count").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "slippage_evidence_latest_ts_ms": check.and_then(|value| value.get("slippage_evidence_latest_ts_ms").cloned()).unwrap_or(mongodb::bson::Bson::Int64(0)),
+                            "slippage_evidence_ids": check.and_then(|value| value.get("slippage_evidence_ids").cloned()).unwrap_or(mongodb::bson::Bson::Array(Vec::new())),
+                            "net_expected_edge_bps": check.and_then(|value| value.get("net_expected_edge_bps").cloned()).unwrap_or(mongodb::bson::Bson::Null),
+                            "net_expected_edge_verified": check.and_then(|value| value.get("net_expected_edge_verified").cloned()).unwrap_or(mongodb::bson::Bson::Boolean(false)),
                             "slippage_block_reason": check.and_then(|value| value.get("slippage_block_reason").cloned()).unwrap_or(mongodb::bson::Bson::String("authoritative_broker_fill_slippage_history_unavailable".into())),
                             "protective_stop_sizing_verified": protective_stop_sizing_verified,
                             "portfolio_risk_preflight_passed": check.and_then(|value| value.get_bool("portfolio_risk_preflight_passed").ok()).unwrap_or(false),
@@ -1677,6 +1682,11 @@ fn spawn_scanner_worker(state: AppState) {
                         "spread_cost_bps",
                         "commission_cost_bps",
                         "slippage_cost_bps",
+                        "slippage_sample_count",
+                        "slippage_evidence_latest_ts_ms",
+                        "slippage_evidence_ids",
+                        "net_expected_edge_bps",
+                        "net_expected_edge_verified",
                     ] {
                         if let Some(value) = owner_evidence.get(key).cloned() {
                             candidate.insert(key, value);
@@ -1714,6 +1724,9 @@ fn spawn_scanner_worker(state: AppState) {
                         "spread_cost_bps": economics.spread_cost_bps,
                         "commission_cost_bps": economics.commission_cost_bps,
                         "slippage_cost_bps": economics.slippage_cost_bps,
+                        "slippage_sample_count": candidate.get_i64("slippage_sample_count").unwrap_or_default(),
+                        "slippage_evidence_latest_ts_ms": candidate.get_i64("slippage_evidence_latest_ts_ms").unwrap_or_default(),
+                        "slippage_evidence_ids": candidate.get_array("slippage_evidence_ids").cloned().unwrap_or_default(),
                         "net_edge_bps": economics.net_edge_bps,
                         "cost_model_verified": true,
                         "edge_validated": true,
