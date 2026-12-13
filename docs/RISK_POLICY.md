@@ -1,68 +1,77 @@
-# Risk policy and hard gates
+# Risk policy and live-execution requirements
 
-Audit date: 2026-11-28  
-Authoritative branch: `master`
+Audit date: 2026-12-13
+Authoritative branch: master
 
-## Current execution status
+## Product direction
 
-Qoin's vector and set/ledger algorithms produce research outputs. The private Axum source includes order-submission, reconciliation, and operator kill-switch routes, but this does not mean that live execution is available.
+Funspot is intended to be a full-money automated trading platform. Live trading is a required product capability, not a permanently prohibited or paper-only product mode. Paper trading and backtesting remain optional research and validation tools; they are not substitutes for the intended live-trading capability.
 
-The runtime initializes `BrokerRegistry::default()`, which contains no registered provider adapters. The named provider adapter scaffolds return unsupported results and are deliberately not registered. The broker catalogue and configured environment-variable names are discovery/configuration metadata, not evidence of a connected account or executable provider. As a result, order dispatch must fail closed until an independently tested provider adapter is implemented and explicitly registered.
+Product direction does not authorize an unverified broker, account, funding rail, instrument or order path. Real-money dispatch must remain fail-closed until the exact provider/account path has passed the operational gates below. Describe individual live routes accurately as ready, blocked or not implemented; do not describe the entire product as paper-only.
 
-The private order handler additionally requires:
-- A valid server-side execution token.
-- A verified Firebase ID token and UID-derived owner scope.
-- An active broker-account mapping owned by that UID, with trading enabled.
-- A backend environment allowlist authorizing the broker account.
-- An enabled operator trading control; the control defaults closed.
-- A durable unique client-order intent before any adapter submission.
-- The shared broker-neutral risk-preflight and adapter contract.
+## Current implementation and known readiness gaps
 
-The order and reconciliation routes are internal Axum routes and must not be exposed through the public Drogon gateway. No real-money dispatch is authorized by this policy.
+- The private Axum runtime contains authenticated live-order submission and reconciliation paths, an operator kill switch, durable order intent, broker-neutral risk preflight and a live-execution wrapper that binds an order to the latest state-paced vector decision.
+- The runtime registers the Exness adapter. Its current implementation supports opening market positions with a native attached stop-loss and provider operation reconciliation. Pending orders, cancellation, partial closes and position-close controls are not supported and must remain unavailable.
+- HFM, XM, FXPesa and FXTM can register the shared MT5 bridge adapter when their bridge URL, bearer token and account allowlist are configured. Registration is not proof that a particular account, instrument, jurisdiction or operation is production-ready.
+- The default registry may contain no MT5 adapters when bridge configuration is absent. A provider catalogue entry is never proof of connectivity or execution readiness.
+- The order handler requires release approval, verified user identity, an active owner-mapped live broker account, configured credentials/allowlisting, the operator execution control, a durable unique client-order intent, shared broker-neutral risk preflight and a reconciled broker-funding confirmation.
+- The live order handler requires a broker_funding_transfers record with source qoin_wallet, confirmed status, verified destination broker balance and completed reconciliation. The current M-Pesa wallet deposit/withdrawal integration does not by itself implement a Qoin-wallet-to-broker deposit rail.
+- Exness internal transfers move funds between eligible Exness accounts. They are not a Qoin-wallet/M-Pesa-to-broker deposit rail.
+- Current MT5 bridge deployments are account-bound terminal instances, not yet a general multi-tenant bridge fleet for arbitrary end-user accounts.
+- Provider eligibility, production credentials, source-IP permissions, Kenya contracting entity, market entitlements, minimum deposits, margin, fees and instrument availability must be verified for each selected account.
+
+These are implementation facts and readiness gaps, not a change to the product's full-money objective.
+
+## Required authorization and account controls
+
+The private order handler must require a valid server-side execution token, verified Firebase identity and UID-derived owner scope, an active live broker-account mapping owned by that UID, broker credentials from approved backend storage, enabled release and kill-switch controls, durable unique order intent, fresh broker account/instrument/quote/conversion/margin data, shared order and aggregate portfolio-risk preflight, and provider-confirmed reconciled funding for the exact owner, broker and account.
+
+The user must explicitly connect/authorize the broker account and choose live trading. Never silently switch a paper session into live trading, automatically route to a different broker, or treat a scanner signal as execution authorization. Do not require manual approval for every model decision or order when the user's explicit live authorization and configured policy already permit automated execution.
+
+Keep private Axum order and reconciliation routes behind the authenticated Drogon gateway. Never expose them directly to the public internet.
 
 ## Implemented safety foundations
 
-- Firebase ID-token verification is performed server-side for private user-scoped operations. Client-supplied user IDs are not authoritative.
-- Broker credentials are read from backend deployment environment secrets. They are not accepted from frontend clients or returned by status APIs.
-- Broker account ownership is checked against the authenticated Firebase UID.
-- Broker-neutral contracts describe normalized instruments, accounts, quotes, capabilities, margin, order requests, receipts, execution reports and adapter operations.
-- The shared risk-preflight contract covers account-currency conversion, instrument multiplier and lot step, margin, daily P&L, gross exposure and position limits.
-- Order intent persistence and client-order-ID deduplication are designed to prevent blind duplicate submissions.
-- Reconciliation is required after uncertain adapter outcomes; an ambiguous outcome must never trigger an automatic blind retry.
+- Firebase identity is verified server-side; client-supplied user IDs are not authoritative.
+- Broker credentials are not accepted from frontend clients or returned by status APIs.
+- Broker account ownership is checked against authenticated Firebase identity.
+- Broker-neutral contracts cover normalized instruments, accounts, quotes, capabilities, margin, orders, receipts, execution reports and adapter operations.
+- Shared risk preflight covers account-currency conversion, instrument multiplier and lot step, margin, daily P&L, gross exposure and position limits.
+- Durable order intent and client-order-ID deduplication prevent blind duplicate submissions.
+- Uncertain adapter outcomes require authoritative reconciliation; never blindly resubmit.
 - Execution lifecycle primitives model acknowledgements, partial fills, fills, cancellations, rejections, failures, duplicate execution IDs and overfills.
-- Equal-notional allocation primitives are available, but their presence alone does not establish a production multi-account dispatcher.
-- The MT5 bridge reserves each client order ID in MongoDB with a unique index and majority+journal write concern before any broker submission. Its one-time SQLite cutover utility opens the legacy journal read-only; SQLite is not used for ongoing bridge persistence.
-- MT5 account readiness now requires the Mongo idempotency migration marker and a successful MongoDB ping. A connected terminal alone cannot make the provider execution-ready.
-- Mock-only MT5 bridge and migration tests run in GitHub Actions on `master`; these tests do not establish live broker conformance or authorize dispatch.
+- MT5 bridge idempotency reserves client order IDs in MongoDB before broker submission.
+- MT5 account readiness requires the Mongo idempotency migration marker and a successful MongoDB ping.
+- Exness credentials use an owner-scoped encrypted connection flow.
 
-These are software foundations, not proof of production execution safety.
+These foundations do not prove that every provider/account route is production-ready.
 
 ## Mandatory fail-closed rules
 
-- Keep the broker registry empty until a concrete adapter passes its complete conformance and sandbox test suite.
-- Never enable real-money dispatch based only on a provider appearing in the broker catalogue or having environment variables configured.
-- Never expose internal Axum routes directly to the public internet or proxy private order routes through Drogon.
-- Never accept broker secrets from the browser or store them in frontend state, Firestore profiles, logs, or API responses.
-- Derive account ownership from verified Firebase identity and operator-provisioned account mappings.
-- Reject stale, malformed, out-of-order, non-finite, or venue-mixed market data.
-- Reject missing, stale, or incorrectly directed FX conversion inputs.
-- Reject invalid risk policy, unknown broker capabilities, missing protective-order support, or unavailable risk state.
-- Persist order intent before dispatch. On timeout, partial failure, persistence failure, or unknown broker outcome, require authoritative reconciliation before any retry.
-- Keep the operator trading control closed by default. A kill switch must not be treated as proof that existing positions or orders have been cancelled or flattened.
+- Never enable a provider/account/instrument solely because it appears in the catalogue or has environment variables configured.
+- Never expose private order routes without trusted gateway controls.
+- Never accept broker secrets from the browser or store them in frontend state, Firestore profiles, logs or API responses.
+- Reject stale, malformed, out-of-order, non-finite or venue-mixed market data and missing/stale FX conversion inputs.
+- Reject invalid risk policy, unknown broker capabilities, missing required protective-order support or unavailable risk state.
+- Persist order intent before dispatch. On timeout, partial failure, persistence failure or unknown broker outcome, reconcile authoritatively before any retry.
+- A kill switch is not proof that existing positions or orders have been cancelled or flattened.
 - Keep research signals and V1/V2 algorithm outputs separate from execution authorization.
+- Never treat a Qoin wallet debit, M-Pesa acknowledgement, Exness internal transfer or broker API acknowledgement as proof that funds arrived in the selected trading account. Require provider-confirmed destination balance and reconciliation.
+- Never enable unsupported order types, closes, cancellations or asset classes by mapping them to a different operation.
 
-## Gates before any future live-execution consideration
+## Completion gates for full-money live trading
 
-1. Implement a concrete adapter for each intended provider. Each adapter must retrieve account, instrument, quote, margin and capability data from the provider and implement submit, lookup, cancellation and reconciliation semantics.
-2. Prove provider account ownership, trading permissions, credential rotation, withdrawal restrictions and account allowlisting.
-3. Run provider-specific sandbox/testnet conformance tests covering rejects, timeouts, partial fills, duplicate requests, stop placement, cancellation, and restart recovery.
-4. Wire aggregate portfolio risk reservation across all selected accounts before dispatching any child order.
-5. Implement durable parent/child order state, concurrent dispatch controls, idempotent reconciliation workers and explicit partial-failure handling.
-6. Independently review the risk model, kill-switch operations, deployment isolation, audit trail, monitoring, incident response and recovery procedures.
-7. Require a separate explicit authorization and release decision. Passing software tests alone does not authorize real-money trading.
+1. Complete and verify a concrete adapter for every provider/account path being offered. Retrieve authoritative account, instrument, quote, margin and capability data and implement supported submit, lookup, status, cancellation, close and reconciliation semantics. Unsupported operations must remain unavailable in the UI.
+2. Implement the Qoin-wallet-to-broker funding workflow for each supported funding rail: idempotent funding intent, atomic wallet reservation/debit, provider payment/deposit, provider status reconciliation, destination broker-balance verification and only then confirmed funds. Unknown outcomes must be reconciled, never blindly retried.
+3. Verify provider account ownership, trading permissions, credential lifecycle, source-IP permissions, withdrawal restrictions, legal entity and Kenya account eligibility.
+4. Run provider-specific demo/sandbox conformance tests for rejects, timeouts, partial fills, duplicate requests, attached protective orders, cancellation, closing, reconciliation and restart recovery.
+5. Wire aggregate portfolio risk reservation across selected accounts before child-order dispatch. Persist parent/child state and handle partial failure explicitly.
+6. Independently review risk limits, kill-switch operation, deployment isolation, audit trails, monitoring, incident response and recovery.
+7. Enable live dispatch only for exact verified provider/account/instrument capabilities after explicit release authorization. This is a release-readiness control, not a permanent paper-only product restriction.
 
-## Research and paper-trading limits
+## Optional research and paper-trading tools
 
-Backtests and paper sessions are simulations. They must disclose data coverage, venue, timestamp gaps, fees, slippage, fill assumptions, missing market microstructure, funding treatment, leverage assumptions and limitations. They must not be described as proof of profitability or as equivalent to live execution.
+Backtests and paper sessions are simulations. Disclose data coverage, venue, timestamp gaps, fees, slippage, fill assumptions, missing market microstructure, funding treatment, leverage assumptions and limitations. They are not proof of profitability or equivalent to live execution.
 
-Qoin remains research/paper-only. Live order dispatch is not currently available and must remain fail-closed.
+Product requirement: full-money live automated trading. Current status: live-capable architecture exists, but provider-specific funding, operation coverage and release gates remain incomplete.
