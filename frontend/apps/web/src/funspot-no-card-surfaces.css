@@ -1957,3 +1957,85 @@
     border-radius: 10px !important;
   }
 }
+
+
+/* Final market-feed surface and type contract. */
+#root .qoin-shell .instrument-card,
+#root .qoin-shell .archive-swipe-card,
+#root .qoin-shell .archive-card-face,
+#root .qoin-shell .archive-card-live-face,
+#root .qoin-shell .explore-social-card,
+#root .qoin-shell .explore-compact-card,
+#root .qoin-shell .archive-card-news,
+#root .qoin-shell .archive-card-meta,
+#root .qoin-shell .archive-market-summary,
+#root .qoin-shell .archive-card-footer,
+#root .qoin-shell .explore-social-actions {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .archive-swipe-card *,
+#root .qoin-shell .explore-social-card * {
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-card-live-label,
+#root .qoin-shell .archive-card-live-label:hover,
+#root .qoin-shell .archive-card-live-label:focus,
+#root .qoin-shell .archive-card-live-label:active {
+  text-decoration: none !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .archive-card-news {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+  padding: 8px 0 !important;
+}
+#root .qoin-shell .archive-card-news p {
+  margin: 0 !important;
+  color: #B7BDC6 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-card-news-label {
+  color: #848E9C !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-like-button,
+#root .qoin-shell .archive-like-button:hover,
+#root .qoin-shell .archive-like-button:focus,
+#root .qoin-shell .archive-like-button:active,
+#root .qoin-shell .explore-social-like,
+#root .qoin-shell .explore-social-like:hover,
+#root .qoin-shell .explore-social-like:focus,
+#root .qoin-shell .explore-social-like:active {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 0 !important;
+  color: #848E9C !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-decoration: none !important;
+}
+#root .qoin-shell .archive-like-button.liked,
+#root .qoin-shell .explore-social-like.liked {
+  color: #F0B90B !important;
+  background: transparent !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-card-news p { font-size: 13px !important; }
+}
