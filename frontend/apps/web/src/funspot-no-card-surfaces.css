@@ -1867,3 +1867,93 @@
 #root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > strong {
   color: #EAECEF !important;
 }
+
+
+/* Structural header layout: title/actions row followed by a full-width search row. */
+#root .qoin-shell > .topbar {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  padding: 8px 18px 10px !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row {
+  display: flex !important;
+  flex: 0 0 42px !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row > .brand {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-self: auto !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row > .topbar-right {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-self: auto !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  margin-left: auto !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap {
+  display: flex !important;
+  flex: 0 0 38px !important;
+  align-self: stretch !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  align-items: center !important;
+  gap: 9px !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 10px !important;
+  background: #181A20 !important;
+  box-sizing: border-box !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-input {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  font-size: 13px !important;
+}
+#root .qoin-shell > .topbar .avatar,
+#root .qoin-shell > .topbar .avatar img {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  overflow: hidden !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar {
+    gap: 5px !important;
+    padding: calc(env(safe-area-inset-top) + 6px) 14px 8px !important;
+  }
+  #root .qoin-shell > .topbar > .topbar-main-row {
+    flex-basis: 40px !important;
+  }
+  #root .qoin-shell > .topbar > .header-search-wrap {
+    flex-basis: 36px !important;
+    height: 36px !important;
+    border-radius: 10px !important;
+  }
+}
