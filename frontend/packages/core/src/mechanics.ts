@@ -123,7 +123,10 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     const inputRaw = decision.raw_inputs?.[name];
     const traceNormalized = trace?.normalized_value;
     const traceClamped = trace?.clamped_value;
-    const attendedValue = decision.attended_features?.[index];
+    const canonicalIndex = Array.isArray(decision.feature_names)
+      ? decision.feature_names.indexOf(name)
+      : -1;
+    const attendedValue = canonicalIndex >= 0 ? decision.attended_features?.[canonicalIndex] : undefined;
     const traceContribution = trace?.directional_contribution;
     const raw = finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
     const normalized = finite(traceNormalized) ? traceNormalized
@@ -164,9 +167,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const traceNames = featureTrace.map((item) => item.name);
   const matrixNames: string[] = decision.feature_names && decision.feature_names.length === matrix?.length
     ? decision.feature_names
-    : (traceNames.length === matrix?.length
-      ? traceNames
-      : names.slice(0, matrix?.length ?? 0));
+    : (traceNames.length === matrix?.length ? traceNames : []);
   if (Array.isArray(matrix)) {
     matrix.forEach((row, fromIndex) => row.forEach((weight, toIndex) => {
       const from = matrixNames[fromIndex];
