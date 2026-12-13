@@ -803,11 +803,13 @@
 
 /* Seven mainstream variables are presented as a compact live numeric table. */
 #root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
-  display: grid !important;
-  grid-template-columns: minmax(150px, .72fr) minmax(0, 2fr) auto;
-  align-items: start !important;
-  gap: 18px !important;
+  display: block !important;
   width: 100%;
+  padding-top: 8px !important;
+}
+#root .qoin-shell .qoin-mechanics-screen .qoin-mainstream-table-wrap {
+  width: 100%;
+  min-width: 0;
 }
 .qoin-mainstream-table-wrap { min-width: 0; width: 100%; overflow-x: auto; }
 .qoin-mainstream-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
@@ -836,8 +838,8 @@
 .qoin-mechanics-decision-total b { color:#EAECEF; font:600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 680px) {
   #root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
-    grid-template-columns: minmax(0,1fr);
-    gap: 12px !important;
+    display: block !important;
+    padding-top: 6px !important;
   }
   .qoin-mainstream-table th { font-size:8px; padding-left:5px; padding-right:5px; }
   .qoin-mainstream-table td { font-size:9px; padding:6px 5px; }
