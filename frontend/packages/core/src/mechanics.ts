@@ -116,7 +116,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const fallbackPositions = deterministicPositions(names);
   const featureTrace = decision.feature_trace ?? [];
   const traces = new Map(featureTrace.map((item) => [item.name, item]));
-  const vectors = names.map((name, index): MechanicsVector => {
+  const vectors = names.map((name): MechanicsVector => {
     const trace = traces.get(name);
     const traceRaw = trace?.raw_value;
     const featureRaw = decision.features?.[name];
