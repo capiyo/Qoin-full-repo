@@ -1219,6 +1219,7 @@ fn spawn_scanner_worker(state: AppState) {
                     });
                 }
                 let provider_semaphores = Arc::new(provider_semaphores);
+                let prefetch_owner_uid = owner_uid.clone();
                 let prefetched = run_bounded_scanner_tasks(
                     provider_jobs,
                     global_limit,
@@ -1226,10 +1227,12 @@ fn spawn_scanner_worker(state: AppState) {
                         let state = state.clone();
                         let market_checks = market_checks.clone();
                         let provider_semaphores = provider_semaphores.clone();
+                        let prefetch_owner_uid = prefetch_owner_uid.clone();
                         move |(signal_id, native_symbol, broker_id, account_id)| {
                             let state = state.clone();
                             let market_checks = market_checks.clone();
                             let provider_semaphores = provider_semaphores.clone();
+                            let owner_uid = prefetch_owner_uid.clone();
                             async move {
                                 let cache_key = format!("{signal_id}|{broker_id}|{account_id}");
                                 let cache_now_ms = chrono::Utc::now().timestamp_millis();
