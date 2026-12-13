@@ -238,7 +238,20 @@ pub(super) async fn get_broker_configuration(State(s): State<AppState>, headers:
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
-    (StatusCode::OK, Json(s.broker_environment.public_status(&s.broker_registry.configured_brokers().unwrap_or_default())))
+    let configured = s.broker_registry.configured_brokers().unwrap_or_default();
+    let mut status = s.broker_environment.public_status(&configured);
+    let release_approved = std::env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let operator_enabled = s.trading_controls.find_one(
+        doc! { "_id": "execution" }, None
+    ).await.ok().flatten().and_then(|control| control.get_bool("enabled").ok()).unwrap_or(false);
+    status["live_execution_capability"] = serde_json::Value::Bool(true);
+    status["execution_enabled"] = serde_json::Value::Bool(
+        release_approved && operator_enabled && !configured.is_empty()
+    );
+    status["configured_adapters"] = serde_json::json!(configured);
+    (StatusCode::OK, Json(status))
 }
 
 
