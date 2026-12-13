@@ -990,6 +990,41 @@ where
     }
 }
 
+
+/// Build the fencing predicate used before doing owner-scoped scanner work.
+/// A desired-state change, generation change, owner change, or expired lease
+/// immediately revokes the worker's authority to process/promote candidates.
+fn scanner_lease_owner_filter(
+    owner_uid: &str,
+    generation: i64,
+    worker_id: &str,
+    now_ms: i64,
+) -> Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "generation": generation,
+        "lease_generation": generation,
+        "lease_owner": worker_id,
+        "desired_state": "running",
+        "lease_expires_at_ms": { "$gt": now_ms }
+    }
+}
+
+async fn scanner_lease_is_owned(
+    controls: &Collection<Document>,
+    owner_uid: &str,
+    generation: i64,
+    worker_id: &str,
+    now_ms: i64,
+) -> Result<bool, String> {
+    controls.find_one(
+        scanner_lease_owner_filter(owner_uid, generation, worker_id, now_ms),
+        Some(FindOneOptions::builder().projection(doc! { "_id": 1 }).build()),
+    ).await
+        .map(|document| document.is_some())
+        .map_err(|error| error.to_string())
+}
+
 fn spawn_scanner_worker(state: AppState) {
     let worker_started_nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1341,6 +1376,26 @@ fn spawn_scanner_worker(state: AppState) {
 
                 let mut lease_lost = false;
                 'candidate_scan: for mut candidate in candidate_documents {
+                    // Stop, lease expiry, or a newer generation revokes this worker
+                    // immediately; do not rely only on the ten-second heartbeat cadence.
+                    let ownership_now_ms = chrono::Utc::now().timestamp_millis();
+                    match scanner_lease_is_owned(
+                        &controls, &owner_uid, generation, &worker_id, ownership_now_ms,
+                    ).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            lease_lost = true;
+                            tracing::info!(owner_uid=%owner_uid, generation,
+                                "scanner candidate processing cancelled after lease ownership changed");
+                            break 'candidate_scan;
+                        }
+                        Err(error) => {
+                            lease_lost = true;
+                            tracing::warn!(error=%error, owner_uid=%owner_uid, generation,
+                                "scanner candidate processing failed closed because lease ownership could not be verified");
+                            break 'candidate_scan;
+                        }
+                    }
                     // Capture fresh provider account + instrument + quote evidence for
                     // every eligible account. This is not yet a risk approval: the
                     // current adapter contract does not expose a complete commission,
@@ -1929,6 +1984,26 @@ fn spawn_scanner_worker(state: AppState) {
                         "strategy_version": &strategy_version,
                         "signal_ts_ms": signal_ts_ms
                     };
+                    // Revalidate fencing immediately before the durable Archive
+                    // promotion. If MongoDB cannot confirm ownership, fail closed.
+                    let promotion_ownership_now_ms = chrono::Utc::now().timestamp_millis();
+                    match scanner_lease_is_owned(
+                        &controls, &owner_uid, generation, &worker_id, promotion_ownership_now_ms,
+                    ).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            lease_lost = true;
+                            tracing::info!(owner_uid=%owner_uid, generation,
+                                "scanner Archive promotion cancelled after lease ownership changed");
+                            break 'candidate_scan;
+                        }
+                        Err(error) => {
+                            lease_lost = true;
+                            tracing::warn!(error=%error, owner_uid=%owner_uid, generation,
+                                "scanner Archive promotion failed closed because lease ownership could not be verified");
+                            break 'candidate_scan;
+                        }
+                    }
                     if let Err(error) = opportunities.update_one(
                         opportunity_filter,
                         doc! { "$set": opportunity, "$setOnInsert": { "created_at_ms": promotion_now_ms } },
@@ -2719,4 +2794,31 @@ pub(crate) async fn run(){
     let listener=tokio::net::TcpListener::bind(&addr).await.expect("bind Axum listener");
     tracing::info!("Qoin Axum research engine listening on {addr}; live dispatch remains release-gated");
     axum::serve(listener,app).await.expect("Axum server failed");
+}
+
+
+#[cfg(test)]
+mod scanner_lease_fencing_tests {
+    use super::scanner_lease_owner_filter;
+
+    #[test]
+    fn lease_fence_requires_owner_generation_running_state_and_unexpired_lease() {
+        let filter = scanner_lease_owner_filter("user-1", 7, "worker-a", 1_800_000_000_000);
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "user-1");
+        assert_eq!(filter.get_i64("generation").unwrap(), 7);
+        assert_eq!(filter.get_i64("lease_generation").unwrap(), 7);
+        assert_eq!(filter.get_str("lease_owner").unwrap(), "worker-a");
+        assert_eq!(filter.get_str("desired_state").unwrap(), "running");
+        assert_eq!(
+            filter.get_document("lease_expires_at_ms").unwrap().get_i64("$gt").unwrap(),
+            1_800_000_000_000
+        );
+    }
+
+    #[test]
+    fn lease_fence_does_not_allow_an_old_generation_to_continue() {
+        let filter = scanner_lease_owner_filter("user-1", 8, "worker-a", 1_800_000_000_000);
+        assert_eq!(filter.get_i64("generation").unwrap(), 8);
+        assert_eq!(filter.get_i64("lease_generation").unwrap(), 8);
+    }
 }
