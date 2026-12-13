@@ -272,6 +272,27 @@
   cursor: pointer;
 }
 .qoin-vector-chart-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Mechanics chart modal: remove the pale blue header/surface tint. */
+.qoin-shell .qoin-chart-sheet {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #EAECEF !important;
+}
+.qoin-shell .qoin-chart-sheet-header {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-chart-sheet-header > div,
+.qoin-shell .qoin-chart-sheet-header > div > strong {
+  background: transparent !important;
+}
+.qoin-shell .qoin-chart-sheet-header button {
+  background: #1E2329 !important;
+  color: #EAECEF !important;
+}
+
 .qoin-chart-sheet-backdrop {
   position: fixed;
   z-index: 180;
