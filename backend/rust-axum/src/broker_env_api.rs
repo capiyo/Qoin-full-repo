@@ -2,7 +2,7 @@ use super::*;
 use crate::handlers::{ensure_user_record, execution_token_authorized, qoin_uid_from_headers};
 
 #[derive(Deserialize)]
-pub(super) struct BrokerReadinessQuery { brokers: Option<String> }
+pub(super) struct BrokerReadinessQuery { brokers: Option<String>, account_id: Option<String> }
 
 pub(super) async fn get_broker_readiness(
     State(s): State<AppState>,
@@ -46,9 +46,11 @@ pub(super) async fn get_broker_readiness(
         .is_some_and(|id| configured_set.contains(id))).count();
 
     let options = FindOptions::builder().sort(doc!{"updated_at":-1}).limit(100).build();
-    let mut account_cursor = match s.broker_accounts.find(
-        doc!{"owner_uid":&owner_uid,"status":"active","account_type":"live"}, Some(options)
-    ).await {
+    let mut account_filter = doc!{"owner_uid":&owner_uid,"status":"active","account_type":"live"};
+    if let Some(account_id) = query.account_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        account_filter.insert("account_id", account_id);
+    }
+    let mut account_cursor = match s.broker_accounts.find(account_filter, Some(options)).await {
         Ok(cursor) => cursor,
         Err(error) => {
             tracing::error!(error=%error, "user broker account readiness lookup failed");
@@ -62,6 +64,7 @@ pub(super) async fn get_broker_readiness(
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut connected_account_count = 0usize;
     let mut ready_provider_ids = HashSet::new();
+    let mut funded_provider_ids = HashSet::new();
     let mut account_blockers = Vec::new();
     loop {
         let account = match account_cursor.try_next().await {
@@ -115,7 +118,29 @@ pub(super) async fn get_broker_readiness(
                     && snapshot.account_id == account_id;
                 if fresh && identity_matches && snapshot.validate().is_ok() {
                     connected_account_count += 1;
-                    ready_provider_ids.insert(broker_id);
+                    ready_provider_ids.insert(broker_id.clone());
+                    let funding_transfers = s.database.collection::<Document>("broker_funding_transfers");
+                    match funding_transfers.find_one(doc!{
+                        "owner_uid":&owner_uid,
+                        "broker_id":&broker_id,
+                        "account_id":account_id,
+                        "source":"qoin_wallet",
+                        "status":"confirmed",
+                        "broker_balance_verified":true,
+                        "reconciled":true
+                    }, Some(FindOneOptions::builder().sort(doc!{"confirmed_at":-1}).build())).await {
+                        Ok(Some(_)) => { funded_provider_ids.insert(broker_id); }
+                        Ok(None) => account_blockers.push(format!(
+                            "{broker_id}/{account_id}: Qoin wallet funds have not been transferred to and confirmed in this broker account"
+                        )),
+                        Err(error) => {
+                            tracing::error!(error=%error,owner_uid=%owner_uid,broker_id=%broker_id,
+                                account_id=%account_id,"broker funding confirmation lookup failed during readiness");
+                            account_blockers.push(format!(
+                                "{broker_id}/{account_id}: broker funding confirmation could not be verified"
+                            ));
+                        }
+                    }
                 } else {
                     account_blockers.push(format!("{broker_id}: live account snapshot is stale, unhealthy, disabled or mismatched"));
                 }
@@ -132,7 +157,9 @@ pub(super) async fn get_broker_readiness(
     for item in &mut selected {
         let id = item["id"].as_str().unwrap_or_default().to_ascii_lowercase();
         let ready = ready_provider_ids.contains(&id);
+        let funding_confirmed = funded_provider_ids.contains(&id);
         item["execution_ready"] = serde_json::Value::Bool(ready);
+        item["funding_confirmed"] = serde_json::Value::Bool(funding_confirmed);
         item["connected_account_count"] = serde_json::Value::from(
             if ready { 1_u64 } else { 0_u64 }
         );
@@ -152,7 +179,9 @@ pub(super) async fn get_broker_readiness(
     };
     let dispatch_enabled = release_approved && kill_switch_enabled;
     let all_selected_ready = !selected.is_empty() && execution_ready_count == selected.len();
-    let can_submit = all_selected_ready && dispatch_enabled && wallet_eligible;
+    let funding_confirmed_count = selected.iter().filter(|item| item["funding_confirmed"] == true).count();
+    let all_selected_funded = !selected.is_empty() && funding_confirmed_count == selected.len();
+    let can_submit = all_selected_ready && all_selected_funded && dispatch_enabled && wallet_eligible;
     let mut blockers = Vec::new();
     if selected.is_empty() {
         blockers.push("Select at least one broker before requesting live execution readiness.".to_string());
@@ -161,8 +190,12 @@ pub(super) async fn get_broker_readiness(
         blockers.push("No provider-specific execution adapter is registered in this runtime.".to_string());
     }
     if execution_ready_count < selected.len() {
-        blockers.extend(account_blockers);
+        blockers.extend(account_blockers.clone());
         blockers.push("Every selected provider needs a mapped, owner-authorized, healthy live account with a fresh provider snapshot.".to_string());
+    }
+    if funding_confirmed_count < selected.len() {
+        blockers.extend(account_blockers.into_iter().filter(|item| item.contains("broker account") || item.contains("broker funding")));
+        blockers.push("Every selected live broker account needs a provider-confirmed, balance-verified and reconciled Qoin-wallet funding transfer.".to_string());
     }
     if !release_approved {
         blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled; provider sandbox conformance and production release approval are still required.".to_string());
@@ -180,6 +213,7 @@ pub(super) async fn get_broker_readiness(
     (StatusCode::OK, Json(serde_json::json!({
         "selected_count": selected.len(),
         "execution_ready_count": execution_ready_count,
+        "funding_confirmed_count": funding_confirmed_count,
         "connected_account_count": connected_account_count,
         "configured_adapter_count": configured_count,
         "configured_environment_provider_count": s.broker_environment.configured_provider_ids().len(),
