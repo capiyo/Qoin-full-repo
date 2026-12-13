@@ -1641,6 +1641,7 @@ export default function App() {
 
   return (
     <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "")}>
+      {!selected && !accountPage && (
       <header className="topbar home-chrome-visible">
         <div className="topbar-main-row">
           <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
@@ -1668,6 +1669,7 @@ export default function App() {
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
 
       </header>
+      )}
       {selected && selectedMode === "live" ? <LiveFundingStatus authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to view your Funspot wallet and live account eligibility.")} /> : null}
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
