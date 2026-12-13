@@ -7204,6 +7204,29 @@ pub(crate) async fn get_scanner_opportunities(
     (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count,"as_of_ms":now_ms})))
 }
 
+fn scanner_start_request_filter(owner_uid: &str) -> Document {
+    // A repeated Start must not increment the fencing generation while an
+    // existing worker is healthy. The unique owner index turns a concurrent
+    // upsert race into a duplicate-key result, which the handler treats as
+    // an idempotent already-running request.
+    doc! { "owner_uid": owner_uid, "desired_state": { "$ne": "running" } }
+}
+
+#[cfg(test)]
+mod scanner_start_idempotency_tests {
+    use super::scanner_start_request_filter;
+
+    #[test]
+    fn start_filter_does_not_match_an_already_running_scanner() {
+        let filter = scanner_start_request_filter("owner-a");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(
+            filter.get_document("desired_state").unwrap().get_str("$ne").unwrap(),
+            "running"
+        );
+    }
+}
+
 pub(crate) async fn start_scanner(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -7233,24 +7256,46 @@ pub(crate) async fn start_scanner(
         "lease_generation":0_i64,
         "heartbeat_at_ms":0_i64
     },"$inc":{"generation":1_i64}};
-    match controls.update_one(doc!{"owner_uid":&owner_uid}, update,
-        Some(UpdateOptions::builder().upsert(true).build())).await {
-        Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
-            "desired_state":"running",
-            "status":"requested",
-            "active_opportunities":0,
-            "instruments_observed":0,
-            "directional_signals_observed":0,
-            "scanner_worker":"requested",
-            "execution_enabled":false,
-            "execution_mode":"disabled",
-            "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
-        }))),
-        Err(error) => {
-            tracing::error!(error=%error, "scanner start request persistence failed");
-            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start request could not be saved"})))
+    let start_result = controls.update_one(
+        scanner_start_request_filter(&owner_uid),
+        update,
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await;
+    if let Err(error) = start_result {
+        // Concurrent or repeated Start while already running can hit the unique
+        // owner index during the conditional upsert. Confirm durable running
+        // state before treating that race as idempotent.
+        match controls.find_one(doc!{"owner_uid":&owner_uid,"desired_state":"running"}, None).await {
+            Ok(Some(_)) => {
+                return (StatusCode::ACCEPTED, Json(serde_json::json!({
+                    "desired_state":"running",
+                    "status":"already_running",
+                    "execution_enabled":false,
+                    "execution_mode":"disabled",
+                    "message":"Scanner is already requested or running; its generation was not changed."
+                })));
+            }
+            Ok(None) => {
+                tracing::error!(error=%error, "scanner start request persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start request could not be saved"})));
+            }
+            Err(read_error) => {
+                tracing::error!(error=%error, read_error=%read_error, "scanner start idempotency check failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start state could not be verified"})));
+            }
         }
     }
+    (StatusCode::ACCEPTED, Json(serde_json::json!({
+        "desired_state":"running",
+        "status":"requested",
+        "active_opportunities":0,
+        "instruments_observed":0,
+        "directional_signals_observed":0,
+        "scanner_worker":"requested",
+        "execution_enabled":false,
+        "execution_mode":"disabled",
+        "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
+    })))
 }
 
 pub(crate) async fn stop_scanner(
