@@ -1538,3 +1538,21 @@
     display: inline-flex !important;
   }
 }
+
+/* Backtest modal: historical coverage tiles use the Binance Midnight surface. */
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div {
+  border: 1px solid #2B3139 !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  box-shadow: none !important;
+}
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span {
+  color: #848E9C !important;
+}
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong {
+  color: #EAECEF !important;
+  overflow-wrap: anywhere !important;
+}
