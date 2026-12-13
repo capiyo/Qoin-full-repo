@@ -1641,3 +1641,103 @@
     max-width: calc(100vw - 24px) !important;
   }
 }
+
+ 
+/* WhatsApp-style home header: keep the Funspot wordmark on its own row,
+   with a persistent full-width market search directly underneath. */
+#root .qoin-shell > .topbar {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto auto !important;
+  grid-template-rows: 48px 40px !important;
+  align-content: start !important;
+  align-items: center !important;
+  column-gap: 8px !important;
+  row-gap: 3px !important;
+  height: 94px !important;
+  min-height: 94px !important;
+  flex: 0 0 94px !important;
+  padding: 0 18px 4px !important;
+  box-sizing: border-box !important;
+}
+#root .qoin-shell > .topbar > .brand {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  justify-self: start !important;
+}
+#root .qoin-shell > .topbar > .mobile-header-menu {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  justify-self: end !important;
+}
+#root .qoin-shell > .topbar > .topbar-right {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  justify-self: end !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap {
+  display: flex !important;
+  grid-column: 1 / -1 !important;
+  grid-row: 2 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  align-items: center !important;
+  gap: 9px !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 10px !important;
+  background: #181A20 !important;
+  box-sizing: border-box !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-icon {
+  display: inline-flex !important;
+  flex: 0 0 18px !important;
+  width: 18px !important;
+  height: 18px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #848E9C !important;
+  font-size: 0 !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-icon svg {
+  display: block !important;
+  width: 17px !important;
+  height: 17px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.8 !important;
+  stroke-linecap: round !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-input {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+  font-size: 13px !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-input::placeholder {
+  color: #848E9C !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar {
+    grid-template-columns: minmax(0, 1fr) auto auto !important;
+    grid-template-rows: calc(44px + env(safe-area-inset-top)) 38px !important;
+    height: calc(86px + env(safe-area-inset-top)) !important;
+    min-height: calc(86px + env(safe-area-inset-top)) !important;
+    flex: 0 0 calc(86px + env(safe-area-inset-top)) !important;
+    padding: env(safe-area-inset-top) 14px 4px !important;
+    column-gap: 6px !important;
+    row-gap: 0 !important;
+  }
+  #root .qoin-shell > .topbar > .header-search-wrap {
+    height: 36px !important;
+    border-radius: 10px !important;
+  }
+}
