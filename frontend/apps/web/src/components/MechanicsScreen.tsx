@@ -573,9 +573,9 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     <section className="qoin-mechanics-decision-card" aria-label="Mainstream variables and measurements">
       <div className="qoin-mainstream-table-wrap">
         <table className="qoin-mainstream-table" aria-label="Mainstream variable measurements">
-          <thead><tr><th>Variable</th><th>Influence</th><th>Avg. attention</th></tr></thead>
-          <tbody>{mainstreamMetrics.map((item, index) => <tr key={item.name}>
-            <td><span className="qoin-mainstream-index">{String(index + 1).padStart(2, "0")}</span>{item.name}</td>
+          <thead><tr><th>Variable</th><th>Influence</th><th>Attention</th></tr></thead>
+          <tbody>{mainstreamMetrics.map((item) => <tr key={item.name}>
+            <td>{item.name}</td>
             <td className={item.influence == null ? "is-unavailable" : item.influence > 0 ? "is-positive" : item.influence < 0 ? "is-negative" : ""}>{item.influence == null ? "—" : item.influence.toFixed(4)}</td>
             <td>{item.attention == null ? "—" : item.attention.toFixed(4)}</td>
           </tr>)}</tbody>
