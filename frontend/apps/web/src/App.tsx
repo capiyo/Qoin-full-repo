@@ -614,11 +614,6 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     };
   }, [historyOpen]);
 
-  const copySymbol = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(item.symbol).then(() => setCopied(true)).catch(() => setCopied(false));
-  };
   const statusLabel = item.demo ? "SAMPLE" : live?.state ? "LIVE" : action ? "SIGNAL" : "WAITING";
   const priceLabel = item.demo
     ? "—"
@@ -721,7 +716,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
             <span aria-hidden="true">◷</span><small>Backtest</small>
           </button>
-          <button type="button" className="market-card-action" onClick={copySymbol} title="Copy instrument symbol">
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); if (!navigator.clipboard?.writeText) return; void navigator.clipboard.writeText(item.symbol).then(() => setCopied(true)).catch(() => setCopied(false)); }} title="Copy instrument symbol">
             <span aria-hidden="true">⧉</span><small>{copied ? "Copied" : "Copy"}</small>
           </button>
           <button type="button" className={social?.liked ? "market-card-action is-liked" : "market-card-action"} aria-label={"Like instrument; " + (social?.likes ?? 0) + " likes"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }} disabled={!onLike}>
