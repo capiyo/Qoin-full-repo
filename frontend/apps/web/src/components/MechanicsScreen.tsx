@@ -572,27 +572,16 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <section className="qoin-mechanics-decision-card" aria-label="Seven mainstream variable readings and combined outcome">
-      <div className="qoin-mechanics-decision-copy">
-        <span>{mechanicsMarket.toUpperCase()} · COMBINED VARIABLE OUTCOME</span>
-        <strong>{collectiveOutcome}</strong>
-        <small>Live readings for all seven connected mainstream variables.</small>
-        {typeof visibleDecision?.score === "number" && Number.isFinite(visibleDecision.score)
-          ? <div className="qoin-mechanics-decision-total"><span>Combined score</span><b>{visibleDecision.score.toFixed(4)}</b></div> : null}
-      </div>
+    <section className="qoin-mechanics-decision-card" aria-label="Mainstream variables and measurements">
       <div className="qoin-mainstream-table-wrap">
-        <table className="qoin-mainstream-table" aria-label="Mainstream variable values">
-          <thead><tr><th>Mainstream variable</th><th>Influence</th><th>Avg. attention</th></tr></thead>
+        <table className="qoin-mainstream-table" aria-label="Mainstream variable measurements">
+          <thead><tr><th>Variable</th><th>Influence</th><th>Avg. attention</th></tr></thead>
           <tbody>{mainstreamMetrics.map((item, index) => <tr key={item.name}>
             <td><span className="qoin-mainstream-index">{String(index + 1).padStart(2, "0")}</span>{item.name}</td>
             <td className={item.influence == null ? "is-unavailable" : item.influence > 0 ? "is-positive" : item.influence < 0 ? "is-negative" : ""}>{item.influence == null ? "—" : item.influence.toFixed(4)}</td>
             <td>{item.attention == null ? "—" : item.attention.toFixed(4)}</td>
           </tr>)}</tbody>
         </table>
-      </div>
-      <div className="qoin-mechanics-decision-metrics">
-        {typeof visibleDecision?.alignment === "number" && Number.isFinite(visibleDecision.alignment)
-          ? <div><span>Alignment</span><strong>{visibleDecision.alignment.toFixed(4)}</strong></div> : null}
       </div>
     </section>
 
