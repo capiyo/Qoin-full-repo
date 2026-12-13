@@ -473,7 +473,7 @@ function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | 
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const domains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -537,8 +537,9 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket.toUpperCase()} · 7 MARKET VARIABLES</span></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket} · 7 market variables</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
+      {onSwitchMode ? <button type="button" className="qoin-vector-backtest-trigger" onClick={() => onSwitchMode("backtest")}>Backtest</button> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
       </button>
@@ -546,7 +547,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
 
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
       <div className="qoin-replay-timeline-meta">
-        <strong>EVENT-TIME REPLAY</strong>
+        <strong>Event-time replay</strong>
         <span>{replayIndex + 1} / {replayFrames.length} · {replayFrame ? new Date(replayFrame.event_ts_ms).toLocaleString() : "—"} · {replayFrame?.event_type ?? "—"} · {replayFrame?.event_id ?? "—"}</span>
         <small>{replayFrame?.state.event_count ?? 0} source events · equity {replayFrame?.equity.toFixed(2) ?? "—"} · {replayFrame?.decision.action.toUpperCase() ?? "WAIT"}</small>
       </div>
