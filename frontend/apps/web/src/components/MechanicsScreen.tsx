@@ -497,7 +497,6 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const decisionAction = String(visibleDecision?.decision ?? visibleDecision?.action ?? "").toUpperCase();
   const mainstreamMetrics = domains.map((domain, index) => {
     const influence = visibleDecision?.attended_features?.[index];
     const attentionRow = visibleDecision?.attention?.[index];
