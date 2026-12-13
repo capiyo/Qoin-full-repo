@@ -702,6 +702,29 @@
 }
 
 
+/* Keep the seven-variable neutral/outcome section on the exact Mechanics page surface. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card {
+  background: var(--fs-bg, #0B0E11) !important;
+  background-color: var(--fs-bg, #0B0E11) !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table thead,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table tbody,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table tr,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table th,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table td {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
 /* Final surface lock: the outcome beneath the 3D field is page content, never a card. */
 #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card,
 #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card::before,
