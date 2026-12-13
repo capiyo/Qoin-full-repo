@@ -2673,20 +2673,24 @@ pub(crate) async fn ingest(
                                             // earnings, options and positioning variables
                                             // remain explicitly unavailable; they are
                                             // never synthesized from unrelated metrics.
-                                            let raw = match variable.key {
+                                            let raw: Option<f64> = match variable.key {
                                                 "order_flow_imbalance" | "equity_order_flow"
                                                 | "derivative_order_flow" =>
-                                                    snapshot.order_flow_imbalance,
+                                                    (snapshot.trade_count > 0)
+                                                        .then_some(snapshot.order_flow_imbalance),
                                                 "liquidity_spread" | "market_depth_liquidity" =>
-                                                    snapshot.liquidity_imbalance,
+                                                    snapshot.liquidity_available
+                                                        .then_some(snapshot.liquidity_imbalance),
                                                 "realized_volatility" =>
-                                                    snapshot.ewma_abs_return,
+                                                    (snapshot.trade_count > 1)
+                                                        .then_some(snapshot.ewma_abs_return),
                                                 "open_interest_change" =>
-                                                    snapshot.open_interest_change,
+                                                    snapshot.open_interest.map(|_| snapshot.open_interest_change),
                                                 "funding_pressure" =>
                                                     snapshot.funding_rate,
                                                 "liquidation_pressure" =>
-                                                    snapshot.liquidation_pressure,
+                                                    (snapshot.liquidation_events > 0)
+                                                        .then_some(snapshot.liquidation_pressure),
                                                 "futures_basis_carry" =>
                                                     snapshot.basis_bps,
                                                 _ => None,
