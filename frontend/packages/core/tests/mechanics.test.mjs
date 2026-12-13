@@ -105,7 +105,7 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
   assert.match(web, /qoin-vector-chart-trigger/);
   assert.match(web, /setChartOpen\(true\)/);
   assert.match(web, /<TradingChart/);
-  assert.match(web, /collectiveOutcome = decisionAction === "BUY" \|\| decisionAction === "SELL" \? decisionAction : "NEUTRAL"/);
+  assert.match(web, /const result = terminalOutcome\(visibleDecision\)/);
   assert.ok((mobile.match(/accessibilityLabel="Open price chart"/g) ?? []).length >= 2);
 });
 
