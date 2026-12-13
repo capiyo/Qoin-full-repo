@@ -2610,6 +2610,11 @@ pub(crate) async fn ingest(
     let mut market_vector_persisted = false;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
     let mut combined_state = Vec::new();
+    // The market-profile kernel is the live directional veto. A missing or
+    // unregistered canonical instrument must never fall back to the generic
+    // seven-force BUY/SELL path.
+    let mut market_mechanics_decision: Option<serde_json::Value> = None;
+    let mut market_mechanics_action: Option<String> = None;
 
     if boundary_closed {
         let window_end_ms = session.last_committed_window_end_ms.unwrap_or(target_window_start);
@@ -2631,6 +2636,10 @@ pub(crate) async fn ingest(
         };
 
         if let Some(shadow) = shadow_signal.as_ref() {
+            // The generic force trace is diagnostic only. Until canonical
+            // instrument metadata and the matching market-specific profile
+            // produce a valid BUY/SELL, the live decision is held at WAIT.
+            market_mechanics_action = Some("WAIT".to_owned());
             // Weight updates require an explicitly registered canonical instrument.
             // Provider symbols alone never determine whether an asset is Forex,
             // a derivative, or an equity.
@@ -2643,6 +2652,92 @@ pub(crate) async fn ingest(
                             Ok(definition) if definition.validate().is_ok()
                                 && definition.venue_id == event.venue
                                 && definition.native_symbol == event.symbol => {
+                                // Resolve the seven-variable profile exclusively
+                                // from the validated canonical instrument master.
+                                // Do not infer a market from symbol spelling.
+                                let profile = match definition.market_class {
+                                    crate::market_instrument::MarketClass::Forex =>
+                                        Some(qoin_vector_engine::MarketProfile::Forex),
+                                    crate::market_instrument::MarketClass::Equity =>
+                                        Some(qoin_vector_engine::MarketProfile::Stocks),
+                                    class if class.is_derivative() =>
+                                        Some(qoin_vector_engine::MarketProfile::Derivatives),
+                                    _ => None,
+                                };
+                                if let Some(profile) = profile {
+                                    let variables = qoin_vector_engine::profile_variables(profile)
+                                        .iter()
+                                        .map(|variable| {
+                                            // Only fields actually present in the rolling
+                                            // provider state are mapped. Unfed macro,
+                                            // earnings, options and positioning variables
+                                            // remain explicitly unavailable; they are
+                                            // never synthesized from unrelated metrics.
+                                            let raw = match variable.key {
+                                                "order_flow_imbalance" | "equity_order_flow"
+                                                | "derivative_order_flow" =>
+                                                    snapshot.order_flow_imbalance,
+                                                "liquidity_spread" | "market_depth_liquidity" =>
+                                                    snapshot.liquidity_imbalance,
+                                                "realized_volatility" =>
+                                                    snapshot.ewma_abs_return,
+                                                "open_interest_change" =>
+                                                    snapshot.open_interest_change,
+                                                "funding_pressure" =>
+                                                    snapshot.funding_rate,
+                                                "liquidation_pressure" =>
+                                                    snapshot.liquidation_pressure,
+                                                "futures_basis_carry" =>
+                                                    snapshot.basis_bps,
+                                                _ => None,
+                                            };
+                                            let value = raw
+                                                .filter(|value| value.is_finite())
+                                                .map(f64::tanh);
+                                            let available = value.is_some();
+                                            qoin_vector_engine::VariableObservation {
+                                                key: variable.key.to_owned(),
+                                                value,
+                                                quality: if available {
+                                                    snapshot.state_quality.clamp(0.0, 1.0)
+                                                } else { 0.0 },
+                                                source: available.then(|| format!(
+                                                    "state_paced_rolling:{}:{}",
+                                                    event.venue, event.symbol
+                                                )),
+                                                event_time_ms: available.then(|| {
+                                                    snapshot.last_event_ts_ms.unwrap_or(event.ts_ms)
+                                                }),
+                                                available_at_ms: available.then_some(event.ts_ms),
+                                            }
+                                        })
+                                        .collect::<Vec<_>>();
+                                    let mechanics_snapshot = qoin_vector_engine::MarketMechanicsSnapshot {
+                                        profile,
+                                        instrument_id: definition.instrument_id.clone(),
+                                        venue_id: definition.venue_id.clone(),
+                                        event_time_cutoff_ms: event.ts_ms,
+                                        variables,
+                                        spread_bps: snapshot.spread_bps,
+                                        spread_age_ms: snapshot.last_book_ts_ms
+                                            .zip(snapshot.last_event_ts_ms)
+                                            .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
+                                    };
+                                    match qoin_vector_engine::evaluate_market_snapshot(
+                                        &mechanics_snapshot,
+                                        &qoin_vector_engine::MarketMechanicsConfig::default(),
+                                    ) {
+                                        Ok(decision) => {
+                                            market_mechanics_action = Some(decision.decision.to_owned());
+                                            market_mechanics_decision =
+                                                serde_json::to_value(decision).ok();
+                                        }
+                                        Err(error) => {
+                                            tracing::warn!(error=%error, instrument_id=%definition.instrument_id,
+                                                "market-specific live mechanics evaluation failed closed");
+                                        }
+                                    }
+                                }
                                 if let Some(asset_class) = crate::asset_universe::AssetClass::from_market_class(definition.market_class) {
                                     let key = crate::asset_universe::InstrumentKey::new(
                                         asset_class, &definition.venue_id, &definition.native_symbol,
@@ -2867,7 +2962,7 @@ pub(crate) async fn ingest(
                 Ok(learned_signal) => {
                     learned_signal_for_exit = Some(learned_signal.clone());
                     if let Some(live_signal) = shadow_signal.as_ref() {
-                        let (signal, trace) = match crate::state_paced::weighted_entry_signal(
+                        let (mut signal, trace) = match crate::state_paced::weighted_entry_signal(
                             &learned_signal,
                             live_signal,
                             &s.signal_config,
@@ -2883,6 +2978,24 @@ pub(crate) async fn ingest(
                                 })));
                             }
                         };
+                        // A trade-direction decision is eligible only when the
+                        // profile-specific kernel independently agrees. Missing
+                        // canonical metadata, incomplete feature coverage, stale
+                        // spread, or a neutral profile result all fail closed.
+                        let profile_action = market_mechanics_action.as_deref().unwrap_or("WAIT");
+                        let profile_agrees = matches!(
+                            (profile_action, signal.decision),
+                            ("BUY", qoin_vector_engine::Decision::Buy)
+                                | ("SELL", qoin_vector_engine::Decision::Sell)
+                        );
+                        if !profile_agrees {
+                            signal.decision = qoin_vector_engine::Decision::Wait;
+                            signal.action = "wait".to_owned();
+                            signal.reject_reason = Some(qoin_vector_engine::RejectReason::Misaligned);
+                            signal.rationale = format!(
+                                "WAIT: market-specific mechanics gate returned {profile_action}; canonical seven-variable coverage and directional agreement are required."
+                            );
+                        }
                         decision_json = serde_json::to_value(&signal).unwrap_or_default();
                         if let Err(error) = crate::state_paced::normalize_bson_json_numbers(&mut decision_json) {
                             tracing::error!(error=%error,symbol=%event.symbol,
@@ -2899,6 +3012,10 @@ pub(crate) async fn ingest(
                             object.insert("combined_state".into(), serde_json::json!(combined_state));
                             object.insert("adaptive_v2".into(), adaptive_v2.clone());
                             object.insert("state_paced_entry".into(), serde_json::to_value(&trace).unwrap_or_default());
+                            object.insert("market_mechanics".into(),
+                                market_mechanics_decision.clone().unwrap_or(serde_json::Value::Null));
+                            object.insert("market_mechanics_gate".into(),
+                                serde_json::json!(market_mechanics_action.as_deref().unwrap_or("WAIT")));
                         }
                         entry_trace = Some(trace);
                         actual_signal = Some(signal);
