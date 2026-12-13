@@ -878,3 +878,21 @@
   box-shadow: none !important;
   color: #EAECEF !important;
 }
+
+
+/* Final 3D engine/page surface lock: the WebGL viewport must use the exact
+   Mechanics canvas color, not a radial panel or transparent composited layer. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage > .qoin-vector-field-canvas,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage > .qoin-vector-field-canvas > .qoin-vector-webgl-surface,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage > .qoin-vector-field-canvas > canvas {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+  isolation: auto !important;
+}
