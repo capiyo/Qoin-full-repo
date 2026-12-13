@@ -866,6 +866,22 @@ fn spawn_scanner_worker(state: AppState) {
                 }
             };
 
+            // A scanner start request must be sufficient to discover and register
+            // the provider catalogue. Previously this synchronization depended on a
+            // client calling the instruments endpoint first, leaving a freshly started
+            // scanner unable to attach canonical identities to otherwise valid feeds.
+            // The registry builder is cached, while each catalogue upsert is bounded-
+            // concurrent in sync_registry_definitions. Registration never enables orders.
+            if !requests.is_empty() {
+                let registry_payload = build_instrument_registry().await;
+                let (registered, skipped) = sync_registry_definitions(&state, &registry_payload).await;
+                tracing::info!(
+                    registered,
+                    skipped,
+                    "scanner synchronized provider catalogue into canonical instrument registry"
+                );
+            }
+
             let fresh_cutoff_ms = now_ms - 120_000_i64;
             let observed = if requests.is_empty() {
                 0_i64
