@@ -3,6 +3,67 @@ use super::*;
 use crate::handlers::*;
 use rust_decimal::Decimal;
 
+
+/// Run scanner evidence tasks with a hard upper bound on in-flight futures.
+/// The provider semaphores used by the caller add a second, provider-specific cap.
+async fn run_bounded_scanner_tasks<T, R, F, Fut>(
+    items: Vec<T>,
+    max_concurrency: usize,
+    worker: F,
+) -> Vec<R>
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    F: Fn(T) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = R> + Send + 'static,
+{
+    use futures_util::StreamExt;
+    futures_util::stream::iter(items)
+        .map(worker)
+        .buffer_unordered(max_concurrency.max(1))
+        .collect()
+        .await
+}
+
+#[cfg(test)]
+mod bounded_scanner_worker_tests {
+    use super::run_bounded_scanner_tasks;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn independent_scanner_jobs_overlap_without_exceeding_global_limit() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let results = run_bounded_scanner_tasks(
+            (0..12).collect::<Vec<_>>(),
+            3,
+            {
+                let active = active.clone();
+                let peak = peak.clone();
+                move |item| {
+                    let active = active.clone();
+                    let peak = peak.clone();
+                    async move {
+                        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        tokio::time::sleep(Duration::from_millis(15)).await;
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        item
+                    }
+                }
+            },
+        ).await;
+        assert_eq!(results.len(), 12);
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(observed_peak > 1, "jobs did not overlap");
+        assert!(observed_peak <= 3, "global concurrency limit was exceeded: {observed_peak}");
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalStrategyEvidence {
     sample_count: usize,
@@ -1126,6 +1187,109 @@ fn spawn_scanner_worker(state: AppState) {
                     state.database.collection("owner_opportunity_market_checks");
                 let broker_orders: Collection<Document> = state.database.collection("orders");
 
+                // Prefetch independent instrument/account evidence concurrently.
+                // buffer_unordered bounds total work; provider semaphores prevent a
+                // single broker API from receiving more than its configured in-flight cap.
+                let mut provider_jobs = Vec::new();
+                for candidate in &candidate_documents {
+                    let Some(signal_id) = candidate.get("source_signal_id").cloned()
+                        .filter(|value| matches!(value, mongodb::bson::Bson::ObjectId(_))) else {
+                        continue;
+                    };
+                    let native_symbol = candidate.get_str("native_symbol").unwrap_or_default().trim().to_owned();
+                    if native_symbol.is_empty() || candidate.get_str("instrument_id").unwrap_or_default().trim().is_empty() {
+                        continue;
+                    }
+                    for account_document in &owner_account_documents {
+                        let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+                        let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
+                        if !broker_id.is_empty() && !account_id.is_empty() {
+                            provider_jobs.push((signal_id.clone(), native_symbol.clone(), broker_id, account_id));
+                        }
+                    }
+                }
+                let global_limit = env::var("QOIN_SCANNER_MAX_CONCURRENCY")
+                    .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(8).clamp(1, 32);
+                let provider_limit = env::var("QOIN_SCANNER_PROVIDER_CONCURRENCY")
+                    .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(2).clamp(1, 16);
+                let mut provider_semaphores = HashMap::new();
+                for (_, _, broker_id, _) in &provider_jobs {
+                    provider_semaphores.entry(broker_id.clone()).or_insert_with(|| {
+                        Arc::new(tokio::sync::Semaphore::new(provider_limit))
+                    });
+                }
+                let provider_semaphores = Arc::new(provider_semaphores);
+                let prefetched = run_bounded_scanner_tasks(
+                    provider_jobs,
+                    global_limit,
+                    {
+                        let state = state.clone();
+                        let market_checks = market_checks.clone();
+                        let provider_semaphores = provider_semaphores.clone();
+                        move |(signal_id, native_symbol, broker_id, account_id)| {
+                            let state = state.clone();
+                            let market_checks = market_checks.clone();
+                            let provider_semaphores = provider_semaphores.clone();
+                            async move {
+                                let cache_key = format!("{signal_id}|{broker_id}|{account_id}");
+                                let cache_now_ms = chrono::Utc::now().timestamp_millis();
+                                match market_checks.find_one(doc! {
+                                    "owner_uid": &owner_uid,
+                                    "signal_snapshot_id": signal_id.clone(),
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id,
+                                    "expires_at_ms": { "$gt": cache_now_ms }
+                                }, None).await {
+                                    Ok(Some(_)) => return None,
+                                    Ok(None) => {},
+                                    Err(error) => {
+                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                            broker_id=%broker_id, "scanner market evidence cache lookup failed");
+                                        return None;
+                                    }
+                                }
+                                let semaphore = match provider_semaphores.get(&broker_id) {
+                                    Some(value) => value.clone(),
+                                    None => return None,
+                                };
+                                let _provider_permit = match semaphore.acquire_owned().await {
+                                    Ok(value) => value,
+                                    Err(_) => return None,
+                                };
+                                let adapter = match state.broker_registry.resolve(&broker_id) {
+                                    Ok(value) => value,
+                                    Err(_) => return None,
+                                };
+                                let provider_results = tokio::time::timeout(
+                                    Duration::from_secs(12),
+                                    async {
+                                        tokio::join!(
+                                            adapter.account_snapshot(&owner_uid, &account_id),
+                                            adapter.instrument_spec(&owner_uid, &account_id, &native_symbol),
+                                            adapter.latest_quote(&owner_uid, &account_id, &native_symbol),
+                                            adapter.commission_schedule(&owner_uid, &account_id, &native_symbol),
+                                        )
+                                    },
+                                ).await;
+                                match provider_results {
+                                    Ok((account, instrument, quote, commission)) =>
+                                        Some((cache_key, (adapter, account, instrument, quote, commission))),
+                                    Err(_) => {
+                                        tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id,
+                                            account_id=%account_id, symbol=%native_symbol,
+                                            "scanner provider evidence request timed out");
+                                        None
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ).await;
+                let mut prefetched_market_evidence = HashMap::new();
+                for item in prefetched.into_iter().flatten() {
+                    prefetched_market_evidence.insert(item.0, item.1);
+                }
+
                 let mut lease_heartbeat_at_ms = now_ms;
                 let mut lease_lost = false;
                 'candidate_scan: for mut candidate in candidate_documents {
@@ -1184,39 +1348,12 @@ fn spawn_scanner_worker(state: AppState) {
                                     }
                                 }
                             }
-                            let market_check_now_ms = chrono::Utc::now().timestamp_millis();
-                            let already_fresh = market_checks.find_one(
-                                doc! {
-                                    "owner_uid": &owner_uid,
-                                    "signal_snapshot_id": signal_id_for_check.clone(),
-                                    "broker_id": &broker_id,
-                                    "account_id": &account_id,
-                                    "expires_at_ms": { "$gt": market_check_now_ms }
-                                },
-                                None,
-                            ).await;
-                            match already_fresh {
-                                Ok(Some(_)) => continue,
-                                Ok(None) => {},
-                                Err(error) => {
-                                    tracing::warn!(error=%error, owner_uid=%owner_uid,
-                                        "scanner market evidence cache lookup failed");
-                                    continue;
-                                }
-                            }
-                            let adapter = match state.broker_registry.resolve(&broker_id) {
-                                Ok(adapter) => adapter,
-                                Err(_) => continue,
-                            };
-                            // These independent read-only provider calls run together so
-                            // quote, account and contract evidence for an instrument is
-                            // collected within one bounded scanner pass.
-                            let (account_result, instrument_result, quote_result, commission_result) = tokio::join!(
-                                adapter.account_snapshot(&owner_uid, &account_id),
-                                adapter.instrument_spec(&owner_uid, &account_id, &native_symbol),
-                                adapter.latest_quote(&owner_uid, &account_id, &native_symbol),
-                                adapter.commission_schedule(&owner_uid, &account_id, &native_symbol),
-                            );
+                            let prefetch_key = format!("{signal_id_for_check}|{broker_id}|{account_id}");
+                            let (adapter, account_result, instrument_result, quote_result, commission_result) =
+                                match prefetched_market_evidence.remove(&prefetch_key) {
+                                    Some(value) => value,
+                                    None => continue,
+                                };
                             let account = match account_result {
                                 Ok(value) if value.validate().is_ok() => value,
                                 Ok(_) => continue,
