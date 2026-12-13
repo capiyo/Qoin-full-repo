@@ -342,7 +342,7 @@ export type QoinNewsResponse = { source: string; status: string; items: QoinNews
 export type QoinBrokerDirectoryItem = {
   id: string; name: string; provider_kind: "forex_broker" | "exchange"; asset_classes: string; api: string; documentation_url: string;
   execution_status: string;
-  selectable: boolean; execution_ready: boolean; note: string;
+  selectable: boolean; execution_ready: boolean; adapter_registered?: boolean; funding_confirmed?: boolean; note: string;
   published_minimum_deposit?: string;
   kes_200_funding_status?: "payment_minimum_unconfirmed" | "above_kes_200_target" | "not_verified" | string;
 };
@@ -355,7 +355,7 @@ export type QoinMarketCoverage = {
   limitations: string;
 };
 export type QoinBrokerCatalogue = {
-  version: number; count: number; max_selected: number; execution_enabled: boolean;
+  version: number; count: number; max_selected: number; execution_enabled: boolean; live_execution_capability?: boolean; configured_execution_adapters?: string[];
   market_classes: QoinMarketClass[];
   market_data_coverage: Record<string, QoinMarketCoverage>;
   derivatives_research: {
@@ -366,16 +366,20 @@ export type QoinBrokerCatalogue = {
   items: QoinBrokerDirectoryItem[]; warning: string;
 };
 export type QoinBrokerReadiness = {
-  selected_count: number; execution_ready_count: number; connected_account_count: number;
+  selected_count: number; execution_ready_count: number; connected_account_count: number; funding_confirmed_count?: number;
   configured_adapter_count?: number; configured_adapters?: string[];
   can_submit: boolean; dispatch_enabled: boolean;
   items: Array<QoinBrokerDirectoryItem | { id: string; known: false; execution_ready: false; reason: string }>;
   blockers: string[]; message: string;
 };
 /** Checks selected provider eligibility. This endpoint never submits an order. */
-export function getQoinBrokerReadiness(brokerIds: string[]): Promise<QoinBrokerReadiness> {
+export function getQoinBrokerReadiness(brokerIds: string[], accountId?: string): Promise<QoinBrokerReadiness> {
+  const params = new URLSearchParams();
   const brokers = [...new Set(brokerIds)].slice(0, 20).join(",");
-  return authenticatedQoinRequest<QoinBrokerReadiness>("/api/v1/trading/readiness" + (brokers ? "?brokers=" + encodeURIComponent(brokers) : ""));
+  if (brokers) params.set("brokers", brokers);
+  if (accountId) params.set("account_id", accountId);
+  const query = params.toString();
+  return authenticatedQoinRequest<QoinBrokerReadiness>("/api/v1/trading/readiness" + (query ? "?" + query : ""));
 }
 /** Public provider directory only; never creates credentials, links accounts or submits orders. */
 export function getQoinBrokerCatalogue(): Promise<QoinBrokerCatalogue> {
