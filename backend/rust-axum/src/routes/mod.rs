@@ -20,6 +20,104 @@ struct HistoricalOutcomeSample {
     adverse_excursion_bps: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct HistoricalSlippageEvidence {
+    sample_count: usize,
+    slippage_cost_bps: f64,
+    latest_evidence_ts_ms: i64,
+    evidence_ids: Vec<String>,
+}
+
+/// Use only persisted broker-reconciled fills. The 95th percentile of
+/// per-order quantity-weighted slippage is deliberately conservative.
+fn calibrate_historical_slippage(samples: &[f64], minimum_samples: usize) -> Option<f64> {
+    if minimum_samples == 0 || samples.len() < minimum_samples
+        || samples.iter().any(|value| !value.is_finite() || *value < 0.0)
+    {
+        return None;
+    }
+    let mut ordered = samples.to_vec();
+    ordered.sort_by(f64::total_cmp);
+    let index = ((ordered.len() - 1) as f64 * 0.95).ceil() as usize;
+    ordered.get(index).copied().filter(|value| value.is_finite() && *value >= 0.0)
+}
+
+async fn load_historical_slippage_evidence(
+    orders: &Collection<Document>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    native_symbol: &str,
+    decision: &str,
+    now_ms: i64,
+) -> Result<Option<HistoricalSlippageEvidence>, String> {
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty()
+        || account_id.trim().is_empty() || native_symbol.trim().is_empty()
+        || !matches!(decision, "BUY" | "SELL") || now_ms <= 0
+    {
+        return Ok(None);
+    }
+    const LOOKBACK_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+    const MAX_ORDERS: i64 = 100;
+    const MINIMUM_ORDERS: usize = 5;
+    let mut cursor = orders.find(
+        doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "request.order.instrument_id": native_symbol,
+            "realized_slippage_evidence.state": "verified",
+            "realized_slippage_evidence.direction": decision.to_ascii_lowercase(),
+            "realized_slippage_evidence.verified_at_ms": {
+                "$gte": now_ms.saturating_sub(LOOKBACK_MS),
+                "$lte": now_ms
+            }
+        },
+        Some(FindOptions::builder()
+            .sort(doc! { "realized_slippage_evidence.verified_at_ms": -1 })
+            .limit(MAX_ORDERS)
+            .projection(doc! {
+                "client_order_id": 1,
+                "realized_slippage_evidence.operation_id": 1,
+                "realized_slippage_evidence.quantity_weighted_slippage_bps": 1,
+                "realized_slippage_evidence.verified_at_ms": 1
+            })
+            .build()),
+    ).await.map_err(|error| error.to_string())?;
+
+    let mut samples = Vec::new();
+    let mut evidence_ids = Vec::new();
+    let mut latest_evidence_ts_ms = 0_i64;
+    while let Some(order) = cursor.try_next().await.map_err(|error| error.to_string())? {
+        let evidence = match order.get_document("realized_slippage_evidence") {
+            Ok(value) if value.get_str("state").ok() == Some("verified") => value,
+            _ => continue,
+        };
+        let slippage = evidence.get_str("quantity_weighted_slippage_bps")
+            .ok().and_then(|value| value.parse::<f64>().ok());
+        let observed_at = evidence.get_i64("verified_at_ms").unwrap_or_default();
+        let Some(slippage) = slippage else { continue; };
+        if !slippage.is_finite() || slippage < 0.0 || observed_at <= 0 || observed_at > now_ms {
+            continue;
+        }
+        let client_id = order.get_str("client_order_id").unwrap_or_default();
+        let operation_id = evidence.get_str("operation_id").unwrap_or_default();
+        if client_id.is_empty() || operation_id.is_empty() { continue; }
+        samples.push(slippage);
+        evidence_ids.push(format!("{client_id}:{operation_id}"));
+        latest_evidence_ts_ms = latest_evidence_ts_ms.max(observed_at);
+    }
+    let Some(slippage_cost_bps) = calibrate_historical_slippage(&samples, MINIMUM_ORDERS) else {
+        return Ok(None);
+    };
+    Ok(Some(HistoricalSlippageEvidence {
+        sample_count: samples.len(),
+        slippage_cost_bps,
+        latest_evidence_ts_ms,
+        evidence_ids,
+    }))
+}
+
 /// Conservative calibration from immutable signal history and the canonical
 /// raw trade-event log. The forward observation must occur after the configured
 /// horizon; no current/future event can label an earlier signal.
@@ -481,7 +579,15 @@ fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEcon
 
 #[cfg(test)]
 mod historical_strategy_evidence_tests {
-    use super::{calibrate_historical_strategy_edge, HistoricalOutcomeSample};
+    use super::{calibrate_historical_slippage, calibrate_historical_strategy_edge, HistoricalOutcomeSample};
+
+    #[test]
+    fn historical_slippage_uses_conservative_percentile_and_rejects_bad_samples() {
+        assert_eq!(calibrate_historical_slippage(&[1.0, 2.0, 3.0, 4.0, 5.0], 5), Some(5.0));
+        assert_eq!(calibrate_historical_slippage(&[1.0, 2.0, 3.0, 4.0], 5), None);
+        assert_eq!(calibrate_historical_slippage(&[1.0, 2.0, f64::NAN, 4.0, 5.0], 5), None);
+        assert_eq!(calibrate_historical_slippage(&[1.0, 2.0, -1.0, 4.0, 5.0], 5), None);
+    }
 
     #[test]
     fn historical_edge_requires_thirty_realized_outcomes_and_positive_lower_bound() {
@@ -1018,6 +1124,7 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 let market_checks: Collection<Document> =
                     state.database.collection("owner_opportunity_market_checks");
+                let broker_orders: Collection<Document> = state.database.collection("orders");
 
                 let mut lease_heartbeat_at_ms = now_ms;
                 let mut lease_lost = false;
@@ -1273,13 +1380,40 @@ fn spawn_scanner_worker(state: AppState) {
                             // array. The risk preflight rejects new entries while any
                             // non-protective pending order remains active.
                             let pending_order_inventory_verified = true;
-                            // A top-of-book quote and a fee schedule do not prove
-                            // execution slippage for this order size. Until the broker
-                            // exposes authoritative comparable fills, this stays false.
-                            let slippage_inputs_verified = false;
-                            let cost_inputs_verified = expected_edge_verified
+                            // Only completed, owner/account/instrument/direction-matched
+                            // broker reconciliations count as slippage evidence. Quotes and
+                            // theoretical spread estimates are never substituted for fills.
+                            let historical_slippage = match load_historical_slippage_evidence(
+                                &broker_orders, &owner_uid, &broker_id, &account_id,
+                                &native_symbol, decision, evidence_now_ms,
+                            ).await {
+                                Ok(value) => value,
+                                Err(error) => {
+                                    tracing::debug!(error=%error, owner_uid=%owner_uid,
+                                        broker_id=%broker_id, account_id=%account_id,
+                                        symbol=%native_symbol,
+                                        "authoritative historical fill slippage lookup failed");
+                                    None
+                                }
+                            };
+                            let slippage_inputs_verified = historical_slippage.is_some();
+                            let slippage_cost_bps = historical_slippage.as_ref()
+                                .map(|value| value.slippage_cost_bps).unwrap_or(0.0);
+                            let commission_cost_bps = order_risk.as_ref()
+                                .map(|value| value.commission_cost_bps.to_string().parse::<f64>().unwrap_or(f64::NAN))
+                                .unwrap_or(f64::NAN);
+                            let gross_expected_edge_bps = historical_evidence.as_ref()
+                                .map(|value| value.expected_edge_bps).unwrap_or(0.0);
+                            let net_expected_edge_bps = gross_expected_edge_bps
+                                - spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN)
+                                - commission_cost_bps
+                                - slippage_cost_bps;
+                            let net_expected_edge_verified = expected_edge_verified
                                 && commission_inputs_verified
-                                && slippage_inputs_verified;
+                                && slippage_inputs_verified
+                                && net_expected_edge_bps.is_finite()
+                                && net_expected_edge_bps > 0.0;
+                            let cost_inputs_verified = net_expected_edge_verified;
                             let check = doc! {
                                 "owner_uid": &owner_uid,
                                 "signal_snapshot_id": signal_id_for_check.clone(),
@@ -1317,9 +1451,15 @@ fn spawn_scanner_worker(state: AppState) {
                                 "expected_edge_sample_event_ids": historical_evidence.as_ref().map(|value| value.sample_event_ids.clone()).unwrap_or_default(),
                                 "historical_adverse_excursion_bps": historical_evidence.as_ref().map(|value| value.adverse_excursion_bps).unwrap_or(0.0),
                                 "commission_inputs_verified": commission_inputs_verified,
-                                "commission_cost_bps": order_risk.as_ref().map(|value| value.commission_cost_bps.to_string().parse::<f64>().unwrap_or(f64::NAN)).unwrap_or(0.0),
+                                "commission_cost_bps": commission_cost_bps,
                                 "slippage_inputs_verified": slippage_inputs_verified,
-                                "slippage_cost_bps": mongodb::bson::Bson::Null,
+                                "slippage_cost_bps": if slippage_inputs_verified { mongodb::bson::Bson::Double(slippage_cost_bps) } else { mongodb::bson::Bson::Null },
+                                "slippage_sample_count": historical_slippage.as_ref().map(|value| value.sample_count as i64).unwrap_or(0),
+                                "slippage_evidence_latest_ts_ms": historical_slippage.as_ref().map(|value| value.latest_evidence_ts_ms).unwrap_or(0),
+                                "slippage_evidence_ids": historical_slippage.as_ref().map(|value| value.evidence_ids.clone()).unwrap_or_default(),
+                                "gross_expected_edge_bps": gross_expected_edge_bps,
+                                "net_expected_edge_bps": if net_expected_edge_bps.is_finite() { mongodb::bson::Bson::Double(net_expected_edge_bps) } else { mongodb::bson::Bson::Null },
+                                "net_expected_edge_verified": net_expected_edge_verified,
                                 "protective_stop_sizing_verified": protective_stop_sizing_verified,
                                 "portfolio_risk_preflight_passed": portfolio_risk_preflight_passed,
                                 "portfolio_risk_approved": portfolio_risk_approved,
@@ -1333,8 +1473,8 @@ fn spawn_scanner_worker(state: AppState) {
                                 "risk_notional_account_currency": order_risk.as_ref().map(|value| value.notional_account_currency.to_string()).unwrap_or_default(),
                                 "required_margin_account_currency": order_risk.as_ref().map(|value| value.required_margin_account_currency.to_string()).unwrap_or_default(),
                                 "cost_inputs_verified": cost_inputs_verified,
-                                "slippage_block_reason": "authoritative_broker_fill_slippage_history_unavailable",
-                                "validation_state": if cost_inputs_verified { "awaiting_complete_cost_validation" } else { "awaiting_historical_edge_order_risk_or_execution_slippage_evidence" },
+                                "slippage_block_reason": if slippage_inputs_verified { "" } else { "insufficient_recent_authoritative_broker_fill_slippage_history" },
+                                "validation_state": if cost_inputs_verified { "awaiting_archive_promotion" } else { "awaiting_historical_edge_order_risk_or_execution_slippage_evidence" },
                                 "observed_at_ms": evidence_now_ms,
                                 "expires_at_ms": evidence_expires_at_ms
                             };
