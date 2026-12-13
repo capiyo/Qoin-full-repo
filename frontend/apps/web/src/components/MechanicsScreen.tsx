@@ -19,37 +19,37 @@ type Props = {
   onSwitchMode?: (mode: "live" | "backtest") => void;
 };
 type Vec3 = [number, number, number];
-type Domain = { name: string; short: string; feeders: string[] };
+type Domain = { key: string; name: string; short: string; feeders: string[] };
 type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
 
 const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
   forex: [
-    { name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed tick volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative tick delta"] },
-    { name: "Liquidity & Spread", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Bid-ask spread", "Spread widening", "Quote replenishment", "Quote withdrawal"] },
-    { name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Average true range", "Intraday range", "Return dispersion", "Volatility regime", "Volatility shock"] },
-    { name: "Rate Differential", short: "Rate differential", feeders: ["Base policy rate", "Quote policy rate", "Rate spread", "Rate-spread change", "Short-term yield spread", "Forward-rate repricing"] },
-    { name: "Macro Divergence", short: "Macro", feeders: ["Inflation surprise gap", "Growth surprise gap", "Employment surprise gap", "Central-bank repricing", "Risk sentiment", "Macro event shock"] },
-    { name: "Session Momentum", short: "Session", feeders: ["Asia session return", "London session return", "New York session return", "Session range expansion", "Session overlap flow", "Time-of-day liquidity"] },
-    { name: "Currency & Risk Pressure", short: "Currency pressure", feeders: ["Currency basket strength", "Cross-pair confirmation", "Safe-haven demand", "Risk-on/risk-off shift", "Correlated pair flow", "Carry unwind pressure"] },
+    { key: "order_flow_imbalance", name: "Order Flow Imbalance", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed tick volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative tick delta"] },
+    { key: "liquidity_spread", name: "Liquidity & Spread", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Bid-ask spread", "Spread widening", "Quote replenishment", "Quote withdrawal"] },
+    { key: "realized_volatility", name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Average true range", "Intraday range", "Return dispersion", "Volatility regime", "Volatility shock"] },
+    { key: "rate_differential", name: "Rate Differential", short: "Rate differential", feeders: ["Base policy rate", "Quote policy rate", "Rate spread", "Rate-spread change", "Short-term yield spread", "Forward-rate repricing"] },
+    { key: "macro_divergence", name: "Macro Divergence", short: "Macro", feeders: ["Inflation surprise gap", "Growth surprise gap", "Employment surprise gap", "Central-bank repricing", "Risk sentiment", "Macro event shock"] },
+    { key: "session_momentum", name: "Session Momentum", short: "Session", feeders: ["Asia session return", "London session return", "New York session return", "Session range expansion", "Session overlap flow", "Time-of-day liquidity"] },
+    { key: "currency_risk_pressure", name: "Currency & Risk Pressure", short: "Currency pressure", feeders: ["Currency basket strength", "Cross-pair confirmation", "Safe-haven demand", "Risk-on/risk-off shift", "Correlated pair flow", "Carry unwind pressure"] },
   ],
   stocks: [
-    { name: "Equity Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed share volume", "Trade-size imbalance", "Block trade activity", "Cumulative volume delta"] },
-    { name: "Market Depth & Liquidity", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Quoted spread", "Effective spread", "Depth replenishment", "Liquidity withdrawal"] },
-    { name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Intraday range", "Overnight gap", "Return dispersion", "Volatility regime", "Volatility shock"] },
-    { name: "Earnings & Revisions", short: "Earnings", feeders: ["EPS surprise", "Revenue surprise", "Forward EPS revisions", "Guidance revisions", "Estimate dispersion", "Earnings drift"] },
-    { name: "Valuation Pressure", short: "Valuation", feeders: ["Forward P/E deviation", "Price-to-sales deviation", "Free-cash-flow yield", "Valuation percentile", "Multiple expansion", "Multiple compression"] },
-    { name: "Sector Relative Strength", short: "Sector strength", feeders: ["Stock versus sector return", "Sector breadth", "Industry momentum", "Benchmark-relative return", "Relative volume", "Leadership rotation"] },
-    { name: "Institutional & Short Flow", short: "Positioning", feeders: ["Institutional net flow", "ETF creation/redemption", "Short interest change", "Borrow utilization", "Insider transaction flow", "Ownership concentration"] },
+    { key: "equity_order_flow", name: "Equity Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed share volume", "Trade-size imbalance", "Block trade activity", "Cumulative volume delta"] },
+    { key: "market_depth_liquidity", name: "Market Depth & Liquidity", short: "Liquidity", feeders: ["Bid depth", "Ask depth", "Quoted spread", "Effective spread", "Depth replenishment", "Liquidity withdrawal"] },
+    { key: "realized_volatility", name: "Realized Volatility", short: "Volatility", feeders: ["EWMA returns", "Intraday range", "Overnight gap", "Return dispersion", "Volatility regime", "Volatility shock"] },
+    { key: "earnings_revisions", name: "Earnings & Revisions", short: "Earnings", feeders: ["EPS surprise", "Revenue surprise", "Forward EPS revisions", "Guidance revisions", "Estimate dispersion", "Earnings drift"] },
+    { key: "valuation_pressure", name: "Valuation Pressure", short: "Valuation", feeders: ["Forward P/E deviation", "Price-to-sales deviation", "Free-cash-flow yield", "Valuation percentile", "Multiple expansion", "Multiple compression"] },
+    { key: "sector_relative_strength", name: "Sector Relative Strength", short: "Sector strength", feeders: ["Stock versus sector return", "Sector breadth", "Industry momentum", "Benchmark-relative return", "Relative volume", "Leadership rotation"] },
+    { key: "institutional_short_flow", name: "Institutional & Short Flow", short: "Positioning", feeders: ["Institutional net flow", "ETF creation/redemption", "Short interest change", "Borrow utilization", "Insider transaction flow", "Ownership concentration"] },
   ],
   derivatives: [
-    { name: "Open Interest Change", short: "Open interest", feeders: ["Current open interest", "Absolute OI change", "Relative OI change", "Price-OI divergence", "Position build-up", "Position reduction"] },
-    { name: "Funding Pressure", short: "Funding", feeders: ["Current funding rate", "Funding acceleration", "Funding persistence", "Long-side carry", "Short-side carry", "Funding divergence"] },
-    { name: "Liquidation Pressure", short: "Liquidations", feeders: ["Long liquidations", "Short liquidations", "Liquidation intensity", "Long-side cascade", "Short-side cascade", "Forced-flow imbalance"] },
-    { name: "Options Implied Volatility", short: "Implied volatility", feeders: ["At-the-money IV", "IV term structure", "IV skew", "Volatility-of-volatility", "IV versus realized vol", "Volatility risk premium"] },
-    { name: "Put/Call Pressure", short: "Put/call", feeders: ["Put-call volume ratio", "Put-call OI ratio", "Call-side demand", "Put-side demand", "25-delta risk reversal", "Options volume imbalance"] },
-    { name: "Futures Basis & Carry", short: "Basis", feeders: ["Spot-futures basis", "Annualized basis", "Basis change", "Calendar spread", "Perpetual premium", "Cross-venue basis"] },
-    { name: "Derivative Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed contract volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
+    { key: "open_interest_change", name: "Open Interest Change", short: "Open interest", feeders: ["Current open interest", "Absolute OI change", "Relative OI change", "Price-OI divergence", "Position build-up", "Position reduction"] },
+    { key: "funding_pressure", name: "Funding Pressure", short: "Funding", feeders: ["Current funding rate", "Funding acceleration", "Funding persistence", "Long-side carry", "Short-side carry", "Funding divergence"] },
+    { key: "liquidation_pressure", name: "Liquidation Pressure", short: "Liquidations", feeders: ["Long liquidations", "Short liquidations", "Liquidation intensity", "Long-side cascade", "Short-side cascade", "Forced-flow imbalance"] },
+    { key: "options_implied_volatility", name: "Options Implied Volatility", short: "Implied volatility", feeders: ["At-the-money IV", "IV term structure", "IV skew", "Volatility-of-volatility", "IV versus realized vol", "Volatility risk premium"] },
+    { key: "put_call_pressure", name: "Put/Call Pressure", short: "Put/call", feeders: ["Put-call volume ratio", "Put-call OI ratio", "Call-side demand", "Put-side demand", "25-delta risk reversal", "Options volume imbalance"] },
+    { key: "futures_basis_carry", name: "Futures Basis & Carry", short: "Basis", feeders: ["Spot-futures basis", "Annualized basis", "Basis change", "Calendar spread", "Perpetual premium", "Cross-venue basis"] },
+    { key: "derivative_order_flow", name: "Derivative Order Flow", short: "Order flow", feeders: ["Aggressor buy volume", "Aggressor sell volume", "Signed contract volume", "Trade-size imbalance", "Quote-side pressure", "Cumulative volume delta"] },
   ],
 };
 
@@ -59,6 +59,20 @@ function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   if (/(stock|stocks|equity|equities|shares)/.test(value)) return "stocks";
   return "derivatives";
 }
+function featureIndex(decision: QoinVectorDecision | null, key: string): number {
+  return Array.isArray(decision?.feature_names) ? decision.feature_names.indexOf(key) : -1;
+}
+function featureValue(decision: QoinVectorDecision | null, key: string): number | undefined {
+  const index = featureIndex(decision, key);
+  const value = index >= 0 ? decision?.attended_features?.[index] : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string): number | undefined {
+  const from = featureIndex(decision, fromKey), to = featureIndex(decision, toKey);
+  const value = from >= 0 && to >= 0 ? decision?.attention?.[from]?.[to] : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = (v: Vec3): Vec3 => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
@@ -76,19 +90,18 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
   });
 }
 function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[]): { nodes: SceneNode[]; edges: SceneEdge[] } {
-  const attended = decision?.attended_features ?? [];
-  const influence = (index: number) => {
-    const value = attended[index];
-    return typeof value === "number" && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  const influence = (key: string) => {
+    const value = featureValue(decision, key);
+    return value == null ? 0 : Math.max(-1, Math.min(1, value));
   };
-  const attention = (from: number, to: number) => {
-    const value = decision?.attention?.[from]?.[to];
-    return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+  const attention = (fromKey: string, toKey: string) => {
+    const value = featureAttention(decision, fromKey, toKey);
+    return value == null ? undefined : Math.max(0, Math.min(1, value));
   };
   if (mode === "main") {
     const positions = fibonacciSphere(7, 2.45, 0.42);
     const nodes = domains.map((domain, i): SceneNode => {
-      const value = influence(i);
+      const value = influence(domain.key);
       const base = positions[i];
       return {
         id: domain.name, label: domain.name,
@@ -106,8 +119,8 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     // Use the mean of both directed attention weights where available.
     for (let from = 0; from < 7; from++) {
       for (let to = from + 1; to < 7; to++) {
-        const forward = attention(from, to);
-        const reverse = attention(to, from);
+        const forward = attention(domains[from].key, domains[to].key);
+        const reverse = attention(domains[to].key, domains[from].key);
         const strength = forward != null && reverse != null
           ? (forward + reverse) / 2
           : forward ?? reverse ?? 0;
@@ -117,7 +130,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
 
     // All seven variables then converge on the shared BUY / SELL / NEUTRAL force.
     for (let index = 0; index < 7; index++) {
-      edges.push({ from: index, to: forceIndex, strength: attention(index, index) ?? Math.abs(influence(index)), terminal: true });
+      edges.push({ from: index, to: forceIndex, strength: attention(domains[index].key, domains[index].key) ?? Math.abs(influence(domains[index].key)), terminal: true });
     }
     return { nodes, edges };
   }
@@ -125,7 +138,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
   const nodes: SceneNode[] = [
     { id: domain.name, label: domain.name, point: [0, 0, 0], kind: "center", radius: 19 },
     ...fibonacciSphere(domain.feeders.length, 2.18, 0.7).map((base, i): SceneNode => {
-      const value = influence((domainIndex + i) % 7);
+      const value = influence(domain.key);
       return {
         id: domain.feeders[i], label: domain.feeders[i],
         point: [base[0] * (1 + Math.abs(value) * 0.12), base[1] + value * 0.38, base[2] + value * 0.28],
@@ -497,20 +510,16 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
-  const mainstreamMetrics = domains.map((domain, index) => {
-    const influence = visibleDecision?.attended_features?.[index];
-    const attentionRow = visibleDecision?.attention?.[index];
-    const attentionValues = Array.isArray(attentionRow)
-      ? attentionRow.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
-      : [];
-    const peerAttention = attentionValues.length
-      ? attentionValues.reduce((sum, value) => sum + value, 0) / attentionValues.length
+  const mainstreamMetrics = domains.map((domain) => {
+    const influence = featureValue(visibleDecision, domain.key);
+    const peerAttentionValues = domains
+      .filter((peer) => peer.key !== domain.key)
+      .map((peer) => featureAttention(visibleDecision, domain.key, peer.key))
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const peerAttention = peerAttentionValues.length
+      ? peerAttentionValues.reduce((sum, value) => sum + value, 0) / peerAttentionValues.length
       : undefined;
-    return {
-      name: domain.name,
-      influence: typeof influence === "number" && Number.isFinite(influence) ? influence : undefined,
-      attention: peerAttention,
-    };
+    return { name: domain.name, influence, attention: peerAttention };
   });
   const activeDomain = selectedDomain == null ? null : domains[selectedDomain];
   useEffect(() => {
