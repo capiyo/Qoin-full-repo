@@ -498,7 +498,6 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
   const decisionAction = String(visibleDecision?.decision ?? visibleDecision?.action ?? "").toUpperCase();
-  const collectiveOutcome = decisionAction === "BUY" || decisionAction === "SELL" ? decisionAction : "NEUTRAL";
   const mainstreamMetrics = domains.map((domain, index) => {
     const influence = visibleDecision?.attended_features?.[index];
     const attentionRow = visibleDecision?.attention?.[index];
