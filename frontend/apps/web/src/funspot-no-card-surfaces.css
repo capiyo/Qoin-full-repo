@@ -1790,29 +1790,3 @@
 @media (max-width: 650px) {
   #root .qoin-shell .archive-card-news p { font-size: 13px !important; }
 }
-
-
-/* Readable three-line briefs: outrank the legacy compact-card typography. */
-#root .qoin-shell .archive-swipe-card .archive-card-news .archive-card-news-label {
-  color: #848E9C !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0 !important;
-  text-transform: none !important;
-}
-#root .qoin-shell .archive-swipe-card .archive-card-news p {
-  color: #B7BDC6 !important;
-  font-size: 14px !important;
-  font-weight: 500 !important;
-  line-height: 1.45 !important;
-  white-space: normal !important;
-  overflow: visible !important;
-  text-overflow: clip !important;
-  text-transform: none !important;
-}
-@media (max-width: 650px) {
-  #root .qoin-shell .archive-swipe-card .archive-card-news p {
-    font-size: 13px !important;
-    line-height: 1.4 !important;
-  }
-}
