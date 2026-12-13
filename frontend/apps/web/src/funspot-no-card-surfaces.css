@@ -1803,3 +1803,51 @@
   outline-offset: 2px;
   padding: 0 !important;
 }
+
+/* Backtest bottom sheet: eliminate remaining legacy white form, result and table surfaces. */
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields label {
+  color: #B7BDC6 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced input,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced select,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced textarea {
+  color: #EAECEF !important;
+  color-scheme: dark;
+  background: #1E2329 !important;
+  background-color: #1E2329 !important;
+  border: 1px solid #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll table,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll thead,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tbody,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tr,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll td {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th {
+  background: #181A20 !important;
+  color: #B7BDC6 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .disclaimer {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #848E9C !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
