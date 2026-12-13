@@ -403,13 +403,13 @@ export type QoinBrokerEnvironment = {
   credential_storage: "deployment_environment_secrets" | string;
   user_supplied_broker_credentials: false;
   configured_provider_count: number;
-  execution_enabled: false;
+  execution_enabled: boolean; live_execution_capability?: boolean; configured_adapters?: string[];
   items: Array<{
     broker_id: string;
     credentials_configured: boolean;
     subaccounts_allowlisted: boolean;
     adapter_registered: boolean;
-    execution_ready: false;
+    execution_ready: boolean;
   }>;
 };
 
