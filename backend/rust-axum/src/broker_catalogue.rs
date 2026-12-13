@@ -161,16 +161,16 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
         configured.iter().map(|id| id.to_ascii_lowercase()).collect();
     if let Some(items) = payload.get_mut("items").and_then(Value::as_array_mut) {
         for item in items {
-            let Some(id) = item.get("id").and_then(Value::as_str) else { continue; };
+            let Some(id) = item.get("id").and_then(Value::as_str).map(str::to_owned) else { continue; };
             let registered = configured_set.contains(&id.to_ascii_lowercase());
             item["adapter_registered"] = json!(registered);
             if registered {
-                item["execution_status"] = json!(match id {
+                item["execution_status"] = json!(match id.as_str() {
                     "exness" => "native_execution_adapter_registered",
                     "hfm" | "xm" | "fxpesa" | "fxtm" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id, "hfm" | "xm" | "fxpesa" | "fxtm") {
+            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm") {
                 item["execution_status"] = json!("mt5_bridge_not_configured");
             }
         }
