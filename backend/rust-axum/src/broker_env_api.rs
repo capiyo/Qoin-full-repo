@@ -196,6 +196,7 @@ pub(super) async fn get_broker_readiness(
     if funding_confirmed_count < selected.len() {
         blockers.extend(account_blockers.into_iter().filter(|item| item.contains("broker account") || item.contains("broker funding")));
         blockers.push("Every selected live broker account needs a provider-confirmed, balance-verified and reconciled Qoin-wallet funding transfer.".to_string());
+        blockers.push("A production Qoin-wallet-to-broker funding adapter is not yet available in this deployment; an M-Pesa wallet deposit alone does not fund broker margin.".to_string());
     }
     if !release_approved {
         blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled; provider sandbox conformance and production release approval are still required.".to_string());
