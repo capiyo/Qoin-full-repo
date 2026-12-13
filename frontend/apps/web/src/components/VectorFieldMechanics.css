@@ -847,3 +847,34 @@
   .qoin-mainstream-index { width:20px; }
   .qoin-mechanics-decision-metrics { justify-content:flex-start; }
 }
+
+
+/* Final Mechanics app-bar correction: keep the whole header on the dark page
+   surface and remove the inherited filled button treatment around Back. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::before,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::after {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > .qoin-vector-back,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > .qoin-vector-back:hover,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > .qoin-vector-back:focus,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > .qoin-vector-back:focus-visible,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > .qoin-vector-back:active {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+}
