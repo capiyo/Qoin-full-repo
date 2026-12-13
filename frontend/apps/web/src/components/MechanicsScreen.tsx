@@ -340,7 +340,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     const draw = (time = 0) => {
       if (!width || !height) return;
       updateCamera(); gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0.018, 0.035, 0.068, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clearColor(11 / 255, 14 / 255, 17 / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const currentScene = renderSceneRef.current;
       const lines: number[] = [];
       for (let plane = 0; plane < 3; plane++) {
