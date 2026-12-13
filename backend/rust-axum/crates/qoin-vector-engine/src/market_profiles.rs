@@ -555,7 +555,14 @@ pub fn evaluate_market_snapshot(
         .collect::<Vec<_>>();
     let availability_statuses = values
         .iter()
-        .map(|value| if value.is_some() { "available" } else { "unavailable" }.to_string())
+        .map(|value| {
+            if value.is_some() {
+                "available"
+            } else {
+                "unavailable"
+            }
+            .to_string()
+        })
         .collect::<Vec<_>>();
     let interaction = config.interaction_strength
         * (0..7)
@@ -692,7 +699,10 @@ mod tests {
         assert_eq!(result.feature_labels.len(), 7);
         assert_eq!(result.directional_contributions.len(), 7);
         assert_eq!(result.availability_statuses, vec!["available"; 7]);
-        for (index, definition) in profile_variables(MarketProfile::Derivatives).iter().enumerate() {
+        for (index, definition) in profile_variables(MarketProfile::Derivatives)
+            .iter()
+            .enumerate()
+        {
             assert_eq!(result.feature_names[index], definition.key);
             assert_eq!(result.feature_labels[index], definition.label);
         }
@@ -707,8 +717,22 @@ mod tests {
         assert_eq!(result.coverage, 3.0 / 7.0);
         assert_eq!(result.unavailable_features.len(), 4);
         assert_eq!(result.availability_statuses.len(), 7);
-        assert_eq!(result.availability_statuses.iter().filter(|status| status.as_str() == "available").count(), 3);
-        assert_eq!(result.availability_statuses.iter().filter(|status| status.as_str() == "unavailable").count(), 4);
+        assert_eq!(
+            result
+                .availability_statuses
+                .iter()
+                .filter(|status| status.as_str() == "available")
+                .count(),
+            3
+        );
+        assert_eq!(
+            result
+                .availability_statuses
+                .iter()
+                .filter(|status| status.as_str() == "unavailable")
+                .count(),
+            4
+        );
         assert_eq!(result.directional_contributions.len(), 7);
         for (index, definition) in profile_variables(MarketProfile::Forex).iter().enumerate() {
             assert_eq!(result.feature_names[index], definition.key);
