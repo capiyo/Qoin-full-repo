@@ -920,33 +920,3 @@
 #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
   isolation: auto !important;
 }
-
-
-/* Mechanics canvas is part of the page, not a separate blue panel. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-stage-foot {
-  border-top: 0 !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-radius: 50% !important;
-  box-shadow: none !important;
-  color: #EAECEF !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:hover,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:focus-visible {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  color: #F0B90B !important;
-}
