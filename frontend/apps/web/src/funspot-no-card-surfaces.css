@@ -1779,3 +1779,27 @@
     opacity: 1 !important;
   }
 }
+
+/* Like controls are icon-and-count only; strip legacy hover/liked button fills too. */
+#root .qoin-shell button.explore-social-like,
+#root .qoin-shell button.explore-social-like:hover,
+#root .qoin-shell button.explore-social-like:focus,
+#root .qoin-shell button.explore-social-like:active,
+#root .qoin-shell button.explore-social-like.liked,
+#root .qoin-shell button.archive-like-button,
+#root .qoin-shell button.archive-like-button:hover,
+#root .qoin-shell button.archive-like-button:focus,
+#root .qoin-shell button.archive-like-button:active,
+#root .qoin-shell button.archive-like-button.liked {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline-offset: 2px;
+  padding: 0 !important;
+}
