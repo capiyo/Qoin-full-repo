@@ -156,7 +156,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     }
     let active = true;
     setReadiness(null);
-    getQoinBrokerReadiness([selectedAccount.broker_id])
+    getQoinBrokerReadiness([selectedAccount.broker_id], selectedAccount.account_id)
       .then((result) => { if (active) setReadiness(result); })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
