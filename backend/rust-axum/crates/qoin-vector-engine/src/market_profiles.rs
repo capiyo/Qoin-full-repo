@@ -343,7 +343,14 @@ pub struct MarketMechanicsDecision {
     pub score: f64,
     pub alignment: f64,
     pub coverage: f64,
+    /// Canonical feature keys; these keys index every parallel feature vector and matrix axis.
     pub feature_names: Vec<String>,
+    /// Human-readable labels in exactly the same canonical order as feature_names.
+    pub feature_labels: Vec<String>,
+    /// Market-profile-weighted directional contribution for each canonical feature key.
+    pub directional_contributions: Vec<f64>,
+    /// "available" or "unavailable" for each canonical feature key, in canonical order.
+    pub availability_statuses: Vec<String>,
     pub attended_features: Vec<f64>,
     pub attention: Vec<Vec<f64>>,
     pub unavailable_features: Vec<String>,
@@ -542,6 +549,14 @@ pub fn evaluate_market_snapshot(
             attended[index] * definition.directional_weight * qualities[index]
         })
         .collect::<Vec<_>>();
+    let labels = definitions
+        .iter()
+        .map(|definition| definition.label.to_string())
+        .collect::<Vec<_>>();
+    let availability_statuses = values
+        .iter()
+        .map(|value| if value.is_some() { "available" } else { "unavailable" }.to_string())
+        .collect::<Vec<_>>();
     let interaction = config.interaction_strength
         * (0..7)
             .flat_map(|left| (left + 1..7).map(move |right| (left, right)))
@@ -604,6 +619,9 @@ pub fn evaluate_market_snapshot(
         alignment,
         coverage,
         feature_names: names,
+        feature_labels: labels,
+        directional_contributions: weighted,
+        availability_statuses,
         attended_features: attended.to_vec(),
         attention,
         unavailable_features: unavailable,
@@ -670,6 +688,14 @@ mod tests {
             .all(|row| row.iter().all(|weight| *weight > 0.0)));
         assert_eq!(result.attended_features.len(), 7);
         assert!(result.attended_features.iter().all(|value| *value > 0.0));
+        assert_eq!(result.feature_names.len(), 7);
+        assert_eq!(result.feature_labels.len(), 7);
+        assert_eq!(result.directional_contributions.len(), 7);
+        assert_eq!(result.availability_statuses, vec!["available"; 7]);
+        for (index, definition) in profile_variables(MarketProfile::Derivatives).iter().enumerate() {
+            assert_eq!(result.feature_names[index], definition.key);
+            assert_eq!(result.feature_labels[index], definition.label);
+        }
     }
 
     #[test]
@@ -680,6 +706,13 @@ mod tests {
         assert_eq!(result.decision, "WAIT");
         assert_eq!(result.coverage, 3.0 / 7.0);
         assert_eq!(result.unavailable_features.len(), 4);
+        assert_eq!(result.availability_statuses.len(), 7);
+        assert_eq!(result.availability_statuses.iter().filter(|status| status.as_str() == "available").count(), 3);
+        assert_eq!(result.availability_statuses.iter().filter(|status| status.as_str() == "unavailable").count(), 4);
+        assert_eq!(result.directional_contributions.len(), 7);
+        for (index, definition) in profile_variables(MarketProfile::Forex).iter().enumerate() {
+            assert_eq!(result.feature_names[index], definition.key);
+        }
     }
 
     #[test]
