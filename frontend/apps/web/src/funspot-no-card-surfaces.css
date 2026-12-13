@@ -812,7 +812,7 @@
   padding: 10px 0 12px !important;
   margin: 0 auto 8px !important;
   border: 0 !important;
-  border-bottom: 1px solid rgba(132, 142, 156, .16) !important;
+  border-bottom: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
@@ -935,7 +935,7 @@
   margin: 2px 0 0 !important;
   padding: 8px 0 0 !important;
   border: 0 !important;
-  border-top: 1px solid rgba(132, 142, 156, .14) !important;
+  border-top: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
 }
