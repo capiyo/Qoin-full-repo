@@ -650,7 +650,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         <div className="archive-card-mode-switch" role="group" aria-label={item.name + " research mode"}>
           <button type="button" className="active archive-card-live-label" aria-pressed={true} onClick={(event) => { event.stopPropagation(); onSwitchMode?.("live"); }}>Live</button>
         </div>
-        <button type="button" className="archive-card-history-button" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>History</button>
+        <button type="button" className="archive-card-history-button" aria-haspopup="dialog" aria-expanded={historyOpen} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>Backtest</button>
       </header>
       <div className="archive-instrument-header">
         <div className="archive-instrument-identity">
@@ -680,10 +680,10 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       </footer>
     </section>
     {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
-      <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " historical research"}>
+      <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
         <div className="funspot-history-sheet-handle" aria-hidden="true" />
         <header className="funspot-history-sheet-header">
-          <div><span>HISTORICAL RESEARCH</span><strong>{item.symbol} · History</strong></div>
+          <div><span>BACKTEST</span><strong>{item.symbol} · Backtest</strong></div>
           <button type="button" className="funspot-history-sheet-close" aria-label="Close historical research" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
         <div className="funspot-history-sheet-content">
