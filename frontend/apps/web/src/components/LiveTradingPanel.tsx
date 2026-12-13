@@ -156,12 +156,16 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     }
     let active = true;
     setReadiness(null);
-    getQoinBrokerReadiness([selectedAccount.broker_id], selectedAccount.account_id)
-      .then((result) => { if (active) setReadiness(result); })
-      .catch((reason) => {
-        if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
-      });
-    return () => { active = false; };
+    const refreshReadiness = () => {
+      getQoinBrokerReadiness([selectedAccount.broker_id], selectedAccount.account_id)
+        .then((result) => { if (active) setReadiness(result); })
+        .catch((reason) => {
+          if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
+        });
+    };
+    refreshReadiness();
+    const interval = window.setInterval(refreshReadiness, 5_000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
 
   useEffect(() => {
