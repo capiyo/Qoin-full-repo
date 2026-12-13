@@ -5,7 +5,7 @@
 .qoin-vector-back{display:inline-grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:#EAECEF;font-size:20px;font-weight:700;box-shadow:none}
 .qoin-vector-title{display:flex;min-width:0;flex:1;flex-direction:column;gap:3px}.qoin-vector-title strong{overflow:hidden;color:#eef5ff;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.qoin-vector-title span{color:#8199b8;font-size:9px;letter-spacing:.07em}
 .qoin-vector-header-actions{display:flex;gap:7px;flex-wrap:wrap}.qoin-vector-quiet:disabled{opacity:.4;cursor:not-allowed}
-.qoin-vector-field-stage{position:relative;display:flex;min-height:420px;flex:1 1 auto;flex-direction:column;overflow:hidden;border:0;border-radius:0;background:#0B0E11;box-shadow:none}
+.qoin-vector-field-stage{position:relative;display:flex;min-height:420px;flex:1 1 auto;flex-direction:column;overflow:visible;border:0;border-radius:0;background:#0B0E11;box-shadow:none}
 .qoin-vector-stage-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:17px 19px 0;pointer-events:none}.qoin-vector-stage-heading span,.qoin-vector-terminal-copy>span,.qoin-vector-modal-header>div>span{color:#65aaf4;font-size:9px;font-weight:800;letter-spacing:.17em}
 .qoin-vector-stage-heading h1{margin:4px 0 3px;color:#eff6ff;font-size:clamp(17px,2.2vw,23px);letter-spacing:-.035em}.qoin-vector-stage-heading p{margin:0;color:#8ca3c1;font-size:10px}.qoin-vector-stage-heading>small{padding-top:4px;color:#6f89aa;font-size:8px;letter-spacing:.12em;white-space:nowrap}
 .qoin-vector-field-canvas{position:relative;display:block;width:100%;height:clamp(340px,55vh,650px);min-height:330px;flex:1 1 auto;overflow:hidden;touch-action:none;cursor:grab}.qoin-vector-field-canvas:active{cursor:grabbing}.qoin-vector-webgl-surface{position:absolute;inset:0;display:block;width:100%;height:100%}.qoin-vector-webgl-labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}.qoin-vector-webgl-label{position:absolute;top:0;left:0;max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eaf3ff;font:600 10px Inter,"DM Sans",system-ui,sans-serif;text-shadow:0 1px 5px rgba(0,0,0,.9);will-change:transform}.qoin-vector-webgl-label.main{font-size:11px;font-weight:800}.qoin-vector-webgl-label.feeder{color:#ffe0a3}.qoin-vector-webgl-mode{position:absolute;top:14px;left:14px;z-index:1;color:rgba(130,165,207,.7);font:800 9px Inter,system-ui,sans-serif;letter-spacing:.12em;pointer-events:none}
@@ -452,7 +452,7 @@
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{padding-bottom:16px!important;background:var(--fs-bg, #0B0E11)!important}
 .qoin-vector-field-header{background:transparent!important;border:0!important;box-shadow:none!important}
 .qoin-vector-header-outcome{margin-left:auto;color:#F0B90B;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:lowercase}
-.qoin-vector-field-stage{border:0!important;border-radius:0!important;background:#0B0E11!important;box-shadow:none!important;overflow:visible!important}
+
 .qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas{filter:none!important}
 .qoin-vector-webgl-mode{display:none!important}
 .qoin-replay-timeline,.qoin-replay-timeline.empty{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
