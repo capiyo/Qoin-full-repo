@@ -1556,3 +1556,88 @@
   color: #EAECEF !important;
   overflow-wrap: anywhere !important;
 }
+
+/* Rebuild the floating market dock as a fixed four-slot control.
+   Grid sizing prevents the Derivatives destination from being clipped or squeezed. */
+#root .qoin-shell > nav.floating-navigation {
+  display: grid !important;
+  grid-template-columns: repeat(4, 44px) !important;
+  grid-template-rows: 44px !important;
+  grid-auto-flow: column !important;
+  align-items: center !important;
+  justify-items: center !important;
+  justify-content: center !important;
+  align-content: center !important;
+  gap: 5px !important;
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: calc(100vw - 24px) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 6px !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 999px !important;
+  background: rgba(24, 26, 32, .97) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .38) !important;
+  backdrop-filter: blur(16px) !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item {
+  display: grid !important;
+  place-items: center !important;
+  position: relative !important;
+  flex: none !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: #848E9C !important;
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(1),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(2),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(3),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(4) {
+  display: grid !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active,
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active:hover,
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active:focus-visible {
+  color: #F0B90B !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item > svg.floating-nav-icon {
+  display: block !important;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  color: inherit !important;
+  stroke: currentColor !important;
+  fill: none !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > nav.floating-navigation {
+    grid-template-columns: repeat(4, 44px) !important;
+    width: max-content !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}
