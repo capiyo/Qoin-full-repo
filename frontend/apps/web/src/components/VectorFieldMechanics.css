@@ -871,3 +871,29 @@
   .qoin-mainstream-index { width:20px; }
   .qoin-mechanics-decision-metrics { justify-content:flex-start; }
 }
+
+/* Final Mechanics app-bar surface lock: no inherited light header treatment. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::before,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::after {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > * {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header .qoin-vector-back,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header .qoin-vector-chart-trigger {
+  color: #EAECEF !important;
+}
