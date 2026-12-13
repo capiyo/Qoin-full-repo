@@ -3112,7 +3112,10 @@ pub(crate) async fn ingest(
             size: new_position.as_ref().map_or(0.0, |position| position.size),
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
             entry_trace: entry_trace.clone(),
-            vector_trace: actual_signal.as_ref().and_then(|signal| serde_json::to_value(signal).ok()).and_then(|mut value| {
+            // Persist the same enriched live snapshot returned to clients,
+            // including the canonical market profile, feature availability and
+            // market-specific veto. Historical replay must not lose this evidence.
+            vector_trace: actual_signal.as_ref().map(|_| decision_json.clone()).and_then(|mut value| {
                 crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
                 Some(value)
             }),
