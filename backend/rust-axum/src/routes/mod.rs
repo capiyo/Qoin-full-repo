@@ -2127,6 +2127,18 @@ pub(crate) async fn run(){
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
+    let broker_execution_orders: Collection<Document> = db.collection("orders");
+    broker_execution_orders.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{
+            "owner_uid":1,
+            "broker_id":1,
+            "account_id":1,
+            "request.order.instrument_id":1,
+            "realized_slippage_evidence.state":1,
+            "realized_slippage_evidence.direction":1,
+            "realized_slippage_evidence.verified_at_ms":-1
+        }).build(),None).await
+        .expect("owner-scoped authoritative fill slippage evidence lookup index");
     orders.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"request.decision_id":1})
         .options(IndexOptions::builder().unique(true)
