@@ -1,899 +1,709 @@
-/* Three-dimensional mainstream vector field and feeder modal. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{position:fixed!important;z-index:70;inset:0;display:flex;flex-direction:column;gap:14px;padding:clamp(12px,2.4vw,28px) clamp(12px,2.8vw,36px) 88px!important;overflow:auto;background:var(--fs-bg, #0B0E11)!important;color:#eaf2ff!important}
-.qoin-vector-field-header{display:flex;align-items:center;gap:13px;min-height:48px;flex:0 0 auto}
-.qoin-vector-quiet{border:1px solid rgba(104,169,255,.22);border-radius:999px;background:rgba(14,29,52,.78);color:#c9ddf7;padding:9px 13px;font-size:11px;font-weight:700}
-.qoin-vector-back{display:inline-grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:transparent;color:#EAECEF;font-size:20px;font-weight:700;box-shadow:none}
-.qoin-vector-title{display:flex;min-width:0;flex:1;flex-direction:column;gap:3px}.qoin-vector-title strong{overflow:hidden;color:#eef5ff;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.qoin-vector-title span{color:#8199b8;font-size:9px;letter-spacing:.07em}
-.qoin-vector-header-actions{display:flex;gap:7px;flex-wrap:wrap}.qoin-vector-quiet:disabled{opacity:.4;cursor:not-allowed}
-.qoin-vector-field-stage{position:relative;display:flex;min-height:420px;flex:1 1 auto;flex-direction:column;overflow:visible;border:0;border-radius:0;background:#0B0E11;box-shadow:none}
-.qoin-vector-stage-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:17px 19px 0;pointer-events:none}.qoin-vector-stage-heading span,.qoin-vector-terminal-copy>span,.qoin-vector-modal-header>div>span{color:#65aaf4;font-size:9px;font-weight:800;letter-spacing:.17em}
-.qoin-vector-stage-heading h1{margin:4px 0 3px;color:#eff6ff;font-size:clamp(17px,2.2vw,23px);letter-spacing:-.035em}.qoin-vector-stage-heading p{margin:0;color:#8ca3c1;font-size:10px}.qoin-vector-stage-heading>small{padding-top:4px;color:#6f89aa;font-size:8px;letter-spacing:.12em;white-space:nowrap}
-.qoin-vector-field-canvas{position:relative;display:block;width:100%;height:clamp(340px,55vh,650px);min-height:330px;flex:1 1 auto;overflow:hidden;touch-action:none;cursor:grab}.qoin-vector-field-canvas:active{cursor:grabbing}.qoin-vector-webgl-surface{position:absolute;inset:0;display:block;width:100%;height:100%}.qoin-vector-webgl-labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}.qoin-vector-webgl-label{position:absolute;top:0;left:0;max-width:178px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eaf3ff;font:600 10px Inter,"DM Sans",system-ui,sans-serif;text-shadow:0 1px 5px rgba(0,0,0,.9);will-change:transform}.qoin-vector-webgl-label.main{font-size:11px;font-weight:800}.qoin-vector-webgl-label.feeder{color:#ffe0a3}.qoin-vector-webgl-mode{position:absolute;top:14px;left:14px;z-index:1;color:rgba(130,165,207,.7);font:800 9px Inter,system-ui,sans-serif;letter-spacing:.12em;pointer-events:none}
-.qoin-vector-stage-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 18px 13px;border-top:1px solid rgba(91,145,205,.12);color:#8299b8;font-size:9px}.qoin-vector-stage-foot span:first-child,.qoin-vector-modal-foot span{display:flex;align-items:center;gap:7px}
-.qoin-vector-key{display:inline-block;width:8px;height:8px;border-radius:50%;box-shadow:0 0 10px currentColor}.qoin-vector-key.main,.qoin-vector-key.center{background:#38a8f8;color:#38a8f8}.qoin-vector-key.feeder{background:#f5b84b;color:#f5b84b}
-.qoin-replay-timeline{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 16px;border:1px solid rgba(87,143,210,.16);border-radius:14px;background:rgba(8,17,32,.82)}.qoin-replay-timeline-meta{display:flex;min-width:220px;flex:1 1 280px;flex-direction:column;gap:3px}.qoin-replay-timeline-meta strong{color:#79b8ff;font-size:9px;letter-spacing:.15em}.qoin-replay-timeline-meta span{color:#e5efff;font-size:11px;font-weight:700}.qoin-replay-timeline-meta small{color:#8196b2;font-size:9px}.qoin-replay-timeline-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.qoin-replay-timeline-actions button,.qoin-replay-timeline-actions select{padding:7px 10px;border:1px solid rgba(104,169,255,.2);border-radius:8px;background:rgba(20,38,63,.78);color:#dceaff;font-size:10px}.qoin-replay-timeline-actions button.primary{background:#17477a;border-color:#438bd2}.qoin-replay-timeline-actions button:disabled{opacity:.35}.qoin-replay-timeline-actions label{display:flex;align-items:center;gap:5px;color:#91a8c7;font-size:9px}.qoin-replay-timeline-range{width:100%;height:4px;accent-color:#62aaf4;cursor:pointer}.qoin-replay-timeline.empty{color:#91a8c7;font-size:11px}.qoin-vector-terminal{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;flex:0 0 auto;min-height:84px;padding:14px 18px;border:1px solid rgba(87,143,210,.16);border-radius:15px;background:linear-gradient(105deg,rgba(12,26,48,.92),rgba(8,15,29,.8))}
-.qoin-vector-terminal-copy{display:flex;min-width:0;flex-direction:column;gap:4px}.qoin-vector-terminal-copy strong{color:#eaf2ff;font-size:13px}.qoin-vector-terminal-copy small,.qoin-vector-no-result,.qoin-vector-research-note{color:#8196b2;font-size:9px;line-height:1.5}
-.qoin-vector-terminal-action button{padding:11px 17px;border:1px solid rgba(104,169,255,.42);border-radius:999px;background:linear-gradient(110deg,#17477a,#12315a);color:#eaf5ff;font-size:11px;font-weight:800;white-space:nowrap}.qoin-vector-terminal-action button:disabled{opacity:.4;cursor:not-allowed}
-.qoin-vector-outcome{min-width:104px;padding:11px 18px;border-radius:999px;text-align:center;font-size:18px;font-weight:900;letter-spacing:.13em}.qoin-vector-outcome.buy{border:1px solid rgba(63,220,151,.55);background:rgba(26,139,91,.18);color:#55e5a3;box-shadow:0 0 25px rgba(49,213,143,.15)}.qoin-vector-outcome.sell{border:1px solid rgba(255,91,116,.55);background:rgba(157,37,57,.18);color:#ff7288;box-shadow:0 0 25px rgba(255,75,100,.15)}
-.qoin-vector-no-result,.qoin-vector-research-note{position:absolute;right:18px;bottom:4px}.qoin-vector-progress-track{position:absolute;right:0;bottom:0;left:0;height:2px;overflow:hidden;background:rgba(89,152,220,.14)}.qoin-vector-progress-track i{display:block;width:0;height:100%;background:#55b9ff;animation:qoin-vector-progress 1.85s linear forwards}@keyframes qoin-vector-progress{to{width:100%}}
-.qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas{filter:brightness(1.22)}
-.qoin-vector-modal-backdrop{position:fixed;z-index:150;inset:0;display:grid;place-items:center;padding:16px;background:rgba(2,7,16,.84);backdrop-filter:blur(12px)}
-.qoin-vector-modal{display:flex;width:min(1000px,100%);max-height:min(92vh,900px);flex-direction:column;overflow:hidden;border:1px solid rgba(93,155,223,.28);border-radius:20px;background:radial-gradient(ellipse at 50% 35%,#122947,#091426 68%,#070d18);box-shadow:0 30px 100px rgba(0,0,0,.65)}
-.qoin-vector-modal-header{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:17px 20px 12px;border-bottom:1px solid rgba(96,150,211,.14)}
-.qoin-vector-modal-header h2{margin:4px 0;color:#eef5ff;font-size:20px;letter-spacing:-.03em}.qoin-vector-modal-header p{margin:0;color:#8ba1bd;font-size:10px;line-height:1.5}.qoin-vector-modal-header>button{width:34px;height:34px;border:1px solid rgba(104,169,255,.2);border-radius:50%;background:rgba(104,169,255,.09);color:#dcecff;font-size:22px;cursor:pointer}
-.qoin-vector-modal .qoin-vector-field-canvas{height:min(62vh,590px);min-height:390px;flex:1 1 auto}
-.qoin-vector-modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid rgba(96,150,211,.14);color:#8ca3c1;font-size:9px}.qoin-vector-modal-foot strong{color:#b9cde6;font-size:9px}
-.qoin-vector-market-modal{display:flex;width:min(920px,100%);max-height:92vh;flex-direction:column;gap:12px;overflow:auto;padding:0 18px 18px;border:1px solid rgba(93,155,223,.28);border-radius:18px;background:#0b172a;color:#eaf2ff}.qoin-vector-market-modal .qoin-vector-modal-header{position:sticky;top:0;background:#0b172a;z-index:1}.qoin-vector-market-modal .qoin-trading-chart-panel{flex:0 0 320px;min-height:260px}
-@media(max-width:650px){.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{gap:9px;padding:calc(10px + env(safe-area-inset-top)) 9px calc(92px + env(safe-area-inset-bottom))!important}.qoin-vector-field-header{gap:8px;min-height:42px}.qoin-vector-title strong{font-size:12px}.qoin-vector-title span{font-size:8px}.qoin-vector-header-actions{gap:5px}.qoin-vector-quiet{padding:8px 10px;font-size:9px}.qoin-vector-field-stage{min-height:420px;border-radius:0}.qoin-vector-stage-heading{padding:13px 13px 0}.qoin-vector-stage-heading>small{font-size:7px}.qoin-vector-stage-heading p{max-width:230px;line-height:1.5}.qoin-vector-field-canvas{height:52vh;min-height:330px}.qoin-vector-stage-foot{padding:9px 12px;font-size:8px}.qoin-vector-terminal{align-items:flex-start;gap:10px;padding:12px;flex-direction:column}.qoin-vector-terminal-copy small{max-width:100%}.qoin-vector-terminal-action{align-self:flex-end}.qoin-vector-outcome{min-width:100px}.qoin-vector-no-result,.qoin-vector-research-note{position:static}.qoin-vector-modal-backdrop{padding:8px}.qoin-vector-modal{max-height:94vh;border-radius:15px}.qoin-vector-modal-header{padding:13px 14px 10px}.qoin-vector-modal-header h2{font-size:17px}.qoin-vector-modal .qoin-vector-field-canvas{height:58vh;min-height:360px}.qoin-vector-modal-foot{padding:10px 14px;font-size:8px}.qoin-vector-market-modal{padding:0 12px 12px}.qoin-vector-market-modal .qoin-trading-chart-panel{flex-basis:270px}}
-@media(prefers-reduced-motion:reduce){.qoin-vector-progress-track i{animation-duration:.01ms}.qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas{filter:none}}
-
-.qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-labels{position:relative;inset:auto;display:flex;align-content:center;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:24px;overflow:auto;pointer-events:none}
-.qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-label{position:relative;top:auto;left:auto;max-width:220px;transform:none!important;opacity:1!important;padding:7px 10px;border:1px solid rgba(104,169,255,.18);border-radius:999px;background:rgba(13,31,54,.78);color:#dcecff;text-shadow:none}
-.qoin-vector-field-canvas[data-renderer-status="unavailable"]::after{content:"WebGL is unavailable · showing the engine feature list";position:absolute;bottom:14px;left:50%;transform:translateX(-50%);color:#8ca3c1;font-size:9px;white-space:nowrap}
-
-
-/* Keep the market chart visually continuous with the Mechanics field. */
-.qoin-vector-market-modal,
-.qoin-vector-market-modal .qoin-vector-modal-header,
-.qoin-vector-market-modal .qoin-trading-chart-panel,
-.qoin-vector-market-modal .qoin-trading-chart-heading,
-.qoin-vector-market-modal .qoin-trading-chart-frame,
-.qoin-vector-market-modal .qoin-historical-chart-frame {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  color: #eaf2ff !important;
-  border-color: rgba(87,143,210,.17) !important;
-  box-shadow: none !important;
+/* Funspot Mechanics — single-surface page system.
+   The page, app bar, 3D field, measurements and overlays share one dark canvas. */
+:root {
+  --mechanics-bg: #0B0E11;
+  --mechanics-surface: #181A20;
+  --mechanics-line: #2B3139;
+  --mechanics-text: #EAECEF;
+  --mechanics-muted: #848E9C;
+  --mechanics-yellow: #F0B90B;
+  --mechanics-green: #0ECB81;
+  --mechanics-red: #F6465D;
 }
-.qoin-vector-market-modal .qoin-trading-chart-panel { border: 0 !important; border-radius: 0 !important; }
-.qoin-vector-market-modal .qoin-trading-chart-heading { border-bottom-color: rgba(91,145,205,.12) !important; }
-.qoin-vector-market-modal .qoin-trading-chart-heading strong { color: #eef5ff !important; }
-.qoin-vector-market-modal .qoin-trading-chart-heading span,
-.qoin-vector-market-modal .qoin-trading-chart-heading > small,
-.qoin-vector-market-modal .qoin-historical-chart-meta,
-.qoin-vector-market-modal .qoin-historical-chart-note { color: #8199b8 !important; }
-.qoin-vector-market-modal .qoin-historical-chart-frame { border: 0 !important; border-radius: 0 !important; }
-.qoin-vector-market-modal .qoin-historical-chart-frame svg { background: transparent !important; }
-
-
-/* Mobile feeder geometry is a bottom sheet, anchored to the viewport bottom. */
-@media (max-width:650px) {
-  .qoin-vector-modal-backdrop {
-    display: flex !important;
-    align-items: flex-end !important;
-    justify-content: stretch !important;
-    padding: 0 !important;
-  }
-  .qoin-vector-modal {
-    width: 100% !important;
-    max-width: none !important;
-    max-height: 78dvh !important;
-    margin: 0 !important;
-    border-radius: 22px 22px 0 0 !important;
-    border: 1px solid rgba(93,155,223,.24);
-    border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    box-shadow: 0 -14px 48px rgba(0,0,0,.38);
-    animation: qoin-feeder-sheet-in .22s ease-out both;
-  }
-  .qoin-vector-modal-header {
-    flex: 0 0 auto;
-    padding: 13px 15px 10px;
-    gap: 10px;
-  }
-  .qoin-vector-modal-header h2 { font-size: 15px; }
-  .qoin-vector-modal-header p { font-size: 9px; }
-  .qoin-vector-modal-header > button {
-    flex: 0 0 30px;
-    width: 30px;
-    height: 30px;
-  }
-  .qoin-vector-modal .qoin-vector-field-canvas {
-    height: min(43dvh, 360px);
-    min-height: 230px;
-    flex: 0 1 auto;
-  }
-  .qoin-vector-modal-foot {
-    flex: 0 0 auto;
-    padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
-    gap: 6px 10px;
-  }
-}
-@keyframes qoin-feeder-sheet-in {
-  from { transform: translateY(28px); opacity: .8; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-
-/* Mechanics header is intentionally limited to Back and the instrument title. */
-.qoin-vector-field-header {
-  gap: 12px !important;
-  min-height: 42px !important;
-}
-.qoin-vector-back {
-  flex: 0 0 38px;
-  border: 0 !important;
-  background: transparent !important;
-  color: inherit !important;
-  box-shadow: none !important;
-}
-.qoin-vector-title strong {
-  color: inherit !important;
-  font-size: 15px !important;
-  font-weight: 650 !important;
-}
-.qoin-vector-field-stage {
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.qoin-vector-webgl-label.feeder,
-.qoin-vector-webgl-label.main {
-  color: #d8e5f2 !important;
-}
-.qoin-vector-webgl-label.terminal-buy {
-  color: #43d6a0 !important;
-  font-weight: 900 !important;
-  letter-spacing: .1em;
-}
-.qoin-vector-webgl-label.terminal-sell {
-  color: #f07883 !important;
-  font-weight: 900 !important;
-  letter-spacing: .1em;
-}
-@media (max-width:650px) {
-  .qoin-vector-field-header { gap: 8px !important; }
-  .qoin-vector-title strong { font-size: 14px !important; }
-  .qoin-vector-field-stage { min-height: 0 !important; }
-}
-
-/* Mechanics uses the exact shared Binance-style Funspot canvas and tokens. */
 .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  background-image: none !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-mechanics-screen,
-.qoin-shell .qoin-mechanics-screen *,
-.qoin-shell .qoin-mechanics-screen *::before,
-.qoin-shell .qoin-mechanics-screen *::after {
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-field-stage,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-terminal,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-market-modal {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
+  position: fixed !important;
+  z-index: 70 !important;
+  inset: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  width: 100% !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: calc(env(safe-area-inset-top) + 12px) clamp(14px, 2.5vw, 32px) calc(env(safe-area-inset-bottom) + 14px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  box-sizing: border-box !important;
+  color: var(--mechanics-text) !important;
+  background: var(--mechanics-bg) !important;
+  background-color: var(--mechanics-bg) !important;
   background-image: none !important;
   border: 0 !important;
   border-radius: 0 !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-back,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-quiet,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions button,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions select,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header > button {
-  background: var(--fs-surface-2, #1E2329) !important;
-  border: 0 !important;
-  color: var(--fs-yellow, #F0B90B) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-title strong,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading h1,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-terminal-copy strong,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header h2,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-meta span {
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-title span,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading p,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading > small,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-terminal-copy small,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-no-result,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-research-note,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-meta small,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-actions label,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header p,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-foot {
-  color: var(--fs-muted, #848E9C) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-stage-heading span,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-terminal-copy > span,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-header > div > span,
-.qoin-shell .qoin-mechanics-screen .qoin-replay-timeline-meta strong {
-  color: var(--fs-yellow, #F0B90B) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-field-canvas,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-surface,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-labels {
-  background: transparent !important;
-  background-color: transparent !important;
-}
-/* Feeder detail inherits the active Mechanics page surface; opening a node must not switch themes. */
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  background-image: none !important;
-  color: var(--fs-text, #EAECEF) !important;
-  border: 0 !important;
   box-shadow: none !important;
+  color-scheme: dark;
+  isolation: isolate;
 }
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal .qoin-vector-webgl-label {
-  color: var(--qoin-text, inherit) !important;
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen *,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen *::before,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen *::after {
+  box-sizing: border-box;
 }
-.qoin-shell .qoin-mechanics-screen .qoin-vector-modal-backdrop {
-  background: rgba(0, 0, 0, .48) !important;
-  backdrop-filter: blur(4px);
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-outcome.buy {
-  color: #0ECB81 !important;
-  border-color: rgba(14, 203, 129, .45) !important;
-  background: transparent !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-outcome.sell {
-  color: #F6465D !important;
-  border-color: rgba(246, 70, 93, .45) !important;
-  background: transparent !important;
-}
-
-/* The lowercase BUY/SELL labels sit above the variable network. */
-.qoin-shell .qoin-vector-webgl-label {
-  color: var(--fs-text, #EAECEF) !important;
-  text-shadow: none !important;
-}
-.qoin-shell .qoin-vector-webgl-label.terminal-buy {
-  color: #0ECB81 !important;
-  font-size: 14px !important;
-  font-weight: 900 !important;
-  letter-spacing: .08em;
-}
-.qoin-shell .qoin-vector-webgl-label.terminal-sell {
-  color: #F6465D !important;
-  font-size: 14px !important;
-  font-weight: 900 !important;
-  letter-spacing: .08em;
-}
-
-
-/* Chart opens from the Mechanics header; mobile presentation is a bottom sheet. */
-.qoin-vector-chart-trigger {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--fs-text, #EAECEF);
-  cursor: pointer;
-}
-.qoin-vector-chart-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-/* Mechanics chart modal: remove the pale blue header/surface tint. */
-.qoin-shell .qoin-chart-sheet {
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
-  color: #EAECEF !important;
-}
-.qoin-shell .qoin-chart-sheet-header {
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-chart-sheet-header > div,
-.qoin-shell .qoin-chart-sheet-header > div > strong {
-  background: transparent !important;
-}
-.qoin-shell .qoin-chart-sheet-header button {
-  background: #1E2329 !important;
-  color: #EAECEF !important;
-}
-
-.qoin-chart-sheet-backdrop {
-  position: fixed;
-  z-index: 180;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  /* Fully cover the underlying page: it must not show through as white. */
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header {
+  position: relative !important;
+  z-index: 2 !important;
+  display: flex !important;
+  flex: 0 0 48px !important;
+  align-items: center !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 48px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--mechanics-text) !important;
+  background: var(--mechanics-bg) !important;
+  background-color: var(--mechanics-bg) !important;
   background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-.qoin-chart-sheet {
-  display: flex;
-  width: min(1100px, 100%);
-  max-height: min(88vh, 900px);
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 18px;
-  background: var(--fs-surface, #181A20);
-  color: var(--fs-text, #EAECEF);
-  border: 0;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, .42);
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::before,
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::after {
+  content: none !important;
+  display: none !important;
 }
-.qoin-chart-sheet-header {
+.qoin-vector-back,
+.qoin-vector-chart-trigger {
+  display: inline-grid !important;
+  place-items: center !important;
+  flex: 0 0 40px !important;
+  width: 40px !important;
+  min-width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--mechanics-text) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.qoin-vector-back { font-size: 24px !important; line-height: 1 !important; }
+.qoin-vector-chart-trigger svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.qoin-vector-back:hover,
+.qoin-vector-chart-trigger:hover,
+.qoin-vector-back:focus-visible,
+.qoin-vector-chart-trigger:focus-visible {
+  color: var(--mechanics-yellow) !important;
+  background: transparent !important;
+  outline: 1px solid var(--mechanics-line);
+  outline-offset: 2px;
+}
+.qoin-vector-title {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+}
+.qoin-vector-title strong {
+  overflow: hidden;
+  color: var(--mechanics-text) !important;
+  font-size: 16px !important;
+  font-weight: 650 !important;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none !important;
+}
+.qoin-vector-title span {
+  overflow: hidden;
+  color: var(--mechanics-muted) !important;
+  font-size: 10px !important;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: .02em;
+  text-overflow: ellipsis;
+  text-transform: none !important;
+}
+.qoin-vector-header-outcome {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--mechanics-yellow);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: none !important;
+}
+.qoin-vector-header-outcome.buy { color: var(--mechanics-green); }
+.qoin-vector-header-outcome.sell { color: var(--mechanics-red); }
+
+/* Historical replay controls are compact inline tools, not a panel/card. */
+.qoin-replay-timeline,
+.qoin-replay-timeline.empty {
   display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  color: var(--mechanics-text);
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-replay-timeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 12px;
+  min-width: 0;
+}
+.qoin-replay-timeline-meta strong {
+  color: var(--mechanics-yellow);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: none;
+}
+.qoin-replay-timeline-meta span {
+  color: var(--mechanics-text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.qoin-replay-timeline-meta small {
+  width: 100%;
+  color: var(--mechanics-muted);
+  font-size: 10px;
+}
+.qoin-replay-timeline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.qoin-replay-timeline-actions button,
+.qoin-replay-timeline-actions select {
+  min-height: 32px;
+  padding: 5px 10px;
+  color: var(--mechanics-text);
+  background: var(--mechanics-surface);
+  border: 1px solid var(--mechanics-line);
+  border-radius: 7px;
+  box-shadow: none;
+  font: inherit;
+  font-size: 11px;
+}
+.qoin-replay-timeline-actions button.primary {
+  color: #0B0E11;
+  background: var(--mechanics-yellow);
+  border-color: var(--mechanics-yellow);
+  font-weight: 700;
+}
+.qoin-replay-timeline-actions button:disabled { opacity: .38; cursor: not-allowed; }
+.qoin-replay-timeline-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mechanics-muted);
+  font-size: 10px;
+}
+.qoin-replay-timeline-range {
+  width: 100%;
+  height: 4px;
+  margin: 2px 0;
+  accent-color: var(--mechanics-yellow);
+}
+.qoin-replay-timeline.empty { color: var(--mechanics-muted); font-size: 12px; }
+
+/* 3D field occupies the dominant part of the page and has no panel surface. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+  position: relative !important;
+  display: flex !important;
+  flex: 1 0 75vh !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  min-height: 480px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-vector-field-canvas {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 320px;
+  overflow: hidden;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.qoin-vector-field-canvas:active { cursor: grabbing; }
+.qoin-vector-webgl-surface,
+.qoin-vector-webgl-labels {
+  position: absolute !important;
+  inset: 0 !important;
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  pointer-events: none;
+}
+.qoin-vector-webgl-surface { z-index: 0; }
+.qoin-vector-webgl-labels { z-index: 1; overflow: hidden; }
+.qoin-vector-webgl-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 150px;
+  padding: 6px 9px;
+  overflow: hidden;
+  color: var(--mechanics-text);
+  background: rgba(11,14,17,.88);
+  border: 1px solid rgba(240,185,11,.35);
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.qoin-vector-webgl-label.main {
+  color: var(--mechanics-text);
+  border-color: rgba(240,185,11,.48);
+}
+.qoin-vector-webgl-label.feeder {
+  color: #B7BDC6;
+  border-color: rgba(132,142,156,.34);
+  font-size: 9px;
+}
+.qoin-vector-webgl-label.force {
+  color: #0B0E11;
+  background: var(--mechanics-yellow);
+  border-color: var(--mechanics-yellow);
+  font-size: 12px;
+  font-weight: 800;
+}
+.qoin-vector-webgl-label.terminal-buy { color: #0B0E11; background: var(--mechanics-green); border-color: var(--mechanics-green); }
+.qoin-vector-webgl-label.terminal-sell { color: #fff; background: var(--mechanics-red); border-color: var(--mechanics-red); }
+.qoin-vector-webgl-mode { display: none !important; }
+.qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-labels {
+  position: relative !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 20px;
+  pointer-events: none;
+}
+.qoin-vector-field-canvas[data-renderer-status="unavailable"] .qoin-vector-webgl-label {
+  position: relative;
+  top: auto !important;
+  left: auto !important;
+  max-width: 210px;
+  opacity: 1 !important;
+  transform: none !important;
+}
+.qoin-vector-field-canvas[data-renderer-status="unavailable"]::after {
+  content: "3D renderer unavailable · displaying variable map";
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  color: var(--mechanics-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas { filter: none !important; }
+
+/* Measurements stay directly on the page canvas: no neutral card or metadata block. */
+.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card {
+  display: block !important;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 4px 0 12px !important;
+  color: var(--mechanics-text) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.qoin-mainstream-table-wrap {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-mainstream-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  color: var(--mechanics-text);
+  background: transparent !important;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.qoin-mainstream-table thead,
+.qoin-mainstream-table tbody,
+.qoin-mainstream-table tr,
+.qoin-mainstream-table th,
+.qoin-mainstream-table td {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-mainstream-table th {
+  padding: 8px 10px;
+  color: var(--mechanics-muted);
+  border-bottom: 1px solid var(--mechanics-line);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: right;
+  text-transform: none;
+}
+.qoin-mainstream-table th:first-child { text-align: left; }
+.qoin-mainstream-table td {
+  padding: 9px 10px;
+  color: var(--mechanics-text);
+  border-bottom: 1px solid rgba(43,49,57,.55);
+  font-size: 12px;
+  text-align: right;
+}
+.qoin-mainstream-table tr:last-child td { border-bottom: 0; }
+.qoin-mainstream-table td:first-child {
+  width: 55%;
+  color: var(--mechanics-text);
+  font-weight: 550;
+  text-align: left;
+  white-space: normal;
+}
+.qoin-mainstream-table td:not(:first-child) { white-space: nowrap; }
+.qoin-mainstream-table .is-positive { color: var(--mechanics-green); }
+.qoin-mainstream-table .is-negative { color: var(--mechanics-red); }
+.qoin-mainstream-table .is-unavailable { color: var(--mechanics-muted); }
+
+/* Historical trace remains readable but does not introduce another card. */
+.qoin-replay-feature-trace {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 0 18px;
+  color: var(--mechanics-text);
+  background: transparent !important;
+  border: 0 !important;
+}
+.qoin-replay-feature-trace > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.qoin-replay-feature-trace > header strong { color: var(--mechanics-text); font-size: 13px; }
+.qoin-replay-feature-trace > header span { color: var(--mechanics-muted); font-size: 10px; }
+.trace-table-wrap { width: 100%; overflow-x: auto; }
+.trace-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.trace-table th,.trace-table td { padding: 8px; border-bottom: 1px solid var(--mechanics-line); text-align: right; }
+.trace-table th:first-child,.trace-table td:first-child { text-align: left; }
+.trace-table th { color: var(--mechanics-muted); font-weight: 600; }
+.trace-table td { color: var(--mechanics-text); }
+
+/* Feeder inspection overlay: dark sheet, same page palette, no white surface. */
+.qoin-vector-modal-backdrop,
+.qoin-chart-sheet-backdrop {
+  position: fixed !important;
+  z-index: 120 !important;
+  inset: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+  background: rgba(0,0,0,.72) !important;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+.qoin-vector-modal {
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(900px, 100%) !important;
+  max-height: 90dvh !important;
+  min-height: min(560px, 75dvh) !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  color: var(--mechanics-text) !important;
+  background: var(--mechanics-bg) !important;
+  border: 1px solid var(--mechanics-line) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 20px 70px rgba(0,0,0,.55) !important;
+}
+.qoin-vector-modal-header,
+.qoin-chart-sheet-header {
+  display: flex !important;
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px !important;
+  color: var(--mechanics-text) !important;
+  background: var(--mechanics-bg) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--mechanics-line) !important;
+  box-shadow: none !important;
 }
-.qoin-chart-sheet-header > div { display: flex; flex-direction: column; gap: 3px; }
-.qoin-chart-sheet-header span { color: var(--fs-muted, #848E9C); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
-.qoin-chart-sheet-header strong { color: var(--fs-text, #EAECEF); font-size: 14px; }
+.qoin-vector-modal-header > div,
+.qoin-chart-sheet-header > div { min-width: 0; }
+.qoin-vector-modal-header > div > span,
+.qoin-chart-sheet-header span {
+  color: var(--mechanics-yellow) !important;
+  font-size: 10px;
+  font-weight: 650;
+}
+.qoin-vector-modal-header h2,
+.qoin-chart-sheet-header strong {
+  margin: 4px 0 0;
+  color: var(--mechanics-text) !important;
+  font-size: 16px;
+  font-weight: 650;
+  text-transform: none !important;
+}
+.qoin-vector-modal-header p {
+  margin: 5px 0 0;
+  color: var(--mechanics-muted) !important;
+  font-size: 11px;
+}
+.qoin-vector-modal-header > button,
 .qoin-chart-sheet-header button {
-  width: 32px; height: 32px; border: 0; border-radius: 50%;
-  background: var(--fs-surface-2, #1E2329); color: var(--fs-text, #EAECEF);
-  font-size: 22px; cursor: pointer;
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--mechanics-text) !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 50%;
+  font-size: 24px;
 }
-.qoin-chart-sheet-content { min-height: 300px; overflow: auto; padding: 0 14px 16px; }
+.qoin-vector-modal > .qoin-vector-field-canvas {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 360px !important;
+  max-height: none !important;
+}
+.qoin-vector-modal-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px 18px;
+  color: var(--mechanics-muted);
+  background: var(--mechanics-bg);
+  border-top: 1px solid var(--mechanics-line);
+  font-size: 10px;
+}
+.qoin-vector-modal-foot strong { margin-left: auto; color: var(--mechanics-text); font-size: 10px; }
+.qoin-vector-key {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--mechanics-yellow);
+}
+.qoin-vector-key.feeder { background: var(--mechanics-muted); }
+
+/* Chart opens as a dark, rounded bottom sheet on small screens. */
+.qoin-chart-sheet {
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(1100px, 100%) !important;
+  max-height: 90dvh !important;
+  min-height: 420px !important;
+  overflow: hidden !important;
+  color: var(--mechanics-text) !important;
+  background: var(--mechanics-bg) !important;
+  border: 1px solid var(--mechanics-line) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 20px 70px rgba(0,0,0,.55) !important;
+}
+.qoin-chart-sheet-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 14px 18px 18px;
+  overflow: auto;
+  color: var(--mechanics-text);
+  background: var(--mechanics-bg) !important;
+}
 .qoin-chart-sheet .qoin-trading-chart-panel,
 .qoin-chart-sheet .qoin-trading-chart-heading,
 .qoin-chart-sheet .qoin-trading-chart-frame,
 .qoin-chart-sheet .qoin-historical-chart-frame {
+  color: var(--mechanics-text) !important;
   background: transparent !important;
   background-color: transparent !important;
   border: 0 !important;
-  box-shadow: none !important;
-}
-.qoin-chart-sheet .qoin-trading-chart-panel { min-height: 320px; }
-.qoin-chart-sheet .qoin-trading-chart-frame { min-height: 300px; }
-.qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 300px; }
-@media (max-width: 650px) {
-  .qoin-chart-sheet-backdrop { align-items: flex-end; justify-content: stretch; padding: 0; }
-  .qoin-chart-sheet {
-    width: 100%;
-    max-width: none;
-    max-height: 82dvh;
-    border-radius: 22px 22px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    animation: qoin-chart-sheet-in .22s ease-out both;
-  }
-  .qoin-chart-sheet-header { padding: 13px 16px 10px; }
-  .qoin-chart-sheet-content { min-height: 260px; padding: 0 10px 12px; }
-  .qoin-chart-sheet .qoin-trading-chart-panel { min-height: 280px; }
-  .qoin-chart-sheet .qoin-trading-chart-frame,
-  .qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 270px; }
-}
-@keyframes qoin-chart-sheet-in { from { transform: translateY(28px); } to { transform: translateY(0); } }
-
-
-/* Keep BUY and SELL outcome labels visible at the top of the 3D field. */
-.qoin-shell .qoin-vector-webgl-labels { z-index: 3; overflow: visible; }
-.qoin-shell .qoin-vector-webgl-label.terminal-buy,
-.qoin-shell .qoin-vector-webgl-label.terminal-sell {
-  top: 0;
-  min-width: 42px;
-  text-align: center;
-  font-size: 14px !important;
-  font-weight: 900 !important;
-  letter-spacing: .1em;
-  pointer-events: none;
-}
-
-
-/* Responsive Mechanics viewport: camera fit only; backend vector coordinates remain unchanged. */
-.qoin-vector-field-stage { min-height: 0 !important; flex: 1 1 auto; }
-.qoin-vector-field-canvas { width: 100%; height: clamp(300px, 68vh, 720px) !important; min-height: 0 !important; overflow: hidden; touch-action: pan-y; }
-.qoin-vector-webgl-surface { width: 100%; height: 100%; display: block; }
-.qoin-vector-webgl-labels { overflow: visible !important; }
-.qoin-vector-webgl-label.main,.qoin-vector-webgl-label.feeder { color: #F0B90B !important; font-size: clamp(8px, .85vw, 11px) !important; font-weight: 700 !important; max-width: min(150px, 26vw); white-space: nowrap; }
-.qoin-vector-webgl-label.terminal-buy,.qoin-vector-webgl-label.terminal-sell { color: #F0B90B !important; font-size: clamp(11px, 1.1vw, 15px) !important; font-weight: 900 !important; letter-spacing: .1em; }
-.qoin-vector-webgl-label.terminal-buy::before { content: "▲"; margin-right: 4px; color: #F0B90B; }
-.qoin-vector-webgl-label.terminal-sell::before { content: "▼"; margin-right: 4px; color: #F0B90B; }
-@media (max-width: 650px) {
- .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen { gap: 6px !important; padding: calc(8px + env(safe-area-inset-top)) 8px calc(82px + env(safe-area-inset-bottom)) !important; overflow: hidden !important; }
- .qoin-vector-field-stage { flex: 1 1 0; min-height: 0 !important; }
- .qoin-vector-field-canvas { height: min(66dvh, 560px) !important; min-height: 260px !important; }
- .qoin-vector-webgl-mode { top: 6px; left: 8px; font-size: 7px; }
- .qoin-vector-webgl-label.main,.qoin-vector-webgl-label.feeder { font-size: 8px !important; max-width: 88px; }
- .qoin-vector-webgl-label.terminal-buy,.qoin-vector-webgl-label.terminal-sell { font-size: 11px !important; }
- .qoin-vector-terminal { min-height: 0; padding: 8px 10px; }
- .qoin-vector-terminal-copy small { font-size: 8px; }
-}
-@media (max-height: 650px) { .qoin-vector-field-canvas { height: min(58vh, 460px) !important; } }
-
-.qoin-vector-webgl-label.force { color: #F0B90B !important; font-size: clamp(13px, 1.25vw, 18px) !important; font-weight: 900 !important; letter-spacing: .08em; text-transform: uppercase; }
-@media (max-width: 650px) { .qoin-vector-webgl-label.force { font-size: 12px !important; } }
-
-
-/* Funspot mechanics inherits the page surface; geometry and diagnostics are not cards. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
-  gap: 10px !important;
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  background-image: none !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-vector-back,
-.qoin-shell .qoin-vector-quiet {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-vector-field-stage,
-.qoin-shell .qoin-vector-terminal,
-.qoin-shell .qoin-replay-timeline,
-.qoin-shell .qoin-vector-modal,
-.qoin-shell .qoin-vector-market-modal {
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-vector-modal-header,
-.qoin-shell .qoin-vector-modal-foot,
-.qoin-shell .qoin-vector-stage-foot {
-  border-color: transparent !important;
-  background: transparent !important;
-}
-.qoin-shell .qoin-vector-modal-header > button {
-  border: 0 !important;
-  background: transparent !important;
-}
-.qoin-shell .qoin-vector-terminal {
-  min-height: 64px;
-  padding: 8px 0;
-}
-.qoin-shell .qoin-replay-timeline {
-  padding: 8px 0;
-}
-
-
-/* Mechanics inherits the page surface: no nested cards, panel fills or borders. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen{padding-bottom:16px!important;background:var(--fs-bg, #0B0E11)!important}
-.qoin-vector-field-header{background:transparent!important;border:0!important;box-shadow:none!important}
-.qoin-vector-header-outcome{margin-left:auto;color:#F0B90B;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:lowercase}
-
-.qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas{filter:none!important}
-.qoin-vector-webgl-mode{display:none!important}
-.qoin-replay-timeline,.qoin-replay-timeline.empty{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
-.qoin-replay-timeline-actions button,.qoin-replay-timeline-actions select{border-color:rgba(240,185,11,.22)!important;border-radius:8px!important;background:transparent!important;color:inherit!important}
-.qoin-replay-timeline-actions button.primary{border-color:rgba(240,185,11,.45)!important;background:transparent!important;color:#F0B90B!important}
-.qoin-vector-modal{border:0!important;border-radius:0!important;background:var(--fs-bg, #0B0E11)!important;box-shadow:none!important}
-.qoin-vector-modal-header,.qoin-vector-modal-foot{border:0!important;background:transparent!important}
-.qoin-vector-modal-header{padding-left:0!important;padding-right:0!important}
-.qoin-vector-modal-foot{padding-left:0!important;padding-right:0!important}
-
-
-/* Final Mechanics 3D surface contract: the engine is geometry on the page,
-   never a framed panel or a separately colored canvas. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  background-image: none !important;
-  border: 0 !important;
-  outline: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
 }
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-surface,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-labels {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  outline: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
-  padding: 0 !important;
-  margin: 0 !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
-  isolation: auto !important;
-}
-
-/* Mechanics charts are content on the page surface, not independently themed cards. */
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-panel,
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading,
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame,
-.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame,
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header,
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-content {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  outline: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading {
-  border-bottom: 0 !important;
-}
-/* Keep the chart dialog as a true sheet while its chart content stays borderless. */
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  border: 0 !important;
-  border-radius: 18px !important;
-}
-@media (max-width: 650px) {
-  .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet {
-    border-radius: 22px 22px 0 0 !important;
-  }
-}
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading strong,
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header strong {
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading span,
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-heading small,
-.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-meta,
-.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-note,
-.qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header span {
-  color: var(--fs-muted, #848E9C) !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame svg {
-  background: transparent !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame iframe {
-  border: 0 !important;
-  background: var(--fs-bg, #0B0E11) !important;
-}
-
-
-/* Keep labels attached to moving connection nodes very small and unobtrusive. */
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label {
-  font-size: 6px !important;
-  line-height: 1.05 !important;
-  max-width: 104px !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.main,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.feeder {
-  font-size: 6px !important;
-  font-weight: 600 !important;
-}
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-buy,
-.qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-sell {
-  font-size: 9px !important;
-}
-@media (max-width: 650px) {
-  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label {
-    font-size: 5px !important;
-    max-width: 82px !important;
-  }
-  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.main,
-  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.feeder {
-    font-size: 5px !important;
-  }
-  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-buy,
-  .qoin-shell .qoin-mechanics-screen .qoin-vector-webgl-label.terminal-sell {
-    font-size: 8px !important;
-  }
-}
-
-
-/* Mechanics composition: the live vector field occupies roughly three quarters
-   of the usable page, followed by a quiet, borderless decision summary. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
-  gap: 12px !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
-  flex: 0 0 75vh !important;
-  min-height: 480px !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
-  height: 100% !important;
-  min-height: 0 !important;
-  flex: 1 1 auto !important;
-}
-.qoin-mechanics-decision-card {
+.qoin-chart-sheet .qoin-trading-chart-panel { display: flex; flex-direction: column; gap: 10px; min-height: 340px; }
+.qoin-chart-sheet .qoin-trading-chart-heading {
   display: flex;
-  flex: 0 0 auto;
-  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 18px;
-  min-height: 88px;
-  padding: 14px 4px 18px;
+  gap: 8px;
+}
+.qoin-chart-sheet .qoin-trading-chart-heading strong { color: var(--mechanics-text) !important; font-size: 13px; }
+.qoin-chart-sheet .qoin-trading-chart-heading span,
+.qoin-chart-sheet .qoin-trading-chart-heading small,
+.qoin-chart-sheet .qoin-historical-chart-meta,
+.qoin-chart-sheet .qoin-historical-chart-note { color: var(--mechanics-muted) !important; font-size: 10px; }
+.qoin-chart-sheet .qoin-trading-chart-frame { flex: 1 1 auto; min-height: 300px; overflow: hidden; }
+.qoin-chart-sheet .qoin-trading-chart-frame iframe {
+  width: 100%;
+  min-height: 300px;
   border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
+  background: var(--mechanics-bg) !important;
 }
-.qoin-mechanics-decision-copy { display:flex; min-width:0; flex-direction:column; gap:5px; }
-.qoin-mechanics-decision-copy > span,
-.qoin-mechanics-decision-metrics > div > span { color:var(--fs-muted,#848E9C); font-size:9px; font-weight:700; letter-spacing:.12em; }
-.qoin-mechanics-decision-copy > strong { color:var(--fs-text,#EAECEF); font-size:17px; font-weight:800; letter-spacing:.06em; }
-.qoin-mechanics-decision-copy > small { color:var(--fs-muted,#848E9C); font-size:10px; line-height:1.5; }
-.qoin-mechanics-decision-metrics { display:flex; align-items:center; gap:22px; }
-.qoin-mechanics-decision-metrics > div { display:flex; flex-direction:column; gap:5px; text-align:right; }
-.qoin-mechanics-decision-metrics > div > strong { color:var(--fs-text,#EAECEF); font-size:12px; font-variant-numeric:tabular-nums; }
-@media(max-width:650px) {
-  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage {
-    flex-basis:75svh !important;
-    min-height:420px !important;
-  }
-  .qoin-mechanics-decision-card { min-height:76px; gap:10px; padding:10px 2px 16px; }
-  .qoin-mechanics-decision-copy > small { max-width:220px; font-size:9px; }
-  .qoin-mechanics-decision-metrics { gap:12px; }
-}
+.qoin-chart-sheet .qoin-historical-chart-frame svg { background: transparent !important; }
 
-
-/* Backtest instrument Mechanics shares the same dark, borderless surface as live Mechanics. */
-.qoin-shell .instrument-page-shell {
-  background: var(--fs-bg, #0B0E11) !important;
-  color: var(--fs-text, #EAECEF) !important;
+/* Remove generic light-theme header/form treatments from descendants of Mechanics. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen :is(button,select,input) {
+  color-scheme: dark;
 }
-.qoin-shell .instrument-page-shell > .instrument-page.mechanics-modal {
-  background: var(--fs-bg, #0B0E11) !important;
-  color: var(--fs-text, #EAECEF) !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen :is(button,select) {
+  font-family: inherit;
 }
-.qoin-shell .instrument-page.mechanics-modal .instrument-page-header,
-.qoin-shell .instrument-page.mechanics-modal .instrument-page-body {
-  background: transparent !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .instrument-page.mechanics-modal .instrument-page-header {
-  border: 0 !important;
-}
-.qoin-shell .instrument-page.mechanics-modal .instrument-overview-summary,
-.qoin-shell .instrument-page.mechanics-modal .instrument-overview-facts > div,
-.qoin-shell .instrument-page.mechanics-modal .research-approaches,
-.qoin-shell .instrument-page.mechanics-modal .research-approach-card,
-.qoin-shell .instrument-page.mechanics-modal .backtest-method-panel,
-.qoin-shell .instrument-page.mechanics-modal .backtest-panel,
-.qoin-shell .instrument-page.mechanics-modal .decision-trace-panel,
-.qoin-shell .instrument-page.mechanics-modal .live-state-panel,
-.qoin-shell .instrument-page.mechanics-modal .coverage-card,
-.qoin-shell .instrument-page.mechanics-modal .algorithm-card,
-.qoin-shell .instrument-page.mechanics-modal .qoin-trading-chart-panel,
-.qoin-shell .instrument-page.mechanics-modal .qoin-historical-chart-frame {
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .instrument-page.mechanics-modal h1,
-.qoin-shell .instrument-page.mechanics-modal h2,
-.qoin-shell .instrument-page.mechanics-modal h3,
-.qoin-shell .instrument-page.mechanics-modal h4,
-.qoin-shell .instrument-page.mechanics-modal strong,
-.qoin-shell .instrument-page.mechanics-modal dt,
-.qoin-shell .instrument-page.mechanics-modal dd {
-  color: var(--fs-text, #EAECEF) !important;
-}
-.qoin-shell .instrument-page.mechanics-modal p,
-.qoin-shell .instrument-page.mechanics-modal small,
-.qoin-shell .instrument-page.mechanics-modal span,
-.qoin-shell .instrument-page.mechanics-modal li,
-.qoin-shell .instrument-page.mechanics-modal td,
-.qoin-shell .instrument-page.mechanics-modal th {
-  color: var(--fs-muted, #848E9C) !important;
-}
-.qoin-shell .instrument-page.mechanics-modal .eyebrow,
-.qoin-shell .instrument-page.mechanics-modal .preview-tag {
-  color: var(--fs-yellow, #F0B90B) !important;
-}
-.qoin-shell .instrument-page.mechanics-modal input,
-.qoin-shell .instrument-page.mechanics-modal select,
-.qoin-shell .instrument-page.mechanics-modal textarea {
-  background: var(--fs-surface-2, #1E2329) !important;
-  border-color: rgba(132, 142, 156, .24) !important;
-  color: var(--fs-text, #EAECEF) !important;
-}
-
-/* The chart is part of Mechanics' Binance-dark canvas. The embedded TradingView
-   document receives its own dark theme; these rules cover the host and replay SVG. */
-#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet,
-#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-content,
-#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-panel,
-#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame,
-#root .qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame {
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
-  background-image: none !important;
-  color: #EAECEF !important;
-}
-#root .qoin-shell .qoin-mechanics-screen .qoin-trading-chart-frame iframe {
-  display: block !important;
-  width: 100% !important;
-  min-height: 360px !important;
-  border: 0 !important;
-  background: #0B0E11 !important;
-  color-scheme: dark !important;
-}
-#root .qoin-shell .qoin-mechanics-screen .qoin-historical-chart-frame svg {
-  display: block !important;
-  width: 100% !important;
-  background: #0B0E11 !important;
-  color-scheme: dark !important;
-}
-#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header,
-#root .qoin-shell .qoin-mechanics-screen .qoin-chart-sheet-header button {
-  color: #EAECEF !important;
-}
-
-
-/* Keep the seven-variable neutral/outcome section on the exact Mechanics page surface. */
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card {
-  background: var(--fs-bg, #0B0E11) !important;
-  background-color: var(--fs-bg, #0B0E11) !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  outline: 0 !important;
-  box-shadow: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table thead,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table tbody,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table tr,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table th,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card .qoin-mainstream-table td {
-  background: transparent !important;
-  background-color: transparent !important;
-  box-shadow: none !important;
-}
-
-/* Final surface lock: the outcome beneath the 3D field is page content, never a card. */
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card::before,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card::after {
-  background: transparent !important;
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header > * {
   background-color: transparent !important;
   background-image: none !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  outline: 0 !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-decision-card {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-chart-trigger {
+  color: var(--mechanics-text) !important;
+  border: 0 !important;
 }
 
-
-/* Feeder modal owns its canvas sizing; never inherit the full-page 3D canvas rules. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal {
-  display: flex !important;
-  flex-direction: column !important;
-  min-height: min(560px, 72vh) !important;
-  max-height: min(92vh, 900px) !important;
-  overflow: hidden !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas {
-  display: block !important;
-  position: relative !important;
-  width: 100% !important;
-  height: clamp(360px, 58vh, 590px) !important;
-  min-height: 360px !important;
-  max-height: none !important;
-  flex: 1 1 auto !important;
-  overflow: hidden !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas .qoin-vector-webgl-surface,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas .qoin-vector-webgl-labels {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-}
+/* Responsive layout: preserve the header and make the field dominant on phones. */
 @media (max-width: 650px) {
-  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal {
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+    gap: 7px !important;
+    padding: calc(env(safe-area-inset-top) + 7px) 10px calc(env(safe-area-inset-bottom) + 10px) !important;
+  }
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header {
+    flex-basis: 42px !important;
+    min-height: 42px !important;
+    gap: 8px !important;
+  }
+  .qoin-vector-back,.qoin-vector-chart-trigger {
+    flex-basis: 36px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+  }
+  .qoin-vector-title strong { font-size: 14px !important; }
+  .qoin-vector-title span { font-size: 9px !important; }
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+    flex-basis: 75svh !important;
+    min-height: 390px !important;
+  }
+  .qoin-vector-field-canvas { min-height: 280px; }
+  .qoin-vector-webgl-label { max-width: 100px; padding: 5px 6px; font-size: 8px; }
+  .qoin-vector-webgl-label.feeder { max-width: 88px; font-size: 7px; }
+  .qoin-vector-webgl-label.force { font-size: 10px; }
+  .qoin-mainstream-table { min-width: 360px; }
+  .qoin-mainstream-table th { padding: 7px 6px; font-size: 9px; }
+  .qoin-mainstream-table td { padding: 8px 6px; font-size: 11px; }
+  .qoin-mainstream-table td:first-child { width: 52%; }
+  .qoin-replay-timeline { gap: 8px; }
+  .qoin-replay-timeline-actions { gap: 5px; }
+  .qoin-replay-timeline-actions button,
+  .qoin-replay-timeline-actions select { min-height: 30px; padding: 4px 8px; font-size: 10px; }
+  .qoin-vector-modal-backdrop,
+  .qoin-chart-sheet-backdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .qoin-vector-modal,
+  .qoin-chart-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 90dvh !important;
     min-height: 68dvh !important;
-    max-height: 88dvh !important;
-    padding-bottom: env(safe-area-inset-bottom) !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 0 !important;
+    border-radius: 16px 16px 0 0 !important;
   }
-  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal > .qoin-vector-field-canvas {
-    height: 48dvh !important;
-    min-height: 300px !important;
-    flex: 1 1 auto !important;
+  .qoin-vector-modal-header,
+  .qoin-chart-sheet-header { padding: 13px 14px !important; }
+  .qoin-vector-modal > .qoin-vector-field-canvas { min-height: 300px !important; }
+  .qoin-vector-modal-foot { padding: 10px 14px; gap: 8px 12px; font-size: 9px; }
+  .qoin-vector-modal-foot strong { margin-left: 0; }
+  .qoin-chart-sheet-content { padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); }
+  .qoin-chart-sheet .qoin-trading-chart-panel { min-height: 300px; }
+  .qoin-chart-sheet .qoin-trading-chart-frame,
+  .qoin-chart-sheet .qoin-trading-chart-frame iframe { min-height: 260px; }
+}
+@media (max-height: 650px) and (min-width: 651px) {
+  .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+    flex-basis: 68vh !important;
+    min-height: 340px !important;
   }
 }
-
-/* Mechanics back control blends directly into the page canvas. */
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  outline: 0 !important;
-  color: #EAECEF !important;
-}
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:hover,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:focus,
-.qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-header .qoin-vector-back:active {
-  background: transparent !important;
-  background-color: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-}
-
-
-/* Seven mainstream variables are presented as a compact live numeric table. */
-#root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
-  display: block !important;
-  width: 100%;
-  padding-top: 8px !important;
-}
-#root .qoin-shell .qoin-mechanics-screen .qoin-mainstream-table-wrap {
-  width: 100%;
-  min-width: 0;
-}
-.qoin-mainstream-table-wrap { min-width: 0; width: 100%; overflow-x: auto; }
-.qoin-mainstream-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
-.qoin-mainstream-table th {
-  padding: 0 10px 8px;
-  color: #848E9C;
-  font-size: 9px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.qoin-mainstream-table td {
-  padding: 6px 10px;
-  border-top: 1px solid rgba(132,142,156,.13);
-  color: #EAECEF;
-  font-size: 10px;
-  white-space: nowrap;
-}
-.qoin-mainstream-table td:first-child { width: 55%; font-weight: 600; }
-.qoin-mainstream-table td:not(:first-child) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.qoin-mainstream-index { display: inline-block; width: 24px; color: #848E9C; font-size: 8px; }
-.qoin-mainstream-table .is-positive { color: #0ECB81; }
-.qoin-mainstream-table .is-negative { color: #F6465D; }
-.qoin-mainstream-table .is-unavailable { color: #848E9C; }
-.qoin-mechanics-decision-total { display:flex; flex-direction:column; gap:3px; margin-top:8px; }
-.qoin-mechanics-decision-total span { color:#848E9C; font-size:9px; }
-.qoin-mechanics-decision-total b { color:#EAECEF; font:600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-@media (max-width: 680px) {
-  #root .qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-card {
-    display: block !important;
-    padding-top: 6px !important;
-  }
-  .qoin-mainstream-table th { font-size:8px; padding-left:5px; padding-right:5px; }
-  .qoin-mainstream-table td { font-size:9px; padding:6px 5px; }
-  .qoin-mainstream-table td:first-child { width: auto; }
-  .qoin-mainstream-index { width:20px; }
-  .qoin-mechanics-decision-metrics { justify-content:flex-start; }
-}
-
-/* Final Mechanics app-bar surface lock: no inherited light header treatment. */
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::before,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header::after {
-  background: #0B0E11 !important;
-  background-color: #0B0E11 !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-bottom: 0 !important;
-  box-shadow: none !important;
-  outline: 0 !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header > * {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header .qoin-vector-back,
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header .qoin-vector-chart-trigger {
-  color: #EAECEF !important;
+@media (prefers-reduced-motion: reduce) {
+  .qoin-vector-field-stage.is-resolving .qoin-vector-field-canvas { filter: none !important; }
 }
