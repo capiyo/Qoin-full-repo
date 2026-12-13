@@ -3538,3 +3538,244 @@ html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
     opacity: 1 !important;
   }
 }
+
+
+/* Funspot Backtest: one full-viewport canvas, never nested content surfaces. */
+#root .backtest-page-shell {
+  position: fixed !important;
+  z-index: 80 !important;
+  inset: 0 !important;
+  display: block !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  margin: 0 !important;
+  padding: env(safe-area-inset-top) clamp(14px, 3vw, 36px) env(safe-area-inset-bottom) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  color: #EAECEF !important;
+  color-scheme: dark !important;
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .backtest-page-shell > .instrument-page,
+#root .backtest-page-shell > .instrument-page > .instrument-page-header,
+#root .backtest-page-shell > .instrument-page > .instrument-page-body,
+#root .backtest-page-shell > .instrument-page > .instrument-page-footer,
+#root .backtest-page-shell .backtest-arena,
+#root .backtest-page-shell .backtest-method-panel,
+#root .backtest-page-shell .instrument-overview-summary,
+#root .backtest-page-shell .instrument-overview-copy,
+#root .backtest-page-shell .instrument-overview-facts,
+#root .backtest-page-shell .research-approaches,
+#root .backtest-page-shell .research-approach-grid,
+#root .backtest-page-shell .research-approach-card,
+#root .backtest-page-shell .backtest-panel,
+#root .backtest-page-shell .backtest-data-coverage,
+#root .backtest-page-shell .backtest-metrics,
+#root .backtest-page-shell .backtest-equity-curve,
+#root .backtest-page-shell .backtest-portfolio-report,
+#root .backtest-page-shell .trace-table-wrap,
+#root .backtest-page-shell .trace-details,
+#root .backtest-page-shell .qoin-trading-chart-panel,
+#root .backtest-page-shell .qoin-trading-chart-heading,
+#root .backtest-page-shell .qoin-historical-chart-frame,
+#root .backtest-page-shell .qoin-historical-chart-meta,
+#root .backtest-page-shell .qoin-historical-chart-note,
+#root .backtest-page-shell .vector-map,
+#root .backtest-page-shell .feature-space-panel,
+#root .backtest-page-shell .decision-trace-panel,
+#root .backtest-page-shell .decision-insight-panel,
+#root .backtest-page-shell .research-ledger,
+#root .backtest-page-shell .live-state-panel,
+#root .backtest-page-shell .attention-panel,
+#root .backtest-page-shell .contribution-panel,
+#root .backtest-page-shell .strategy-map-panel,
+#root .backtest-page-shell .disclaimer {
+  color: inherit !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#root .backtest-page-shell :is(*, *::before, *::after) {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+#root .backtest-page-shell :is(button, input, select, textarea) {
+  color: #EAECEF !important;
+  color-scheme: dark !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline-color: rgba(240,185,11,.55) !important;
+  box-shadow: none !important;
+}
+#root .backtest-page-shell :is(input, select, textarea) {
+  min-width: 0;
+  border-bottom: 1px solid #2B3139 !important;
+}
+#root .backtest-page-shell :is(button) {
+  color: #F0B90B !important;
+  font-weight: 650;
+}
+#root .backtest-page-shell .instrument-page {
+  display: block !important;
+  width: 100% !important;
+  max-width: 1440px !important;
+  min-height: 100% !important;
+  height: auto !important;
+  margin: 0 auto !important;
+  overflow: visible !important;
+  color: #EAECEF !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .backtest-page-shell .instrument-page-header {
+  position: sticky !important;
+  top: calc(-1 * env(safe-area-inset-top)) !important;
+  z-index: 5 !important;
+  align-items: center !important;
+  min-height: 76px;
+  padding: 12px 0 !important;
+  border: 0 !important;
+  background: #0B0E11 !important;
+}
+#root .backtest-page-shell .instrument-page-header h1,
+#root .backtest-page-shell .instrument-page-header p,
+#root .backtest-page-shell .instrument-page-header .eyebrow,
+#root .backtest-page-shell .instrument-page-body,
+#root .backtest-page-shell .instrument-page-body h2,
+#root .backtest-page-shell .instrument-page-body h3,
+#root .backtest-page-shell .instrument-page-body h4,
+#root .backtest-page-shell .instrument-page-footer,
+#root .backtest-page-shell .instrument-page-footer p {
+  color: #EAECEF !important;
+}
+#root .backtest-page-shell .instrument-page-body {
+  padding: 14px 0 28px !important;
+}
+#root .backtest-page-shell .instrument-page-footer {
+  padding: 14px 0 !important;
+  border: 0 !important;
+}
+#root .backtest-page-shell .instrument-page .instrument-mode-switch {
+  gap: 12px;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .backtest-page-shell .instrument-page .instrument-mode-switch button {
+  padding: 8px 0;
+  color: #848E9C !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+#root .backtest-page-shell .instrument-page .instrument-mode-switch button.active {
+  color: #F0B90B !important;
+  background: transparent !important;
+  box-shadow: inset 0 -2px #F0B90B !important;
+}
+#root .backtest-page-shell .instrument-back-link,
+#root .backtest-page-shell .instrument-save-button {
+  color: #F0B90B !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+#root .backtest-page-shell .vector-intro {
+  margin: 18px 0 10px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#root .backtest-page-shell .vector-intro strong,
+#root .backtest-page-shell .attention-heading strong,
+#root .backtest-page-shell .research-approaches-heading h2,
+#root .backtest-page-shell .research-approach-card h3,
+#root .backtest-page-shell .backtest-metrics strong,
+#root .backtest-page-shell .backtest-last-decision strong {
+  color: #EAECEF !important;
+}
+#root .backtest-page-shell .vector-intro p,
+#root .backtest-page-shell .attention-heading span,
+#root .backtest-page-shell .research-approaches-heading p,
+#root .backtest-page-shell .research-approach-card p,
+#root .backtest-page-shell .research-approach-card dt,
+#root .backtest-page-shell .research-approach-card dd,
+#root .backtest-page-shell .research-approaches-note,
+#root .backtest-page-shell .disclaimer,
+#root .backtest-page-shell .backtest-controls label {
+  color: #848E9C !important;
+}
+#root .backtest-page-shell .preview-tag,
+#root .backtest-page-shell .research-approaches-heading > span {
+  color: #F0B90B !important;
+  background: transparent !important;
+}
+#root .backtest-page-shell .research-approach-card-actions button,
+#root .backtest-page-shell .backtest-controls button {
+  color: #F0B90B !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+#root .backtest-page-shell .backtest-controls input,
+#root .backtest-page-shell .backtest-controls select {
+  color: #EAECEF !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #2B3139 !important;
+}
+#root .backtest-page-shell .qoin-historical-chart-frame svg,
+#root .backtest-page-shell .qoin-historical-chart-frame svg rect,
+#root .backtest-page-shell .qoin-historical-chart-frame svg path {
+  background: transparent !important;
+}
+#root .backtest-page-shell .qoin-historical-chart-frame {
+  min-height: 340px !important;
+  border: 0 !important;
+}
+#root .backtest-page-shell .trace-table th,
+#root .backtest-page-shell .trace-table td {
+  color: #EAECEF !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+#root .backtest-page-shell .trace-table th {
+  color: #848E9C !important;
+}
+@media (max-width: 650px) {
+  #root .backtest-page-shell {
+    padding: calc(env(safe-area-inset-top) + 6px) 12px calc(env(safe-area-inset-bottom) + 12px) !important;
+  }
+  #root .backtest-page-shell .instrument-page-header {
+    align-items: flex-start !important;
+    gap: 10px !important;
+    flex-direction: column !important;
+    min-height: 0;
+    padding: 8px 0 12px !important;
+  }
+  #root .backtest-page-shell .instrument-page-header-actions {
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+  #root .backtest-page-shell .instrument-page-body {
+    padding: 8px 0 18px !important;
+  }
+  #root .backtest-page-shell .qoin-historical-chart-frame {
+    min-height: 300px !important;
+  }
+}
