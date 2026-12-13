@@ -1,8 +1,8 @@
 import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert } from "react-native";
-import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, useWindowDimensions, View } from "react-native";
+import { Alert, Share } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,6 +33,9 @@ type Instrument = {
   validationEvidenceExpiresAtMs?: number;
   portfolioRiskSnapshotId?: string;
 };
+
+type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
+type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
@@ -342,8 +345,6 @@ function DemoMechanicsChatLibrary() {
 }
 
 export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
-  const { height: windowHeight } = useWindowDimensions();
-  const instrumentCardHeight = Math.max(420, windowHeight - 250);
   const lastScrollYRef = useRef(0);
   const downScrollDistanceRef = useRef(0);
   useEffect(() => {
@@ -391,6 +392,10 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
+  const [cardSocial, setCardSocial] = useState<Record<string, MarketCardSocial>>({});
+  const [cardSocialReady, setCardSocialReady] = useState(false);
+  const [commentsTarget, setCommentsTarget] = useState<Instrument | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
@@ -399,6 +404,37 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
   const [viewModesReady, setViewModesReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem("qoin:explore-social:v1").then((raw) => {
+      if (!active) return;
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, Partial<MarketCardSocial>>;
+          const normalized: Record<string, MarketCardSocial> = {};
+          for (const [key, value] of Object.entries(parsed)) {
+            normalized[key] = {
+              liked: Boolean(value?.liked),
+              likes: Math.max(0, Number(value?.likes) || 0),
+              comments: Array.isArray(value?.comments) ? value.comments.filter((comment): comment is MarketCardComment =>
+                Boolean(comment && typeof comment.id === "string" && typeof comment.author === "string" &&
+                  typeof comment.body === "string" && typeof comment.createdAt === "number")) : [],
+            };
+          }
+          setCardSocial(normalized);
+        } catch {
+          setCardSocial({});
+        }
+      }
+      setCardSocialReady(true);
+    }).catch(() => { if (active) setCardSocialReady(true); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (cardSocialReady) void AsyncStorage.setItem("qoin:explore-social:v1", JSON.stringify(cardSocial)).catch(() => undefined);
+  }, [cardSocial, cardSocialReady]);
+
   const selectedMode = selected ? (selected.demo ? "live" : viewModeBySymbol[selected.symbol] || "live") : "live";
   useEffect(() => {
     let active = true;
@@ -630,6 +666,34 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setAccountOpen(false);
     onAuthRequested();
   };
+  const cardSocialId = (item: Instrument) => item.engineVenue + ":" + item.symbol.toUpperCase();
+  const toggleCardLike = (item: Instrument) => {
+    const key = cardSocialId(item);
+    setCardSocial((current) => {
+      const previous = current[key] || { liked: false, likes: 0, comments: [] };
+      const liked = !previous.liked;
+      return { ...current, [key]: { ...previous, liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) } };
+    });
+  };
+  const openCardComments = (item: Instrument) => {
+    setCommentsTarget(item);
+    setCommentDraft("");
+  };
+  const submitCardComment = () => {
+    if (!commentsTarget || !commentDraft.trim()) return;
+    const key = cardSocialId(commentsTarget);
+    const comment: MarketCardComment = {
+      id: "comment-" + Date.now(),
+      author: qoinUser?.displayName || qoinUser?.email?.split("@")[0] || "Guest",
+      body: commentDraft.trim(),
+      createdAt: Date.now(),
+    };
+    setCardSocial((current) => {
+      const previous = current[key] || { liked: false, likes: 0, comments: [] };
+      return { ...current, [key]: { ...previous, comments: [...previous.comments, comment] } };
+    });
+    setCommentDraft("");
+  };
   const openInstrument = (item: Instrument) => {
     setSelected(item);
   };
@@ -813,36 +877,73 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
             const archiveEdge = item.validatedNetEdgeBps;
-            return <View key={item.engineVenue + ":" + item.symbol} style={[styles.instrumentListRow, { height: instrumentCardHeight, marginHorizontal: 4, marginBottom: 9, padding: 13, borderWidth: 0, borderColor: "transparent", borderRadius: 0, backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 }]}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 11 }}>
-                  <View style={[styles.assetMark, { width: 44, height: 44, borderRadius: 13, backgroundColor: "#181A20" }]}><Text style={[styles.assetMarkText, { color: "#F0B90B", fontSize: 16 }]}>{item.symbol.slice(0,1)}</Text></View>
-                  <View style={styles.instrumentListCopy}>
-                    <Text numberOfLines={2} style={[styles.assetName, { fontSize: 16 }]}>{item.name}</Text>
-                    <Text style={styles.assetMeta}>{item.symbol} · {item.market}{item.demo ? " · SAMPLE" : ""}</Text>
+            return <View key={item.engineVenue + ":" + item.symbol} style={{ width: "100%", minWidth: 0, marginHorizontal: 0, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 0, shadowOpacity: 0, elevation: 0 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 9, minHeight: 24 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 7 }}>
+                  <View style={{ width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" }}><Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>{item.symbol.slice(0,1)}</Text></View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 13, fontWeight: "700" }}>{item.name}</Text>
+                    <Text style={{ color: "#848E9C", fontSize: 9 }}>{item.symbol}</Text>
                   </View>
                 </View>
+                <Text style={{ color: item.demo ? "#F0B90B" : snapshot?.state ? "#F0B90B" : "#848E9C", fontSize: 9, fontWeight: "800", letterSpacing: .4 }}>{item.demo ? "SAMPLE" : snapshot?.state ? "LIVE" : decision ? "SIGNAL" : "WAITING"}</Text>
+              </Pressable>
+
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 }}>
+                <Text style={{ color: "#848E9C", fontSize: 10 }}>{item.market}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 10 }}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 10 }}>· {item.venue || "Venue unavailable"}</Text>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 12 }}>
-                <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "900", letterSpacing: 1 }}>RESEARCH MODE</Text>
-                <View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: (viewModeBySymbol[item.symbol] || "live") === "live" }} onPress={() => switchInstrumentMode(item, "live")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#F0B90B" : "transparent" }}><Text style={{ color: (viewModeBySymbol[item.symbol] || "live") === "live" ? "#0B0E11" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Live</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: viewModeBySymbol[item.symbol] === "backtest" }} onPress={() => switchInstrumentMode(item, "backtest")} style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: viewModeBySymbol[item.symbol] === "backtest" ? "#F0B90B" : "transparent" }}><Text style={{ color: viewModeBySymbol[item.symbol] === "backtest" ? "#0B0E11" : "#F0B90B", fontSize: 9, fontWeight: "900" }}>Backtest</Text></Pressable>
+
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 }}>
+                <Text style={{ color: "#848E9C", fontSize: 12 }}>●</Text>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Market brief</Text>
+                  <Text numberOfLines={2} style={{ color: "#B7BDC6", fontSize: 12, lineHeight: 16 }}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
                 </View>
               </View>
-              <Pressable onPress={() => openInstrument(item)} style={{ flex: 1, justifyContent: "center", gap: 13, paddingVertical: 18 }}>
-                <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>INSTRUMENT OVERVIEW</Text>
-                <Text style={{ color: "#EAECEF", fontSize: 14, lineHeight: 22 }}>{item.detail || "Open this instrument to inspect its market observations, research decision and mechanics."}</Text>
-                <View style={{ padding: 14, borderRadius: 0, backgroundColor: "transparent", gap: 7 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>{mode === "Archive" ? (item.demo ? "DEMO INSTRUMENT" : "VALIDATED NET EDGE") : "LATEST OBSERVATION"}</Text>
-                  <Text style={{ color: "#EAECEF", fontSize: 25, fontWeight: "800" }}>{mode === "Archive" ? (item.demo ? "SAMPLE" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
-                  <Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>{mode === "Archive" ? (item.demo ? "FRONTEND MOCK · NO LIVE DATA" : archiveAction || "VALIDATION UNAVAILABLE") : (decision?.action?.toUpperCase() || "WAITING FOR ENGINE DATA")}</Text>
+
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 9 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
+                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
                 </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>Engine assessment</Text>
+                  <Text numberOfLines={1} style={{ color: "#F0B90B", fontSize: 11, fontWeight: "700" }}>{mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal")}</Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>Spread</Text>
+                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 11, fontWeight: "700" }}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                <Text style={{ color: "#848E9C", fontSize: 9 }}>7 variables · 7 × 7 measurements</Text>
+                <Text style={{ color: "#848E9C", fontSize: 9 }}>{(cardSocial[cardSocialId(item)]?.comments.length || 0)} {(cardSocial[cardSocialId(item)]?.comments.length || 0) === 1 ? "comment" : "comments"}</Text>
+              </View>
+
+              <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 }}>
+                <Text style={{ color: "#848E9C", fontSize: 15 }}>◦</Text>
+                <Text numberOfLines={1} style={{ flex: 1, color: "#B7BDC6", fontSize: 11 }}>
+                  {cardSocial[cardSocialId(item)]?.comments.slice(-1)[0] ? cardSocial[cardSocialId(item)]!.comments.slice(-1)[0].author + ": " + cardSocial[cardSocialId(item)]!.comments.slice(-1)[0].body : "Be the first to comment on this instrument"}
+                </Text>
               </Pressable>
-              <Pressable onPress={() => openInstrument(item)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 13, borderRadius: 22, backgroundColor: "#F0B90B" }}>
-                <Text style={{ color: "#0B0E11", fontSize: 10, fontWeight: "900", letterSpacing: .5 }}>OPEN MECHANICS</Text>
-                <Text style={{ color: "#0B0E11", fontSize: 20, fontWeight: "800" }}>›</Text>
-              </Pressable>
+
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10 }}>
+                <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: "#B7BDC6", fontSize: 10 }}>{(cardSocial[cardSocialId(item)]?.comments.length || 0) ? "Join the discussion" : "Add a market comment…"}</Text>
+                </Pressable>
+                <Text style={{ color: "#848E9C", fontSize: 9 }}>{item.symbol} · {item.market}</Text>
+              </View>
+
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-around", gap: 4, marginTop: 7 }}>
+                <Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(item, "live")} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>↗</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Live</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(item, "backtest")} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>◷</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Backtest</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>↗</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Share</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(cardSocial[cardSocialId(item)]?.liked) }} onPress={() => toggleCardLike(item)} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: cardSocial[cardSocialId(item)]?.liked ? "#F6465D" : "#F0B90B", fontSize: 15 }}>{cardSocial[cardSocialId(item)]?.liked ? "♥" : "♡"}</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>{cardSocial[cardSocialId(item)]?.likes || 0}</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>☰</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>{cardSocial[cardSocialId(item)]?.comments.length || 0}</Text></Pressable>
+              </View>
             </View>;
           })}
         </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
@@ -850,6 +951,41 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
       </ScrollView>
 
+      <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
+          <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
+          <View style={{ maxHeight: "78%", backgroundColor: "#0B0E11", borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
+            <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text style={{ color: "#F0B90B", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>MARKET DISCUSSION</Text>
+                <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 15, fontWeight: "800" }}>{commentsTarget?.symbol} · {commentsTarget?.name}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close discussion" onPress={() => setCommentsTarget(null)} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#848E9C", fontSize: 22 }}>×</Text></Pressable>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 12 }}>
+              {(commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).length
+                ? (commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).map((comment) => <View key={comment.id} style={{ paddingVertical: 10 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: "#EAECEF", fontSize: 10, fontWeight: "800" }}>{comment.author}</Text>
+                      <Text style={{ color: "#848E9C", fontSize: 8 }}>{new Date(comment.createdAt).toLocaleString()}</Text>
+                    </View>
+                    <Text style={{ color: "#B7BDC6", fontSize: 11, lineHeight: 16, marginTop: 5 }}>{comment.body}</Text>
+                  </View>)
+                : <View style={{ paddingVertical: 24, alignItems: "center", gap: 5 }}>
+                    <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700" }}>No comments yet</Text>
+                    <Text style={{ color: "#848E9C", fontSize: 9 }}>Be the first to join this market discussion.</Text>
+                  </View>}
+            </ScrollView>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 }}>
+              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline style={{ flex: 1, minHeight: 38, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 0, backgroundColor: "transparent" }} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Send comment" disabled={!commentDraft.trim()} onPress={submitCardComment} style={{ paddingHorizontal: 12, paddingVertical: 9, opacity: commentDraft.trim() ? 1 : .45 }}>
+                <Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>Send</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
         <Pressable style={styles.accountShade} onPress={() => setAccountOpen(false)}><Pressable style={styles.accountSheet} onPress={(event) => event.stopPropagation()}>
           <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
