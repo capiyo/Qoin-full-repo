@@ -121,7 +121,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const visibleDecision=useMemo(()=>{
     if(!replayFrame)return decision;
     const source=replayFrame.decision;
-    return {symbol,...(source.engine_mechanics??{}),action:source.action,decision:source.action as QoinVectorDecision["decision"],score:source.score??undefined,alignment:source.alignment??undefined,angle_radians:source.angle_radians??undefined,feature_trace:source.feature_trace??[]} as QoinVectorDecision;
+    return {symbol,...(source.engine_mechanics??{}),action:source.action,decision:source.action as QoinVectorDecision["decision"],score:source.score??undefined,alignment:source.alignment??undefined,angle_radians:source.angle_radians??undefined,feature_trace:source.feature_trace??[],market_mechanics:source.market_mechanics??null} as QoinVectorDecision;
   },[decision,replayFrame,symbol]);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
