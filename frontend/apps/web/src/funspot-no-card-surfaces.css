@@ -1685,6 +1685,10 @@
   min-width: 0 !important;
   font-size: 13px !important;
 }
+#root .qoin-shell > .topbar .topbar-right .avatar {
+  display: grid !important;
+  flex: 0 0 36px !important;
+}
 #root .qoin-shell > .topbar .avatar,
 #root .qoin-shell > .topbar .avatar img {
   width: 36px !important;
