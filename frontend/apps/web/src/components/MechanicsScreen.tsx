@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
@@ -539,6 +540,17 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     setReplayPlaying(false);
   }, [replayFrames]);
   useEffect(() => {
+    if (!chartOpen && activeDomain == null) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousOverscroll;
+    };
+  }, [chartOpen, activeDomain]);
+  useEffect(() => {
     if (selectedDomain == null) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDomain(null); };
     window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close);
@@ -599,20 +611,20 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
         <tbody>{visibleDecision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
     </section> : null}
 
-    {chartOpen ? <div className="qoin-chart-sheet-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
+    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={name + " price chart"}>
         <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
         <div className="qoin-chart-sheet-content"><TradingChart symbol={symbol} market={market} name={name} mode={historicalReplay ? "backtest" : "live"} /></div>
       </section>
-    </div> : null}
+    </div>, document.body) : null}
 
-    {activeDomain ? <div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
+    {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
-    </div> : null}
+    </div>, document.body) : null}
 
   </main>;
 }
