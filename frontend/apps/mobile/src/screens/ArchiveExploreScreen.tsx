@@ -879,7 +879,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const archiveEdge = item.validatedNetEdgeBps;
             const social = cardSocial[cardSocialId(item)] || { liked: false, likes: 0, comments: [] };
             const latestComment = social.comments[social.comments.length - 1];
-            const marketStatus = item.demo ? "SAMPLE" : snapshot?.event ? "LIVE" : snapshot?.state ? "MARKET DATA" : decision ? "SIGNAL" : "WAITING";
+            const marketStatus = item.demo ? "Sample" : snapshot?.event ? "Live" : snapshot?.state ? "Market data" : decision ? "Signal" : "Waiting";
             const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
             const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal");
             return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
