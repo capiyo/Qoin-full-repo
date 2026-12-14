@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
+import { ActivityIndicator, Pressable, View, StyleSheet } from "react-native";
+import { Text, TextInput } from "./Typography";
 import type { QoinUser } from "@qoin/core";
 import {
   getQoinInvestmentPlan,
