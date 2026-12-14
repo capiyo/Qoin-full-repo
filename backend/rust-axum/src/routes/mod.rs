@@ -2656,29 +2656,13 @@ pub(crate) async fn run(){
         }
 
         if stream_enabled("QOIN_BINANCE_OPTIONS_STREAM_ENABLED", true) {
-            let discovered_option_symbols = startup_catalogue.get("items")
-                .and_then(|items| items.as_array())
-                .map(|items| items.iter()
-                    .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("binance_options"))
-                    .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
-                    .collect::<Vec<_>>())
-                .unwrap_or_default();
-            let option_symbols = env::var("QOIN_BINANCE_OPTIONS_STREAM_SYMBOLS").ok()
-                .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
-                    .map(|value| value.to_ascii_uppercase()).collect::<Vec<_>>())
-                .filter(|symbols| !symbols.is_empty())
-                .unwrap_or(discovered_option_symbols);
-            if option_symbols.is_empty() {
-                tracing::info!("Binance Options stream enabled but no live contracts were discovered");
-            } else {
-                let adapter_addr = internal_addr.clone();
-                let provider_state = state.clone();
-                tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-options-market", move || {
-                    let address = adapter_addr.clone();
-                    let subscribed_symbols = option_symbols.clone();
-                    async move { spawn_binance_options_stream(address, subscribed_symbols).await; }
-                }));
-            }
+            let provider_state = state.clone();
+            tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-options-market", move || {
+                let address = internal_addr.clone();
+                async move {
+                    spawn_registry_market_stream(address, RegistryStreamProvider::BinanceOptions).await;
+                }
+            }));
         } else {
             tracing::info!("Binance Options public market stream disabled by configuration");
         }
