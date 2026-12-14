@@ -5966,9 +5966,10 @@ pub(crate) async fn spawn_mt5_stream(
     let symbols = env::var("QOIN_MT5_STREAM_SYMBOLS").unwrap_or_default()
         .split(',').map(str::trim).filter(|value| !value.is_empty())
         .map(str::to_ascii_uppercase).collect::<Vec<_>>();
+    let max_symbols = env::var("QOIN_MT5_MAX_SYMBOLS").ok()
+        .and_then(|value| value.parse::<usize>().ok()).unwrap_or(100).clamp(1, 5_000);
     if symbols.is_empty() {
-        tracing::warn!("MT5 market stream enabled but QOIN_MT5_STREAM_SYMBOLS is empty");
-        return;
+        tracing::info!(max_symbols, "MT5 market stream will discover and subscribe to available account instruments");
     }
     let interval_ms = env::var("QOIN_MT5_STREAM_INTERVAL_MS").ok()
         .and_then(|value| value.parse::<u64>().ok()).unwrap_or(1000).clamp(250, 10_000);
@@ -5996,8 +5997,20 @@ pub(crate) async fn spawn_mt5_stream(
                         match adapter.list_symbols("qoin-market-data-worker", &stream_account_id).await {
                             Ok(values) => {
                                 available_symbols = values.into_iter().map(|value| (value.to_ascii_uppercase(), value)).collect();
-                                selected_symbols = stream_symbols.iter()
-                                    .filter_map(|symbol| available_symbols.get(symbol).cloned()).collect();
+                                selected_symbols = if stream_symbols.is_empty() {
+                                    available_symbols.values().cloned().collect::<Vec<_>>()
+                                } else {
+                                    stream_symbols.iter()
+                                        .filter_map(|symbol| available_symbols.get(symbol).cloned()).collect::<Vec<_>>()
+                                };
+                                selected_symbols.sort_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
+                                selected_symbols.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+                                if selected_symbols.len() > max_symbols {
+                                    tracing::warn!(broker_id=stream_broker_id, account_id=%stream_account_id,
+                                        discovered=selected_symbols.len(), configured_limit=max_symbols,
+                                        "MT5 account instrument universe exceeds configured polling limit; excess symbols remain unsubscribed");
+                                    selected_symbols.truncate(max_symbols);
+                                }
                                 last_discovery = Some(tokio::time::Instant::now());
                                 discovery_backoff = 5;
                                 if selected_symbols.is_empty() {
