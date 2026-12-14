@@ -196,6 +196,7 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         dataset_id: None,
         symbol: symbol.clone(),
         venue: "binance_spot".into(),
+        market_profile: None,
         data_mode: BacktestDataMode::TradeLevel,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
