@@ -604,3 +604,431 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell .floating-nav-item,
 #root .qoin-shell .avatar,
 #root .qoin-shell .desktop-funspot-avatar { border-radius: 999px !important; }
+
+
+/* Canonical Funspot interaction layer.
+   These rules own the real portal dialogs, two-row header and viewport layout;
+   they intentionally supersede legacy light-theme rules loaded earlier. */
+:root {
+  --qoin-canvas: var(--fs-bg);
+  --qoin-text: var(--fs-text);
+  --qoin-muted: var(--fs-muted);
+  --qoin-blue: var(--fs-yellow);
+  --qoin-control: var(--fs-surface);
+  --qoin-divider: var(--fs-border-soft);
+}
+#root .qoin-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+/* Two-row WhatsApp-style header: brand/actions first, search immediately below. */
+#root .qoin-shell > .topbar {
+  position: relative !important;
+  z-index: 90 !important;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 9px 18px 10px !important;
+  overflow: visible !important;
+  border: 0 !important;
+  background: var(--fs-bg) !important;
+}
+#root .qoin-shell > .topbar .topbar-main-row {
+  display: flex !important;
+  flex: 0 0 36px !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 36px !important;
+}
+#root .qoin-shell > .topbar .brand {
+  display: inline-flex !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  color: var(--fs-yellow) !important;
+}
+#root .qoin-shell > .topbar .topbar-right {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 7px !important;
+  min-width: 0 !important;
+  margin: 0 0 0 auto !important;
+}
+#root .qoin-shell > .topbar .avatar {
+  display: grid !important;
+  flex: 0 0 32px !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  margin: 0 !important;
+}
+#root .qoin-shell > .topbar .header-search-wrap {
+  display: flex !important;
+  flex: 0 0 38px !important;
+  align-items: center !important;
+  gap: 9px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  overflow: hidden !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 8px !important;
+  background: var(--fs-surface) !important;
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell > .topbar .header-search-icon {
+  display: grid !important;
+  flex: 0 0 18px !important;
+  width: 18px !important;
+  height: 18px !important;
+  place-items: center !important;
+  color: var(--fs-muted) !important;
+}
+#root .qoin-shell > .topbar .header-search-icon svg {
+  display: block !important;
+  width: 17px !important;
+  height: 17px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.8 !important;
+}
+#root .qoin-shell > .topbar .header-search-input {
+  display: block !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 36px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  color: var(--fs-text) !important;
+  font: 400 12px/1.2 var(--fs-font) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell > .topbar .header-search-input::placeholder {
+  color: var(--fs-muted) !important;
+  opacity: 1 !important;
+}
+#root .qoin-shell > .topbar .header-search-wrap:focus-within {
+  border-color: var(--fs-yellow) !important;
+  box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
+}
+/* Main feed occupies only the space left after the actual header. The floating
+   dock overlays the scroll region; no shell/footer padding is reserved twice. */
+#root .qoin-shell > .qoin-workspace {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: var(--fs-bg) !important;
+}
+#root .qoin-shell .qoin-home-lists {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: var(--fs-bg) !important;
+}
+#root .qoin-shell .qoin-home-carousel {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+#root .qoin-shell .qoin-home-slide {
+  height: 100% !important;
+  min-height: 0 !important;
+  padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important;
+}
+/* Comments and Backtest are true body-level dialogs, not descendants clipped by
+   the app shell. Their content remains independently scrollable. */
+body > .qoin-comments-backdrop,
+body > .funspot-history-backdrop {
+  position: fixed !important;
+  z-index: 2147482000 !important;
+  inset: 0 !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: rgba(0,0,0,.68) !important;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+body > .qoin-comments-backdrop { align-items: center !important; padding: 20px !important; }
+body > .qoin-comments-backdrop .qoin-comments-surface,
+body > .funspot-history-backdrop .funspot-history-sheet {
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(920px, 100%) !important;
+  height: min(88dvh, 900px) !important;
+  max-height: 88dvh !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 20px 20px 0 0 !important;
+  background: var(--fs-bg) !important;
+  background-color: var(--fs-bg) !important;
+  background-image: none !important;
+  color: var(--fs-text) !important;
+  box-shadow: var(--fs-shadow) !important;
+}
+body > .qoin-comments-backdrop .qoin-comments-surface {
+  width: min(620px, 100%) !important;
+  height: min(760px, 82dvh) !important;
+  max-height: 82dvh !important;
+  border-radius: 16px !important;
+}
+body > .qoin-comments-backdrop .qoin-comments-surface :where(header,section,article,div,form) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+body > .qoin-comments-backdrop .qoin-comments-header {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 18px 20px 14px !important;
+  border: 0 !important;
+}
+body > .qoin-comments-backdrop .qoin-comments-header h2,
+body > .qoin-comments-backdrop .qoin-comment strong,
+body > .qoin-comments-backdrop .qoin-comments-empty strong { color: var(--fs-text) !important; }
+body > .qoin-comments-backdrop .qoin-comments-header .eyebrow { color: var(--fs-yellow) !important; }
+body > .qoin-comments-backdrop .qoin-comment time,
+body > .qoin-comments-backdrop .qoin-comment p,
+body > .qoin-comments-backdrop .qoin-comments-empty p { color: var(--fs-text-secondary) !important; }
+body > .qoin-comments-backdrop .qoin-comments-list {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  gap: 14px !important;
+  padding: 12px 20px 18px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+body > .qoin-comments-backdrop .qoin-comment {
+  flex: 0 0 auto !important;
+  padding: 8px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+body > .qoin-comments-backdrop .qoin-comment-composer {
+  display: grid !important;
+  flex: 0 0 auto !important;
+  grid-template-columns: minmax(0,1fr) 40px !important;
+  align-items: end !important;
+  gap: 10px !important;
+  padding: 12px 20px max(14px,env(safe-area-inset-bottom)) !important;
+  border: 0 !important;
+  background: var(--fs-bg) !important;
+}
+body > .qoin-comments-backdrop .qoin-comment-composer textarea {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 42px !important;
+  max-height: 120px !important;
+  padding: 10px 12px !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 8px !important;
+  outline: 0 !important;
+  background: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+  caret-color: var(--fs-yellow) !important;
+  color-scheme: dark !important;
+  resize: vertical !important;
+  box-shadow: none !important;
+}
+body > .qoin-comments-backdrop .qoin-comment-composer textarea::placeholder { color: var(--fs-muted) !important; opacity: 1 !important; }
+body > .qoin-comments-backdrop .qoin-comment-composer textarea:focus {
+  border-color: var(--fs-yellow) !important;
+  background: var(--fs-surface) !important;
+  box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
+}
+body > .qoin-comments-backdrop .qoin-comment-composer .qoin-comment-send {
+  display: grid !important;
+  width: 40px !important;
+  height: 40px !important;
+  place-items: center !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--fs-yellow) !important;
+}
+body > .qoin-comments-backdrop .qoin-comment-composer .qoin-comment-send:disabled { opacity: .35 !important; }
+body > .funspot-history-backdrop .funspot-history-sheet-handle {
+  flex: 0 0 4px !important;
+  width: 42px !important;
+  height: 4px !important;
+  margin: 10px auto 8px !important;
+  border-radius: 4px !important;
+  background: var(--fs-surface-3) !important;
+}
+body > .funspot-history-backdrop .funspot-history-sheet-header {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 12px 18px !important;
+  border: 0 !important;
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+body > .funspot-history-backdrop .funspot-history-sheet-header > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+body > .funspot-history-backdrop .funspot-history-sheet-header span { color: var(--fs-yellow) !important; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
+body > .funspot-history-backdrop .funspot-history-sheet-header strong { color: var(--fs-text) !important; font-size: 15px; }
+body > .funspot-history-backdrop .funspot-history-sheet-close {
+  width: 34px !important; height: 34px !important; flex: 0 0 34px !important;
+  border: 0 !important; border-radius: 50% !important;
+  background: transparent !important; color: var(--fs-text) !important; font-size: 23px !important;
+}
+body > .funspot-history-backdrop .funspot-history-sheet-content {
+  display: block !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 0 18px 16px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  background: var(--fs-bg) !important;
+  color: var(--fs-text) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced,
+body > .funspot-history-backdrop .backtest-state-paced :where(section,div,article,fieldset,details,summary) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  color: var(--fs-text) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced :where(h1,h2,h3,h4,strong,b) { color: var(--fs-text) !important; }
+body > .funspot-history-backdrop .backtest-state-paced :where(p,small,label,span,td,th) { color: var(--fs-muted) !important; }
+body > .funspot-history-backdrop .backtest-state-paced .backtest-metrics strong { color: var(--fs-text) !important; }
+body > .funspot-history-backdrop .backtest-state-paced .disclaimer { color: var(--fs-text-secondary) !important; }
+body > .funspot-history-backdrop .backtest-state-paced :where(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 40px !important;
+  padding: 9px 11px !important;
+  border: 1px solid var(--fs-border) !important;
+  border-radius: 8px !important;
+  outline: 0 !important;
+  background: var(--fs-surface) !important;
+  background-color: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+  caret-color: var(--fs-yellow) !important;
+  color-scheme: dark !important;
+  accent-color: var(--fs-yellow) !important;
+  box-shadow: none !important;
+  font: 400 12px/1.35 var(--fs-font) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced :where(input[type=date],input[type=time],input[type=datetime-local],input[type=datetime],input[type=month],input[type=week]) {
+  -webkit-appearance: auto !important;
+  appearance: auto !important;
+  color-scheme: dark !important;
+  background: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced input::-webkit-calendar-picker-indicator {
+  opacity: .9 !important;
+  filter: invert(82%) sepia(17%) saturate(1162%) hue-rotate(3deg) brightness(104%) contrast(101%) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced :where(input,select,textarea):focus {
+  border-color: var(--fs-yellow) !important;
+  background: var(--fs-surface) !important;
+  box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced :where(input,select,textarea)::placeholder { color: var(--fs-muted) !important; opacity: 1 !important; }
+body > .funspot-history-backdrop .backtest-state-paced :where(button) {
+  border-radius: 8px !important;
+  font: 600 12px/1.2 var(--fs-font) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced .primary-button {
+  min-height: 42px !important;
+  border: 0 !important;
+  background: var(--fs-yellow) !important;
+  color: var(--fs-bg) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced .backtest-results-scroll {
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar { padding: calc(env(safe-area-inset-top) + 7px) 12px 9px !important; }
+  #root .qoin-shell > .topbar .topbar-main-row { gap: 8px !important; }
+  #root .qoin-shell > .topbar .topbar-right { gap: 5px !important; }
+  #root .qoin-shell > .topbar .market-scan-toggle { min-width: 48px !important; padding-inline: 7px !important; }
+  #root .qoin-shell > .topbar .header-notifications { width: 28px !important; flex: 0 0 28px !important; }
+  #root .qoin-shell .qoin-home-slide { padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important; }
+  body > .qoin-comments-backdrop { align-items: flex-end !important; padding: 0 !important; }
+  body > .qoin-comments-backdrop .qoin-comments-surface {
+    width: 100% !important;
+    height: 60dvh !important;
+    min-height: 60dvh !important;
+    max-height: 60dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+  }
+  body > .qoin-comments-backdrop .qoin-comments-header { padding: 14px 16px 10px !important; }
+  body > .qoin-comments-backdrop .qoin-comments-list { padding: 10px 16px 14px !important; }
+  body > .qoin-comments-backdrop .qoin-comment-composer { padding: 10px 16px max(12px,env(safe-area-inset-bottom)) !important; }
+  body > .funspot-history-backdrop .funspot-history-sheet {
+    width: 100% !important;
+    height: 88dvh !important;
+    max-height: 88dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+  }
+  body > .funspot-history-backdrop .funspot-history-sheet-content { padding-inline: 14px !important; }
+}
