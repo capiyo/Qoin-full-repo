@@ -769,7 +769,7 @@ pub(crate) fn dataset_digest_scope(
         "venue": &metadata.venue,
         "data_mode": metadata.data_mode,
         "market_profile": metadata.market_profile,
-        "instrument_id": metadata.instrument_id,
+        "instrument_id": &metadata.instrument_id,
         "window_ms": config.window_ms,
         "ring_capacity": config.ring_capacity,
         "min_observations": config.min_observations,
