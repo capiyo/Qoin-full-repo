@@ -202,7 +202,8 @@ test("first-load state renders no modal or onboarding surface", () => {
   assert.equal(initial.selectedId, null);
   const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
-  assert.match(web, /activeDomain\s*\?\s*createPortal\(<div className="qoin-vector-modal-backdrop"/);\n  assert.match(web, /createPortal\([\s\S]*?qoin-vector-modal-backdrop[\s\S]*?document\.body/);
+  assert.match(web, /activeDomain\s*\?\s*createPortal\(<div className="qoin-vector-modal-backdrop"/);
+  assert.match(web, /createPortal\([\s\S]*?qoin-vector-modal-backdrop[\s\S]*?document\.body/);
   assert.match(mobile, /selection\.modalOpen\s*\?\s*<DetailSheet/);
   for (const source of [web, mobile]) {
     assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\b/i);
