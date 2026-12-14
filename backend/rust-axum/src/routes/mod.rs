@@ -2730,7 +2730,7 @@ pub(crate) async fn run(){
             tracing::info!("Binance Options public market stream disabled by configuration");
         }
 
-        // MT5 bridge quotes are polled only for explicitly configured symbols.
+        // MT5 bridge quotes are polled from each account's discovered instrument catalogue unless an explicit allowlist is configured.
         if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
             let adapter_addr = internal_addr.clone();
             let environment = broker_environment.clone();
@@ -2793,8 +2793,12 @@ pub(crate) async fn run(){
                 .and_then(|items| items.as_array())
                 .map(|items| items.iter()
                     .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("finnhub"))
+                    // Finnhub's trade WebSocket is used only for its supported
+                    // equity and FX catalogue entries. Index/commodity CFD references
+                    // remain discoverable but must be streamed by a provider that
+                    // actually lists those instruments for the account.
                     .filter(|item| matches!(item.get("asset_class").and_then(|value| value.as_str()),
-                        Some("Equities" | "FX" | "Indices" | "Commodities")))
+                        Some("Equities" | "FX")))
                     .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
                     .collect::<Vec<_>>())
                 .unwrap_or_default();
@@ -2805,16 +2809,18 @@ pub(crate) async fn run(){
                 .unwrap_or(discovered_finnhub_symbols);
             let subscription_limit = env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
                 .and_then(|value| value.parse::<usize>().ok()).unwrap_or(50).clamp(1, 10_000);
+            let requested_count = requested_symbols.len();
             let mut seen_symbols = std::collections::HashSet::new();
             let symbols = requested_symbols.into_iter()
-                .filter(|symbol| seen_symbols.insert(symbol.clone()))
+                .filter(|symbol| seen_symbols.insert(symbol.to_ascii_uppercase()))
                 .take(subscription_limit)
                 .collect::<Vec<_>>();
+            let truncated = requested_count > symbols.len();
             if symbols.is_empty() {
                 tracing::warn!("Finnhub stream enabled but the canonical registry contains no eligible symbols");
             } else {
             tracing::info!(subscription_count=symbols.len(), subscription_limit,
-                truncated=symbols.len() == subscription_limit,
+                truncated,
                 "Finnhub subscriptions sourced from canonical instrument registry; provider entitlement limits must be respected");
             let adapter_addr=internal_addr.clone();
             let provider_state = state.clone();
