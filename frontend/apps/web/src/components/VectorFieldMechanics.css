@@ -824,3 +824,81 @@ body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
   background: #0B0E11 !important;
   color: #EAECEF !important;
 }
+
+
+/* Portal chart geometry: the actual plot, not a fixed-height inner panel, owns
+   every remaining pixel beneath the sheet header. */
+body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(1100px, 100%) !important;
+  height: min(90dvh, 900px) !important;
+  max-height: 90dvh !important;
+  min-height: min(560px, 72dvh) !important;
+  overflow: hidden !important;
+  background: #0B0E11 !important;
+  color: #EAECEF !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-chart-sheet-content {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 14px max(12px,env(safe-area-inset-bottom)) !important;
+  overflow: hidden !important;
+  background: #0B0E11 !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-trading-chart-panel {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-trading-chart-heading,
+body > .qoin-chart-sheet-backdrop .qoin-historical-chart-meta,
+body > .qoin-chart-sheet-backdrop .qoin-historical-chart-note {
+  flex: 0 0 auto !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-trading-chart-frame,
+body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame {
+  position: relative !important;
+  display: flex !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  background: #0B0E11 !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-trading-chart-frame iframe {
+  position: absolute !important;
+  inset: 0 !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  background: #0B0E11 !important;
+}
+body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
+  display: block !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+@media (max-width: 650px) {
+  body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
+    width: 100% !important;
+    height: 90dvh !important;
+    max-height: 90dvh !important;
+    min-height: 0 !important;
+    border-radius: 20px 20px 0 0 !important;
+  }
+}
