@@ -2354,10 +2354,12 @@
   }
 }
 
-/* Let the feed consume exactly the remaining viewport after the two-row header. */
-.qoin-shell:not(.qoin-mechanics-active) > .qoin-home-lists {
+/* The home feed lives inside .qoin-workspace, not as a direct shell child.
+   Give that wrapper the exact remaining viewport after the two-row header. */
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace:has(> .qoin-home-lists) {
   display: flex !important;
   flex: 1 1 auto !important;
+  flex-direction: column !important;
   width: 100% !important;
   height: auto !important;
   min-height: 0 !important;
@@ -2365,13 +2367,23 @@
   padding: 0 !important;
   overflow: hidden !important;
 }
-.qoin-shell:not(.qoin-mechanics-active) > .qoin-home-lists > .qoin-home-carousel {
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace:has(> .qoin-home-lists) > .qoin-home-lists {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace > .qoin-home-lists > .qoin-home-carousel {
   flex: 1 1 auto !important;
   width: 100% !important;
   height: 100% !important;
   min-height: 0 !important;
 }
-.qoin-shell:not(.qoin-mechanics-active) > .qoin-home-lists .qoin-home-slide {
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace > .qoin-home-lists .qoin-home-slide {
   height: 100% !important;
   min-height: 0 !important;
 }
