@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "./Typography";
 import {
   getQoinBrokerAccounts, getQoinBrokerReadiness, getQoinForexRoutePreview, submitQoinOrder, reconcileQoinOrder,
   type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness, type QoinForexRoutePreview,
