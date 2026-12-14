@@ -665,11 +665,15 @@ fn decision_from_boundary(
     engine: &EngineConfig,
     rolling_state: &SymbolState,
     market_profile: Option<qoin_vector_engine::MarketProfile>,
+    instrument_id: Option<&str>,
 ) -> Result<StatePacedBacktestDecision, String> {
     let profile_required = market_profile.is_some();
-    let market_mechanics = market_profile.and_then(|profile| market_profile_decision(
-        event, rolling_state, profile, &format!("{}:{}", event.venue, event.symbol),
-    ));
+    let market_mechanics = match (market_profile, instrument_id) {
+        (Some(profile), Some(instrument_id)) => market_profile_decision(
+            event, rolling_state, profile, instrument_id,
+        ),
+        _ => None,
+    };
     let valid_windows = ring.valid_window_count();
     let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
     let combined_state = ring
@@ -765,6 +769,7 @@ pub(crate) fn dataset_digest_scope(
         "venue": &metadata.venue,
         "data_mode": metadata.data_mode,
         "market_profile": metadata.market_profile,
+        "instrument_id": metadata.instrument_id,
         "window_ms": config.window_ms,
         "ring_capacity": config.ring_capacity,
         "min_observations": config.min_observations,
@@ -907,6 +912,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 engine,
                 &state,
                 metadata.market_profile,
+                metadata.instrument_id.as_deref(),
             )?;
             decisions.push(decision);
         }
@@ -1239,6 +1245,7 @@ mod tests {
             dataset_id: None,
             symbol: "EURUSD".to_owned(),
             venue: "exness".to_owned(),
+            instrument_id: Some("exness:EURUSD".to_owned()),
             market_profile: Some(qoin_vector_engine::MarketProfile::Forex),
             data_mode: BacktestDataMode::Proxy,
             range_start_ms: Some(from_ms),
