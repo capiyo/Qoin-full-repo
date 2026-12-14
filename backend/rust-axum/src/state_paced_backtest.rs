@@ -661,6 +661,7 @@ fn decision_from_boundary(
     rolling_state: &SymbolState,
     market_profile: Option<qoin_vector_engine::MarketProfile>,
 ) -> Result<StatePacedBacktestDecision, String> {
+    let profile_required = market_profile.is_some();
     let market_mechanics = market_profile.and_then(|profile| market_profile_decision(
         event, rolling_state, profile, &format!("{}:{}", event.venue, event.symbol),
     ));
@@ -716,10 +717,10 @@ fn decision_from_boundary(
     let generic_action = weighted.action.to_ascii_uppercase();
     let market_gate_action = market_mechanics.as_ref()
         .and_then(|value| value.get("decision").and_then(serde_json::Value::as_str));
-    let profile_gate_passed = market_profile_is_required_from_value(market_mechanics.as_ref())
-        .map(|required| !required || matches!((generic_action.as_str(), market_gate_action),
-            ("BUY", Some("BUY")) | ("SELL", Some("SELL"))))
-        .unwrap_or(true);
+    let profile_gate_passed = !profile_required || matches!(
+        (generic_action.as_str(), market_gate_action),
+        ("BUY", Some("BUY")) | ("SELL", Some("SELL"))
+    );
     let action = if profile_gate_passed { weighted.action.clone() } else { "wait".to_owned() };
     let reason = if profile_gate_passed {
         weighted.reject_reason.map(|reason| format!("{reason:?}"))
