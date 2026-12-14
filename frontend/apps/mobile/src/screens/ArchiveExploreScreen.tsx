@@ -1057,7 +1057,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
-          <ScrollView contentContainerStyle={styles.modalContent}>
+          <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.modalContent}>
             <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
           </ScrollView>
           <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable></View>
@@ -1162,9 +1162,9 @@ const styles = StyleSheet.create({
   exchangeChipText: { color: "#848E9C", fontSize: 9, fontWeight: "600" },
   exchangeChipTextActive: { color: "#F0B90B" },
   exchangeReset: { alignSelf: "flex-end", color: "#F0B90B", fontSize: 9, fontWeight: "700", paddingVertical: 3 },
-  search: { height: 42, flexDirection: "row", alignItems: "center", borderWidth: 0, borderColor: "transparent", borderRadius: 8, backgroundColor: "#0B0E11", paddingHorizontal: 12, marginBottom: 12 },
+  search: { width: "100%", minWidth: 0, height: 42, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#2B3139", borderRadius: 8, backgroundColor: "#181A20", paddingHorizontal: 12, marginBottom: 12 },
   searchIcon: { color: "#848E9C", fontSize: 21, marginRight: 8 },
-  searchInput: { flex: 1, color: "#EAECEF", fontSize: 12, paddingVertical: 0 },
+  searchInput: { flex: 1, minWidth: 0, color: "#EAECEF", fontSize: 12, paddingVertical: 0 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 14 },
   filter: { borderWidth: 0, borderColor: "transparent", borderRadius: 18, paddingVertical: 6, paddingHorizontal: 11, backgroundColor: "#0B0E11" },
   filterActive: { borderColor: "transparent", backgroundColor: "#0B0E11" },
@@ -1221,7 +1221,7 @@ const styles = StyleSheet.create({
   modalTitle: { color: "#EAECEF", fontSize: 22, fontWeight: "800" },
   close: { width: 31, height: 31, borderRadius: 0, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
   closeText: { color: "#848E9C", fontSize: 20 },
-  modalContent: { paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18, backgroundColor: "#0B0E11" },
+  modalContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18, backgroundColor: "#0B0E11" },
   mapTitle: { color: "#848E9C", fontSize: 12, fontWeight: "700" },
   mapCopy: { color: "#848E9C", fontSize: 10, marginTop: 4 },
   mapWrap: { width: "100%", marginTop: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 12, overflow: "hidden" },
