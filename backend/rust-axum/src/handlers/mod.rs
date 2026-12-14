@@ -6245,15 +6245,52 @@ pub(crate) async fn spawn_exness_stream(
     }
 }
 
+/// Bound futures subscriptions to 100 contracts per combined-stream connection.
+/// Each chunk reconnects independently and the JoinSet is cancelled if the leased
+/// provider worker is stopped or any child task fails.
+async fn spawn_binance_futures_chunks(
+    axum_addr: String,
+    symbols: Vec<String>,
+    venue: &'static str,
+    websocket_base: &'static str,
+    provider_source: &'static str,
+) {
+    if symbols.is_empty() { return; }
+    let mut unique = std::collections::HashSet::new();
+    let symbols = symbols.into_iter()
+        .map(|symbol| symbol.trim().to_ascii_uppercase())
+        .filter(|symbol| !symbol.is_empty() && unique.insert(symbol.clone()))
+        .collect::<Vec<_>>();
+    let chunks = symbols.chunks(100).map(|chunk| chunk.to_vec()).collect::<Vec<_>>();
+    tracing::info!(venue, contracts=symbols.len(), connections=chunks.len(),
+        "Binance futures subscriptions partitioned into bounded combined-stream connections");
+    let mut tasks = tokio::task::JoinSet::new();
+    for chunk in chunks {
+        let address = axum_addr.clone();
+        tasks.spawn(async move {
+            spawn_binance_derivatives_stream(
+                address, chunk, venue, websocket_base, provider_source, false,
+            ).await;
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(venue, error=%error,
+                "Binance futures subscription chunk failed; restarting leased provider worker");
+            return;
+        }
+    }
+}
+
 pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>) {
-    spawn_binance_derivatives_stream(
-        axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm", false,
+    spawn_binance_futures_chunks(
+        axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm",
     ).await;
 }
 
 pub(crate) async fn spawn_binance_coinm_stream(axum_addr: String, symbols: Vec<String>) {
-    spawn_binance_derivatives_stream(
-        axum_addr, symbols, "binance_coinm", "wss://dstream.binance.com", "binance_coinm", false,
+    spawn_binance_futures_chunks(
+        axum_addr, symbols, "binance_coinm", "wss://dstream.binance.com", "binance_coinm",
     ).await;
 }
 
