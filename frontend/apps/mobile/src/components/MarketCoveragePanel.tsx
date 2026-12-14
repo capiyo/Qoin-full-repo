@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "./Typography";
 import { getQoinBrokerCatalogue, type QoinBrokerCatalogue, type QoinMarketClass } from "@qoin/core";
 import { colors } from "../theme";
 
