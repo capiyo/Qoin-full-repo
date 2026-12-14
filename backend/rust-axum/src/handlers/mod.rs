@@ -6311,10 +6311,11 @@ pub(crate) async fn spawn_registry_market_stream(
                 let subscribed = symbols.clone();
                 match &provider {
                     RegistryStreamProvider::Finnhub => {
-                        if let Ok(token) = env::var("FINNHUB_API_KEY").filter(|value| !value.trim().is_empty()) {
-                            tasks.spawn(async move { spawn_finnhub_stream(address, token, subscribed).await; });
-                        } else {
-                            tracing::info!("Finnhub registry stream is not configured; FINNHUB_API_KEY is empty");
+                        match env::var("FINNHUB_API_KEY") {
+                            Ok(token) if !token.trim().is_empty() => {
+                                tasks.spawn(async move { spawn_finnhub_stream(address, token, subscribed).await; });
+                            }
+                            _ => tracing::info!("Finnhub registry stream is not configured; FINNHUB_API_KEY is empty"),
                         }
                     }
                     RegistryStreamProvider::BinanceUsdm => {
