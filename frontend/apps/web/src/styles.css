@@ -3775,7 +3775,7 @@ html, body, #root {
   flex-direction: column !important;
   overflow: hidden !important;
   border: 0 !important;
-  border-radius: 18px !important;
+  border-radius: 20px !important;
   background: var(--qoin-canvas, #FFFFFF) !important;
   background-image: none !important;
   color: var(--qoin-text, #1D4ED8) !important;
@@ -3904,7 +3904,7 @@ html, body, #root {
     height: 60dvh !important;
     min-height: 60dvh !important;
     max-height: 60dvh !important;
-    border-radius: 18px 18px 0 0 !important;
+    border-radius: 20px 20px 0 0 !important;
     padding-bottom: env(safe-area-inset-bottom) !important;
   }
   #root .qoin-comments-header {
@@ -3965,3 +3965,7 @@ html, body, #root, #root * {
   filter: none !important;
   transform: none !important;
 }
+
+
+/* Modal surface consistency: rounded overlays share one 20px corner system. */
+#root .auth-dialog { border-radius: 20px !important; }
