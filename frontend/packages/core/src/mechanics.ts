@@ -122,8 +122,8 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
 }
 
 export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProfile?: QoinMarketProfile): MechanicsFrame {
-  if (!input) return { vectors: [], wires: [] };
-  const decision = input as MechanicsDecision;
+  if (!input && !marketProfile) return { vectors: [], wires: [] };
+  const decision = (input ?? {}) as MechanicsDecision;
   const profile = decision.market_mechanics?.feature_names?.length === 7
     ? decision.market_mechanics : null;
   const names = profile ? unique(profile.feature_names)
