@@ -740,3 +740,26 @@
     font-size: 10px !important;
   }
 }
+
+
+/* Mechanics 3D is an unframed field: strip inherited panel outlines from
+   the stage, WebGL host, canvas and overlay layers (including pseudo rings). */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage::before,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage::after,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas::before,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas::after,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-surface,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-webgl-labels {
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-stage,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-field-canvas {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+}
