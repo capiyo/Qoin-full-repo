@@ -60,14 +60,14 @@ export function LoginScreen() {
           <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#98A2B3" autoCapitalize="none" autoComplete="email" keyboardType="email-address" editable={!emailBusy} style={styles.input} accessibilityLabel="Email address" />
           {!codeSent ? (
             <Pressable accessibilityRole="button" disabled={emailBusy || !email.trim()} style={[styles.button, (emailBusy || !email.trim()) && styles.disabled]} onPress={() => void sendCode()}>
-              {emailBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Continue with email</Text>}
+              {emailBusy ? <ActivityIndicator color="#0B0E11" /> : <Text style={styles.buttonText}>Continue with email</Text>}
             </Pressable>
           ) : (
             <>
               <Text style={styles.codeHint}>Enter the six-digit code sent to {email}. It expires in 10 minutes.</Text>
               <TextInput value={code} onChangeText={value => setCode(value.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#98A2B3" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
               <Pressable accessibilityRole="button" disabled={emailBusy || code.length !== 6} style={[styles.button, (emailBusy || code.length !== 6) && styles.disabled]} onPress={() => void confirmCode()}>
-                {emailBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Verify email and continue</Text>}
+                {emailBusy ? <ActivityIndicator color="#0B0E11" /> : <Text style={styles.buttonText}>Verify email and continue</Text>}
               </Pressable>
               <Pressable accessibilityRole="button" disabled={emailBusy} onPress={() => void sendCode()} style={styles.textButton}><Text style={styles.textButtonLabel}>Resend code</Text></Pressable>
               <Pressable accessibilityRole="button" disabled={emailBusy} onPress={() => { setCodeSent(false); setCode(""); setError(null); }} style={styles.textButton}><Text style={styles.textButtonLabel}>Change email address</Text></Pressable>
@@ -75,7 +75,7 @@ export function LoginScreen() {
           )}
           <View style={styles.separator}><View style={styles.rule} /><Text style={styles.orText}>OR</Text><View style={styles.rule} /></View>
           <Pressable accessibilityRole="button" disabled={!request || busy || !firebaseConfigured} style={[styles.googleButton, (!request || busy || !firebaseConfigured) && styles.disabled]} onPress={() => { setError(null); void promptAsync(); }}>
-            {busy ? <ActivityIndicator color="#2563EB" /> : <Text style={styles.googleButtonText}>Continue with Google</Text>}
+            {busy ? <ActivityIndicator color="#F0B90B" /> : <Text style={styles.googleButtonText}>Continue with Google</Text>}
           </Pressable>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {!firebaseConfigured ? <Text style={styles.hint}>Google sign-in needs Firebase configuration. Email sign-in remains available when the API email service is configured.</Text> : null}
@@ -97,11 +97,11 @@ const styles = StyleSheet.create({
   codeInput: { textAlign: "center", letterSpacing: 8, fontSize: 22, fontWeight: "700" },
   codeHint: { color: "#848E9C", fontSize: 13, lineHeight: 19, marginBottom: 10 },
   button: { backgroundColor: "#F0B90B", borderRadius: 10, padding: 14, alignItems: "center", minHeight: 48, justifyContent: "center" },
-  buttonText: { color: "#FFFFFF", fontWeight: "700" },
+  buttonText: { color: "#0B0E11", fontWeight: "700" },
   googleButton: { backgroundColor: "#0B0E11", borderWidth: 1, borderColor: "#2B3139", borderRadius: 10, padding: 14, alignItems: "center", minHeight: 48, justifyContent: "center" },
   googleButtonText: { color: "#F0B90B", fontWeight: "700" },
   separator: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 },
-  rule: { flex: 1, height: 1, backgroundColor: "#EAECF0" },
+  rule: { flex: 1, height: 1, backgroundColor: "#2B3139" },
   orText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
   textButton: { paddingVertical: 10, alignItems: "center" },
   textButtonLabel: { color: "#F0B90B", fontSize: 13, fontWeight: "600" },
