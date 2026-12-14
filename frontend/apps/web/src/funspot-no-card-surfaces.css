@@ -2297,3 +2297,15 @@
     transform: translate3d(-50%, 90px, 0) !important;
   }
 }
+
+/* Exact mobile bottom-edge contract: no feed padding and no dock gutter
+   beyond the device's actual safe-area inset. */
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-home-slide {
+    padding-bottom: 0 !important;
+    scroll-padding-bottom: 0 !important;
+  }
+  #root .qoin-shell > nav.floating-navigation {
+    bottom: env(safe-area-inset-bottom, 0px) !important;
+  }
+}
