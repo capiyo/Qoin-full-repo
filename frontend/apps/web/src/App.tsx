@@ -1005,7 +1005,7 @@ export default function App() {
     state.lastOffset = offset;
     homeScrollStateRef.current.set(source, state);
     if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
-    homeChromeTimerRef.current = window.setTimeout(() => setHomeChromeVisible(true), 220);
+    homeChromeTimerRef.current = window.setTimeout(() => setHomeChromeVisible(true), 2);
   }
   function goToHomeSlide(nextTab: Tab) {
     setTab(nextTab);
