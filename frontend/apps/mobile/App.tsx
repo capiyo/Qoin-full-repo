@@ -106,6 +106,8 @@ export default function App() {
     });
   }, []);
 
+  if (!fontsLoaded) return null;
+
   return (
     <QoinQueryProvider persister={nativeQoinPersister}>
       <SafeAreaProvider>
