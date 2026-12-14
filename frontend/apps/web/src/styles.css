@@ -3923,3 +3923,45 @@ html, body, #root {
 html, body, #root, #root * {
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
 }
+
+
+/* Card presses are navigation, not a visual selection state. Suppress the
+   browser's momentary tap flash across every market/card surface. */
+#root .qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
+),
+#root .qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
+) :is(a, button, [role="button"]) {
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
+):active,
+#root .qoin-shell :is(
+  .instrument-card, .qoin-instrument-card, .archive-swipe-card,
+  .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
+  .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
+  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
+):focus {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  filter: none !important;
+  transform: none !important;
+}
