@@ -6295,6 +6295,7 @@ pub(crate) async fn spawn_exness_stream(
     let account_ids = credentials.account_ids().to_vec();
     if account_ids.is_empty() { return; }
     let endpoint = format!("http://{axum_addr}/internal/events");
+    let registry_endpoint = format!("http://{axum_addr}/internal/instrument-definitions");
     let http = reqwest::Client::new();
     let mut account_tasks = tokio::task::JoinSet::new();
     for account_id in account_ids {
@@ -6337,6 +6338,25 @@ pub(crate) async fn spawn_exness_stream(
                 tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
                 discovery_backoff = (discovery_backoff * 2).min(60);
             };
+            // Exness symbols are account-scoped. Register only Forex pairs for
+            // which the broker returns complete contract increments; never guess
+            // tick size, quantity step or contract multiplier from the symbol.
+            for (index, instrument) in instruments.iter().enumerate() {
+                match client.get_instrument_conditions(instrument).await {
+                    Ok(conditions) => {
+                        if let Some(definition) = exness_forex_instrument_definition(instrument, &conditions) {
+                            submit_market_instrument_definition(
+                                &stream_http, &registry_endpoint, &definition, "exness",
+                            ).await;
+                        }
+                    }
+                    Err(error) => tracing::debug!(account_id=%stream_account_id, instrument,
+                        error=%error, "Exness instrument conditions unavailable; canonical registration skipped"),
+                }
+                if index + 1 < instruments.len() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
             let (max_connections, min_reconnect_seconds) = match client.get_limits().await {
                 Ok(limits) => {
                     let websocket = limits.get("limits").and_then(|value| value.get("websocket"));
