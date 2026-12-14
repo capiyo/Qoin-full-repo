@@ -309,3 +309,8 @@ The Finnhub and Binance USD-M, COIN-M and Options stream workers now re-read the
 USD-M and COIN-M futures are deduplicated and partitioned into at most 100 contracts per combined-stream connection. Each contract uses multiple event streams, so this conservative chunk size stays below Binance's combined-stream count limit. Options subscriptions remain partitioned into 100-contract chunks. Open-interest stream subscriptions are refreshed together with their corresponding futures market subscriptions.
 
 Finnhub's default WebSocket subscription candidates are restricted to catalogue entries classified as common equities or FX. Index and commodity CFD references are not sent to Finnhub's trade stream by default; they require an adapter that actually lists and supports those instruments. The Finnhub worker remains idle and retryable while `FINNHUB_API_KEY` is absent.
+
+
+### Live and historical mechanics parity
+
+The provider-stream historical runner now carries an explicit market profile in its source metadata. Exness historical candles are evaluated as Forex, MT5 historical ticks derive Forex/Stocks/Derivatives from the broker's instrument specification, and Binance USD-M history is evaluated as Derivatives. At each historical decision boundary, the runner applies the same seven-variable profile mapping, timestamp checks, spread gate, coverage requirement and BUY/SELL agreement gate used by live ingestion. Missing profile variables remain unavailable and force WAIT; generic vector output cannot override a missing or disagreeing market-specific gate. The selected profile is included in the dataset digest so differently classified runs cannot share an identity.
