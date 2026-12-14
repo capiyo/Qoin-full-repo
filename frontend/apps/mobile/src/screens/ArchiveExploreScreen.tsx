@@ -877,7 +877,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
         <View style={styles.topline}><Text style={styles.brand}>Funspot</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
         <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {filteredData.length ? <View style={styles.instrumentList}>
           {filteredData.map((item) => {
@@ -1001,7 +1001,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   </View>}
             </ScrollView>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 }}>
-              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline style={{ flex: 1, minHeight: 38, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 0, backgroundColor: "transparent" }} />
+              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline selectionColor="#F0B90B" underlineColorAndroid="transparent" style={{ flex: 1, minWidth: 0, minHeight: 40, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" }} />
               <Pressable accessibilityRole="button" accessibilityLabel="Send comment" disabled={!commentDraft.trim()} onPress={submitCardComment} style={{ paddingHorizontal: 12, paddingVertical: 9, opacity: commentDraft.trim() ? 1 : .45 }}>
                 <Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>Send</Text>
               </Pressable>
@@ -1085,7 +1085,7 @@ const styles = StyleSheet.create({
   mobileBacktest: { gap: 11, padding: 13, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "#0B0E11" },
   backtestInputs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   backtestInputWrap: { flexGrow: 1, flexBasis: "30%", minWidth: 85, gap: 5 },
-  backtestInput: { borderWidth: 0, borderColor: "transparent", borderRadius: 0, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#0B0E11", fontSize: 12 },
+  backtestInput: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 6, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#181A20", fontSize: 12 },
   backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestDisabled: { opacity: 0.55 },
   backtestRunText: { color: "#F0B90B", fontWeight: "800", fontSize: 11 },
@@ -1120,7 +1120,7 @@ const styles = StyleSheet.create({
   notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
   homeHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: "#0B0E11" },
-  content: { paddingHorizontal: 12, paddingTop: 104, paddingBottom: 0 },
+  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 104, paddingBottom: 0 },
   topline: { height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
