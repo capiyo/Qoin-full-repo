@@ -1361,6 +1361,41 @@ mod tests {
         assert_eq!(base_result.decisions[11], extended_result.decisions[11]);
     }
 
+    #[test]
+    fn forex_market_profile_backtest_keeps_unfed_variables_unavailable() {
+        let event = MarketEvent {
+            event_id: "forex-profile-test".to_owned(),
+            venue: "exness".to_owned(),
+            symbol: "EURUSD".to_owned(),
+            event_type: "trade".to_owned(),
+            ts_ms: 10_000,
+            price: Some(1.08),
+            size: Some(1.0),
+            side: Some("buy".to_owned()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        let mut state = SymbolState::default();
+        state.venue = "exness".to_owned();
+        state.symbol = "EURUSD".to_owned();
+        state.trade_count = 2;
+        state.order_flow_imbalance = 0.7;
+        state.ewma_abs_return = 0.0;
+        state.state_quality = 0.9;
+        state.last_event_ts_ms = Some(10_000);
+        let decision = market_profile_decision(
+            &event, &state, qoin_vector_engine::MarketProfile::Forex, "exness:EURUSD",
+        ).expect("profile evaluation should return a fail-closed decision");
+        assert_eq!(decision["decision"], "WAIT");
+        assert!((decision["coverage"].as_f64().unwrap() - (2.0 / 7.0)).abs() < 1e-12);
+        assert_eq!(decision["unavailable_features"].as_array().unwrap().len(), 5);
+    }
+
     #[tokio::test]
     async fn identical_synthetic_inputs_produce_identical_dataset_hash_and_run_id() {
         let events = synthetic_events(13);
