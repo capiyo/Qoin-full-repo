@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "./Typography";
 import { getQoinMarketHorizons, type QoinMarketHorizonsResponse } from "@qoin/core";
 
 type InstrumentOption = {
