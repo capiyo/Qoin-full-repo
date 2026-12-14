@@ -48,12 +48,12 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
       {pairWires.map(wire=>{const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);if(fromIndex==null||toIndex==null)return null;const a=pointFor(fromIndex,frame.vectors[fromIndex]),b=pointFor(toIndex,frame.vectors[toIndex]),active=selectedId==null||selectedId===wire.from||selectedId===wire.to;return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.14,Math.min(.42,.12+Math.abs(wire.weight)*.3)):.07} strokeWidth={Math.max(.65,Math.min(1.5,Math.abs(wire.weight)*1.4))*glyphScale}/>;})}
       {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
-      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"neutral"}</SvgText>
+      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" fontFamily="DMSans_700Bold" textAnchor="middle">>{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"neutral"}</SvgText>
       {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
         return <G key={v.name} opacity={muted ? .22 : 1}>
           <Circle cx={o.x} cy={o.y} r={((active?6:3.8)+depth*1.4)*glyphScale} fill="rgba(240,185,11,0.12)"/>
           {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={(v.weight==null?1.1:0.85+Math.min(1,Math.abs(v.weight))*2.8)*glyphScale}/><Polygon points={arrowHead(o,e,8*glyphScale)} fill="#F0B90B"/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+1.2*glyphScale:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+          <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+1.2*glyphScale:labelSize} fontWeight={active?"700":"500"} fontFamily={active?"DMSans_700Bold":"DMSans_500Medium"} textAnchor="middle">>{v.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
