@@ -33,7 +33,7 @@ export function WalletScreen({onAuthRequested}:Props) {
   </ScrollView></SafeAreaView>;
 }
 const s=StyleSheet.create({
- screen:{flex:1,backgroundColor:"#0B0E11"},content:{padding:18,paddingBottom:120,gap:14},
+ screen:{flex:1,backgroundColor:"#0B0E11"},content:{padding:18,paddingBottom:28,gap:14},
  eyebrow:{color:"#F0B90B",fontSize:10,fontWeight:"800",letterSpacing:1.2},title:{color:"#EAECEF",fontSize:26,fontWeight:"700"},subtitle:{color:"#848E9C",fontSize:12,marginTop:-8},
  balance:{backgroundColor:"transparent",borderRadius:0,padding:18,borderWidth:0,borderColor:"transparent"},muted:{color:"#848E9C",fontSize:12},amount:{color:"#EAECEF",fontSize:30,fontWeight:"700",marginTop:8},
  card:{backgroundColor:"transparent",borderRadius:0,padding:16,borderWidth:0,borderColor:"transparent",gap:12},switch:{flexDirection:"row",gap:8},switchItem:{paddingVertical:9,paddingHorizontal:18,borderRadius:22,borderWidth:1,borderColor:"#2B3139"},selected:{backgroundColor:"#1E2329",borderColor:"#F0B90B"},switchText:{color:"#F0B90B",fontWeight:"700"},
