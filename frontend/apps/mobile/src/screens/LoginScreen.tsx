@@ -57,7 +57,7 @@ export function LoginScreen() {
           <Text style={styles.brand}>Funspot</Text>
           <Text style={styles.subtitle}>Sign in or create your account to keep your research in sync.</Text>
           <Text style={styles.fieldLabel}>Email address</Text>
-          <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#98A2B3" autoCapitalize="none" autoComplete="email" keyboardType="email-address" editable={!emailBusy} style={styles.input} accessibilityLabel="Email address" />
+          <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#848E9C" selectionColor="#F0B90B" underlineColorAndroid="transparent" autoCapitalize="none" autoComplete="email" keyboardType="email-address" editable={!emailBusy} style={styles.input} accessibilityLabel="Email address" />
           {!codeSent ? (
             <Pressable accessibilityRole="button" disabled={emailBusy || !email.trim()} style={[styles.button, (emailBusy || !email.trim()) && styles.disabled]} onPress={() => void sendCode()}>
               {emailBusy ? <ActivityIndicator color="#0B0E11" /> : <Text style={styles.buttonText}>Continue with email</Text>}
@@ -65,7 +65,7 @@ export function LoginScreen() {
           ) : (
             <>
               <Text style={styles.codeHint}>Enter the six-digit code sent to {email}. It expires in 10 minutes.</Text>
-              <TextInput value={code} onChangeText={value => setCode(value.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#98A2B3" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
+              <TextInput value={code} onChangeText={value => setCode(value.replace(/[^0-9]/g, "").slice(0, 6))} placeholder="000000" placeholderTextColor="#848E9C" selectionColor="#F0B90B" underlineColorAndroid="transparent" keyboardType="number-pad" maxLength={6} editable={!emailBusy} style={[styles.input, styles.codeInput]} accessibilityLabel="Six-digit email verification code" />
               <Pressable accessibilityRole="button" disabled={emailBusy || code.length !== 6} style={[styles.button, (emailBusy || code.length !== 6) && styles.disabled]} onPress={() => void confirmCode()}>
                 {emailBusy ? <ActivityIndicator color="#0B0E11" /> : <Text style={styles.buttonText}>Verify email and continue</Text>}
               </Pressable>
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   brand: { color: "#EAECEF", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
   subtitle: { color: "#848E9C", fontSize: 14, textAlign: "center", marginBottom: 24 },
   fieldLabel: { color: "#B7BDC6", fontSize: 13, fontWeight: "600", marginBottom: 7 },
-  input: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 10, paddingHorizontal: 13, paddingVertical: 13, color: "#EAECEF", fontSize: 15, marginBottom: 12 },
+  input: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 10, paddingHorizontal: 13, paddingVertical: 13, backgroundColor: "#181A20", color: "#EAECEF", fontSize: 15, marginBottom: 12 },
   codeInput: { textAlign: "center", letterSpacing: 8, fontSize: 22, fontWeight: "700" },
   codeHint: { color: "#848E9C", fontSize: 13, lineHeight: 19, marginBottom: 10 },
   button: { backgroundColor: "#F0B90B", borderRadius: 10, padding: 14, alignItems: "center", minHeight: 48, justifyContent: "center" },
