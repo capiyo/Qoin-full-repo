@@ -6307,6 +6307,7 @@ pub(crate) async fn spawn_exness_stream(
             }
         };
         let stream_endpoint = endpoint.clone();
+        let stream_registry_endpoint = registry_endpoint.clone();
         let stream_http = http.clone();
         let stream_account_id = account_id.clone();
         account_tasks.spawn(async move {
@@ -6346,7 +6347,7 @@ pub(crate) async fn spawn_exness_stream(
                     Ok(conditions) => {
                         if let Some(definition) = exness_forex_instrument_definition(instrument, &conditions) {
                             submit_market_instrument_definition(
-                                &stream_http, &registry_endpoint, &definition, "exness",
+                                &stream_http, &stream_registry_endpoint, &definition, "exness",
                             ).await;
                         }
                     }
