@@ -29,7 +29,7 @@ type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 type WalletProps = NativeStackScreenProps<RootStackParamList, "Wallet">;
 
 function WalletRoute({ navigation }: WalletProps) {
-  return <WalletScreen onAuthRequested={() => navigation.navigate("Login")} />;
+  return <WalletScreen onAuthRequested={() => navigation.navigate("Login")} onBack={() => navigation.goBack()} />;
 }
 
 function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
