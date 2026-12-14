@@ -125,6 +125,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
   if (!input && !marketProfile) return { vectors: [], wires: [] };
   const decision = (input ?? {}) as MechanicsDecision;
   const profile = decision.market_mechanics?.feature_names?.length === 7
+    && (!marketProfile || decision.market_mechanics.profile === marketProfile)
     ? decision.market_mechanics : null;
   const names = profile ? unique(profile.feature_names)
     : marketProfile ? MARKET_PROFILE_FEATURE_NAMES[marketProfile]
