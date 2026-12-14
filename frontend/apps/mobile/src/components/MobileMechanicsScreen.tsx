@@ -177,8 +177,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
             <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
             <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
           </View>
-          <ScrollView contentContainerStyle={{paddingHorizontal:14,paddingBottom:Math.max(20,30)}} showsVerticalScrollIndicator={false}>
-            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(280,width-28)} height={300}/>}
+          <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
+            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(280,width-28)} height={Math.max(360,Math.floor(height*0.68))}/>}
             <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
           </ScrollView>
         </View>
@@ -208,11 +208,13 @@ const styles=StyleSheet.create({
   sheetTitle:{color: "#EAECEF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color: "#848E9C",fontSize:9},detailValue:{color: "#EAECEF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color: "#F0B90B",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:0,borderBottomColor:"transparent"},
   chartTrigger:{width:34,height:34,alignItems:"center",justifyContent:"center",borderRadius:17},
   chartBackdrop:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.38)"},
-  chartSheet:{maxHeight:"82%",borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",paddingTop:13,paddingBottom:0,backgroundColor:"#0B0E11"},
-  chartHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:16,paddingBottom:12},
+  chartSheet:{width:"100%",height:"88%",maxHeight:"88%",minHeight:0,borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",paddingTop:13,paddingBottom:0,backgroundColor:"#0B0E11"},
+  chartHeader:{flexDirection:"row",flex:0,alignItems:"center",justifyContent:"space-between",paddingHorizontal:16,paddingBottom:12},
+  chartContent:{flex:1,minHeight:0},
+  chartContentInner:{flexGrow:1,paddingHorizontal:14,paddingBottom:Math.max(20,30)},
   chartEyebrow:{color:"#848E9C",fontSize:8,fontWeight:"900",letterSpacing:1.2},chartTitle:{color:"#EAECEF",fontSize:15,fontWeight:"800",marginTop:3},
   chartClose:{width:32,height:32,borderRadius:16,backgroundColor:"#181A20",alignItems:"center",justifyContent:"center"},chartCloseText:{color:"#EAECEF",fontSize:23,lineHeight:26},
-  chartMessage:{minHeight:180,textAlign:"center",textAlignVertical:"center",color:"#848E9C",fontSize:11},chartFootnote:{marginTop:10,color:"#848E9C",fontSize:9},
+  chartMessage:{flex:1,minHeight:180,textAlign:"center",textAlignVertical:"center",color:"#848E9C",fontSize:11},chartFootnote:{marginTop:10,color:"#848E9C",fontSize:9},
   nav:{position:"absolute",bottom:14,alignSelf:"center",flexDirection:"row",alignItems:"center",gap:5,padding:5,borderRadius:999,borderWidth:1,borderColor: "#2B3139",backgroundColor: "#0B0E11",elevation:9},
   navItem:{width:43,height:43,alignItems:"center",justifyContent:"center",borderRadius:999},navActive:{backgroundColor: "#181A20"},navText:{color: "#848E9C",fontSize:17},navTextActive:{color: "#F0B90B"},
 });
