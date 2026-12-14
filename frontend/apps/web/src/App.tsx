@@ -592,6 +592,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
   const action = live?.decision?.action;
   const spread = live?.state?.spread_bps;
+  const bid = live?.state?.best_bid;
+  const ask = live?.state?.best_ask;
   const comments = social?.comments || [];
   const latestComment = comments[comments.length - 1];
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -687,6 +689,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <div>
             <span className="market-card-data-label">Spread</span>
             <strong>{spread == null ? "—" : spread.toFixed(2) + " bps"}</strong>
+            {bid != null || ask != null ? <small className="market-card-data-label">Bid {bid == null ? "—" : bid.toLocaleString(undefined,{maximumFractionDigits:8})} · Ask {ask == null ? "—" : ask.toLocaleString(undefined,{maximumFractionDigits:8})}</small> : null}
           </div>
         </div>
 
