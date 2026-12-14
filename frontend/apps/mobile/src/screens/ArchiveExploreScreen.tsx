@@ -953,7 +953,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               </View>
             </View>;
           })}
-        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : mode === "Stocks" ? "No stocks instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
 
 
       </ScrollView>
