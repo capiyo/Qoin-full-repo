@@ -45,6 +45,13 @@ pub struct AccessPointResponse {
     pub access_point: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ExnessHttpResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExnessError {
     InvalidCredentials(&'static str),
@@ -197,6 +204,50 @@ impl ExnessCredentials {
             return Err(ExnessError::InvalidCredentials("Gateway origin must be an HTTPS origin supplied by Exness"));
         }
         Ok(())
+    }
+
+    /// Send one signed REST request to an already-discovered account Access Point.
+    /// No retries are performed: a timeout after a mutating request is ambiguous
+    /// and must be reconciled using Exness operation/events/snapshot APIs.
+    pub async fn signed_request(
+        &self,
+        access_point: &str,
+        client: &reqwest::Client,
+        method: &str,
+        exact_path_and_query: &str,
+        body: &[u8],
+        idempotency_key: &str,
+    ) -> Result<ExnessHttpResponse, ExnessError> {
+        self.validate()?;
+        let base = url::Url::parse(access_point)
+            .map_err(|_| ExnessError::InvalidRequest("Access Point must be a valid HTTPS URL"))?;
+        if base.scheme() != "https" || base.host_str().is_none()
+            || base.path() != "/" || base.query().is_some() || base.fragment().is_some()
+        {
+            return Err(ExnessError::InvalidRequest("Access Point must be an HTTPS origin"));
+        }
+        let signed = sign_request(self, method, exact_path_and_query, body, idempotency_key, now_ms()?)?;
+        let http_method = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
+            .map_err(|_| ExnessError::InvalidRequest("invalid HTTP method"))?;
+        let url = format!("{}{}", access_point.trim_end_matches('/'), exact_path_and_query);
+        let mut request = client.request(http_method, url)
+            .header("User-Agent", "Qoin/ExnessTraderAdapter")
+            .header("Accept", "application/json")
+            .header("EXN-API-KEY", signed.api_key)
+            .header("EXN-IDEMPOTENCY-KEY", signed.idempotency_key)
+            .header("EXN-TIMESTAMP", signed.timestamp_ms)
+            .header("EXN-SIGN-VERSION", signed.sign_version)
+            .header("EXN-DATA", signed.data)
+            .header("EXN-SIGN", signed.signature);
+        if !body.is_empty() {
+            request = request.header("Content-Type", "application/json").body(body.to_vec());
+        }
+        let response = request.send().await
+            .map_err(|error| ExnessError::Transport(error.to_string()))?;
+        let status = response.status().as_u16();
+        let bytes = response.bytes().await
+            .map_err(|error| ExnessError::Transport(error.to_string()))?;
+        Ok(ExnessHttpResponse { status, body: bytes.to_vec() })
     }
 
     /// Discover and return the account's official REST/WebSocket access point.
