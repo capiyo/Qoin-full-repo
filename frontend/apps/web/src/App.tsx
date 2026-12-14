@@ -619,11 +619,12 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
       : price == null
         ? "—"
         : price.toLocaleString(undefined, { maximumFractionDigits: 8 });
+  const formatCardAction = (value?: string) => value ? value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase() : "No signal";
   const actionLabel = item.demo
     ? "Sample only"
     : showValidatedOpportunity
-      ? (item.validatedDecision || "Not validated")
-      : (action || "No signal");
+      ? (item.validatedDecision ? formatCardAction(item.validatedDecision) : "Not validated")
+      : formatCardAction(action);
 
   return <>
     <article
