@@ -6241,6 +6241,49 @@ pub(crate) async fn spawn_mt5_stream(
     }
 }
 
+fn exness_condition_decimal(
+    conditions: &serde_json::Value,
+    keys: &[&str],
+) -> Option<rust_decimal::Decimal> {
+    let nested = conditions.get("conditions").unwrap_or(conditions);
+    keys.iter().find_map(|key| {
+        let value = nested.get(*key).or_else(|| conditions.get(*key))?;
+        let raw = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+        rust_decimal::Decimal::from_str_exact(&raw).ok()
+    }).filter(|value| *value > rust_decimal::Decimal::ZERO)
+}
+
+fn exness_forex_instrument_definition(
+    symbol: &str,
+    conditions: &serde_json::Value,
+) -> Option<crate::market_instrument::InstrumentDefinition> {
+    let symbol = symbol.trim().to_ascii_uppercase();
+    if symbol.len() != 6 || !symbol.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    let definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("exness:{symbol}"),
+        market_class: crate::market_instrument::MarketClass::Forex,
+        venue_id: "exness".to_owned(),
+        native_symbol: format!("{symbol}_EXNESS"),
+        underlying_instrument_id: None,
+        base_currency: Some(symbol[..3].to_owned()),
+        quote_currency: symbol[3..].to_owned(),
+        settlement_currency: symbol[3..].to_owned(),
+        contract_multiplier: exness_condition_decimal(conditions,
+            &["contract_size", "contractSize", "contract_multiplier", "contractMultiplier"])?,
+        tick_size: exness_condition_decimal(conditions,
+            &["tick_size", "tickSize", "price_step", "priceStep", "min_price_step", "minPriceStep"])?,
+        quantity_step: exness_condition_decimal(conditions,
+            &["lot_step", "lotStep", "volume_step", "volumeStep", "min_volume_step", "minVolumeStep"])?,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: None,
+    };
+    definition.validate().ok().map(|_| definition)
+}
+
 pub(crate) async fn spawn_exness_stream(
     axum_addr: String,
     environment: Arc<crate::broker_env::BrokerEnvironment>,
