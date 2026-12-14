@@ -364,7 +364,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     const nextY = Math.max(0, event.nativeEvent.contentOffset.y);
     if (Math.abs(nextY - lastScrollYRef.current) > 1) setChromeVisibility(false);
     if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
-    chromeIdleTimerRef.current = setTimeout(() => setChromeVisibility(true), 220);
+    chromeIdleTimerRef.current = setTimeout(() => setChromeVisibility(true), 2);
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
