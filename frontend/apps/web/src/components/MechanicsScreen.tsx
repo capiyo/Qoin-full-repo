@@ -61,16 +61,17 @@ function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   return "derivatives";
 }
 function featureIndex(decision: QoinVectorDecision | null, key: string): number {
-  return Array.isArray(decision?.feature_names) ? decision.feature_names.indexOf(key) : -1;
+  const profile = decision?.market_mechanics;
+  return Array.isArray(profile?.feature_names) ? profile.feature_names.indexOf(key) : -1;
 }
 function featureValue(decision: QoinVectorDecision | null, key: string): number | undefined {
   const index = featureIndex(decision, key);
-  const value = index >= 0 ? decision?.attended_features?.[index] : undefined;
+  const value = index >= 0 ? decision?.market_mechanics?.attended_features?.[index] : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string): number | undefined {
   const from = featureIndex(decision, fromKey), to = featureIndex(decision, toKey);
-  const value = from >= 0 && to >= 0 ? decision?.attention?.[from]?.[to] : undefined;
+  const value = from >= 0 && to >= 0 ? decision?.market_mechanics?.attention?.[from]?.[to] : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
@@ -110,7 +111,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
     });
-    const action = String(decision?.decision ?? decision?.action ?? "").toUpperCase();
+    const action = String(decision?.market_mechanics?.decision ?? decision?.decision ?? decision?.action ?? "").toUpperCase();
     const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
     const forceIndex = nodes.length;
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
