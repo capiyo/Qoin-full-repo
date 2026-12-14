@@ -3917,3 +3917,9 @@ html, body, #root {
     padding: 10px 16px max(12px, env(safe-area-inset-bottom)) !important;
   }
 }
+
+
+/* App-wide typography contract: Archive card typeface on every page and control. */
+html, body, #root, #root * {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
