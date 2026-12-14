@@ -6453,7 +6453,8 @@ pub(crate) async fn spawn_exness_stream(
                         let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
                         let stream_client = stream_client_base.clone();
                         let stream_symbols = stream_symbols.clone();
-                        let stream_task = tokio::spawn(async move {
+                        let mut stream_tasks = tokio::task::JoinSet::new();
+                        stream_tasks.spawn(async move {
                             stream_client.stream_ticks_once(&stream_symbols, sender).await
                         });
                         while let Some(tick) = receiver.recv().await {
@@ -6473,12 +6474,13 @@ pub(crate) async fn spawn_exness_stream(
                                 submit_market_event(&stream_http, &stream_endpoint, &event, "exness").await;
                             }
                         }
-                        let outcome = stream_task.await;
+                        let outcome = stream_tasks.join_next().await;
                         stream_client_base.invalidate_access_point().await;
                         match outcome {
-                            Ok(Ok(())) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
-                            Ok(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
-                            Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                            Some(Ok(Ok(()))) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
+                            Some(Ok(Err(error))) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
+                            Some(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                            None => tracing::warn!(account_id=%stream_account_id,"Exness tick stream task exited without a result"),
                         }
                         tokio::time::sleep(Duration::from_secs(backoff)).await;
                         backoff = (backoff * 2).min(60).max(min_reconnect_seconds);
