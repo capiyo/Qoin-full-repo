@@ -158,9 +158,9 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
         const auto executionToken = incoming->getHeader("x-qoin-execution-token");
         if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
     }
-    const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
-    if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
     if (injectLedgerMaintenanceToken) {
+        // Never forward a caller-supplied maintenance token on this public
+        // diagnostics route; inject only the gateway's server-side secret.
         const char* operatorToken = std::getenv("QOIN_LEDGER_MAINTENANCE_TOKEN");
         if (!operatorToken || std::string(operatorToken).size() < 32) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "market-data diagnostics are not configured on the gateway"}});
@@ -169,6 +169,9 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
             return;
         }
         request->addHeader("x-qoin-ledger-maintenance-token", operatorToken);
+    } else {
+        const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
+        if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
     }
     client->sendRequest(request, [callback = std::move(callback)](drogon::ReqResult result,
         const drogon::HttpResponsePtr& response) mutable {
