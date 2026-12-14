@@ -793,6 +793,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         dataset_id: None,
         symbol: instrument.clone(),
         venue: venue.clone(),
+        instrument_id: Some(format!("mt5:{}:{}", broker_id, instrument.to_ascii_uppercase())),
         market_profile: Some(market_profile),
         data_mode: crate::state_paced::BacktestDataMode::Proxy,
         range_start_ms: Some(request.from_ms),
