@@ -427,6 +427,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         dataset_id: None,
         symbol: symbol.clone(),
         venue: "binance_usdm".into(),
+        market_profile: Some(qoin_vector_engine::MarketProfile::Derivatives),
         data_mode: BacktestDataMode::TradeLevel,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
