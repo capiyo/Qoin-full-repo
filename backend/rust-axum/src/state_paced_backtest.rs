@@ -556,6 +556,9 @@ pub(crate) struct StatePacedBacktestDecision {
     /// Exact deterministic vector-engine signal for historical 3D replay.
     #[serde(default)]
     pub vector_trace: Option<serde_json::Value>,
+    /// Canonical market-specific seven-variable gate, identical to live ingestion.
+    #[serde(default)]
+    pub market_mechanics: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -595,6 +598,57 @@ fn event_flow_side(event: &MarketEvent) -> FlowSide {
     }
 }
 
+fn market_profile_decision(
+    event: &MarketEvent,
+    state: &SymbolState,
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+) -> Option<serde_json::Value> {
+    let variables = qoin_vector_engine::profile_variables(profile).iter().map(|variable| {
+        // Match live ingestion: only measured rolling-state fields are mapped.
+        // Macro, earnings, valuation, options-IV and put/call inputs stay missing
+        // until an actual provider supplies them.
+        let raw: Option<f64> = match variable.key {
+            "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" =>
+                (state.trade_count > 0).then_some(state.order_flow_imbalance),
+            "liquidity_spread" | "market_depth_liquidity" =>
+                state.liquidity_available.then_some(state.liquidity_imbalance),
+            "realized_volatility" =>
+                (state.trade_count > 1).then_some(state.ewma_abs_return),
+            "open_interest_change" =>
+                state.open_interest.map(|_| state.open_interest_change),
+            "funding_pressure" => state.funding_rate,
+            "liquidation_pressure" =>
+                (state.liquidation_events > 0).then_some(state.liquidation_pressure),
+            "futures_basis_carry" => state.basis_bps,
+            _ => None,
+        };
+        let value = raw.filter(|value| value.is_finite()).map(f64::tanh);
+        let available = value.is_some();
+        qoin_vector_engine::VariableObservation {
+            key: variable.key.to_owned(),
+            value,
+            quality: if available { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
+            source: available.then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
+            event_time_ms: available.then(|| state.last_event_ts_ms.unwrap_or(event.ts_ms)),
+            available_at_ms: available.then_some(event.ts_ms),
+        }
+    }).collect::<Vec<_>>();
+    let snapshot = qoin_vector_engine::MarketMechanicsSnapshot {
+        profile,
+        instrument_id: instrument_id.to_owned(),
+        venue_id: event.venue.clone(),
+        event_time_cutoff_ms: event.ts_ms,
+        variables,
+        spread_bps: state.spread_bps,
+        spread_age_ms: state.last_book_ts_ms.zip(state.last_event_ts_ms)
+            .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
+    };
+    qoin_vector_engine::evaluate_market_snapshot(
+        &snapshot, &qoin_vector_engine::MarketMechanicsConfig::default(),
+    ).ok().and_then(|decision| serde_json::to_value(decision).ok())
+}
+
 fn decision_from_boundary(
     event: &MarketEvent,
     observation: ForceObservation,
@@ -604,7 +658,12 @@ fn decision_from_boundary(
     window_end_ms: i64,
     config: &StatePacedConfig,
     engine: &EngineConfig,
+    rolling_state: &SymbolState,
+    market_profile: Option<qoin_vector_engine::MarketProfile>,
 ) -> Result<StatePacedBacktestDecision, String> {
+    let market_mechanics = market_profile.and_then(|profile| market_profile_decision(
+        event, rolling_state, profile, &format!("{}:{}", event.venue, event.symbol),
+    ));
     let valid_windows = ring.valid_window_count();
     let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
     let combined_state = ring
@@ -629,6 +688,7 @@ fn decision_from_boundary(
             reason: Some(reason.to_owned()),
             entry_trace: None,
             vector_trace: None,
+            market_mechanics,
         });
     }
 
@@ -653,17 +713,31 @@ fn decision_from_boundary(
         .map_err(|error| format!("backtest vector trace serialization failed: {error}"))?;
     crate::state_paced::normalize_bson_json_numbers(&mut vector_trace)
         .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
+    let generic_action = weighted.action.to_ascii_uppercase();
+    let market_gate_action = market_mechanics.as_ref()
+        .and_then(|value| value.get("decision").and_then(serde_json::Value::as_str));
+    let profile_gate_passed = market_profile_is_required_from_value(market_mechanics.as_ref())
+        .map(|required| !required || matches!((generic_action.as_str(), market_gate_action),
+            ("BUY", Some("BUY")) | ("SELL", Some("SELL"))))
+        .unwrap_or(true);
+    let action = if profile_gate_passed { weighted.action.clone() } else { "wait".to_owned() };
+    let reason = if profile_gate_passed {
+        weighted.reject_reason.map(|reason| format!("{reason:?}"))
+    } else {
+        Some("market_specific_mechanics_gate_wait_or_mismatch".to_owned())
+    };
     Ok(StatePacedBacktestDecision {
         decision_at_ms: event.ts_ms,
         decision_event_id: event.event_id.clone(),
         window_start_ms,
         window_end_ms,
         valid_windows,
-        action: weighted.action,
+        action,
         score: Some(weighted.score),
-        reason: weighted.reject_reason.map(|reason| format!("{reason:?}")),
+        reason,
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
+        market_mechanics,
     })
 }
 
@@ -684,6 +758,7 @@ pub(crate) fn dataset_digest_scope(
         "symbol": &metadata.symbol,
         "venue": &metadata.venue,
         "data_mode": metadata.data_mode,
+        "market_profile": metadata.market_profile,
         "window_ms": config.window_ms,
         "ring_capacity": config.ring_capacity,
         "min_observations": config.min_observations,
@@ -824,6 +899,8 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 window_end_ms,
                 config,
                 engine,
+                &state,
+                metadata.market_profile,
             )?;
             decisions.push(decision);
         }
