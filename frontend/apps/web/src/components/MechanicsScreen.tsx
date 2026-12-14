@@ -111,7 +111,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
     });
-    const action = String(decision?.market_mechanics?.decision ?? decision?.decision ?? decision?.action ?? "").toUpperCase();
+    const action = String(decision?.market_mechanics?.decision ?? "").toUpperCase();
     const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
     const forceIndex = nodes.length;
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
@@ -484,7 +484,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
 
 function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
   if (!decision) return null;
-  const action = String(decision.market_mechanics?.decision ?? decision.decision ?? decision.action ?? "").toUpperCase();
+  const action = String(decision.market_mechanics?.decision ?? "").toUpperCase();
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
