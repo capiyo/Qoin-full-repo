@@ -238,6 +238,8 @@ pub struct ReplayDecision {
     pub measure_trace: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_mechanics: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_mechanics: Option<serde_json::Value>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplayFrameState {
@@ -449,7 +451,7 @@ fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConf
             Ok(ReplayDecision { action: signal.action, reason: signal.rationale,
                 score: Some(signal.score), alignment: Some(signal.alignment),
                 angle_radians: Some(signal.angle_radians), feature_trace: Some(signal.feature_trace),
-                measure_trace: None, engine_mechanics: Some(engine_mechanics) })
+                measure_trace: None, engine_mechanics: Some(engine_mechanics), market_mechanics: None })
         }, initial_capital, fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, checkpoint)
 }
 
@@ -491,7 +493,7 @@ pub fn replay_baseline(
                 action: action.into(),
                 reason: format!("non-optimized {baseline_name} research baseline"),
                 score: None, alignment: None, angle_radians: None,
-                feature_trace: None, measure_trace: None, engine_mechanics: None,
+                feature_trace: None, measure_trace: None, engine_mechanics: None, market_mechanics: None,
             })
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
@@ -1007,6 +1009,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
                 feature_trace: None,
                 measure_trace: None,
                 engine_mechanics: decision.vector_trace.clone(),
+                market_mechanics: decision.market_mechanics.clone(),
             })
         },
         initial_capital,
