@@ -509,6 +509,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       alignment: source.alignment ?? undefined,
       angle_radians: source.angle_radians ?? undefined,
       feature_trace: source.feature_trace ?? [],
+      market_mechanics: source.market_mechanics ?? null,
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
   const result = terminalOutcome(visibleDecision);
