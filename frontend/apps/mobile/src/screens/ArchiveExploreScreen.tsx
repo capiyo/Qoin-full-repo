@@ -882,44 +882,44 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 7 }}>
                   <View style={{ width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" }}><Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>{item.symbol.slice(0,1)}</Text></View>
                   <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 13, fontWeight: "700" }}>{item.name}</Text>
+                    <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 14, fontWeight: "700" }}>{item.name}</Text>
                     <Text style={{ color: "#848E9C", fontSize: 9 }}>{item.symbol}</Text>
                   </View>
                 </View>
-                <Text style={{ color: item.demo ? "#F0B90B" : snapshot?.state ? "#F0B90B" : "#848E9C", fontSize: 9, fontWeight: "800", letterSpacing: .4 }}>{item.demo ? "SAMPLE" : snapshot?.state ? "LIVE" : decision ? "SIGNAL" : "WAITING"}</Text>
+                <Text style={{ color: item.demo ? "#F0B90B" : snapshot?.state ? "#F0B90B" : "#848E9C", fontSize: 11, fontWeight: "700", letterSpacing: 0 }}>{item.demo ? "Sample" : snapshot?.event ? "Live" : snapshot?.state ? "Market data" : decision ? "Signal" : "Waiting"}</Text>
               </Pressable>
 
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 }}>
-                <Text style={{ color: "#848E9C", fontSize: 10 }}>{item.market}</Text>
-                <Text style={{ color: "#848E9C", fontSize: 10 }}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
-                <Text style={{ color: "#848E9C", fontSize: 10 }}>· {item.venue || "Venue unavailable"}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 11 }}>{item.market}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 11 }}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
+                <Text style={{ color: "#848E9C", fontSize: 11 }}>· {item.venue || "Venue unavailable"}</Text>
               </View>
 
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 }}>
                 <Text style={{ color: "#848E9C", fontSize: 12 }}>●</Text>
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Market brief</Text>
-                  <Text numberOfLines={2} style={{ color: "#B7BDC6", fontSize: 12, lineHeight: 16 }}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 10, fontWeight: "700" }}>Market brief</Text>
+                  <Text numberOfLines={2} style={{ color: "#B7BDC6", fontSize: 13, lineHeight: 17 }}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
                 </View>
               </View>
 
               <View style={{ flexDirection: "row", gap: 8, marginTop: 9 }}>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
-                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
+                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>Engine assessment</Text>
-                  <Text numberOfLines={1} style={{ color: "#F0B90B", fontSize: 11, fontWeight: "700" }}>{mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal")}</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Engine assessment</Text>
+                  <Text numberOfLines={1} style={{ color: "#F0B90B", fontSize: 12, fontWeight: "700" }}>{mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal")}</Text>
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 8, fontWeight: "700" }}>Spread</Text>
+                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Spread</Text>
                   <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 11, fontWeight: "700" }}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
                 </View>
               </View>
 
               <View style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                <Text style={{ color: "#848E9C", fontSize: 9 }}>7 variables · 7 × 7 measurements</Text>
+                <Text style={{ color: "#848E9C", fontSize: 10 }}>7 variables · 7 × 7 measurements</Text>
                 <Text style={{ color: "#848E9C", fontSize: 9 }}>{(cardSocial[cardSocialId(item)]?.comments.length || 0)} {(cardSocial[cardSocialId(item)]?.comments.length || 0) === 1 ? "comment" : "comments"}</Text>
               </View>
 
