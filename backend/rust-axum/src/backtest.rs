@@ -269,11 +269,17 @@ pub struct ReplayFrame {
 }
 
 fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
-    let Some(mechanics) = decision.engine_mechanics.as_ref() else { return Vec::new(); };
+    let profile = decision.market_mechanics.as_ref();
+    let Some(mechanics) = profile.or(decision.engine_mechanics.as_ref()) else { return Vec::new(); };
     let Some(attended) = mechanics.get("attended_features").and_then(serde_json::Value::as_array) else { return Vec::new(); };
-    let Some(vector) = mechanics.get("decision_vector").and_then(serde_json::Value::as_array) else { return Vec::new(); };
-    if attended.len() < 7 || vector.len() < 2 { return Vec::new(); }
+    if attended.len() < 7 { return Vec::new(); }
     let number = |value: &serde_json::Value| value.as_f64().filter(|n| n.is_finite()).unwrap_or(0.0) as f32;
+    let vector = mechanics.get("decision_vector").and_then(serde_json::Value::as_array)
+        .filter(|values| values.len() >= 2)
+        .map(|values| [number(&values[0]), number(&values[1])])
+        .or_else(|| profile.and_then(|value| value.get("score").and_then(serde_json::Value::as_f64))
+            .map(|score| [score.max(0.0) as f32, (-score).max(0.0) as f32]));
+    let Some(vector) = vector else { return Vec::new(); };
     let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
     let mut particles = Vec::with_capacity(7);
     for index in 0..7 {
@@ -291,7 +297,7 @@ fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
         });
     }
     simulate_3d(&particles, Motion3DConfig {
-        bullish: number(&vector[0]), bearish: number(&vector[1]),
+        bullish: vector[0], bearish: vector[1],
         structural: mechanics.get("interaction_contribution").map(number).unwrap_or(0.0),
         iterations: 24, repulsion: 0.012, damping: 0.88,
     }).unwrap_or_default()
