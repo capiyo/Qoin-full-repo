@@ -72,7 +72,7 @@ export function DashboardScreen() {
         {market === "FOREX" ? <OrderTicket symbol={active} quote={q} /> : (
           <View style={styles.executionNote}>
             <Text style={styles.executionNoteTitle}>Market data and research</Text>
-            <Text style={styles.executionNoteText}>A live order route is not currently enabled for this instrument class. Qoin will not send an order using a mismatched broker symbol.</Text>
+            <Text style={styles.executionNoteText}>A live order route is not currently enabled for this instrument class. Funspot will not send an order using a mismatched broker symbol.</Text>
           </View>
         )}
       </ScrollView>
