@@ -6815,6 +6815,28 @@ fn parse_binance_derivatives_message(
     None
 }
 
+#[cfg(test)]
+mod binance_options_stream_tests {
+    use super::parse_binance_derivatives_message;
+    use serde_json::json;
+
+    #[test]
+    fn options_ticker_updates_last_contract_price() {
+        let envelope = json!({
+            "stream": "btc-261225-100000-c@ticker",
+            "data": {
+                "e": "24hrTicker", "E": 1_800_000_000_000,
+                "s": "BTC-261225-100000-C", "c": "1250.5", "Q": "0.2"
+            }
+        });
+        let event = parse_binance_derivatives_message(&envelope, "binance_options")
+            .expect("options ticker should become a market event");
+        assert_eq!(event.event_type, "ticker");
+        assert_eq!(event.symbol, "BTC-261225-100000-C");
+        assert_eq!(event.price, Some(1250.5));
+    }
+}
+
 async fn spawn_binance_derivatives_stream(
     axum_addr: String,
     symbols: Vec<String>,
