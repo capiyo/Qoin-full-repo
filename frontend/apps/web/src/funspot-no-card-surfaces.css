@@ -2314,6 +2314,19 @@
   color: #848E9C !important;
   opacity: 1 !important;
 }
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button {
+  min-height: 42px !important;
+  padding: 10px 14px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  font-weight: 800 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button:disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+}
 #root .qoin-shell .funspot-history-sheet :where(button) {
   color: #F0B90B !important;
 }
