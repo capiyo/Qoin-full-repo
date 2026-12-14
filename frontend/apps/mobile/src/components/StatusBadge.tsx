@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { Text } from "./Typography";
 import type { FeedStatus } from "@qoin/core";
 import { colors } from "../theme";
 
