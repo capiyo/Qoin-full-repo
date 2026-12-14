@@ -44,7 +44,7 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
   }
   const pairWires=[...pairMap.values()].map(wire=>({...wire,weight:wire.weight/wire.count}));
   const vectorIndices=new Map<string,number>(frame.vectors.map((vector,index)=>[vector.name,index] as const));
-  return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
+  return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden",borderWidth:0,borderColor:"transparent",borderRadius:0,elevation:0,shadowColor:"transparent",shadowOpacity:0}}>
     <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
       {pairWires.map(wire=>{const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);if(fromIndex==null||toIndex==null)return null;const a=pointFor(fromIndex,frame.vectors[fromIndex]),b=pointFor(toIndex,frame.vectors[toIndex]),active=selectedId==null||selectedId===wire.from||selectedId===wire.to;return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.14,Math.min(.42,.12+Math.abs(wire.weight)*.3)):.07} strokeWidth={Math.max(.65,Math.min(1.5,Math.abs(wire.weight)*1.4))*glyphScale}/>;})}
       {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
