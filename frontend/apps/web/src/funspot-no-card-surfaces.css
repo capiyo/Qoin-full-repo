@@ -2274,3 +2274,26 @@
   box-shadow: none !important;
   content: none !important;
 }
+
+/* Mobile homepage feed runs to the viewport edge; the dock floats above it
+   instead of reserving a blank navigation-sized block in the document flow. */
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-home-slide {
+    padding-bottom: 12px !important;
+    scroll-padding-bottom: 12px !important;
+  }
+  #root .qoin-shell > nav.floating-navigation {
+    position: fixed !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px) !important;
+    z-index: 1000 !important;
+    margin: 0 !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-visible {
+    transform: translate3d(-50%, 0, 0) !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-hidden {
+    transform: translate3d(-50%, 90px, 0) !important;
+  }
+}
