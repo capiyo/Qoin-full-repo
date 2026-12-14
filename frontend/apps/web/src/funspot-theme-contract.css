@@ -1,0 +1,161 @@
+/* Funspot Midnight contract — last-loaded web theme layer.
+   This intentionally replaces legacy light-theme overrides without changing
+   market-state colors, research calculations, or interaction behavior. */
+:root { color-scheme: dark; }
+html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
+#root .qoin-shell {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #EAECEF !important;
+  font-family: var(--fs-font, "DM Sans", system-ui, sans-serif) !important;
+}
+#root .qoin-shell :is(.qoin-workspace,.qoin-home-lists,.qoin-home-carousel,
+.qoin-home-slide,.instrument-page-shell,.instrument-page,.instrument-page-body,
+.qoin-mechanics-screen,.qoin-mechanics-canvas,.qoin-account-page,.account-page,
+.qoin-account-content) {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell :is(.topbar,.home-header,.instrument-page-header,
+.instrument-page-footer,.account-page-heading,.modal-header,.modal-body,.modal-footer) {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #EAECEF !important;
+  border-color: transparent !important;
+}
+#root .qoin-shell :is(h1,h2,h3,h4,strong,b,.brand,.modal-title,
+.instrument-page-title,.account-page-heading h1) {
+  color: #EAECEF !important;
+}
+#root .qoin-shell :is(p,small,label,.muted,.eyebrow,.asset-description,
+.account-page-status,.instrument-page-subtitle) {
+  color: #848E9C !important;
+}
+#root .qoin-shell a,
+#root .qoin-shell :is(.text-action,.desktop-header-nav-item.active,
+.floating-nav-item.active,.qoin-card-kicker,.qoin-signal-state) {
+  color: #F0B90B !important;
+}
+#root .qoin-shell :is(input,select,textarea) {
+  color-scheme: dark !important;
+  accent-color: #F0B90B !important;
+  background: #181A20 !important;
+  background-color: #181A20 !important;
+  color: #EAECEF !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  caret-color: #F0B90B !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(input,select,textarea):focus {
+  border-color: #F0B90B !important;
+  outline: 0 !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
+}
+#root .qoin-shell :is(input,textarea)::placeholder { color: #848E9C !important; opacity: 1 !important; }
+#root .qoin-shell select option { background: #181A20 !important; color: #EAECEF !important; }
+#root .qoin-shell input::-webkit-calendar-picker-indicator {
+  filter: invert(82%) sepia(17%) saturate(1162%) hue-rotate(3deg) brightness(104%) contrast(101%);
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,
+.qoin-market-coverage,.qoin-payments-page,.qoin-account-page) {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #EAECEF !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(h1,h2,h3,h4,strong,b) { color: #EAECEF !important; }
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(p,small,label,span) { color: #B7BDC6; }
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(input,select,textarea) {
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+  color-scheme: dark !important;
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(input,select,textarea):focus {
+  border-color: #F0B90B !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(.qoin-derivatives-result,.qoin-derivatives-metrics>div,
+.qoin-derivatives-single-value,.qoin-live-trading-body,.qoin-live-readiness,
+.qoin-live-order-review,.qoin-live-receipt,.qoin-market-coverage-item,
+.account-page-card,.qoin-wallet-balance) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(button,.primary-button,.secondary-button) {
+  border-radius: 8px;
+}
+#root .qoin-shell :is(.qoin-derivatives-panel,.qoin-live-trading,.qoin-market-coverage,
+.qoin-payments-page) :is(button[type=submit],.primary-button,.qoin-derivatives-form button,
+.qoin-exness-connect-form>button) {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  border-color: #F0B90B !important;
+}
+#root .qoin-shell .qoin-payments-page .qoin-payment-status.succeeded,
+#root .qoin-shell .qoin-live-trading .qoin-live-readiness.ready strong { color: #0ECB81 !important; }
+#root .qoin-shell :is(.qoin-payments-page,.qoin-live-trading) :is(.error,.qoin-payment-error,.qoin-live-error) { color: #F6465D !important; }
+#root .qoin-shell .qoin-payments-page .qoin-payment-status.failed,
+#root .qoin-shell .qoin-payments-page .qoin-payment-status.rejected { color: #F6465D !important; }
+#root .qoin-shell .qoin-market-coverage .has-adapter { color: #0ECB81 !important; }
+#root .qoin-shell .qoin-market-coverage .no-adapter { color: #848E9C !important; }
+/* Shared page cards stay unpainted; only deliberate controls use raised surfaces. */
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.archive-card-face,.archive-card-live-face,
+.archive-card-chart-face,.archive-card-backtest-face,.feature-space-panel,
+.attention-panel,.live-state-panel,.strategy-map-panel,.contribution-panel,
+.macro-item,.news-item,.engine-metrics>div,.qoin-model-stat-grid>div,
+.account-page-card,.profile-card,.notification-card) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+/* Modal content is painted by the page canvas; no nested light panels. */
+#root .qoin-shell :is(.auth-overlay .auth-dialog,.account-menu,.profile-menu,
+.notification-panel,.qoin-mechanics-sheet,.mechanics-modal,.vector-modal,
+.modal-header,.modal-body,.modal-footer) {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+}
+#root .qoin-shell :is(.auth-overlay .auth-dialog,.account-menu,.profile-menu,
+.notification-panel,.qoin-mechanics-sheet,.mechanics-modal,.vector-modal) :is(input,select,textarea) {
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+  color-scheme: dark !important;
+}
+#root .qoin-shell :is(.primary-button,.qoin-primary-action,.auth-primary,
+.qoin-email-auth-button) {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  border-color: #F0B90B !important;
+}
+#root .qoin-shell :is(.secondary-button,.qoin-secondary-action) {
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+}
+@media(max-width:650px) {
+  #root .qoin-shell :is(.qoin-workspace,.qoin-home-lists,.instrument-page-body) {
+    min-width: 0 !important;
+    max-width: 100vw !important;
+  }
+  #root .qoin-shell .qoin-payments-page { padding-bottom: max(100px,env(safe-area-inset-bottom)) !important; }
+  #root .qoin-shell :is(.qoin-derivatives-form,.qoin-live-order-fields) {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+}
