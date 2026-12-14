@@ -158,4 +158,5 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
   #root .qoin-shell :is(.qoin-derivatives-form,.qoin-live-order-fields) {
     grid-template-columns: minmax(0,1fr) !important;
   }
+  #root .qoin-shell .qoin-derivatives-form label.wide { grid-column: 1 / -1 !important; }
 }
