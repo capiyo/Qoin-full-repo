@@ -589,7 +589,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
 }
 
 function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode, showValidatedOpportunity = false }: { item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; showValidatedOpportunity?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
-  const price = live?.state?.last_price ?? (item.demo ? item.demoPrice : undefined);
+  const price = live?.state?.last_price ?? live?.state?.mark_price ?? (item.demo ? item.demoPrice : undefined);
+  const priceMetricLabel = live?.state?.last_price != null ? "Last price" : live?.state?.mark_price != null ? "Mark price" : "Last price";
   const action = live?.decision?.action;
   const spread = live?.state?.spread_bps;
   const bid = live?.state?.best_bid;
@@ -679,7 +680,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
 
         <div className="market-card-result" aria-label="Latest market snapshot">
           <div>
-            <span className="market-card-data-label">{showValidatedOpportunity ? "Validated net edge" : "Last price"}</span>
+            <span className="market-card-data-label">{showValidatedOpportunity ? "Validated net edge" : priceMetricLabel}</span>
             <strong>{priceLabel}</strong>
           </div>
           <div>
@@ -690,6 +691,9 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
             <span className="market-card-data-label">Spread</span>
             <strong>{spread == null ? "—" : spread.toFixed(2) + " bps"}</strong>
             {bid != null || ask != null ? <small className="market-card-data-label">Bid {bid == null ? "—" : bid.toLocaleString(undefined,{maximumFractionDigits:8})} · Ask {ask == null ? "—" : ask.toLocaleString(undefined,{maximumFractionDigits:8})}</small> : null}
+            {live?.state?.funding_rate != null ? <small className="market-card-data-label">Funding {live.state.funding_rate.toFixed(5)}</small> : null}
+            {live?.state?.open_interest != null ? <small className="market-card-data-label">Open interest {live.state.open_interest.toLocaleString(undefined,{maximumFractionDigits:2})}</small> : null}
+            {live?.state?.basis_bps != null ? <small className="market-card-data-label">Basis {live.state.basis_bps.toFixed(2)} bps</small> : null}
           </div>
         </div>
 
