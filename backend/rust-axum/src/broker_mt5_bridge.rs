@@ -770,8 +770,11 @@ pub(crate) async fn run_mt5_state_paced_backtest(
     let actual_asset_class = match instrument_spec.asset_class {
         AssetClass::Forex => "forex",
         AssetClass::Equity | AssetClass::Etf => "stocks",
-        AssetClass::Derivative | AssetClass::Commodity | AssetClass::Crypto | AssetClass::Index => "derivatives",
-        AssetClass::FixedIncome | AssetClass::Other => "unsupported",
+        // MT5's generic Derivative/Index/Commodity/Crypto classifications do
+        // not provide the contract identity required to call them listed
+        // futures or options. Keep them unavailable until that metadata exists.
+        AssetClass::Derivative | AssetClass::Commodity | AssetClass::Crypto | AssetClass::Index
+        | AssetClass::FixedIncome | AssetClass::Other => "unsupported",
     };
     if actual_asset_class != asset_class {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
@@ -783,7 +786,6 @@ pub(crate) async fn run_mt5_state_paced_backtest(
     let market_profile = match actual_asset_class {
         "forex" => qoin_vector_engine::MarketProfile::Forex,
         "stocks" => qoin_vector_engine::MarketProfile::Stocks,
-        "derivatives" => qoin_vector_engine::MarketProfile::Derivatives,
         _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
             "error":"unsupported market profile for historical MT5 stream"
         }))),
