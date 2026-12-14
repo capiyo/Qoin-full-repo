@@ -6298,6 +6298,32 @@ fn exness_forex_instrument_definition(
     definition.validate().ok().map(|_| definition)
 }
 
+#[cfg(test)]
+mod exness_registry_definition_tests {
+    use super::exness_forex_instrument_definition;
+    use serde_json::json;
+
+    #[test]
+    fn exness_forex_registration_requires_verified_currency_and_contract_steps() {
+        let conditions = json!({
+            "contract_size": 100_000,
+            "tick_size": 0.00001,
+            "lot_step": 0.01
+        });
+        let definition = exness_forex_instrument_definition("EURUSD", &conditions)
+            .expect("complete EURUSD conditions should produce a canonical Forex definition");
+        assert_eq!(definition.instrument_id, "exness:EURUSD");
+        assert_eq!(definition.native_symbol, "EURUSD_EXNESS");
+        assert_eq!(definition.market_class, crate::market_instrument::MarketClass::Forex);
+        assert!(exness_forex_instrument_definition("XAUUSD", &conditions).is_none());
+        assert!(exness_forex_instrument_definition("BTCUSD", &conditions).is_none());
+        assert!(exness_forex_instrument_definition("EURUSD", &json!({
+            "contract_size": 100_000,
+            "lot_step": 0.01
+        })).is_none());
+    }
+}
+
 pub(crate) async fn spawn_exness_stream(
     axum_addr: String,
     environment: Arc<crate::broker_env::BrokerEnvironment>,
