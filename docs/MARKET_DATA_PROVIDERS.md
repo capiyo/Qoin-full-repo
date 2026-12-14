@@ -314,3 +314,12 @@ Finnhub's default WebSocket subscription candidates are restricted to catalogue 
 ### Live and historical mechanics parity
 
 The provider-stream historical runner now carries an explicit market profile in its source metadata. Exness historical candles are evaluated as Forex, MT5 historical ticks derive Forex/Stocks/Derivatives from the broker's instrument specification, and Binance USD-M history is evaluated as Derivatives. At each historical decision boundary, the runner applies the same seven-variable profile mapping, timestamp checks, spread gate, coverage requirement and BUY/SELL agreement gate used by live ingestion. Missing profile variables remain unavailable and force WAIT; generic vector output cannot override a missing or disagreeing market-specific gate. The selected profile is included in the dataset digest so differently classified runs cannot share an identity.
+
+
+### Broker-account instrument registration
+
+MT5 account discovery now requests each selected instrument's broker specification and upserts a venue-specific canonical definition for verified Forex and Equity instruments. The event's provider-native symbol (for example, `EURUSD_HFM`) and venue identity are retained, while the instrument ID is stable within that broker venue. MT5 CFDs and other broker asset classes are not mislabeled as listed futures/options when expiry, underlying and settlement metadata are absent.
+
+Exness account discovery now checks Forex-pair candidates against a supported fiat-currency code set and retrieves contract conditions before registration. A pair is registered only when the API supplies positive contract multiplier, tick size and quantity step. Metals, crypto symbols and non-FX instruments are not classified as Forex. Missing or incomplete conditions result in an explicit skipped registration rather than guessed increments.
+
+The MT5 and Exness worker supervisors now retain ownership of their account and connection tasks for the full provider lease lifetime. Lease diagnostics therefore reflect an active supervisor rather than a short-lived task that detached its actual quote connections.
