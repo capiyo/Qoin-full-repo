@@ -892,7 +892,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const formatCardAction = (value?: string) => value ? value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase() : "No signal";
             const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction ? formatCardAction(archiveAction) : "Not validated") : formatCardAction(decision?.action);
             return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
-              <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
+              <Pressable android_ripple={{ color: "transparent" }} accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
                 <View style={styles.marketCardMeta}>
                   <View style={styles.marketCardIdentity}>
                     <View style={styles.marketCardAvatar}><Text style={styles.marketCardAvatarText}>{item.symbol.slice(0,1)}</Text></View>
