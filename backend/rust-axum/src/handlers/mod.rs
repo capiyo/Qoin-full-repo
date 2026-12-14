@@ -6024,24 +6024,35 @@ pub(crate) async fn submit_market_instrument_definition(
             return;
         }
     };
-    match client.post(endpoint)
-        .header("x-qoin-ledger-maintenance-token", maintenance_token)
-        .json(definition).send().await {
-        Ok(response) if !response.status().is_success() => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
-                status=%status, response=%body.chars().take(300).collect::<String>(),
-                "provider instrument registration rejected");
+    for attempt in 0..3_u32 {
+        match client.post(endpoint)
+            .header("x-qoin-ledger-maintenance-token", &maintenance_token)
+            .json(definition).send().await {
+            Ok(response) if response.status().is_success() => {
+                tracing::debug!(provider, venue=%definition.venue_id,
+                    symbol=%definition.native_symbol, "provider instrument registered in canonical registry");
+                return;
+            }
+            Ok(response) => {
+                let status = response.status();
+                let retryable = status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                let body = response.text().await.unwrap_or_default();
+                tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+                    status=%status, attempt=attempt+1,
+                    response=%body.chars().take(300).collect::<String>(),
+                    "provider instrument registration request rejected");
+                if !retryable || attempt == 2 { return; }
+            }
+            Err(error) => {
+                tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+                    attempt=attempt+1, error=%error,
+                    "provider instrument registration request failed");
+                if attempt == 2 { return; }
+            }
         }
-        Ok(_) => tracing::debug!(provider, venue=%definition.venue_id,
-            symbol=%definition.native_symbol, "provider instrument registered in canonical registry"),
-        Err(error) => tracing::warn!(provider, venue=%definition.venue_id,
-            symbol=%definition.native_symbol, error=%error,
-            "provider instrument registration request failed"),
+        tokio::time::sleep(Duration::from_secs(1_u64 << attempt)).await;
     }
 }
-
 
 /// Exness account-scoped tick ingestion. Each account resolves its own access point,
 /// discovers its available instruments, and reconnects with bounded backoff.
