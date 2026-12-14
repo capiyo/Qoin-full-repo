@@ -1048,7 +1048,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
         {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "rgba(240,185,11,0.12)" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "#F0B90B" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#0B0E11", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView contentContainerStyle={styles.modalContent}>
             <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
           </ScrollView>
@@ -1074,15 +1074,15 @@ const styles = StyleSheet.create({
   setOverlapMiddle: { flex: 1.1, alignItems: "center", gap: 4, paddingHorizontal: 6, borderLeftWidth: 1, borderRightWidth: 1, borderColor: "transparent" },
   setOverlapCount: { color: "#F0B90B", fontSize: 18, fontWeight: "800" },
   vectorOutputBridge: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent" },
-  mobileBacktest: { gap: 11, padding: 13, borderRadius: 15, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  mobileBacktest: { gap: 11, padding: 13, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "#0B0E11" },
   backtestInputs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   backtestInputWrap: { flexGrow: 1, flexBasis: "30%", minWidth: 85, gap: 5 },
-  backtestInput: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#181A20", fontSize: 12 },
-  backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 22, backgroundColor: "#F0B90B" },
+  backtestInput: { borderWidth: 0, borderColor: "transparent", borderRadius: 0, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#0B0E11", fontSize: 12 },
+  backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestDisabled: { opacity: 0.55 },
-  backtestRunText: { color: "#0B0E11", fontWeight: "800", fontSize: 11 },
+  backtestRunText: { color: "#F0B90B", fontWeight: "800", fontSize: 11 },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "transparent" },
+  backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
   traceSource: { gap: 4, padding: 10, borderRadius: 10, backgroundColor: "transparent" },
   traceValue: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
@@ -1207,13 +1207,13 @@ const styles = StyleSheet.create({
   noteTitle: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
   noteCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
   footer: { color: "#848E9C", fontSize: 8, fontWeight: "700", letterSpacing: 1, textAlign: "center", marginTop: 25 },
-  modalShade: { flex: 1, justifyContent: "flex-start", backgroundColor: "transparent" },
-  modalCard: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "transparent", borderRadius: 0, overflow: "hidden" },
-  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 19, borderBottomWidth: 0, borderBottomColor: "transparent" },
+  modalShade: { flex: 1, justifyContent: "flex-start", backgroundColor: "#0B0E11" },
+  modalCard: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "#0B0E11", borderRadius: 0, overflow: "hidden" },
+  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 19, borderBottomWidth: 0, borderBottomColor: "transparent", backgroundColor: "#0B0E11" },
   modalTitle: { color: "#EAECEF", fontSize: 22, fontWeight: "800" },
-  close: { width: 31, height: 31, borderRadius: 16, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
+  close: { width: 31, height: 31, borderRadius: 0, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
   closeText: { color: "#848E9C", fontSize: 20 },
-  modalContent: { paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18 },
+  modalContent: { paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18, backgroundColor: "#0B0E11" },
   mapTitle: { color: "#848E9C", fontSize: 12, fontWeight: "700" },
   mapCopy: { color: "#848E9C", fontSize: 10, marginTop: 4 },
   mapWrap: { width: "100%", marginTop: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 12, overflow: "hidden" },
@@ -1255,10 +1255,10 @@ const styles = StyleSheet.create({
   attentionValue: { fontSize: 8, fontVariant: ["tabular-nums"] },
   disclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, padding: 11, backgroundColor: "transparent", borderRadius: 9, marginTop: 15 },
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, padding: 14, borderTopWidth: 0, borderTopColor: "transparent" },
-  closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#181A20" },
+  closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 0, backgroundColor: "#0B0E11" },
   closeActionText: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
-  saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 9, backgroundColor: "#F0B90B" },
-  saveActionText: { color: "#0B0E11", fontSize: 11, fontWeight: "700" },
+  saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 0, backgroundColor: "#0B0E11" },
+  saveActionText: { color: "#F0B90B", fontSize: 11, fontWeight: "700" },
 
   cardMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginLeft: 48, marginTop: 9, marginBottom: 9 },
   cardMetaChip: { overflow: "hidden", color: "#848E9C", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
