@@ -12,6 +12,7 @@ import "./qoin-olympiad.css";
 import "./binance-midnight.css";
 import "./transparent-page-cards.css";
 import "./funspot-no-card-surfaces.css";
+import "./funspot-theme-contract.css";
 // Keep the transparent card contract last: remove card chrome without changing Binance theme tokens, page canvas, or controls.
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
