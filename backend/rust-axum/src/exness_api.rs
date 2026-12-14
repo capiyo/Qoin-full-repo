@@ -1275,6 +1275,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         dataset_id: None,
         symbol: instrument.clone(),
         venue: "exness".into(),
+        market_profile: Some(qoin_vector_engine::MarketProfile::Forex),
         data_mode: crate::state_paced::BacktestDataMode::Proxy,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
