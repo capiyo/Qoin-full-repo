@@ -3545,6 +3545,17 @@ pub(crate) async fn get_market_provider_health(
     } else { None };
     let worker_lease_status = if worker_key.is_none() { "not_tracked" }
         else if worker_lease.is_some() { "leased" } else { "not_leased" };
+    let provider_configuration_status = match venue.as_str() {
+        "finnhub" => if env::var("FINNHUB_API_KEY").map(|value| !value.trim().is_empty()).unwrap_or(false) {
+            "credentials_configured"
+        } else { "not_configured" },
+        "binance_usdm" | "binance_coinm" | "binance_options" => "public_feed_no_api_key_required",
+        "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" => {
+            if s.broker_environment.credentials(&venue).is_some() { "credentials_configured" }
+            else { "not_configured" }
+        }
+        _ => "provider_not_registered",
+    };
     let worker_heartbeat_at_ms = worker_lease.as_ref()
         .and_then(|document| document.get_i64("heartbeat_at_ms").ok());
     let worker_lease_expires_at_ms = worker_lease.as_ref()
@@ -3556,6 +3567,8 @@ pub(crate) async fn get_market_provider_health(
             "live_event_count":0,
             "freshness_status":"no_observations",
             "max_ingest_age_ms":max_age_ms,
+            "provider_configuration_status":provider_configuration_status,
+            "provider_configuration_status":provider_configuration_status,
             "worker_key":worker_key,
             "worker_lease_status":worker_lease_status,
             "worker_heartbeat_at_ms":worker_heartbeat_at_ms,
