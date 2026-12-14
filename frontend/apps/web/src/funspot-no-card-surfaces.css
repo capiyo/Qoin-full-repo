@@ -2230,3 +2230,47 @@
     pointer-events: none !important;
   }
 }
+
+
+/* Backtest sheet: one uninterrupted canvas, with no dividers or nested surfaces. */
+#root .qoin-shell .funspot-history-sheet,
+#root .qoin-shell .funspot-history-sheet :where(*) {
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet {
+  background: #0B0E11 !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(hr, .divider, .separator, [role="separator"]) {
+  display: none !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(*):not(svg):not(path) {
+  border-color: transparent !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(button, input, select, textarea) {
+  background: #0B0E11 !important;
+  color: #EAECEF !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(button) {
+  color: #F0B90B !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input, select, textarea)::placeholder {
+  color: #848E9C !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(table, thead, tbody, tr, th, td) {
+  background: #0B0E11 !important;
+  border: 0 !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(*::before, *::after) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  content: none !important;
+}
