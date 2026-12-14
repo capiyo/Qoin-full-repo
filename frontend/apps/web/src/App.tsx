@@ -611,7 +611,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     };
   }, [historyOpen]);
 
-  const statusLabel = item.demo ? "SAMPLE" : live?.state ? "LIVE" : action ? "SIGNAL" : "WAITING";
+  const statusLabel = item.demo ? "Sample" : live?.event ? "Live" : live?.state ? "Market data" : action ? "Signal" : "Waiting";
   const priceLabel = item.demo
     ? "—"
     : showValidatedOpportunity
