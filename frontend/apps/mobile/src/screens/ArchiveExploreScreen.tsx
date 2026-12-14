@@ -881,7 +881,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const latestComment = social.comments[social.comments.length - 1];
             const marketStatus = item.demo ? "Sample" : snapshot?.event ? "Live" : snapshot?.state ? "Market data" : decision ? "Signal" : "Waiting";
             const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
-            const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal");
+            const formatCardAction = (value?: string) => value ? value.toLowerCase().replace(/^\\w/, (letter) => letter.toUpperCase()) : "No signal";
+            const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction ? formatCardAction(archiveAction) : "Not validated") : formatCardAction(decision?.action);
             return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
               <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
                 <View style={styles.marketCardMeta}>
@@ -1280,10 +1281,10 @@ const styles = StyleSheet.create({
   marketCardName: { flex: 1, minWidth: 0, gap: 1 },
   marketCardNameText: { color: "#EAECEF", fontSize: 14, fontWeight: "700" },
   marketCardSymbol: { color: "#848E9C", fontSize: 9, lineHeight: 12 },
-  marketCardStatus: { flexShrink: 0, color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  marketCardStatus: { flexShrink: 0, color: "#848E9C", fontSize: 11, fontWeight: "700" },
   marketCardStatusActive: { color: "#F0B90B" },
   marketCardSecondary: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 },
-  marketCardSecondaryText: { color: "#848E9C", fontSize: 10, lineHeight: 14 },
+  marketCardSecondaryText: { color: "#848E9C", fontSize: 11, lineHeight: 14 },
   marketCardPreview: { flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 },
   marketCardPreviewMark: { color: "#848E9C", fontSize: 12, paddingTop: 1 },
   marketCardPreviewCopy: { flex: 1, minWidth: 0, gap: 2 },
@@ -1295,10 +1296,10 @@ const styles = StyleSheet.create({
   marketCardMetricValue: { color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
   marketCardMetricAction: { color: "#F0B90B", fontSize: 12, fontWeight: "700" },
   marketCardActivity: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4, marginTop: 8 },
-  marketCardActivityText: { color: "#848E9C", fontSize: 9, lineHeight: 13 },
+  marketCardActivityText: { color: "#848E9C", fontSize: 10, lineHeight: 13 },
   marketCardCommentPreview: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
   marketCardCommentMark: { color: "#848E9C", fontSize: 15, lineHeight: 18 },
-  marketCardCommentText: { flex: 1, minWidth: 0, color: "#B7BDC6", fontSize: 11 },
+  marketCardCommentText: { flex: 1, minWidth: 0, color: "#B7BDC6", fontSize: 12 },
   marketCardFooter: { minWidth: 0, marginTop: 10, paddingHorizontal: 12 },
   marketCardFooterTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   marketCardCommentPrompt: { flex: 1, minWidth: 0 },
