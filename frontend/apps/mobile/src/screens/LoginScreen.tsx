@@ -87,7 +87,7 @@ export function LoginScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#0B0E11", justifyContent: "flex-end", padding: 0 },
   keyboard: { flex: 1, width: "100%", justifyContent: "flex-end" },
-  cardScroll: { width: "100%", maxHeight: "92%", flexGrow: 0, backgroundColor: "#181A20", borderTopLeftRadius: 26, borderTopRightRadius: 26, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, overflow: "hidden" },
+  cardScroll: { width: "100%", maxHeight: "92%", flexGrow: 0, backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, overflow: "hidden" },
   card: { padding: 24, paddingTop: 14, paddingBottom: 32 },
   sheetHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: "#5E6673", marginBottom: 18 },
   brand: { color: "#EAECEF", fontSize: 28, fontWeight: "700", textAlign: "center", marginBottom: 8 },
