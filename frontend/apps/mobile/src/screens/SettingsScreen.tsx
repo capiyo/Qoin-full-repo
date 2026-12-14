@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, Text, Switch, StyleSheet } from "react-native";
+import { View, Switch, StyleSheet } from "react-native";
+import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
 
