@@ -1012,7 +1012,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       </Modal>
       <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
         <Pressable style={styles.accountShade} onPress={() => setAccountOpen(false)}><Pressable style={styles.accountSheet} onPress={(event) => event.stopPropagation()}>
-          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
+          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Funspot without an account")}</Text></View></View>
           {qoinUser ? <>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setProfileOpen(true); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
             {onWalletRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onWalletRequested(); }}><Text style={styles.accountActionText}>Wallet · M-Pesa</Text></Pressable> : null}
@@ -1025,10 +1025,10 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           </>}
         </Pressable></Pressable>
       </Modal>
-      <Modal visible={profileOpen} transparent animationType="fade" onRequestClose={() => setProfileOpen(false)}>
-        <View style={styles.modalShade}><View style={styles.profileModal}>
+      <Modal visible={profileOpen} transparent animationType="slide" onRequestClose={() => setProfileOpen(false)}>
+        <View style={styles.sheetShade}><ScrollView style={styles.profileModal} contentContainerStyle={{ paddingBottom: Math.max(20, insets.bottom + 12) }} keyboardShouldPersistTaps="handled">
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
-          <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
+          <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Funspot member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
           <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:9}}>
             <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
@@ -1048,13 +1048,13 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
             {notificationPreferences ? <Text style={{color: "#848E9C",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
           </View>
           <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
-        </View></View>
+        </ScrollView></View>
       </Modal>
       <Modal visible={notificationsOpen} transparent animationType="slide" onRequestClose={() => setNotificationsOpen(false)}>
-        <View style={styles.modalShade}><View style={styles.notificationModal}>
+        <View style={styles.sheetShade}><View style={[styles.notificationModal, { paddingBottom: Math.max(12, insets.bottom) }]}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>LIVE ENGINE EVENTS</Text><Text style={styles.modalTitle}>Notifications</Text><Text style={styles.assetMeta}>{unreadNotifications} unread · saved history</Text></View><Pressable onPress={() => setNotificationsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.notificationActions}><Pressable onPress={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}><Text style={styles.notificationActionText}>Mark all read</Text></Pressable></View>
-          <ScrollView contentContainerStyle={styles.notificationContent}>{notifications.length ? notifications.map((item) => <View key={item.id} style={[styles.notificationItem, item.read && styles.notificationRead]}><Text style={styles.notificationMeta}>{item.kind.toUpperCase()} · {item.symbol} · {new Date(item.createdAt).toLocaleTimeString()}</Text><Text style={styles.notificationTitle}>{item.title}</Text><Text style={styles.notificationBody}>{item.body}</Text><Text style={styles.notificationPayload}>{item.details}</Text></View>) : <Text style={styles.noteCopy}>No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</Text>}</ScrollView>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.notificationContent}>{notifications.length ? notifications.map((item) => <View> key={item.id} style={[styles.notificationItem, item.read && styles.notificationRead]}><Text style={styles.notificationMeta}>{item.kind.toUpperCase()} · {item.symbol} · {new Date(item.createdAt).toLocaleTimeString()}</Text><Text style={styles.notificationTitle}>{item.title}</Text><Text style={styles.notificationBody}>{item.body}</Text><Text style={styles.notificationPayload}>{item.details}</Text></View>) : <Text style={styles.noteCopy}>No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</Text>}</ScrollView>
         </View></View>
       </Modal>
       <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
@@ -1111,10 +1111,10 @@ const styles = StyleSheet.create({
   notificationGlyph: { color: "#F0B90B", fontSize: 18 },
   notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
   notificationBadgeText: { color: "#0B0E11", fontSize: 7, fontWeight: "800" },
-  notificationModal: { maxHeight: "88%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
+  notificationModal: { width: "100%", maxHeight: "88%", flexShrink: 1, backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
   notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationActionText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
-  notificationContent: { padding: 14 },
+  notificationContent: { flexGrow: 1, padding: 14, paddingBottom: 20 },
   notificationItem: { paddingVertical: 12, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationRead: { opacity: 0.6 },
   notificationMeta: { color: "#848E9C", fontSize: 8, fontWeight: "800" },
@@ -1144,7 +1144,7 @@ const styles = StyleSheet.create({
   accountEmail: { color: "#848E9C", fontSize: 9, marginTop: 3 },
   accountAction: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 11 },
   accountActionText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
-  profileModal: { width: "100%", paddingBottom: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
+  profileModal: { width: "100%", maxHeight: "88%", flexGrow: 0, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
   profileIdentity: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingVertical: 16 },
   profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   profileUidLabel: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
@@ -1219,6 +1219,7 @@ const styles = StyleSheet.create({
   noteCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
   footer: { color: "#848E9C", fontSize: 8, fontWeight: "700", letterSpacing: 1, textAlign: "center", marginTop: 25 },
   modalShade: { flex: 1, justifyContent: "flex-start", backgroundColor: "#0B0E11" },
+  sheetShade: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
   modalCard: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "#0B0E11", borderRadius: 0, overflow: "hidden" },
   modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 19, borderBottomWidth: 0, borderBottomColor: "transparent", backgroundColor: "#0B0E11" },
   modalTitle: { color: "#EAECEF", fontSize: 22, fontWeight: "800" },
