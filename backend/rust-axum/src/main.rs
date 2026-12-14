@@ -29,6 +29,7 @@ mod broker_adapter_skeleton;
 mod broker_catalogue;
 mod firebase_identity;
 mod broker_account_store;
+mod exness_auth;
 mod broker_allocation;
 mod broker_allocation_policy;
 mod broker_fanout;
