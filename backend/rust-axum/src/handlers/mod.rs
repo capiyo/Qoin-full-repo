@@ -6005,6 +6005,43 @@ pub(crate) async fn submit_market_event(client: &reqwest::Client, endpoint: &str
 }
 
 
+pub(crate) async fn submit_market_instrument_definition(
+    client: &reqwest::Client,
+    endpoint: &str,
+    definition: &crate::market_instrument::InstrumentDefinition,
+    provider: &str,
+) {
+    if let Err(error) = definition.validate() {
+        tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+            error=%error, "provider instrument definition failed canonical validation");
+        return;
+    }
+    let maintenance_token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
+        _ => {
+            tracing::error!(provider, "instrument registration disabled: QOIN_LEDGER_MAINTENANCE_TOKEN is missing or too short");
+            return;
+        }
+    };
+    match client.post(endpoint)
+        .header("x-qoin-ledger-maintenance-token", maintenance_token)
+        .json(definition).send().await {
+        Ok(response) if !response.status().is_success() => {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+                status=%status, response=%body.chars().take(300).collect::<String>(),
+                "provider instrument registration rejected");
+        }
+        Ok(_) => tracing::debug!(provider, venue=%definition.venue_id,
+            symbol=%definition.native_symbol, "provider instrument registered in canonical registry"),
+        Err(error) => tracing::warn!(provider, venue=%definition.venue_id,
+            symbol=%definition.native_symbol, error=%error,
+            "provider instrument registration request failed"),
+    }
+}
+
+
 /// Exness account-scoped tick ingestion. Each account resolves its own access point,
 /// discovers its available instruments, and reconnects with bounded backoff.
 
