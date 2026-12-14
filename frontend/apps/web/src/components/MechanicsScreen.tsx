@@ -473,8 +473,8 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
 
   return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Seven market vectors converging on one force node that displays BUY or SELL when the engine decides. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
-    <div className="qoin-vector-webgl-labels" aria-hidden="true">
-      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
+    <div className="qoin-vector-webgl-labels" aria-label="Select a market variable">
+      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")} role={node.kind === "main" && mode === "main" ? "button" : undefined} tabIndex={node.kind === "main" && mode === "main" ? 0 : undefined} aria-label={node.kind === "main" ? "Open feeders for " + node.label : undefined} onClick={node.kind === "main" && mode === "main" ? () => selectRef.current?.(index) : undefined} onKeyDown={node.kind === "main" && mode === "main" ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectRef.current?.(index); } } : undefined} style={{ pointerEvents: node.kind === "main" && mode === "main" ? "auto" : "none", cursor: node.kind === "main" && mode === "main" ? "pointer" : "default" }}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
     </div>
     <span className="qoin-vector-webgl-mode">{mode === "main" ? "WEBGL 3D VECTOR FIELD · 7 DOMAINS" : "WEBGL 3D FEEDER FIELD · COMPLETE K7"}</span>
   </div>;
