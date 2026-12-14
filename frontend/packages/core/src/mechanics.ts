@@ -1,4 +1,4 @@
-import type { QoinMarketMechanicsDecision, QoinVectorDecision } from "./qoinApi";
+import type { QoinMarketMechanicsDecision, QoinMarketProfile, QoinVectorDecision } from "./qoinApi";
 
 export const QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF = 0.18;
 export const QOIN_MECHANICS_MOTION_DURATION_MS = 180;
@@ -25,6 +25,12 @@ export type MechanicsVector = {
 };
 export type MechanicsWire = { from: string; to: string; weight: number };
 export type MechanicsFrame = { vectors: MechanicsVector[]; wires: MechanicsWire[] };
+const MARKET_PROFILE_FEATURE_NAMES: Record<QoinMarketProfile, string[]> = {
+  forex: ["order_flow_imbalance", "liquidity_spread", "realized_volatility", "rate_differential", "macro_divergence", "session_momentum", "currency_risk_pressure"],
+  stocks: ["equity_order_flow", "market_depth_liquidity", "realized_volatility", "earnings_revisions", "valuation_pressure", "sector_relative_strength", "institutional_short_flow"],
+  derivatives: ["open_interest_change", "funding_pressure", "liquidation_pressure", "options_implied_volatility", "put_call_pressure", "futures_basis_carry", "derivative_order_flow"],
+};
+
 export type MechanicsSelection = { selectedId: string | null; modalOpen: boolean };
 export type MechanicsMotionState = {
   from: MechanicsFrame | null;
@@ -115,31 +121,32 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   return result;
 }
 
-export function buildMechanicsFrame(input: QoinVectorDecision | null): MechanicsFrame {
+export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProfile?: QoinMarketProfile): MechanicsFrame {
   if (!input) return { vectors: [], wires: [] };
   const decision = input as MechanicsDecision;
   const names = payloadNames(decision);
   const fallbackPositions = deterministicPositions(names);
   const profile = decision.market_mechanics?.feature_names?.length === 7
     ? decision.market_mechanics : null;
-  const featureTrace = profile ? [] : decision.feature_trace ?? [];
+  const featureTrace = profile || marketProfile ? [] : decision.feature_trace ?? [];
   const traces = new Map(featureTrace.map((item) => [item.name, item]));
   const vectors = names.map((name): MechanicsVector => {
     const trace = traces.get(name);
     const traceRaw = trace?.raw_value;
-    const featureRaw = profile ? undefined : decision.features?.[name];
-    const inputRaw = profile ? undefined : decision.raw_inputs?.[name];
+    const featureRaw = profile || marketProfile ? undefined : decision.features?.[name];
+    const inputRaw = profile || marketProfile ? undefined : decision.raw_inputs?.[name];
     const traceNormalized = trace?.normalized_value;
     const traceClamped = trace?.clamped_value;
     const canonicalIndex = profile
       ? profile.feature_names.indexOf(name)
+      : marketProfile ? -1
       : Array.isArray(decision.feature_names) ? decision.feature_names.indexOf(name) : -1;
     const attendedValue = canonicalIndex >= 0
       ? (profile ? profile.attended_features?.[canonicalIndex] : decision.attended_features?.[canonicalIndex])
       : undefined;
     const traceContribution = profile
       ? profile.directional_contributions?.[canonicalIndex]
-      : trace?.directional_contribution;
+      : marketProfile ? undefined : trace?.directional_contribution;
     const raw = profile ? null : finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
     const normalized = finite(attendedValue) ? attendedValue
       : finite(traceNormalized) ? traceNormalized
@@ -157,8 +164,8 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     const direction = signedValue == null ? null : (signedValue < 0 ? baseDirection + Math.PI : baseDirection);
     const length = magnitude == null ? 0 : magnitude * 0.18;
     const end = direction == null ? origin : { x: origin.x + Math.cos(direction) * length, y: origin.y + Math.sin(direction) * length };
-    const adaptiveWeight = profile ? undefined : decision.adaptive_v2?.variable_weights?.[name];
-    const traceWeight = profile ? undefined : trace?.directional_weight;
+    const adaptiveWeight = profile || marketProfile ? undefined : decision.adaptive_v2?.variable_weights?.[name];
+    const traceWeight = profile || marketProfile ? undefined : trace?.directional_weight;
     const weight = finite(adaptiveWeight) ? adaptiveWeight : finite(traceWeight) ? traceWeight : null;
     const traceScale = trace?.scale;
     const traceSpacing = trace?.spacing;
@@ -177,6 +184,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
   const traceNames = featureTrace.map((item) => item.name);
   const matrixNames: string[] = profile
     ? profile.feature_names
+    : marketProfile ? []
     : decision.feature_names && decision.feature_names.length === matrix?.length
       ? decision.feature_names
       : (traceNames.length === matrix?.length ? traceNames : []);
@@ -198,7 +206,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     }
     wires.push({ from, to, weight });
   };
-  for (const relation of (profile ? [] : (decision.adaptive_v2?.matrix ?? []))) {
+  for (const relation of (profile || marketProfile ? [] : (decision.adaptive_v2?.matrix ?? []))) {
     const aggregate = finite(relation.weight) ? relation.weight
       : finite(relation.contemporaneous_association_mean) ? relation.contemporaneous_association_mean : null;
     if (aggregate != null) {
