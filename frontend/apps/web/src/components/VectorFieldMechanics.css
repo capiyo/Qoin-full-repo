@@ -781,7 +781,6 @@ body > .qoin-chart-sheet-backdrop {
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   overscroll-behavior: contain !important;
-  touch-action: none;
 }
 body > .qoin-vector-modal-backdrop > .qoin-vector-modal,
 body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
