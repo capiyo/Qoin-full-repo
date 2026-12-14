@@ -1663,16 +1663,7 @@ export default function App() {
   }, [instruments, validatedOpportunities]);
   const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
 
-  // Desktop always opens a real mechanics view for the first Archive item.
-  // This keeps the right-hand workspace useful on a fresh/anonymous visit.
-  useEffect(() => {
-    const desktop = document.documentElement.dataset.qoinPlatform === "desktop"
-      || window.matchMedia("(min-width: 1051px)").matches;
-    if (!desktop || accountPage || routePath.startsWith("/app/instrument/") || selected || !archived.length) return;
-    const first = archived[0];
-    setSelected(first);
-    setMechanicsTab("vector");
-  }, [archived, selected, accountPage, routePath, algorithmBySymbol]);
+  // Keep the homepage as the initial desktop state. Mechanics opens only after a user selects an instrument.
 
   void CardContributionGraph;
 
@@ -1853,7 +1844,7 @@ export default function App() {
               name={selected.name}
               demo={selected.demo}
               demoPrice={selected.demoPrice}
-              onBack={() => { if (archived[0]) setSelected(archived[0]); }}
+              onBack={closeInstrument}
               onSwitchMode={(mode) => switchInstrumentMode(selected, mode)}
             />
           ) : selected ? (
@@ -1866,7 +1857,8 @@ export default function App() {
           ) : (
             <div className="desktop-mechanics-empty">
               
-              <p>Loading the first archived instrument…</p>
+              <h2>Choose an instrument</h2>
+              <p>Select a market card from your Archive to open its Mechanics workspace.</p>
             </div>
           )}
         </section>
