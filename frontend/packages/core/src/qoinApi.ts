@@ -263,6 +263,64 @@ export function getQoinMarketProviderHealth(symbol: string, venue: string, maxAg
   );
 }
 
+export type QoinMarketProfile = "forex" | "stocks" | "derivatives";
+export type QoinMarketMechanicsVariable = {
+  key: string;
+  value: number | null;
+  quality: number;
+  source?: string | null;
+  event_time_ms?: number | null;
+  available_at_ms?: number | null;
+};
+export type QoinMarketMechanicsSnapshot = {
+  profile: QoinMarketProfile;
+  instrument_id: string;
+  venue_id: string;
+  event_time_cutoff_ms: number;
+  variables: QoinMarketMechanicsVariable[];
+  spread_bps?: number | null;
+  spread_age_ms?: number | null;
+};
+export type QoinMarketMechanicsDecision = {
+  profile: QoinMarketProfile;
+  instrument_id: string;
+  decision: "BUY" | "SELL" | "WAIT";
+  score: number;
+  alignment: number;
+  coverage: number;
+  feature_names: string[];
+  feature_labels: string[];
+  directional_contributions: number[];
+  availability_statuses: string[];
+  attended_features: number[];
+  attention: number[][];
+  unavailable_features: string[];
+  rationale: string;
+};
+export type QoinMarketMechanicsProfiles = {
+  engine: string;
+  schema_version: number;
+  profiles: Array<{ profile: QoinMarketProfile; variable_count: 7; variables: Array<{
+    key: string; label: string; feeders: string[];
+  }> }>;
+  attention: { rows: 7; columns: 7; fully_connected: boolean };
+  missing_data_policy: string;
+  execution_authorized: false;
+};
+export function getQoinMarketMechanicsProfiles(): Promise<QoinMarketMechanicsProfiles> {
+  return request<QoinMarketMechanicsProfiles>("/api/v1/mechanics/profiles");
+}
+/** Evaluates a causally timestamped, profile-specific seven-variable snapshot; research only. */
+export function evaluateQoinMarketMechanics(
+  snapshot: QoinMarketMechanicsSnapshot,
+  config?: { minimum_coverage?: number; signal_threshold?: number; maximum_spread_bps?: number; maximum_spread_age_ms?: number; interaction_strength?: number },
+): Promise<{ engine: string; research_only: true; execution_authorized: false; decision: QoinMarketMechanicsDecision }> {
+  return request("/api/v1/mechanics/evaluate", {
+    method: "POST",
+    body: JSON.stringify({ snapshot, config }),
+  }, true);
+}
+
 export function getQoinMarketState(symbol: string, venue?: string): Promise<QoinMarketState> {
   return request<QoinMarketState>(`/api/v1/state?symbol=${encodeURIComponent(symbol)}${venue ? `&venue=${encodeURIComponent(venue)}` : ""}`);
 }
