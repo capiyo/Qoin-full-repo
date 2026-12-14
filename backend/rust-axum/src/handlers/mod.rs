@@ -6754,6 +6754,15 @@ fn parse_binance_derivatives_message(
             funding_rate: None, open_interest: None, liquidation_side: None,
         });
     }
+    if event_name == "24hrTicker" {
+        return Some(MarketEvent {
+            event_id: format!("ticker:{symbol}:{timestamp}"), venue: venue.into(), symbol,
+            event_type: "ticker".into(), ts_ms: timestamp, price: stream_number(data.get("c")),
+            size: stream_number(data.get("Q")), side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
     if event_name == "trade" {
         let id = data.get("t").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
         return Some(MarketEvent {
@@ -6818,9 +6827,17 @@ async fn spawn_binance_derivatives_stream(
     let mut stream_names = Vec::new();
     for symbol in &symbols {
         let symbol = symbol.to_ascii_lowercase();
-        stream_names.push(format!("{symbol}@trade"));
-        stream_names.push(format!("{symbol}@depth20@100ms"));
-        if !options_market {
+        if options_market {
+            // Binance European options use optionTrade rather than the
+            // USD-M/COIN-M trade stream name. Ticker and book streams are
+            // contract-specific and remain on the public derivatives endpoint.
+            stream_names.push(format!("{symbol}@optionTrade"));
+            stream_names.push(format!("{symbol}@depth20@100ms"));
+            stream_names.push(format!("{symbol}@bookTicker"));
+            stream_names.push(format!("{symbol}@ticker"));
+        } else {
+            stream_names.push(format!("{symbol}@trade"));
+            stream_names.push(format!("{symbol}@depth20@100ms"));
             stream_names.push(format!("{symbol}@bookTicker"));
             stream_names.push(format!("{symbol}@markPrice@1s"));
             stream_names.push(format!("{symbol}@forceOrder"));
