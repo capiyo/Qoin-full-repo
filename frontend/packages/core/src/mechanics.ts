@@ -198,7 +198,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null): Mechanics
     }
     wires.push({ from, to, weight });
   };
-  for (const relation of profile ? [] : decision.adaptive_v2?.matrix ?? []) {
+  for (const relation of (profile ? [] : (decision.adaptive_v2?.matrix ?? []))) {
     const aggregate = finite(relation.weight) ? relation.weight
       : finite(relation.contemporaneous_association_mean) ? relation.contemporaneous_association_mean : null;
     if (aggregate != null) {
