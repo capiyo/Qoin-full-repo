@@ -813,6 +813,9 @@ body > .qoin-chart-sheet-backdrop {
   backdrop-filter: blur(5px);
   overscroll-behavior: contain !important;
 }
+body > .qoin-chart-sheet-backdrop {
+  background: rgba(11, 14, 17, .46) !important;
+}
 body > .qoin-vector-modal-backdrop > .qoin-vector-modal,
 body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
   position: relative !important;
