@@ -135,7 +135,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{active=false;};
   },[chartOpen,symbol]);
 
-  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision),[visibleDecision]);
+  const mechanicsProfile=mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined;
+  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision,mechanicsProfile),[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
