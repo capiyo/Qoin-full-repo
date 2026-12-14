@@ -7,6 +7,7 @@ import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
+import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
@@ -603,13 +604,16 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   useEffect(() => {
     if (!historyOpen) return;
     const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.body.style.overscrollBehavior;
     document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setHistoryOpen(false);
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousOverscroll;
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [historyOpen]);
@@ -736,7 +740,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
       </footer>
     </article>
-    {historyOpen ? <div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+    {historyOpen ? createPortal(<div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
       <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
         <div className="funspot-history-sheet-handle" aria-hidden="true" />
         <header className="funspot-history-sheet-header">
@@ -747,7 +751,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
         </div>
       </section>
-    </div> : null}
+    </div>, document.body) : null}
   </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
@@ -1059,6 +1063,20 @@ export default function App() {
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
   const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
   const [commentDraft,setCommentDraft]=useState("");
+  useEffect(() => {
+    if (!commentsTarget) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setCommentsTarget(null); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousOverscroll;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [commentsTarget]);
   const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
   const selectedMode: InstrumentMode = selected ? (selected.demo ? "live" : cardModeBySymbol[selected.symbol] || "live") : "live";
@@ -2035,12 +2053,12 @@ export default function App() {
         <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
       </section></main> : null}
 
-      {commentsTarget?<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
+      {commentsTarget ? createPortal(<div className="qoin-comments-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
         <header className="qoin-comments-header"><button type="button" className="qoin-comments-back" aria-label="Back to Explore" onClick={() => setCommentsTarget(null)}>←</button><div><p className="eyebrow">{commentsTarget.symbol}</p><h2 id="qoin-comments-title">Comments · {commentsTarget.name}</h2></div><button type="button" className="qoin-comments-close" aria-label="Close comments" onClick={()=>setCommentsTarget(null)}>×</button></header>
         <div className="qoin-comments-list">{(exploreSocial[commentsTarget.id]?.comments||[]).length?(exploreSocial[commentsTarget.id]?.comments||[]).map(c=><article className="qoin-comment" key={c.id}><div><strong>{c.author}</strong><time>{new Date(c.createdAt).toLocaleString()}</time></div><p>{c.body}</p></article>):<div className="qoin-comments-empty"><strong>No comments yet</strong><p>Be the first to join this discussion.</p></div>}</div>
         <form className="qoin-comment-composer" onSubmit={e=>{e.preventDefault();submitExploreComment()}}><textarea value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Message…" rows={1} maxLength={1200} aria-label="Write a comment"/><button type="submit" className="qoin-comment-send" aria-label="Send comment" title="Send comment" disabled={!commentDraft.trim()}><span aria-hidden="true">➤</span></button></form>
-       </section></div>:null}
+       </section></div>, document.body) : null}
     </div>
   );
 }
