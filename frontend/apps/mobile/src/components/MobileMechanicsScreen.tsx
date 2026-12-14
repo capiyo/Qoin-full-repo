@@ -148,7 +148,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
-  const activeProfileDecision=visibleDecision?.market_mechanics?.profile===mechanicsProfile?visibleDecision.market_mechanics:null;
+  const candidateProfileDecision=visibleDecision?.market_mechanics;
+  const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??"")).toUpperCase();
   const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
   return <View style={styles.screen}>
