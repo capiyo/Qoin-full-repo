@@ -2630,39 +2630,16 @@ pub(crate) async fn run(){
     if market_ingestion_token_configured() {
         let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
         if binance_enabled {
-            let discovered_usdm_symbols = startup_catalogue.get("items")
-                .and_then(|items| items.as_array())
-                .map(|items| items.iter()
-                    .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("binance_usdm"))
-                    .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
-                    .collect::<Vec<_>>())
-                .unwrap_or_default();
-            let symbols = env::var("QOIN_BINANCE_STREAM_SYMBOLS").ok()
-                .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
-                    .map(|value| value.to_ascii_uppercase()).collect::<Vec<_>>())
-                .filter(|symbols| !symbols.is_empty())
-                .unwrap_or(discovered_usdm_symbols);
-            if symbols.is_empty() {
-                tracing::warn!("Binance USD-M stream enabled but no live contracts were discovered; no symbols were fabricated");
-            } else {
-            tracing::info!(subscription_count=symbols.len(), "Binance USD-M subscriptions sourced from canonical instrument registry");
-            let adapter_addr=internal_addr.clone();
-            let open_interest_addr=internal_addr.clone();
-            let open_interest_symbols=symbols.clone();
             let provider_state = state.clone();
             tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-market", move || {
-                let address = adapter_addr.clone();
-                let subscribed_symbols = symbols.clone();
-                async move { spawn_binance_stream(address, subscribed_symbols).await; }
+                let address = internal_addr.clone();
+                async move {
+                    spawn_registry_market_stream(address, RegistryStreamProvider::BinanceUsdm).await;
+                }
             }));
-            let provider_state = state.clone();
-            tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-open-interest", move || {
-                let address = open_interest_addr.clone();
-                let subscribed_symbols = open_interest_symbols.clone();
-                async move { spawn_binance_open_interest(address, subscribed_symbols).await; }
-            }));
-            }
-        } else { tracing::info!("Binance USD-M public market stream disabled by configuration"); }
+        } else {
+            tracing::info!("Binance USD-M public market stream disabled by configuration");
+        }
 
         // Discover COIN-M contracts from the same live Binance exchange catalogue
         // used to register instrument identities; do not invent a static symbol list.
