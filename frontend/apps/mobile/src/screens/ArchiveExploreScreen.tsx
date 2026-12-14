@@ -893,7 +893,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                       <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
                     </View>
                   </View>
-                  <Text style={[styles.marketCardStatus, (item.demo || snapshot?.event || snapshot?.state) && styles.marketCardStatusActive]}>{marketStatus}</Text>
+                  <Text style={[styles.marketCardStatus, (item.demo || snapshot?.event || snapshot?.state || archiveAction) && styles.marketCardStatusActive]}>{marketStatus}</Text>
                 </View>
 
                 <View style={styles.marketCardSecondary}>
