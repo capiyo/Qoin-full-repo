@@ -3519,6 +3519,36 @@ pub(crate) async fn get_market_provider_health(
         }))),
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let worker_key = match venue.as_str() {
+        "finnhub" => Some("finnhub-market"),
+        "binance_usdm" => Some("binance-market"),
+        "binance_coinm" => Some("binance-coinm-market"),
+        "binance_options" => Some("binance-options-market"),
+        "exness" => Some("exness-quotes"),
+        "hfm" | "xm" | "fxpesa" | "fxtm" => Some("mt5-quotes"),
+        _ => None,
+    };
+    let worker_lease = if let Some(key) = worker_key {
+        let leases: Collection<Document> = s.database.collection("market_provider_worker_leases");
+        match leases.find_one(doc! {
+            "worker_key": key,
+            "lease_expires_at_ms": { "$gt": now_ms }
+        }, None).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(worker_key=key,error=%error,"market provider lease diagnostic query failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider worker status is temporarily unavailable"
+                })));
+            }
+        }
+    } else { None };
+    let worker_lease_status = if worker_key.is_none() { "not_tracked" }
+        else if worker_lease.is_some() { "leased" } else { "not_leased" };
+    let worker_heartbeat_at_ms = worker_lease.as_ref()
+        .and_then(|document| document.get_i64("heartbeat_at_ms").ok());
+    let worker_lease_expires_at_ms = worker_lease.as_ref()
+        .and_then(|document| document.get_i64("lease_expires_at_ms").ok());
     let Some(state) = state else {
         return (StatusCode::OK, Json(serde_json::json!({
             "venue":venue,
@@ -3526,8 +3556,12 @@ pub(crate) async fn get_market_provider_health(
             "live_event_count":0,
             "freshness_status":"no_observations",
             "max_ingest_age_ms":max_age_ms,
+            "worker_key":worker_key,
+            "worker_lease_status":worker_lease_status,
+            "worker_heartbeat_at_ms":worker_heartbeat_at_ms,
+            "worker_lease_expires_at_ms":worker_lease_expires_at_ms,
             "observed_at_ms":now_ms,
-            "coverage_note":"no live state-paced observations in memory; no raw event history is written to MongoDB"
+            "coverage_note":"no live state-paced observations in memory; worker lease is a separate process-liveness signal and does not prove provider connectivity; no raw event history is written to MongoDB"
         })));
     };
     let last_event_ts_ms = state.last_event_ts_ms;
@@ -3552,8 +3586,12 @@ pub(crate) async fn get_market_provider_health(
             "source_timestamp_status":source_timestamp_status,
             "source_event_age_ms":source_event_age_ms,
             "max_source_event_age_ms":max_age_ms,
+            "worker_key":worker_key,
+            "worker_lease_status":worker_lease_status,
+            "worker_heartbeat_at_ms":worker_heartbeat_at_ms,
+            "worker_lease_expires_at_ms":worker_lease_expires_at_ms,
             "observed_at_ms":now_ms,
-            "coverage_note":"derived from the current state-paced in-memory session; receipt latency and provider-side completeness are not inferred"
+            "coverage_note":"derived from the current state-paced in-memory session; worker lease is not proof of provider connectivity; receipt latency and provider-side completeness are not inferred"
         }))
     )
 }
