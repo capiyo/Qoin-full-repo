@@ -897,8 +897,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
                 <View style={styles.marketCardSecondary}>
                   <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.market}</Text>
-                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.providerStatus || item.provider || "Provider unavailable"}</Text>
-                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.venue || "Venue unavailable"}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.venue || "Venue unavailable"}</Text>
                 </View>
 
                 <View style={styles.marketCardPreview}>
@@ -926,7 +926,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
                 <View style={styles.marketCardActivity}>
                   <Text style={styles.marketCardActivityText}>7 variables · 7 × 7 measurements</Text>
-                  <Text style={styles.marketCardActivityText}>{social.comments.length} {social.comments.length === 1 ? "comment" : "comments"}</Text>
+                  <Text style={styles.marketCardActivityText}>{social.comments.length ? social.comments.length + (social.comments.length === 1 ? " comment" : " comments") : "Market discussion"}</Text>
                 </View>
 
                 <View style={styles.marketCardCommentPreview}>
