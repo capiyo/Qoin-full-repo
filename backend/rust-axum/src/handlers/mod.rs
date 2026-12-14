@@ -6026,7 +6026,7 @@ pub(crate) async fn submit_market_instrument_definition(
     };
     for attempt in 0..3_u32 {
         match client.post(endpoint)
-            .header("x-qoin-ledger-maintenance-token", &maintenance_token)
+            .header("x-qoin-ledger-maintenance-token", maintenance_token.as_str())
             .json(definition).send().await {
             Ok(response) if response.status().is_success() => {
                 tracing::debug!(provider, venue=%definition.venue_id,
