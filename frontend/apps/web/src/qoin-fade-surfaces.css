@@ -1941,13 +1941,13 @@ html, body, #root,
 }
 /* Speech-bubble composer with a blue send glyph; never render a filled Post button. */
 .qoin-shell .qoin-comment-composer {
-  border: 1px solid rgba(241,243,247,.13) !important;
-  border-radius: 22px 22px 22px 7px !important;
-  background: #F4F6FA !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #0B0E11 !important;
 }
 .qoin-shell .qoin-comment-composer:focus-within {
-  border-color: rgba(104,169,255,.42) !important;
-  background: #F4F6FA !important;
+  border-color: transparent !important;
+  background: #0B0E11 !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
   border: 1px solid #2B3139 !important;
@@ -1961,7 +1961,7 @@ html, body, #root,
   border: 0 !important;
   border-radius: 50% !important;
   background: transparent !important;
-  color: #2563EB !important;
+  color: #F0B90B !important;
   font-size: 20px !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
