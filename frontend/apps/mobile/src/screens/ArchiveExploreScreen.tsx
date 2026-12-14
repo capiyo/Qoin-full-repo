@@ -365,6 +365,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
+  const [instrumentSearch, setInstrumentSearch] = useState("");
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -758,6 +759,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     return () => { active = false; clearInterval(timer); };
   }, []);
   const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
+  const normalizedSearch = instrumentSearch.trim().toLowerCase();
+  const filteredData = useMemo(() => normalizedSearch ? data.filter((item) => [item.name, item.symbol, item.market, item.detail, item.venue, item.engineVenue, item.provider, item.providerStatus].filter(Boolean).join(" ").toLowerCase().includes(normalizedSearch)) : data, [data, normalizedSearch]);
   void news;
   void newsStatus;
   void newsCategory;
@@ -867,12 +870,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
+      <View style={styles.homeHeader}>
         <View style={styles.topline}><Text style={styles.brand}>Funspot</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
-                
+        <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
+      </View>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
-         {data.length ? <View style={styles.instrumentList}>
-          {data.map((item) => {
+         {filteredData.length ? <View style={styles.instrumentList}>
+          {filteredData.map((item) => {
             const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
@@ -953,7 +958,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               </View>
             </View>;
           })}
-        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : mode === "Stocks" ? "No stocks instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{normalizedSearch ? "No instruments match your search." : mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : mode === "Stocks" ? "No stocks instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
 
 
       </ScrollView>
@@ -1103,8 +1108,9 @@ const styles = StyleSheet.create({
   notificationBody: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
   notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
-  content: { paddingHorizontal: 12, paddingTop: 48, paddingBottom: 88 },
-  topline: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 12, height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
+  homeHeader: { zIndex: 20, backgroundColor: "#0B0E11" },
+  content: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 88 },
+  topline: { height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
