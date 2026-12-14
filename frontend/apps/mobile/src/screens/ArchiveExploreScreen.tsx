@@ -891,7 +891,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const marketStatus = item.demo ? "Sample"
               : eventAgeMs != null ? (eventAgeMs >= 0 && eventAgeMs <= 15_000 ? "Live" : "Stale")
               : snapshot?.state ? "Market data" : (decision || archiveAction) ? "Signal" : "Waiting";
-            const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
+            const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : ((snapshot?.state?.last_price ?? snapshot?.state?.mark_price)?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
+            const priceMetricLabel = snapshot?.state?.last_price != null ? "Last price" : snapshot?.state?.mark_price != null ? "Mark price" : "Last price";
             const formatCardAction = (value?: string) => value ? value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase() : "No signal";
             const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction ? formatCardAction(archiveAction) : "Not validated") : formatCardAction(decision?.action);
             return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
@@ -923,7 +924,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
 
                 <View style={styles.marketCardResult}>
                   <View style={styles.marketCardMetric}>
-                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
+                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated net edge" : priceMetricLabel}</Text>
                     <Text numberOfLines={1} style={styles.marketCardMetricValue}>{displayedValue}</Text>
                   </View>
                   <View style={styles.marketCardMetric}>
@@ -934,6 +935,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                     <Text style={styles.marketCardMetricLabel}>Spread</Text>
                     <Text numberOfLines={1} style={styles.marketCardMetricValue}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
                     {snapshot?.state?.best_bid != null || snapshot?.state?.best_ask != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Bid {snapshot?.state?.best_bid == null ? "—" : snapshot.state.best_bid.toLocaleString(undefined,{maximumFractionDigits:8})} · Ask {snapshot?.state?.best_ask == null ? "—" : snapshot.state.best_ask.toLocaleString(undefined,{maximumFractionDigits:8})}</Text> : null}
+                    {snapshot?.state?.funding_rate != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Funding {snapshot.state.funding_rate.toFixed(5)}</Text> : null}
+                    {snapshot?.state?.open_interest != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Open interest {snapshot.state.open_interest.toLocaleString(undefined,{maximumFractionDigits:2})}</Text> : null}
+                    {snapshot?.state?.basis_bps != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Basis {snapshot.state.basis_bps.toFixed(2)} bps</Text> : null}
                   </View>
                 </View>
 
