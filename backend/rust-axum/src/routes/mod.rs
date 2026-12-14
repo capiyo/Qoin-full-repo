@@ -2630,8 +2630,22 @@ pub(crate) async fn run(){
     if market_ingestion_token_configured() {
         let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
         if binance_enabled {
-            let symbols=env::var("QOIN_BINANCE_STREAM_SYMBOLS").unwrap_or_else(|_|"BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT".into())
-                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|v.to_ascii_uppercase()).collect::<Vec<_>>();
+            let discovered_usdm_symbols = startup_catalogue.get("items")
+                .and_then(|items| items.as_array())
+                .map(|items| items.iter()
+                    .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("binance_usdm"))
+                    .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
+                    .collect::<Vec<_>>())
+                .unwrap_or_default();
+            let symbols = env::var("QOIN_BINANCE_STREAM_SYMBOLS").ok()
+                .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
+                    .map(|value| value.to_ascii_uppercase()).collect::<Vec<_>>())
+                .filter(|symbols| !symbols.is_empty())
+                .unwrap_or(discovered_usdm_symbols);
+            if symbols.is_empty() {
+                tracing::warn!("Binance USD-M stream enabled but no live contracts were discovered; no symbols were fabricated");
+            } else {
+            tracing::info!(subscription_count=symbols.len(), "Binance USD-M subscriptions sourced from canonical instrument registry");
             let adapter_addr=internal_addr.clone();
             let open_interest_addr=internal_addr.clone();
             let open_interest_symbols=symbols.clone();
@@ -2647,6 +2661,7 @@ pub(crate) async fn run(){
                 let subscribed_symbols = open_interest_symbols.clone();
                 async move { spawn_binance_open_interest(address, subscribed_symbols).await; }
             }));
+            }
         } else { tracing::info!("Binance USD-M public market stream disabled by configuration"); }
 
         // Discover COIN-M contracts from the same live Binance exchange catalogue
@@ -2774,8 +2789,33 @@ pub(crate) async fn run(){
         }
         if let Ok(token) = env::var("FINNHUB_API_KEY") {
           if !token.trim().is_empty() {
-            let symbols=env::var("QOIN_FINNHUB_STREAM_SYMBOLS").unwrap_or_else(|_|"AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,OANDA:EUR_USD,OANDA:GBP_USD,OANDA:USD_JPY,OANDA:AUD_USD,OANDA:SPX500_USD,OANDA:NAS100_USD,OANDA:US30_USD,OANDA:DE30_EUR,OANDA:XAU_USD,OANDA:XAG_USD,OANDA:WTICO_USD,OANDA:BCO_USD,OANDA:NATGAS_USD".into())
-                .split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            let discovered_finnhub_symbols = startup_catalogue.get("items")
+                .and_then(|items| items.as_array())
+                .map(|items| items.iter()
+                    .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("finnhub"))
+                    .filter(|item| matches!(item.get("asset_class").and_then(|value| value.as_str()),
+                        Some("Equities" | "FX" | "Indices" | "Commodities")))
+                    .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
+                    .collect::<Vec<_>>())
+                .unwrap_or_default();
+            let requested_symbols = env::var("QOIN_FINNHUB_STREAM_SYMBOLS").ok()
+                .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
+                    .map(str::to_owned).collect::<Vec<_>>())
+                .filter(|symbols| !symbols.is_empty())
+                .unwrap_or(discovered_finnhub_symbols);
+            let subscription_limit = env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                .and_then(|value| value.parse::<usize>().ok()).unwrap_or(50).clamp(1, 10_000);
+            let mut seen_symbols = std::collections::HashSet::new();
+            let symbols = requested_symbols.into_iter()
+                .filter(|symbol| seen_symbols.insert(symbol.clone()))
+                .take(subscription_limit)
+                .collect::<Vec<_>>();
+            if symbols.is_empty() {
+                tracing::warn!("Finnhub stream enabled but the canonical registry contains no eligible symbols");
+            } else {
+            tracing::info!(subscription_count=symbols.len(), subscription_limit,
+                truncated=symbols.len() == subscription_limit,
+                "Finnhub subscriptions sourced from canonical instrument registry; provider entitlement limits must be respected");
             let adapter_addr=internal_addr.clone();
             let provider_state = state.clone();
             tokio::spawn(run_leased_market_provider_worker(provider_state, "finnhub-market", move || {
@@ -2784,6 +2824,7 @@ pub(crate) async fn run(){
                 let subscribed_symbols = symbols.clone();
                 async move { spawn_finnhub_stream(address, token, subscribed_symbols).await; }
             }));
+            }
           } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
         } else {
             tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
