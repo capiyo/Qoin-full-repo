@@ -2724,54 +2724,13 @@ pub(crate) async fn run(){
         } else {
             tracing::info!("Coinbase public market stream disabled by configuration");
         }
-        if let Ok(token) = env::var("FINNHUB_API_KEY") {
-          if !token.trim().is_empty() {
-            let discovered_finnhub_symbols = startup_catalogue.get("items")
-                .and_then(|items| items.as_array())
-                .map(|items| items.iter()
-                    .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some("finnhub"))
-                    // Finnhub's trade WebSocket is used only for its supported
-                    // equity and FX catalogue entries. Index/commodity CFD references
-                    // remain discoverable but must be streamed by a provider that
-                    // actually lists those instruments for the account.
-                    .filter(|item| matches!(item.get("asset_class").and_then(|value| value.as_str()),
-                        Some("Equities" | "FX")))
-                    .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
-                    .collect::<Vec<_>>())
-                .unwrap_or_default();
-            let requested_symbols = env::var("QOIN_FINNHUB_STREAM_SYMBOLS").ok()
-                .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
-                    .map(str::to_owned).collect::<Vec<_>>())
-                .filter(|symbols| !symbols.is_empty())
-                .unwrap_or(discovered_finnhub_symbols);
-            let subscription_limit = env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
-                .and_then(|value| value.parse::<usize>().ok()).unwrap_or(50).clamp(1, 10_000);
-            let requested_count = requested_symbols.len();
-            let mut seen_symbols = std::collections::HashSet::new();
-            let symbols = requested_symbols.into_iter()
-                .filter(|symbol| seen_symbols.insert(symbol.to_ascii_uppercase()))
-                .take(subscription_limit)
-                .collect::<Vec<_>>();
-            let truncated = requested_count > symbols.len();
-            if symbols.is_empty() {
-                tracing::warn!("Finnhub stream enabled but the canonical registry contains no eligible symbols");
-            } else {
-            tracing::info!(subscription_count=symbols.len(), subscription_limit,
-                truncated,
-                "Finnhub subscriptions sourced from canonical instrument registry; provider entitlement limits must be respected");
-            let adapter_addr=internal_addr.clone();
-            let provider_state = state.clone();
-            tokio::spawn(run_leased_market_provider_worker(provider_state, "finnhub-market", move || {
-                let address = adapter_addr.clone();
-                let token = token.clone();
-                let subscribed_symbols = symbols.clone();
-                async move { spawn_finnhub_stream(address, token, subscribed_symbols).await; }
-            }));
+        let provider_state = state.clone();
+        tokio::spawn(run_leased_market_provider_worker(provider_state, "finnhub-market", move || {
+            let address = internal_addr.clone();
+            async move {
+                spawn_registry_market_stream(address, RegistryStreamProvider::Finnhub).await;
             }
-          } else { tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is empty"); }
-        } else {
-            tracing::info!("Finnhub market stream disabled: FINNHUB_API_KEY is not configured");
-        }
+        }));
     } else {
         tracing::error!("live market streams not started: QOIN_LEDGER_MAINTENANCE_TOKEN must be a non-empty secret of at least 32 characters");
     }
