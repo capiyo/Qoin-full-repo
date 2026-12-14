@@ -6174,6 +6174,7 @@ pub(crate) async fn spawn_exness_stream(
     if account_ids.is_empty() { return; }
     let endpoint = format!("http://{axum_addr}/internal/events");
     let http = reqwest::Client::new();
+    let mut account_tasks = tokio::task::JoinSet::new();
     for account_id in account_ids {
         let client = match crate::exness_api::ExnessApiClient::from_credentials(credentials, &account_id) {
             Ok(client) => client,
@@ -6185,7 +6186,7 @@ pub(crate) async fn spawn_exness_stream(
         let stream_endpoint = endpoint.clone();
         let stream_http = http.clone();
         let stream_account_id = account_id.clone();
-        tokio::spawn(async move {
+        account_tasks.spawn(async move {
             let mut discovery_backoff = 5_u64;
             loop {
                 match client.get_account_details().await {
@@ -6254,6 +6255,7 @@ pub(crate) async fn spawn_exness_stream(
                     "Exness instrument set exceeds the safe per-connection subscription size; stream not started");
                 return;
             }
+            let mut chunk_tasks = tokio::task::JoinSet::new();
             for (chunk_index, instrument_chunk) in instruments.chunks(chunk_size.max(1)).enumerate() {
                 let launch_delay = Duration::from_secs(min_reconnect_seconds.saturating_mul(chunk_index as u64));
                 let stream_symbols = instrument_chunk.to_vec();
@@ -6261,7 +6263,7 @@ pub(crate) async fn spawn_exness_stream(
                 let stream_endpoint = stream_endpoint.clone();
                 let stream_http = stream_http.clone();
                 let stream_account_id = stream_account_id.clone();
-                tokio::spawn(async move {
+                chunk_tasks.spawn(async move {
                     tokio::time::sleep(launch_delay).await;
                     let mut backoff = min_reconnect_seconds;
                     loop {
@@ -6300,7 +6302,18 @@ pub(crate) async fn spawn_exness_stream(
                     }
                 });
             }
+            while let Some(result) = chunk_tasks.join_next().await {
+                if let Err(error) = result {
+                    tracing::error!(account_id=%stream_account_id,error=%error,
+                        "Exness account stream connection task failed");
+                }
+            }
         });
+    }
+    while let Some(result) = account_tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(error=%error, "Exness account worker task failed");
+        }
     }
 }
 
