@@ -6245,6 +6245,16 @@ pub(crate) async fn spawn_exness_stream(
     }
 }
 
+fn binance_subscription_chunks(symbols: Vec<String>, chunk_size: usize) -> Vec<Vec<String>> {
+    if chunk_size == 0 { return Vec::new(); }
+    let mut unique = std::collections::HashSet::new();
+    let normalized = symbols.into_iter()
+        .map(|symbol| symbol.trim().to_ascii_uppercase())
+        .filter(|symbol| !symbol.is_empty() && unique.insert(symbol.clone()))
+        .collect::<Vec<_>>();
+    normalized.chunks(chunk_size).map(|chunk| chunk.to_vec()).collect()
+}
+
 /// Bound futures subscriptions to 100 contracts per combined-stream connection.
 /// Each chunk reconnects independently and the JoinSet is cancelled if the leased
 /// provider worker is stopped or any child task fails.
@@ -6256,13 +6266,9 @@ async fn spawn_binance_futures_chunks(
     provider_source: &'static str,
 ) {
     if symbols.is_empty() { return; }
-    let mut unique = std::collections::HashSet::new();
-    let symbols = symbols.into_iter()
-        .map(|symbol| symbol.trim().to_ascii_uppercase())
-        .filter(|symbol| !symbol.is_empty() && unique.insert(symbol.clone()))
-        .collect::<Vec<_>>();
-    let chunks = symbols.chunks(100).map(|chunk| chunk.to_vec()).collect::<Vec<_>>();
-    tracing::info!(venue, contracts=symbols.len(), connections=chunks.len(),
+    let chunks = binance_subscription_chunks(symbols, 100);
+    let contract_count = chunks.iter().map(Vec::len).sum::<usize>();
+    tracing::info!(venue, contracts=contract_count, connections=chunks.len(),
         "Binance futures subscriptions partitioned into bounded combined-stream connections");
     let mut tasks = tokio::task::JoinSet::new();
     for chunk in chunks {
@@ -7521,6 +7527,20 @@ pub(crate) async fn stop_scanner(
 #[cfg(test)]
 mod binance_derivatives_stream_tests {
     use super::*;
+
+    #[test]
+    fn futures_subscription_chunks_are_unique_normalized_and_bounded() {
+        let symbols = vec![
+            "btcusdt".to_owned(), " ETHUSDT ".to_owned(), "BTCUSDT".to_owned(),
+            "".to_owned(), "solusdt".to_owned(),
+        ];
+        let chunks = binance_subscription_chunks(symbols, 2);
+        assert_eq!(chunks, vec![
+            vec!["BTCUSDT".to_owned(), "ETHUSDT".to_owned()],
+            vec!["SOLUSDT".to_owned()],
+        ]);
+        assert!(binance_subscription_chunks(vec!["BTCUSDT".into()], 0).is_empty());
+    }
 
     #[test]
     fn coinm_trade_event_keeps_venue_and_contract_identity() {
