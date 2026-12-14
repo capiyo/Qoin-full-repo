@@ -6253,12 +6253,26 @@ fn exness_condition_decimal(
     }).filter(|value| *value > rust_decimal::Decimal::ZERO)
 }
 
+fn is_supported_fx_currency(code: &str) -> bool {
+    const CURRENCIES: &[&str] = &[
+        "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SEK", "NOK",
+        "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "SGD", "HKD", "CNY",
+        "CNH", "THB", "INR", "KRW", "BRL", "ILS", "AED", "SAR", "QAR", "KWD",
+        "BHD", "OMR", "JOD", "EGP", "PKR", "MYR", "IDR", "PHP", "TWD", "CLP",
+        "COP", "PEN", "ARS", "NGN", "KES", "GHS",
+    ];
+    CURRENCIES.contains(&code)
+}
+
 fn exness_forex_instrument_definition(
     symbol: &str,
     conditions: &serde_json::Value,
 ) -> Option<crate::market_instrument::InstrumentDefinition> {
     let symbol = symbol.trim().to_ascii_uppercase();
-    if symbol.len() != 6 || !symbol.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+    if symbol.len() != 6 || !symbol.bytes().all(|byte| byte.is_ascii_alphabetic())
+        || !is_supported_fx_currency(&symbol[..3])
+        || !is_supported_fx_currency(&symbol[3..])
+    {
         return None;
     }
     let definition = crate::market_instrument::InstrumentDefinition {
