@@ -90,7 +90,7 @@ function HistoricalEventChart({symbol,venue,name}:{symbol:string;venue?:string;n
       {loading?<p>Loading imported historical market events…</p>:error?<p>{error}</p>:candles.length===0?<p>No historical provider events have been imported for this instrument and venue yet.</p>:
         <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Historical OHLC price candles with traded volume">
           
-          {candles.map((candle:QoinHistoricalCandle,index:number)=>{
+          {displayCandles.map((candle:QoinHistoricalCandle,index:number)=>{
             const x=index*slot+slot/2;
             const up=candle.close>=candle.open;
             const color=up?"#0ECB81":"#F6465D";
