@@ -969,7 +969,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
           <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
-          <View style={{ maxHeight: "60%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
+          <View style={{ height: "60%", maxHeight: "60%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
             <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
