@@ -969,7 +969,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
       <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
           <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
-          <View style={{ maxHeight: "78%", backgroundColor: "#0B0E11", borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
+          <View style={{ maxHeight: "60%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
             <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -1100,7 +1100,7 @@ const styles = StyleSheet.create({
   notificationGlyph: { color: "#F0B90B", fontSize: 18 },
   notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
   notificationBadgeText: { color: "#FFFFFF", fontSize: 7, fontWeight: "800" },
-  notificationModal: { maxHeight: "88%", backgroundColor: "#0B0E11", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden" },
+  notificationModal: { maxHeight: "88%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
   notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationActionText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
   notificationContent: { padding: 14 },
@@ -1133,7 +1133,7 @@ const styles = StyleSheet.create({
   accountEmail: { color: "#848E9C", fontSize: 9, marginTop: 3 },
   accountAction: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 11 },
   accountActionText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
-  profileModal: { width: "100%", paddingBottom: 20, borderTopLeftRadius: 21, borderTopRightRadius: 21, backgroundColor: "#0B0E11", overflow: "hidden" },
+  profileModal: { width: "100%", paddingBottom: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
   profileIdentity: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingVertical: 16 },
   profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   profileUidLabel: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
