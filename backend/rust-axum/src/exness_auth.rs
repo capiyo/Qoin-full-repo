@@ -79,7 +79,7 @@ fn base64_url_no_pad(input: &[u8]) -> String {
         let bits = (a << 16) | (b << 8) | c;
         output.push(TABLE[((bits >> 18) & 63) as usize] as char);
         output.push(TABLE[((bits >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 { output.push(TABLE[((bits >> 6) & 63) as usize] as usize as u8 as char); }
+        if chunk.len() > 1 { output.push(TABLE[((bits >> 6) & 63) as usize] as char); }
         if chunk.len() > 2 { output.push(TABLE[(bits & 63) as usize] as char); }
     }
     output
@@ -152,6 +152,7 @@ pub fn sign_request(
         return Err(ExnessError::InvalidRequest("timestamp must be positive Unix milliseconds"));
     }
 
+    sodiumoxide::init().map_err(|_| ExnessError::Signing("libsodium initialization failed".into()))?;
     let secret_bytes = decode_hex(&credentials.signing_secret_key_hex)?;
     let secret = sodiumoxide::crypto::sign::SecretKey::from_slice(&secret_bytes)
         .ok_or(ExnessError::InvalidCredentials("Ed25519 secret key must decode to 64 bytes"))?;
@@ -180,6 +181,7 @@ pub fn sign_request(
 
 impl ExnessCredentials {
     pub fn validate(&self) -> Result<(), ExnessError> {
+        sodiumoxide::init().map_err(|_| ExnessError::Signing("libsodium initialization failed".into()))?;
         if self.api_key.trim().is_empty() {
             return Err(ExnessError::InvalidCredentials("API key is empty"));
         }
