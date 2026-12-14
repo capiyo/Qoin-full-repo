@@ -134,7 +134,8 @@ std::string upstream() {
 void proxyGet(const drogon::HttpRequestPtr& incoming,
               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
               const std::string& path,
-              bool injectExecutionToken = false) {
+              bool injectExecutionToken = false,
+              bool injectLedgerMaintenanceToken = false) {
     auto client = drogon::HttpClient::newHttpClient(upstream());
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Get);
@@ -159,6 +160,16 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
     }
     const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
     if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
+    if (injectLedgerMaintenanceToken) {
+        const char* operatorToken = std::getenv("QOIN_LEDGER_MAINTENANCE_TOKEN");
+        if (!operatorToken || std::string(operatorToken).size() < 32) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "market-data diagnostics are not configured on the gateway"}});
+            error->setStatusCode(drogon::k503ServiceUnavailable);
+            callback(error);
+            return;
+        }
+        request->addHeader("x-qoin-ledger-maintenance-token", operatorToken);
+    }
     client->sendRequest(request, [callback = std::move(callback)](drogon::ReqResult result,
         const drogon::HttpResponsePtr& response) mutable {
         if (result != drogon::ReqResult::Ok || !response) {
@@ -383,6 +394,22 @@ int main() {
         if (!symbol.empty()) path += "?symbol=" + drogon::utils::urlEncode(symbol);
         if (!venue.empty()) path += (path.find('?') == std::string::npos ? "?" : "&") + std::string("venue=") + drogon::utils::urlEncode(venue);
         proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/market-data/providers/health", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto symbol = req->getParameter("symbol");
+        const auto venue = req->getParameter("venue");
+        const auto maxAge = req->getParameter("max_age_ms");
+        if (symbol.empty() || symbol.size() > 96 || venue.empty() || venue.size() > 64) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "symbol and venue are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        std::string path = "/internal/market-data/providers/health?symbol=" + drogon::utils::urlEncode(symbol)
+            + "&venue=" + drogon::utils::urlEncode(venue);
+        if (!maxAge.empty()) path += "&max_age_ms=" + drogon::utils::urlEncode(maxAge);
+        proxyGet(req, std::move(cb), path, false, true);
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/vector/history", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
