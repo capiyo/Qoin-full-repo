@@ -10,7 +10,7 @@ import { nativeQoinPersister } from "../../packages/cache/src/persistence/native
 import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
 
 setQoinAuthStorage(AsyncStorage);
@@ -25,9 +25,9 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
-function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean }) {
+function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
   return (
-    <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
+    <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: Math.max(8, bottomInset + 6), opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
       {(["Archive", "Forex", "Stocks", "Derivatives"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
@@ -59,6 +59,7 @@ function TabBar({ current, onChange, visible }: { current: MainTab; onChange: (t
 }
 
 function MainTabs({ navigation }: MainTabsProps) {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<MainTab>("Archive");
   const [chromeVisible, setChromeVisible] = useState(true);
   return (
@@ -66,7 +67,7 @@ function MainTabs({ navigation }: MainTabsProps) {
       <View style={styles.screen}>
         <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
       </View>
-      <TabBar current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
+      <TabBar bottomInset={insets.bottom} current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
   );
 }
@@ -113,7 +114,7 @@ export default function App() {
 const styles = StyleSheet.create({
   main: { flex: 1, backgroundColor: "#0B0E11" },
   screen: { flex: 1 },
-  tabBar: { position: "absolute", alignSelf: "center", bottom: 16, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#181A20", borderWidth: 1, borderColor: "#2B3139", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  tabBar: { position: "absolute", alignSelf: "center", bottom: 8, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#181A20", borderWidth: 1, borderColor: "#2B3139", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
   tabItemActive: { backgroundColor: "rgba(240,185,11,0.12)" },
 });
