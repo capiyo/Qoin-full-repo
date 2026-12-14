@@ -35,6 +35,6 @@ export const qoinColors = {
 export type QoinColorToken = keyof typeof qoinColors;
 
 export const fonts = {
-  heading: "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
-  body: "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+  heading: "DM Sans, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+  body: "DM Sans, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
 } as const;
