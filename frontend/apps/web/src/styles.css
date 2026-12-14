@@ -3750,3 +3750,170 @@ html, body, #root {
     display: grid !important;
   }
 }
+
+
+/* Funspot comments — full homepage-theme rebuild.
+   The dialog is typography-led: no nested panels, fills, borders or separators. */
+#root .qoin-comments-backdrop {
+  position: fixed !important;
+  z-index: 500 !important;
+  inset: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+  background: rgba(7, 12, 20, .42) !important;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+#root .qoin-comments-surface {
+  display: flex !important;
+  width: min(620px, 100%) !important;
+  height: min( min(760px, 82dvh), 760px) !important;
+  max-height: 82dvh !important;
+  min-height: 0 !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 18px !important;
+  background: var(--qoin-canvas, #FFFFFF) !important;
+  background-image: none !important;
+  color: var(--qoin-text, #1D4ED8) !important;
+  box-shadow: none !important;
+}
+#root .qoin-comments-header,
+#root .qoin-comments-list,
+#root .qoin-comment,
+#root .qoin-comments-empty,
+#root .qoin-comment-composer,
+#root .qoin-comment-composer textarea,
+#root .qoin-comment-composer button,
+#root .qoin-comments-back,
+#root .qoin-comments-close {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+#root .qoin-comments-header {
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 18px 20px 14px !important;
+}
+#root .qoin-comments-header .eyebrow {
+  margin: 0 0 5px !important;
+  color: var(--qoin-blue, #2563EB) !important;
+}
+#root .qoin-comments-header h2 {
+  margin: 0 !important;
+  color: var(--qoin-text, #1D4ED8) !important;
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.04em !important;
+}
+#root .qoin-comments-back,
+#root .qoin-comments-close {
+  display: grid !important;
+  flex: 0 0 36px !important;
+  width: 36px !important;
+  height: 36px !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  color: var(--qoin-text, #1D4ED8) !important;
+  font-size: 22px !important;
+  cursor: pointer !important;
+}
+#root .qoin-comments-list {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  gap: 16px !important;
+  overflow-y: auto !important;
+  padding: 12px 20px 18px !important;
+  color: var(--qoin-text, #1D4ED8) !important;
+}
+#root .qoin-comment {
+  flex: 0 0 auto !important;
+  padding: 8px 0 !important;
+  border-radius: 0 !important;
+}
+#root .qoin-comment strong,
+#root .qoin-comments-empty strong {
+  color: var(--qoin-text, #1D4ED8) !important;
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+#root .qoin-comment time,
+#root .qoin-comment p,
+#root .qoin-comments-empty p {
+  color: var(--qoin-muted, #7B8494) !important;
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 11px !important;
+  line-height: 1.65 !important;
+}
+#root .qoin-comment p { margin: 7px 0 0 !important; }
+#root .qoin-comment-composer {
+  display: grid !important;
+  flex: 0 0 auto !important;
+  grid-template-columns: minmax(0, 1fr) 42px !important;
+  align-items: end !important;
+  gap: 10px !important;
+  padding: 12px 20px max(14px, env(safe-area-inset-bottom)) !important;
+}
+#root .qoin-comment-composer textarea {
+  min-height: 42px !important;
+  max-height: 120px !important;
+  resize: vertical !important;
+  padding: 10px 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--qoin-divider, rgba(210,220,235,.09)) !important;
+  outline: none !important;
+  color: var(--qoin-text, #1D4ED8) !important;
+  font: 400 13px/1.5 "DM Sans", sans-serif !important;
+}
+#root .qoin-comment-composer textarea:focus {
+  border-bottom-color: var(--qoin-blue, #2563EB) !important;
+}
+#root .qoin-comment-composer textarea::placeholder {
+  color: var(--qoin-muted, #7B8494) !important;
+}
+#root .qoin-comment-composer .qoin-comment-send {
+  display: grid !important;
+  width: 40px !important;
+  height: 40px !important;
+  place-items: center !important;
+  padding: 0 !important;
+  color: var(--qoin-blue, #2563EB) !important;
+  font-size: 20px !important;
+}
+#root .qoin-comment-composer .qoin-comment-send:disabled {
+  opacity: .35 !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-comments-backdrop {
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 !important;
+  }
+  #root .qoin-comments-surface {
+    width: 100% !important;
+    height: 60dvh !important;
+    min-height: 60dvh !important;
+    max-height: 60dvh !important;
+    border-radius: 18px 18px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom) !important;
+  }
+  #root .qoin-comments-header {
+    padding: 14px 16px 10px !important;
+  }
+  #root .qoin-comments-list {
+    padding: 10px 16px 14px !important;
+  }
+  #root .qoin-comment-composer {
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom)) !important;
+  }
+}
