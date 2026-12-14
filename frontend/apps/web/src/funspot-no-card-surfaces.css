@@ -2211,20 +2211,22 @@
 }
 
 
-/* Scroll chrome contract: both the app header and floating market dock hide
-   during movement and return only after scrolling has settled. */
-#root .qoin-shell > .topbar,
-#root .qoin-shell > nav.floating-navigation {
-  transition: opacity 180ms ease, transform 180ms ease !important;
-  will-change: opacity, transform;
-}
-#root .qoin-shell > .topbar.home-chrome-hidden {
-  opacity: 0 !important;
-  transform: translate3d(0, -110%, 0) !important;
-  pointer-events: none !important;
-}
-#root .qoin-shell > nav.floating-navigation.home-chrome-hidden {
-  opacity: 0 !important;
-  transform: translate3d(-50%, 90px, 0) !important;
-  pointer-events: none !important;
+/* Phone web only: hide the app header and floating dock while scrolling,
+   then restore both after the feed has been idle. Desktop chrome is unchanged. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar,
+  #root .qoin-shell > nav.floating-navigation {
+    transition: opacity 180ms ease, transform 180ms ease !important;
+    will-change: opacity, transform;
+  }
+  #root .qoin-shell > .topbar.home-chrome-hidden {
+    opacity: 0 !important;
+    transform: translate3d(0, -110%, 0) !important;
+    pointer-events: none !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-hidden {
+    opacity: 0 !important;
+    transform: translate3d(-50%, 90px, 0) !important;
+    pointer-events: none !important;
+  }
 }
