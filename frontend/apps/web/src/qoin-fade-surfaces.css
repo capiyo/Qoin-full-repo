@@ -1588,18 +1588,18 @@ html, body, #root,
   border: 0 !important;
   border-color: transparent !important;
   border-radius: 0 !important;
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
   box-shadow: none !important;
-  color: #1D4ED8 !important;
+  color: #EAECEF !important;
 }
 .qoin-shell .qoin-comments-header h2,
 .qoin-shell .qoin-comment strong,
 .qoin-shell .qoin-comments-empty strong {
-  color: #1D4ED8 !important;
+  color: #EAECEF !important;
 }
 .qoin-shell .qoin-comments-header .eyebrow {
-  color: #2563EB !important;
+  color: #F0B90B !important;
 }
 .qoin-shell .qoin-comment-composer .primary-button {
   color: #FFFFFF !important;
@@ -1607,19 +1607,20 @@ html, body, #root,
 .qoin-shell .qoin-comment time,
 .qoin-shell .qoin-comment p,
 .qoin-shell .qoin-comments-empty p {
-  color: #7B8494 !important;
+  color: #B7BDC6 !important;
 }
 .qoin-shell .qoin-comments-close,
 .qoin-shell .qoin-comments-back {
   border: 0 !important;
-  background: #F4F6FA !important;
-  color: #2563EB !important;
+  background: transparent !important;
+  color: #F0B90B !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
-  border: 1px solid rgba(255,255,255,.045) !important;
-  border-radius: 9px !important;
-  background: #F4F6FA !important;
-  color: #1D4ED8 !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
 }
 .qoin-shell .qoin-comment-composer textarea::placeholder {
   color: #7B8494 !important;
@@ -1745,23 +1746,24 @@ html, body, #root,
   min-height: 38px !important;
   max-height: 112px !important;
   margin: 0 !important;
-  padding: 9px 0 !important;
+  padding: 10px 12px !important;
   resize: none !important;
-  border: 0 !important;
-  border-radius: 0 !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
   outline: 0 !important;
-  background: transparent !important;
+  background: #181A20 !important;
   box-shadow: none !important;
-  color: #1D4ED8 !important;
-  caret-color: #1D4ED8 !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
   font: inherit !important;
   line-height: 20px !important;
 }
 .qoin-shell .qoin-comment-composer textarea:focus,
 .qoin-shell .qoin-comment-composer textarea:focus-visible {
   outline: 0 !important;
-  border: 0 !important;
-  box-shadow: none !important;
+  border: 1px solid #F0B90B !important;
+  background: #181A20 !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
 }
 .qoin-shell .qoin-comment-composer .qoin-comment-send {
   display: inline-flex !important;
@@ -1948,10 +1950,10 @@ html, body, #root,
   background: #F4F6FA !important;
 }
 .qoin-shell .qoin-comment-composer textarea {
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: #1D4ED8 !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
   font-family: inherit !important;
   font-size: 13px !important;
 }
