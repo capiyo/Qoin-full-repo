@@ -1112,7 +1112,7 @@ const styles = StyleSheet.create({
   notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
   homeHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: "#0B0E11" },
-  content: { paddingHorizontal: 12, paddingTop: 104, paddingBottom: 12 },
+  content: { paddingHorizontal: 12, paddingTop: 104, paddingBottom: 0 },
   topline: { height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
