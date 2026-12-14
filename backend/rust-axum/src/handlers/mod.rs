@@ -6245,6 +6245,107 @@ pub(crate) async fn spawn_exness_stream(
     }
 }
 
+#[derive(Clone)]
+pub(crate) enum RegistryStreamProvider {
+    Finnhub,
+    BinanceUsdm,
+    BinanceCoinm,
+    BinanceOptions,
+}
+
+fn registry_stream_symbols(
+    catalogue: &serde_json::Value,
+    provider: &RegistryStreamProvider,
+) -> Vec<String> {
+    let (venue, override_name, limit) = match provider {
+        RegistryStreamProvider::Finnhub => ("finnhub", "QOIN_FINNHUB_STREAM_SYMBOLS",
+            env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                .and_then(|value| value.parse::<usize>().ok()).unwrap_or(50).clamp(1, 10_000)),
+        RegistryStreamProvider::BinanceUsdm => ("binance_usdm", "QOIN_BINANCE_STREAM_SYMBOLS", usize::MAX),
+        RegistryStreamProvider::BinanceCoinm => ("binance_coinm", "QOIN_BINANCE_COINM_STREAM_SYMBOLS", usize::MAX),
+        RegistryStreamProvider::BinanceOptions => ("binance_options", "QOIN_BINANCE_OPTIONS_STREAM_SYMBOLS", usize::MAX),
+    };
+    let discovered = catalogue.get("items").and_then(|items| items.as_array())
+        .map(|items| items.iter()
+            .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some(venue))
+            .filter(|item| match provider {
+                RegistryStreamProvider::Finnhub => matches!(
+                    item.get("asset_class").and_then(|value| value.as_str()),
+                    Some("Equities" | "FX")
+                ),
+                _ => true,
+            })
+            .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
+            .collect::<Vec<_>>())
+        .unwrap_or_default();
+    let requested = env::var(override_name).ok()
+        .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
+            .map(|value| value.to_owned()).collect::<Vec<_>>())
+        .filter(|symbols| !symbols.is_empty())
+        .unwrap_or(discovered);
+    let mut seen = std::collections::HashSet::new();
+    requested.into_iter()
+        .filter(|symbol| seen.insert(symbol.to_ascii_uppercase()))
+        .take(limit)
+        .collect()
+}
+
+/// Refresh provider subscriptions from the same canonical registry exposed to
+/// the clients. The registry itself is cached for five minutes; this supervisor
+/// checks every minute and restarts its child stream only when the universe changes.
+/// JoinSet ownership ensures a lost MongoDB lease cancels the provider connection.
+pub(crate) async fn spawn_registry_market_stream(
+    axum_addr: String,
+    provider: RegistryStreamProvider,
+) {
+    let mut active_symbols = Vec::<String>::new();
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        let catalogue = build_instrument_registry().await;
+        let symbols = registry_stream_symbols(&catalogue, &provider);
+        if symbols != active_symbols {
+            tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
+            if !symbols.is_empty() {
+                let address = axum_addr.clone();
+                let subscribed = symbols.clone();
+                match &provider {
+                    RegistryStreamProvider::Finnhub => {
+                        if let Ok(token) = env::var("FINNHUB_API_KEY").filter(|value| !value.trim().is_empty()) {
+                            tasks.spawn(async move { spawn_finnhub_stream(address, token, subscribed).await; });
+                        } else {
+                            tracing::info!("Finnhub registry stream is not configured; FINNHUB_API_KEY is empty");
+                        }
+                    }
+                    RegistryStreamProvider::BinanceUsdm => {
+                        tasks.spawn(async move { spawn_binance_stream(address, subscribed).await; });
+                    }
+                    RegistryStreamProvider::BinanceCoinm => {
+                        tasks.spawn(async move { spawn_binance_coinm_stream(address, subscribed).await; });
+                    }
+                    RegistryStreamProvider::BinanceOptions => {
+                        tasks.spawn(async move { spawn_binance_options_stream(address, subscribed).await; });
+                    }
+                }
+                tracing::info!(provider=?std::mem::discriminant(&provider),
+                    subscription_count=symbols.len(),
+                    "provider subscriptions refreshed from canonical instrument registry");
+            } else {
+                tracing::warn!(provider=?std::mem::discriminant(&provider),
+                    "provider registry contains no eligible instruments; no subscriptions were fabricated");
+            }
+            active_symbols = symbols;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+            result = tasks.join_next(), if !tasks.is_empty() => {
+                tracing::warn!(?result, "registry-driven provider stream task exited; it will be restarted");
+                active_symbols.clear();
+            }
+        }
+    }
+}
+
 fn binance_subscription_chunks(symbols: Vec<String>, chunk_size: usize) -> Vec<Vec<String>> {
     if chunk_size == 0 { return Vec::new(); }
     let mut unique = std::collections::HashSet::new();
