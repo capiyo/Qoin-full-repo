@@ -2309,3 +2309,14 @@
     bottom: env(safe-area-inset-bottom, 0px) !important;
   }
 }
+
+
+/* Final modal contract: every overlay uses the same dark surface and 20px top corners. */
+#root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+  border-radius: 20px !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+    border-radius: 20px 20px 0 0 !important;
+  }
+}
