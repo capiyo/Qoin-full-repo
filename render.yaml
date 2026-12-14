@@ -128,8 +128,6 @@ services:
         value: "60000"
       - key: QOIN_BINANCE_STREAM_ENABLED
         value: "true"
-      - key: QOIN_BINANCE_STREAM_SYMBOLS
-        value: "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,AVAXUSDT"
       - key: QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED
         value: "false"
       - key: QOIN_BINANCE_BACKFILL_SYMBOLS
