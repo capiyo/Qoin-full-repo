@@ -300,3 +300,12 @@ The Axum startup now derives Binance USD-M, Binance COIN-M, Binance Options, and
 The limits are intentional safeguards, not claims that every provider account permits the full discovered universe. Finnhub plan limits and MT5 broker/account permissions remain authoritative. The worker logs when the configured cap truncates an account's discovered universe. A successful catalogue lookup is not evidence that a live quote subscription succeeded; provider connection and observed-event health must be checked separately.
 
 MT5 automatic discovery is account-scoped: each configured HFM, XM, FXPesa or FXTM bridge account discovers its own available symbols. The worker does not merge broker quotes or account data across venues.
+
+
+### Runtime catalogue refresh and bounded futures connections
+
+The Finnhub and Binance USD-M, COIN-M and Options stream workers now re-read the canonical registry on a one-minute supervisor cadence. The registry catalogue cache refreshes provider discovery on its existing five-minute TTL. When the eligible symbol set changes, the supervisor cancels the previous child stream and starts a new subscription set. Child tasks are owned by the leased supervisor, so loss of the MongoDB worker lease cancels their connections as well.
+
+USD-M and COIN-M futures are deduplicated and partitioned into at most 100 contracts per combined-stream connection. Each contract uses multiple event streams, so this conservative chunk size stays below Binance's combined-stream count limit. Options subscriptions remain partitioned into 100-contract chunks. Open-interest stream subscriptions are refreshed together with their corresponding futures market subscriptions.
+
+Finnhub's default WebSocket subscription candidates are restricted to catalogue entries classified as common equities or FX. Index and commodity CFD references are not sent to Finnhub's trade stream by default; they require an adapter that actually lists and supports those instruments. The Finnhub worker remains idle and retryable while `FINNHUB_API_KEY` is absent.
