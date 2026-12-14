@@ -178,7 +178,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
             <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
           </View>
           <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
-            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(280,width-28)} height={Math.max(360,Math.floor(height*0.68))}/>}
+            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
             <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
           </ScrollView>
         </View>
