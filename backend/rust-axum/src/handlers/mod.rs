@@ -6058,9 +6058,9 @@ pub(crate) async fn submit_market_instrument_definition(
 /// discovers its available instruments, and reconnects with bounded backoff.
 
 
-/// Poll configured MT5 bridge quotes into the same normalized live market-event
-/// stream. Only explicitly configured symbols are polled; account balances never
-/// enter this public market-data path.
+/// Poll MT5 bridge quotes into the normalized live market-event stream.
+/// Each broker account discovers its own instrument universe unless an explicit
+/// allowlist is configured; account balances never enter this public market-data path.
 pub(crate) async fn spawn_mt5_stream(
     axum_addr: String,
     environment: Arc<crate::broker_env::BrokerEnvironment>,
