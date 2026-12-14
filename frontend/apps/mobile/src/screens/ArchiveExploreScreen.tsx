@@ -986,7 +986,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close discussion" onPress={() => setCommentsTarget(null)} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#848E9C", fontSize: 22 }}>×</Text></Pressable>
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 12 }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 12 }}>
               {(commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).length
                 ? (commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).map((comment) => <View key={comment.id} style={{ paddingVertical: 10 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
