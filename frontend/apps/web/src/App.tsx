@@ -661,12 +661,12 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
               <small>{item.symbol}</small>
             </span>
           </div>
-          <span className={"market-card-status" + (item.demo ? " is-sample" : live?.state || item.validatedDecision ? " is-live" : "")}>{statusLabel}</span>
+          <span className={"market-card-status" + (item.demo ? " is-sample" : statusLabel === "Live" ? " is-live" : "")}>{statusLabel}</span>
         </header>
 
         <div className="market-card-secondary" aria-label="Market and provider">
           <span>{sector || item.market}</span>
-          <span>{item.providerStatus || item.provider || "Provider status unavailable"}</span>
+          <span>{item.provider || "Provider unavailable"}</span>
           <span>{item.venue || "Venue unavailable"}</span>
         </div>
 
