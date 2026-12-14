@@ -6102,6 +6102,48 @@ pub(crate) async fn spawn_mt5_stream(
                                         "MT5 account instrument universe exceeds configured polling limit; excess symbols remain unsubscribed");
                                     selected_symbols.truncate(max_symbols);
                                 }
+                                // Register only instruments whose broker specification supports
+                                // a truthful canonical Forex or Equity definition. MT5 CFD/other
+                                // contracts without expiry/underlying metadata are not mislabeled
+                                // as listed derivatives.
+                                for symbol in &selected_symbols {
+                                    match adapter.instrument_spec("qoin-market-data-worker", &stream_account_id, symbol).await {
+                                        Ok(spec) => {
+                                            let market_class = match spec.asset_class {
+                                                crate::broker_contract::AssetClass::Forex => Some(crate::market_instrument::MarketClass::Forex),
+                                                crate::broker_contract::AssetClass::Equity => Some(crate::market_instrument::MarketClass::Equity),
+                                                _ => None,
+                                            };
+                                            if let Some(market_class) = market_class {
+                                                let native_symbol = format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase());
+                                                let definition = crate::market_instrument::InstrumentDefinition {
+                                                    instrument_id: format!("mt5:{}:{}", stream_broker_id, symbol.to_ascii_uppercase()),
+                                                    market_class,
+                                                    venue_id: stream_broker_id.to_owned(),
+                                                    native_symbol,
+                                                    underlying_instrument_id: None,
+                                                    base_currency: spec.base_currency.clone(),
+                                                    quote_currency: spec.quote_currency.clone(),
+                                                    settlement_currency: spec.settlement_currency.clone(),
+                                                    contract_multiplier: spec.contract_multiplier,
+                                                    tick_size: spec.tick_size,
+                                                    quantity_step: spec.quantity_step,
+                                                    expiry_ts_ms: None,
+                                                    strike_price: None,
+                                                    option_right: None,
+                                                    settlement_type: None,
+                                                };
+                                                submit_market_instrument_definition(
+                                                    &stream_http, &format!("http://{}/internal/instrument-definitions", stream_endpoint
+                                                        .trim_start_matches("http://").split('/').next().unwrap_or("127.0.0.1:8081")),
+                                                    &definition, stream_broker_id,
+                                                ).await;
+                                            }
+                                        }
+                                        Err(error) => tracing::debug!(broker_id=stream_broker_id, account_id=%stream_account_id,
+                                            symbol, error=%error, "MT5 instrument specification unavailable during registry refresh"),
+                                    }
+                                }
                                 last_discovery = Some(tokio::time::Instant::now());
                                 discovery_backoff = 5;
                                 if selected_symbols.is_empty() {
