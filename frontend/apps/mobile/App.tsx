@@ -38,7 +38,7 @@ type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
 
 function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
   return (
-    <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: Math.max(8, bottomInset + 6), opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
+    <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: bottomInset, opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
       {(["Archive", "Forex", "Stocks", "Derivatives"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
