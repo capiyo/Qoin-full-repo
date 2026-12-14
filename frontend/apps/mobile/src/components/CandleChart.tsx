@@ -1,5 +1,6 @@
 import React from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "./Typography";
 import Svg, { Line, Rect } from "react-native-svg";
 import type { Candle } from "@qoin/core";
 
