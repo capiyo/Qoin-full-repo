@@ -1032,3 +1032,28 @@ body > .funspot-history-backdrop .backtest-state-paced .backtest-results-scroll 
   }
   body > .funspot-history-backdrop .funspot-history-sheet-content { padding-inline: 14px !important; }
 }
+
+
+/* Backtest copy, result tables and all native form states stay on the same canvas. */
+body > .funspot-history-backdrop .backtest-state-paced :where(p,header,footer,table,thead,tbody,tr,th,td) {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--fs-text-secondary) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced .disclaimer {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: var(--fs-text-secondary) !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced :where(th,strong,b) { color: var(--fs-text) !important; }
+body > .funspot-history-backdrop .backtest-state-paced :where(input[type=checkbox],input[type=radio]) {
+  accent-color: var(--fs-yellow) !important;
+  color-scheme: dark !important;
+}
+body > .funspot-history-backdrop .backtest-state-paced select option {
+  background: var(--fs-surface) !important;
+  color: var(--fs-text) !important;
+}
