@@ -3776,9 +3776,10 @@ html, body, #root {
   overflow: hidden !important;
   border: 0 !important;
   border-radius: 20px !important;
-  background: var(--qoin-canvas, #FFFFFF) !important;
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
   background-image: none !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: #EAECEF !important;
   box-shadow: none !important;
 }
 #root .qoin-comments-header,
@@ -3804,11 +3805,11 @@ html, body, #root {
 }
 #root .qoin-comments-header .eyebrow {
   margin: 0 0 5px !important;
-  color: var(--qoin-blue, #2563EB) !important;
+  color: #F0B90B !important;
 }
 #root .qoin-comments-header h2 {
   margin: 0 !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: #EAECEF !important;
   font-family: "DM Sans", sans-serif !important;
   font-size: 19px !important;
   font-weight: 700 !important;
@@ -3823,7 +3824,7 @@ html, body, #root {
   place-items: center !important;
   padding: 0 !important;
   border-radius: 50% !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: #EAECEF !important;
   font-size: 22px !important;
   cursor: pointer !important;
 }
@@ -3833,7 +3834,7 @@ html, body, #root {
   gap: 16px !important;
   overflow-y: auto !important;
   padding: 12px 20px 18px !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: #EAECEF !important;
 }
 #root .qoin-comment {
   flex: 0 0 auto !important;
@@ -3842,7 +3843,7 @@ html, body, #root {
 }
 #root .qoin-comment strong,
 #root .qoin-comments-empty strong {
-  color: var(--qoin-text, #1D4ED8) !important;
+  color: #EAECEF !important;
   font-family: "DM Sans", sans-serif !important;
   font-size: 12px !important;
   font-weight: 700 !important;
@@ -3850,7 +3851,7 @@ html, body, #root {
 #root .qoin-comment time,
 #root .qoin-comment p,
 #root .qoin-comments-empty p {
-  color: var(--qoin-muted, #7B8494) !important;
+  color: #B7BDC6 !important;
   font-family: "DM Sans", sans-serif !important;
   font-size: 11px !important;
   line-height: 1.65 !important;
@@ -3869,17 +3870,25 @@ html, body, #root {
   max-height: 120px !important;
   resize: vertical !important;
   padding: 10px 0 !important;
-  border-radius: 0 !important;
-  border-bottom: 1px solid var(--qoin-divider, rgba(210,220,235,.09)) !important;
+  min-width: 0 !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
   outline: none !important;
-  color: var(--qoin-text, #1D4ED8) !important;
+  background: #181A20 !important;
+  background-color: #181A20 !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
+  padding: 10px 12px !important;
   font: 400 13px/1.5 "DM Sans", sans-serif !important;
 }
 #root .qoin-comment-composer textarea:focus {
-  border-bottom-color: var(--qoin-blue, #2563EB) !important;
+  border-color: #F0B90B !important;
+  background: #181A20 !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
 }
 #root .qoin-comment-composer textarea::placeholder {
-  color: var(--qoin-muted, #7B8494) !important;
+  color: #848E9C !important;
+  opacity: 1 !important;
 }
 #root .qoin-comment-composer .qoin-comment-send {
   display: grid !important;
@@ -3887,7 +3896,7 @@ html, body, #root {
   height: 40px !important;
   place-items: center !important;
   padding: 0 !important;
-  color: var(--qoin-blue, #2563EB) !important;
+  color: #F0B90B !important;
   font-size: 20px !important;
 }
 #root .qoin-comment-composer .qoin-comment-send:disabled {
