@@ -2658,7 +2658,8 @@ pub(crate) async fn ingest(
                                 let profile = match definition.market_class {
                                     crate::market_instrument::MarketClass::Forex =>
                                         Some(qoin_vector_engine::MarketProfile::Forex),
-                                    crate::market_instrument::MarketClass::Equity =>
+                                    crate::market_instrument::MarketClass::Equity
+                                    | crate::market_instrument::MarketClass::Etf =>
                                         Some(qoin_vector_engine::MarketProfile::Stocks),
                                     class if class.is_derivative() =>
                                         Some(qoin_vector_engine::MarketProfile::Derivatives),
@@ -6114,6 +6115,7 @@ pub(crate) async fn spawn_mt5_stream(
                                             let market_class = match spec.asset_class {
                                                 crate::broker_contract::AssetClass::Forex => Some(crate::market_instrument::MarketClass::Forex),
                                                 crate::broker_contract::AssetClass::Equity => Some(crate::market_instrument::MarketClass::Equity),
+                                                crate::broker_contract::AssetClass::Etf => Some(crate::market_instrument::MarketClass::Etf),
                                                 _ => None,
                                             };
                                             if let Some(market_class) = market_class {
