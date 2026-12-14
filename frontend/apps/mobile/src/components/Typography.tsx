@@ -10,8 +10,8 @@ import {
 function familyFor(style: TextProps["style"] | TextInputProps["style"]) {
   const flat = StyleSheet.flatten(style) ?? {};
   const weight = String((flat as { fontWeight?: string | number }).fontWeight ?? "400");
-  if (weight === "bold" || Number(weight) >= 600) return "DMSans_700Bold";
-  if (Number(weight) >= 500) return "DMSans_500Medium";
+  if (weight === "bold" || ["700", "800", "900"].includes(weight)) return "DMSans_700Bold";
+  if (["500", "600"].includes(weight)) return "DMSans_500Medium";
   return "DMSans_400Regular";
 }
 
