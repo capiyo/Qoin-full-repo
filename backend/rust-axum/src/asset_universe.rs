@@ -16,7 +16,8 @@ impl AssetClass {
     pub fn from_market_class(class: crate::market_instrument::MarketClass) -> Option<Self> {
         match class {
             crate::market_instrument::MarketClass::Forex => Some(Self::Forex),
-            crate::market_instrument::MarketClass::Equity => Some(Self::Stock),
+            crate::market_instrument::MarketClass::Equity
+            | crate::market_instrument::MarketClass::Etf => Some(Self::Stock),
             value if value.is_derivative() => Some(Self::Derivative),
             _ => None,
         }
