@@ -247,6 +247,10 @@ export type QoinMarketProviderHealth = {
   source_event_age_ms?: number | null;
   max_source_event_age_ms?: number;
   max_ingest_age_ms?: number;
+  worker_key?: string | null;
+  worker_lease_status?: "leased" | "not_leased" | "not_tracked" | string;
+  worker_heartbeat_at_ms?: number | null;
+  worker_lease_expires_at_ms?: number | null;
   observed_at_ms: number;
   coverage_note: string;
 };
