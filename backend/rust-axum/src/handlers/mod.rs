@@ -6264,15 +6264,19 @@ fn is_supported_fx_currency(code: &str) -> bool {
     CURRENCIES.contains(&code)
 }
 
+fn is_exness_forex_candidate(symbol: &str) -> bool {
+    let symbol = symbol.trim().to_ascii_uppercase();
+    symbol.len() == 6 && symbol.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && is_supported_fx_currency(&symbol[..3])
+        && is_supported_fx_currency(&symbol[3..])
+}
+
 fn exness_forex_instrument_definition(
     symbol: &str,
     conditions: &serde_json::Value,
 ) -> Option<crate::market_instrument::InstrumentDefinition> {
     let symbol = symbol.trim().to_ascii_uppercase();
-    if symbol.len() != 6 || !symbol.bytes().all(|byte| byte.is_ascii_alphabetic())
-        || !is_supported_fx_currency(&symbol[..3])
-        || !is_supported_fx_currency(&symbol[3..])
-    {
+    if !is_exness_forex_candidate(&symbol) {
         return None;
     }
     let definition = crate::market_instrument::InstrumentDefinition {
@@ -6383,6 +6387,7 @@ pub(crate) async fn spawn_exness_stream(
             // which the broker returns complete contract increments; never guess
             // tick size, quantity step or contract multiplier from the symbol.
             for (index, instrument) in instruments.iter().enumerate() {
+                if !is_exness_forex_candidate(instrument) { continue; }
                 match client.get_instrument_conditions(instrument).await {
                     Ok(conditions) => {
                         if let Some(definition) = exness_forex_instrument_definition(instrument, &conditions) {
