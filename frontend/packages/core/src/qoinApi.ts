@@ -1093,6 +1093,7 @@ export function getQoinStrategy(): Promise<QoinStrategy> {
 export type QoinReplayDecision = {
   action: string; reason: string; score?: number | null; alignment?: number | null;
   angle_radians?: number | null; feature_trace?: QoinFeatureTrace[] | null;
+  market_mechanics?: QoinMarketMechanicsDecision | null;
   measure_trace?: Record<string, unknown> | null;
   engine_mechanics?: {
     input_event?: QoinDecisionInputEvent | null;
