@@ -666,7 +666,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
     setAccountOpen(false);
     onAuthRequested();
   };
-  const cardSocialId = (item: Instrument) => item.engineVenue + ":" + item.symbol.toUpperCase();
+  const cardSocialId = (item: Instrument) => mode === "Archive" ? "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase() : "market:" + item.symbol.toUpperCase();
   const toggleCardLike = (item: Instrument) => {
     const key = cardSocialId(item);
     setCardSocial((current) => {
