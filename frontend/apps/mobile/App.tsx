@@ -18,18 +18,24 @@ setQoinAuthStorage(AsyncStorage);
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
+import { WalletScreen } from "./src/screens/WalletScreen";
 
 
-export type RootStackParamList = { Login: undefined; Dashboard: undefined };
+export type RootStackParamList = { Login: undefined; Dashboard: undefined; Wallet: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
+type WalletProps = NativeStackScreenProps<RootStackParamList, "Wallet">;
+
+function WalletRoute({ navigation }: WalletProps) {
+  return <WalletScreen onAuthRequested={() => navigation.navigate("Login")} />;
+}
 
 function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab; onChange: (tab: MainTab) => void; visible: boolean; bottomInset: number }) {
   return (
     <Animated.View pointerEvents={visible ? "auto" : "none"} style={[styles.tabBar, { bottom: bottomInset, opacity: visible ? 1 : 0, transform: [{ translateY: visible ? 0 : 72 }] }]} accessibilityRole="tablist">
-      {(["Archive", "Forex", "Stocks", "Derivatives"] as MainTab[]).map((tab) => {
+      {(["Archive", "Forex", "Derivatives", "Stocks"] as MainTab[]).map((tab) => {
         const active = current === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
@@ -66,7 +72,7 @@ function MainTabs({ navigation }: MainTabsProps) {
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onWalletRequested={() => navigation.navigate("Wallet")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
       </View>
       <TabBar bottomInset={insets.bottom} current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
@@ -105,7 +111,8 @@ export default function App() {
           <StatusBar style="light" backgroundColor="#0B0E11" />
           {authReady ? (
             <Stack.Navigator screenOptions={{ headerShown: false }}>
-              {authenticatedUser ? <Stack.Screen name="Dashboard" component={MainTabs} /> : <Stack.Screen name="Login" component={LoginScreen} />}
+              {authenticatedUser ? <Stack.Screen name="Dashboard" component={MainTabs} />
+              <Stack.Screen name="Wallet" component={WalletRoute} options={{ headerShown: false, animation: "slide_from_right" }} /> : <Stack.Screen name="Login" component={LoginScreen} />}
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
@@ -119,5 +126,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   tabBar: { position: "absolute", alignSelf: "center", bottom: 8, flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#181A20", borderWidth: 1, borderColor: "#2B3139", borderRadius: 999, padding: 4, zIndex: 20, elevation: 6, shadowColor: "#000000", shadowOpacity: 0.10, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   tabItem: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: "transparent" },
-  tabItemActive: { backgroundColor: "rgba(240,185,11,0.12)" },
+  tabItemActive: { backgroundColor: "transparent" },
 });
