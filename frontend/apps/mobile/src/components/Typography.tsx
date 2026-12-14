@@ -4,10 +4,11 @@ import {
   TextInput as NativeTextInput,
   type TextProps,
   type TextInputProps,
+  StyleSheet,
 } from "react-native";
 
 function familyFor(style: TextProps["style"] | TextInputProps["style"]) {
-  const flat = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : (style ?? {});
+  const flat = StyleSheet.flatten(style) ?? {};
   const weight = String((flat as { fontWeight?: string | number }).fontWeight ?? "400");
   if (weight === "bold" || Number(weight) >= 600) return "DMSans_700Bold";
   if (Number(weight) >= 500) return "DMSans_500Medium";
