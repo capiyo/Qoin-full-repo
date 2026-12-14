@@ -6396,6 +6396,9 @@ pub(crate) async fn spawn_exness_stream(
                             submit_market_instrument_definition(
                                 &stream_http, &stream_registry_endpoint, &definition, "exness",
                             ).await;
+                        } else {
+                            tracing::warn!(account_id=%stream_account_id, instrument,
+                                "Exness Forex contract conditions omit valid contract size, tick size or lot step; canonical registration skipped");
                         }
                     }
                     Err(error) => tracing::debug!(account_id=%stream_account_id, instrument,
