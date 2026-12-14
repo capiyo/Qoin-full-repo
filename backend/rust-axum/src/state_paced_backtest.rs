@@ -34,6 +34,8 @@ pub(crate) struct WindowSourceMetadata {
     pub symbol: String,
     pub venue: String,
     #[serde(default)]
+    pub instrument_id: Option<String>,
+    #[serde(default)]
     pub market_profile: Option<qoin_vector_engine::MarketProfile>,
     pub data_mode: BacktestDataMode,
     pub range_start_ms: Option<i64>,
