@@ -1135,6 +1135,7 @@ export type QoinStatePacedBacktestDecision = {
   } | null;
   /** Exact backend seven-force signal used by this historical decision. */
   vector_trace?: Record<string, unknown> | null;
+  market_mechanics?: QoinMarketMechanicsDecision | null;
 };
 export type QoinStatePacedBacktestResult = {
   run: {
