@@ -611,7 +611,10 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
     };
   }, [historyOpen]);
 
-  const statusLabel = item.demo ? "Sample" : live?.event ? "Live" : live?.state ? "Market data" : (action || item.validatedDecision) ? "Signal" : "Waiting";
+  const eventAgeMs = live?.event?.ts_ms != null ? Date.now() - live.event.ts_ms : null;
+  const statusLabel = item.demo ? "Sample"
+    : eventAgeMs != null ? (eventAgeMs >= 0 && eventAgeMs <= 15_000 ? "Live" : "Stale")
+    : live?.state ? "Market data" : (action || item.validatedDecision) ? "Signal" : "Waiting";
   const priceLabel = item.demo
     ? "—"
     : showValidatedOpportunity
