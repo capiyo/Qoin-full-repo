@@ -484,7 +484,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
 
 function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
   if (!decision) return null;
-  const action = String(decision.decision ?? decision.action ?? "").toUpperCase();
+  const action = String(decision.market_mechanics?.decision ?? decision.decision ?? decision.action ?? "").toUpperCase();
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
