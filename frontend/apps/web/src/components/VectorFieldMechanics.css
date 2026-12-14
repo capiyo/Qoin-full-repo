@@ -765,8 +765,9 @@
 }
 
 
-/* Modal overlays must sit above the sticky app header and every parent stacking context. */
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen :is(.qoin-vector-modal-backdrop,.qoin-chart-sheet-backdrop) {
+/* These overlays are portalled to document.body so page scroll/overflow and stacking contexts cannot clip them. */
+body > .qoin-vector-modal-backdrop,
+body > .qoin-chart-sheet-backdrop {
   position: fixed !important;
   inset: 0 !important;
   width: 100vw !important;
@@ -774,12 +775,16 @@
   height: 100dvh !important;
   z-index: 2147483000 !important;
   isolation: isolate !important;
+  display: flex !important;
   pointer-events: auto !important;
   background: rgba(11, 14, 17, .82) !important;
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
+  overscroll-behavior: contain !important;
+  touch-action: none;
 }
-#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen :is(.qoin-vector-modal,.qoin-chart-sheet) {
+body > .qoin-vector-modal-backdrop > .qoin-vector-modal,
+body > .qoin-chart-sheet-backdrop > .qoin-chart-sheet {
   position: relative !important;
   z-index: 1 !important;
   pointer-events: auto !important;
