@@ -6257,7 +6257,7 @@ fn registry_stream_symbols(
     catalogue: &serde_json::Value,
     provider: &RegistryStreamProvider,
 ) -> Vec<String> {
-    if matches!(provider, RegistryStreamProvider::Finnhub)
+    if matches!(&provider, RegistryStreamProvider::Finnhub)
         && env::var("FINNHUB_API_KEY").map(|value| value.trim().is_empty()).unwrap_or(true) {
         return Vec::new();
     }
