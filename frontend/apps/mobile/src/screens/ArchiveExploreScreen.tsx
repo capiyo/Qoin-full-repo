@@ -881,7 +881,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const latestComment = social.comments[social.comments.length - 1];
             const marketStatus = item.demo ? "Sample" : snapshot?.event ? "Live" : snapshot?.state ? "Market data" : decision ? "Signal" : "Waiting";
             const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
-            const formatCardAction = (value?: string) => value ? value.toLowerCase().replace(/^\\w/, (letter) => letter.toUpperCase()) : "No signal";
+            const formatCardAction = (value?: string) => value ? value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase() : "No signal";
             const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction ? formatCardAction(archiveAction) : "Not validated") : formatCardAction(decision?.action);
             return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
               <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
