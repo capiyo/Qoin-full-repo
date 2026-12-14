@@ -42,7 +42,7 @@ test("web and mobile renderers derive their geometry from the authoritative seve
   assert.match(web, /function makeScene/);
   assert.match(web, /decision\?\.attention/);
   assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
-  assert.match(mobile, /buildMechanicsFrame\(visibleDecision\)/);
+  assert.match(mobile, /buildMechanicsFrame\(visibleDecision(?:,|\))/);
   assert.match(mobile, /frame\.vectors/);
   assert.match(mobile, /pairWires\.map/);
   for (const source of [web, mobile]) {
@@ -105,7 +105,7 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
   assert.match(web, /qoin-vector-chart-trigger/);
   assert.match(web, /setChartOpen\(true\)/);
   assert.match(web, /<TradingChart/);
-  assert.match(web, /const result = terminalOutcome\(visibleDecision\)/);
+  assert.match(web, /const result = terminalOutcome\(visibleDecision, mechanicsMarket\)/);
   assert.ok((mobile.match(/accessibilityLabel="Open price chart"/g) ?? []).length >= 2);
 });
 
@@ -202,7 +202,7 @@ test("first-load state renders no modal or onboarding surface", () => {
   assert.equal(initial.selectedId, null);
   const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
-  assert.match(web, /activeDomain\s*\?\s*<div className="qoin-vector-modal-backdrop"/);
+  assert.match(web, /activeDomain\s*\?\s*createPortal\(<div className="qoin-vector-modal-backdrop"/);\n  assert.match(web, /createPortal\([\s\S]*?qoin-vector-modal-backdrop[\s\S]*?document\.body/);
   assert.match(mobile, /selection\.modalOpen\s*\?\s*<DetailSheet/);
   for (const source of [web, mobile]) {
     assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\b/i);
