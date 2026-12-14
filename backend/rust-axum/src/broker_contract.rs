@@ -292,6 +292,27 @@ pub struct BrokerOrderReceipt {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerBalanceSnapshot {
+    pub broker_id: String,
+    pub account_id: String,
+    pub currency: String,
+    pub cash_balance: Decimal,
+    pub equity: Decimal,
+    pub available_margin: Decimal,
+    pub observed_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerOrderModification {
+    pub broker_order_id: String,
+    pub account_id: String,
+    pub quantity: Option<Decimal>,
+    pub limit_price: Option<Decimal>,
+    pub stop_price: Option<Decimal>,
+    pub time_in_force: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrokerExecutionReport {
     pub broker_id: String,
     pub account_id: String,
@@ -784,6 +805,19 @@ pub trait BrokerAdapter: Send + Sync {
         Err(ContractError::Unsupported(
             "adapter does not support authoritative client-order-id lookup".into()
         ))
+    }
+    /// Cash/equity balances distinct from the margin and exposure snapshot.
+    /// Existing adapters remain source-compatible and fail closed until implemented.
+    async fn balance_snapshot(&self, _owner_uid: &str, _account_id: &str) -> Result<BrokerBalanceSnapshot, ContractError> {
+        Err(ContractError::Unsupported("adapter does not expose a verified cash-balance snapshot".into()))
+    }
+    /// Amend an accepted order using provider-native modification semantics.
+    async fn modify_order(&self, _owner_uid: &str, _modification: BrokerOrderModification) -> Result<BrokerOrderReceipt, ContractError> {
+        Err(ContractError::Unsupported("adapter does not support order modification".into()))
+    }
+    /// Retrieve confirmed executions; implementations must deduplicate by execution ID.
+    async fn execution_reports(&self, _owner_uid: &str, _account_id: &str, _broker_order_id: &str) -> Result<Vec<BrokerExecutionReport>, ContractError> {
+        Err(ContractError::Unsupported("adapter does not expose execution reports".into()))
     }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
