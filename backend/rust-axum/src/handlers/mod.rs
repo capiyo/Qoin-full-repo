@@ -6319,10 +6319,16 @@ pub(crate) async fn spawn_registry_market_stream(
                         }
                     }
                     RegistryStreamProvider::BinanceUsdm => {
+                        let oi_address = address.clone();
+                        let oi_symbols = subscribed.clone();
                         tasks.spawn(async move { spawn_binance_stream(address, subscribed).await; });
+                        tasks.spawn(async move { spawn_binance_open_interest(oi_address, oi_symbols).await; });
                     }
                     RegistryStreamProvider::BinanceCoinm => {
+                        let oi_address = address.clone();
+                        let oi_symbols = subscribed.clone();
                         tasks.spawn(async move { spawn_binance_coinm_stream(address, subscribed).await; });
+                        tasks.spawn(async move { spawn_binance_coinm_open_interest(oi_address, oi_symbols).await; });
                     }
                     RegistryStreamProvider::BinanceOptions => {
                         tasks.spawn(async move { spawn_binance_options_stream(address, subscribed).await; });
