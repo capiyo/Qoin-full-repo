@@ -233,6 +233,31 @@ export function getQoinMarketDataCoverage(symbol: string, venue?: string): Promi
   return request<QoinMarketDataCoverage>("/api/v1/market-data/coverage?symbol=" + encodeURIComponent(symbol) + (venue ? "&venue=" + encodeURIComponent(venue) : ""));
 }
 
+export type QoinMarketProviderHealth = {
+  venue: string;
+  symbol: string;
+  live_event_count: number;
+  last_event_id?: string | null;
+  last_event_ts_ms?: number | null;
+  last_received_at_ms?: number | null;
+  ingest_age_ms?: number | null;
+  source_event_lag_ms?: number | null;
+  freshness_status: "no_observations" | "unmeasured_receipt_time" | string;
+  source_timestamp_status?: "source_timestamp_recent" | "source_timestamp_stale" | string;
+  source_event_age_ms?: number | null;
+  max_source_event_age_ms?: number;
+  max_ingest_age_ms?: number;
+  observed_at_ms: number;
+  coverage_note: string;
+};
+/** Server-side authenticated freshness diagnostic; no provider credentials are returned. */
+export function getQoinMarketProviderHealth(symbol: string, venue: string, maxAgeMs = 5_000): Promise<QoinMarketProviderHealth> {
+  return request<QoinMarketProviderHealth>(
+    "/api/v1/market-data/providers/health?symbol=" + encodeURIComponent(symbol)
+    + "&venue=" + encodeURIComponent(venue) + "&max_age_ms=" + encodeURIComponent(String(maxAgeMs))
+  );
+}
+
 export function getQoinMarketState(symbol: string, venue?: string): Promise<QoinMarketState> {
   return request<QoinMarketState>(`/api/v1/state?symbol=${encodeURIComponent(symbol)}${venue ? `&venue=${encodeURIComponent(venue)}` : ""}`);
 }
