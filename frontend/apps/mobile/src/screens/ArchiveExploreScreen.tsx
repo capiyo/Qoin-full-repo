@@ -905,12 +905,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                       <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
                     </View>
                   </View>
-                  <Text style={[styles.marketCardStatus, (item.demo || snapshot?.event || snapshot?.state || archiveAction) && styles.marketCardStatusActive]}>{marketStatus}</Text>
+                  <Text style={[styles.marketCardStatus, !item.demo && marketStatus === "Live" && styles.marketCardStatusActive]}>{marketStatus}</Text>
                 </View>
 
                 <View style={styles.marketCardSecondary}>
                   <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.market}</Text>
-                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.provider || "Provider unavailable"}</Text>
                   <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.venue || "Venue unavailable"}</Text>
                 </View>
 
