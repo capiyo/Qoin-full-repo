@@ -760,15 +760,6 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         })));
     }
     let venue = broker_id.to_owned();
-    let metadata = crate::state_paced_backtest::WindowSourceMetadata {
-        provider: format!("mt5_{broker_id}_historical_ticks"),
-        dataset_id: None,
-        symbol: instrument.clone(),
-        venue: venue.clone(),
-        data_mode: crate::state_paced::BacktestDataMode::Proxy,
-        range_start_ms: Some(request.from_ms),
-        range_end_ms: Some(request.to_ms),
-    };
     let adapter = Mt5BridgeAdapter::new(broker_id, state.broker_environment.clone());
     let instrument_spec = match adapter.instrument_spec(&owner_uid, &request.account_id, &instrument).await {
         Ok(spec) => spec,
@@ -789,6 +780,24 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "provider_asset_class":actual_asset_class
         })));
     }
+    let market_profile = match actual_asset_class {
+        "forex" => qoin_vector_engine::MarketProfile::Forex,
+        "stocks" => qoin_vector_engine::MarketProfile::Stocks,
+        "derivatives" => qoin_vector_engine::MarketProfile::Derivatives,
+        _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"unsupported market profile for historical MT5 stream"
+        }))),
+    };
+    let metadata = crate::state_paced_backtest::WindowSourceMetadata {
+        provider: format!("mt5_{broker_id}_historical_ticks"),
+        dataset_id: None,
+        symbol: instrument.clone(),
+        venue: venue.clone(),
+        market_profile: Some(market_profile),
+        data_mode: crate::state_paced::BacktestDataMode::Proxy,
+        range_start_ms: Some(request.from_ms),
+        range_end_ms: Some(request.to_ms),
+    };
     let account_snapshot = match adapter.account_snapshot(&owner_uid, &request.account_id).await {
         Ok(snapshot) => snapshot,
         Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
