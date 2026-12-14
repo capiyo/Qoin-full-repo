@@ -6064,6 +6064,7 @@ pub(crate) async fn spawn_mt5_stream(
     let interval_ms = env::var("QOIN_MT5_STREAM_INTERVAL_MS").ok()
         .and_then(|value| value.parse::<u64>().ok()).unwrap_or(1000).clamp(250, 10_000);
     let endpoint = format!("http://{axum_addr}/internal/events");
+    let registry_endpoint = format!("http://{axum_addr}/internal/instrument-definitions");
     let http = reqwest::Client::new();
     let mut account_tasks = tokio::task::JoinSet::new();
     for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
@@ -6072,6 +6073,7 @@ pub(crate) async fn spawn_mt5_stream(
             let adapter = Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, environment.clone()));
             let stream_symbols = symbols.clone();
             let stream_endpoint = endpoint.clone();
+            let stream_registry_endpoint = registry_endpoint.clone();
             let stream_http = http.clone();
             let stream_account_id = account_id.clone();
             let stream_broker_id = broker_id;
@@ -6134,9 +6136,7 @@ pub(crate) async fn spawn_mt5_stream(
                                                     settlement_type: None,
                                                 };
                                                 submit_market_instrument_definition(
-                                                    &stream_http, &format!("http://{}/internal/instrument-definitions", stream_endpoint
-                                                        .trim_start_matches("http://").split('/').next().unwrap_or("127.0.0.1:8081")),
-                                                    &definition, stream_broker_id,
+                                                    &stream_http, &stream_registry_endpoint, &definition, stream_broker_id,
                                                 ).await;
                                             }
                                         }
