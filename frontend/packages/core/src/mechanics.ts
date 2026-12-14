@@ -124,10 +124,12 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
 export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProfile?: QoinMarketProfile): MechanicsFrame {
   if (!input) return { vectors: [], wires: [] };
   const decision = input as MechanicsDecision;
-  const names = payloadNames(decision);
-  const fallbackPositions = deterministicPositions(names);
   const profile = decision.market_mechanics?.feature_names?.length === 7
     ? decision.market_mechanics : null;
+  const names = profile ? unique(profile.feature_names)
+    : marketProfile ? MARKET_PROFILE_FEATURE_NAMES[marketProfile]
+    : payloadNames(decision);
+  const fallbackPositions = deterministicPositions(names);
   const featureTrace = profile || marketProfile ? [] : decision.feature_trace ?? [];
   const traces = new Map(featureTrace.map((item) => [item.name, item]));
   const vectors = names.map((name): MechanicsVector => {
