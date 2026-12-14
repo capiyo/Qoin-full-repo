@@ -60,17 +60,17 @@ function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   if (/(stock|stocks|equity|equities|shares)/.test(value)) return "stocks";
   return "derivatives";
 }
-function featureIndex(decision: QoinVectorDecision | null, key: string): number {
+function featureIndex(decision: QoinVectorDecision | null, key: string, expectedProfile: string): number {
   const profile = decision?.market_mechanics;
-  return Array.isArray(profile?.feature_names) ? profile.feature_names.indexOf(key) : -1;
+  return profile?.profile === expectedProfile && Array.isArray(profile.feature_names) ? profile.feature_names.indexOf(key) : -1;
 }
-function featureValue(decision: QoinVectorDecision | null, key: string): number | undefined {
-  const index = featureIndex(decision, key);
+function featureValue(decision: QoinVectorDecision | null, key: string, expectedProfile: string): number | undefined {
+  const index = featureIndex(decision, key, expectedProfile);
   const value = index >= 0 ? decision?.market_mechanics?.attended_features?.[index] : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
-function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string): number | undefined {
-  const from = featureIndex(decision, fromKey), to = featureIndex(decision, toKey);
+function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string, expectedProfile: string): number | undefined {
+  const from = featureIndex(decision, fromKey, expectedProfile), to = featureIndex(decision, toKey, expectedProfile);
   const value = from >= 0 && to >= 0 ? decision?.market_mechanics?.attention?.[from]?.[to] : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
@@ -91,13 +91,13 @@ function fibonacciSphere(count: number, radius: number, phase = 0): Vec3[] {
     return [Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius];
   });
 }
-function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[]): { nodes: SceneNode[]; edges: SceneEdge[] } {
+function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinVectorDecision | null, domains: Domain[], marketProfile: string): { nodes: SceneNode[]; edges: SceneEdge[] } {
   const influence = (key: string) => {
-    const value = featureValue(decision, key);
+    const value = featureValue(decision, key, marketProfile);
     return value == null ? 0 : Math.max(-1, Math.min(1, value));
   };
   const attention = (fromKey: string, toKey: string) => {
-    const value = featureAttention(decision, fromKey, toKey);
+    const value = featureAttention(decision, fromKey, toKey, marketProfile);
     return value == null ? undefined : Math.max(0, Math.min(1, value));
   };
   if (mode === "main") {
@@ -111,7 +111,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
     });
-    const action = String(decision?.market_mechanics?.decision ?? "").toUpperCase();
+    const action = String(decision?.market_mechanics?.profile === marketProfile ? decision.market_mechanics.decision : "").toUpperCase();
     const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
     const forceIndex = nodes.length;
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
@@ -207,8 +207,9 @@ function createSphereMesh(latitudeBands = 14, longitudeBands = 20) {
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
 }
 
-function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, domains }: {
+function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, domains, marketProfile }: {
   mode: "main" | "feeder";
+  marketProfile: string;
   domainIndex: number;
   onSelect?: (index: number) => void;
   decision: QoinVectorDecision | null;
@@ -220,7 +221,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
-  const scene = useMemo(() => makeScene(mode, domainIndex, decision, domains), [mode, domainIndex, decision, domains]);
+  const scene = useMemo(() => makeScene(mode, domainIndex, decision, domains, marketProfile), [mode, domainIndex, decision, domains, marketProfile]);
   const replayPointMap = useMemo(() => replayPositions?.length
     ? Object.fromEntries(replayPositions.map(point => [point.id, [point.x, point.y, point.z] as Vec3]))
     : null, [replayPositions]);
@@ -482,9 +483,9 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-function terminalOutcome(decision: QoinVectorDecision | null): "BUY" | "SELL" | null {
-  if (!decision) return null;
-  const action = String(decision.market_mechanics?.decision ?? "").toUpperCase();
+function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): "BUY" | "SELL" | null {
+  if (!decision || decision.market_mechanics?.profile !== marketProfile) return null;
+  const action = String(decision.market_mechanics.decision ?? "").toUpperCase();
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
@@ -512,12 +513,12 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       market_mechanics: source.market_mechanics ?? null,
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
-  const result = terminalOutcome(visibleDecision);
+  const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const mainstreamMetrics = domains.map((domain) => {
-    const influence = featureValue(visibleDecision, domain.key);
+    const influence = featureValue(visibleDecision, domain.key, mechanicsMarket);
     const peerAttentionValues = domains
       .filter((peer) => peer.key !== domain.key)
-      .map((peer) => featureAttention(visibleDecision, domain.key, peer.key))
+      .map((peer) => featureAttention(visibleDecision, domain.key, peer.key, mechanicsMarket))
       .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     const peerAttention = peerAttentionValues.length
       ? peerAttentionValues.reduce((sum, value) => sum + value, 0) / peerAttentionValues.length
@@ -591,7 +592,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
     <section className="qoin-mechanics-decision-card" aria-label="Mainstream variables and measurements">
@@ -623,7 +624,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? [] : undefined} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
       </section>
     </div>, document.body) : null}
