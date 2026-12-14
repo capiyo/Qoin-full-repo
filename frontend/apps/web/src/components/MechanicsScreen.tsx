@@ -556,10 +556,15 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     };
   }, [chartOpen, activeDomain]);
   useEffect(() => {
-    if (selectedDomain == null) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedDomain(null); };
-    window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close);
-  }, [selectedDomain]);
+    if (selectedDomain == null && !chartOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (chartOpen) setChartOpen(false);
+      else setSelectedDomain(null);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [selectedDomain, chartOpen]);
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
