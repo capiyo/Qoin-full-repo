@@ -933,6 +933,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
                   <View style={styles.marketCardMetric}>
                     <Text style={styles.marketCardMetricLabel}>Spread</Text>
                     <Text numberOfLines={1} style={styles.marketCardMetricValue}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
+                    {snapshot?.state?.best_bid != null || snapshot?.state?.best_ask != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Bid {snapshot?.state?.best_bid == null ? "—" : snapshot.state.best_bid.toLocaleString(undefined,{maximumFractionDigits:8})} · Ask {snapshot?.state?.best_ask == null ? "—" : snapshot.state.best_ask.toLocaleString(undefined,{maximumFractionDigits:8})}</Text> : null}
                   </View>
                 </View>
 
