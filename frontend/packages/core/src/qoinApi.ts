@@ -247,6 +247,7 @@ export type QoinMarketProviderHealth = {
   source_event_age_ms?: number | null;
   max_source_event_age_ms?: number;
   max_ingest_age_ms?: number;
+  provider_configuration_status?: "credentials_configured" | "not_configured" | "public_feed_no_api_key_required" | "provider_not_registered" | string;
   worker_key?: string | null;
   worker_lease_status?: "leased" | "not_leased" | "not_tracked" | string;
   worker_heartbeat_at_ms?: number | null;
