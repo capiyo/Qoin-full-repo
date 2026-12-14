@@ -111,8 +111,12 @@ export default function App() {
           <StatusBar style="light" backgroundColor="#0B0E11" />
           {authReady ? (
             <Stack.Navigator screenOptions={{ headerShown: false }}>
-              {authenticatedUser ? <Stack.Screen name="Dashboard" component={MainTabs} />
-              <Stack.Screen name="Wallet" component={WalletRoute} options={{ headerShown: false, animation: "slide_from_right" }} /> : <Stack.Screen name="Login" component={LoginScreen} />}
+              {authenticatedUser ? (
+                <>
+                  <Stack.Screen name="Dashboard" component={MainTabs} />
+                  <Stack.Screen name="Wallet" component={WalletRoute} options={{ headerShown: false, animation: "slide_from_right" }} />
+                </>
+              ) : <Stack.Screen name="Login" component={LoginScreen} />}
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
