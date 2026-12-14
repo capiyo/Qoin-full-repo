@@ -713,8 +713,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
             <span aria-hidden="true">◷</span><small>Backtest</small>
           </button>
-          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); if (!navigator.clipboard?.writeText) return; void navigator.clipboard.writeText(item.symbol).then(() => setCopied(true)).catch(() => setCopied(false)); }} title="Copy instrument symbol">
-            <span aria-hidden="true">⧉</span><small>{copied ? "Copied" : "Copy"}</small>
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); const shareData = { title: item.name, text: item.symbol + " · " + item.name }; if (navigator.share) { void navigator.share(shareData).catch(() => undefined); } else if (navigator.clipboard?.writeText) { void navigator.clipboard.writeText(shareData.text).then(() => setCopied(true)).catch(() => setCopied(false)); } }} title="Share instrument">
+            <span aria-hidden="true">↗</span><small>{copied ? "Copied" : "Share"}</small>
           </button>
           <button type="button" className={social?.liked ? "market-card-action is-liked" : "market-card-action"} aria-label={"Like instrument; " + (social?.likes ?? 0) + " likes"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }} disabled={!onLike}>
             <span aria-hidden="true">{social?.liked ? "♥" : "♡"}</span><small>{social?.likes ?? 0}</small>
