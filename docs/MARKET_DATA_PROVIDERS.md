@@ -283,3 +283,20 @@ The normalized event contract must preserve provenance and native semantics. In 
 - Do not infer missing depth, open interest, aggressor side, corporate actions, or observations.
 
 Historical datasets and live feeds are separately entitled and separately verified. Research runs must pin source identity, schema/version, instrument metadata, time range, content hash, and quality/gap report. Commercial/production use and redistribution require explicit provider permission. Binance remains one optional crypto adapter; its archives stay disabled until their terms and Qoin's intended use are independently cleared.
+
+
+## Registry-driven live subscription configuration
+
+The Axum startup now derives Binance USD-M, Binance COIN-M, Binance Options, and Finnhub subscription candidates from the same startup instrument catalogue used by the canonical instrument registry. Explicit symbol environment variables remain supported as operator overrides; an empty or unset override uses the discovered registry rather than a short hardcoded watchlist.
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `QOIN_FINNHUB_MAX_SUBSCRIPTIONS` | `50` | Maximum Finnhub symbols submitted to one configured stream worker. Set this only within the account's actual Finnhub entitlement. |
+| `QOIN_FINNHUB_STREAM_SYMBOLS` | unset | Optional explicit comma-separated Finnhub symbol override. When unset, eligible equities, FX, index and commodity reference symbols are taken from the startup registry. |
+| `QOIN_BINANCE_STREAM_SYMBOLS` | unset | Optional explicit USD-M contract override. When unset, active USD-M contracts are taken from the startup registry. |
+| `QOIN_MT5_MAX_SYMBOLS` | `100` | Maximum account-discovered MT5 instruments polled per configured broker account when no explicit symbol list is supplied. |
+| `QOIN_MT5_STREAM_SYMBOLS` | unset | Optional comma-separated MT5 symbol allowlist. When unset, the bridge's account instrument catalogue is used, subject to the maximum above. |
+
+The limits are intentional safeguards, not claims that every provider account permits the full discovered universe. Finnhub plan limits and MT5 broker/account permissions remain authoritative. The worker logs when the configured cap truncates an account's discovered universe. A successful catalogue lookup is not evidence that a live quote subscription succeeded; provider connection and observed-event health must be checked separately.
+
+MT5 automatic discovery is account-scoped: each configured HFM, XM, FXPesa or FXTM bridge account discovers its own available symbols. The worker does not merge broker quotes or account data across venues.
