@@ -877,72 +877,78 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onHeaderVisibility
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
             const archiveEdge = item.validatedNetEdgeBps;
-            return <View key={item.engineVenue + ":" + item.symbol} style={{ width: "100%", minWidth: 0, marginHorizontal: 0, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 0, shadowOpacity: 0, elevation: 0 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 9, minHeight: 24 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0, gap: 7 }}>
-                  <View style={{ width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" }}><Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>{item.symbol.slice(0,1)}</Text></View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 14, fontWeight: "700" }}>{item.name}</Text>
-                    <Text style={{ color: "#848E9C", fontSize: 9 }}>{item.symbol}</Text>
+            const social = cardSocial[cardSocialId(item)] || { liked: false, likes: 0, comments: [] };
+            const latestComment = social.comments[social.comments.length - 1];
+            const marketStatus = item.demo ? "SAMPLE" : snapshot?.event ? "LIVE" : snapshot?.state ? "MARKET DATA" : decision ? "SIGNAL" : "WAITING";
+            const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
+            const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal");
+            return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
+              <Pressable accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
+                <View style={styles.marketCardMeta}>
+                  <View style={styles.marketCardIdentity}>
+                    <View style={styles.marketCardAvatar}><Text style={styles.marketCardAvatarText}>{item.symbol.slice(0,1)}</Text></View>
+                    <View style={styles.marketCardName}>
+                      <Text numberOfLines={1} style={styles.marketCardNameText}>{item.name}</Text>
+                      <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.marketCardStatus, (item.demo || snapshot?.event || snapshot?.state) && styles.marketCardStatusActive]}>{marketStatus}</Text>
+                </View>
+
+                <View style={styles.marketCardSecondary}>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.market}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.providerStatus || item.provider || "Provider unavailable"}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.venue || "Venue unavailable"}</Text>
+                </View>
+
+                <View style={styles.marketCardPreview}>
+                  <Text style={styles.marketCardPreviewMark}>●</Text>
+                  <View style={styles.marketCardPreviewCopy}>
+                    <Text style={styles.marketCardPreviewLabel}>Market brief</Text>
+                    <Text numberOfLines={2} style={styles.marketCardPreviewText}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
                   </View>
                 </View>
-                <Text style={{ color: item.demo ? "#F0B90B" : snapshot?.state ? "#F0B90B" : "#848E9C", fontSize: 11, fontWeight: "700", letterSpacing: 0 }}>{item.demo ? "Sample" : snapshot?.event ? "Live" : snapshot?.state ? "Market data" : decision ? "Signal" : "Waiting"}</Text>
+
+                <View style={styles.marketCardResult}>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricValue}>{displayedValue}</Text>
+                  </View>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated action" : "Engine assessment"}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricAction}>{displayedAction}</Text>
+                  </View>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>Spread</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricValue}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.marketCardActivity}>
+                  <Text style={styles.marketCardActivityText}>7 variables · 7 × 7 measurements</Text>
+                  <Text style={styles.marketCardActivityText}>{social.comments.length} {social.comments.length === 1 ? "comment" : "comments"}</Text>
+                </View>
+
+                <View style={styles.marketCardCommentPreview}>
+                  <Text style={styles.marketCardCommentMark}>◦</Text>
+                  <Text numberOfLines={1} style={styles.marketCardCommentText}>{latestComment ? latestComment.author + ": " + latestComment.body : "Be the first to comment on this instrument"}</Text>
+                </View>
               </Pressable>
 
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 }}>
-                <Text style={{ color: "#848E9C", fontSize: 11 }}>{item.market}</Text>
-                <Text style={{ color: "#848E9C", fontSize: 11 }}>· {item.providerStatus || item.provider || "Provider unavailable"}</Text>
-                <Text style={{ color: "#848E9C", fontSize: 11 }}>· {item.venue || "Venue unavailable"}</Text>
-              </View>
-
-              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 }}>
-                <Text style={{ color: "#848E9C", fontSize: 12 }}>●</Text>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 10, fontWeight: "700" }}>Market brief</Text>
-                  <Text numberOfLines={2} style={{ color: "#B7BDC6", fontSize: 13, lineHeight: 17 }}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
+              <View style={styles.marketCardFooter}>
+                <View style={styles.marketCardFooterTop}>
+                  <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={styles.marketCardCommentPrompt}>
+                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>{social.comments.length ? "Join the discussion" : "Add a market comment…"}</Text>
+                  </Pressable>
+                  <Text numberOfLines={1} style={styles.marketCardFooterSymbol}>{item.symbol} · {item.market}</Text>
                 </View>
-              </View>
-
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 9 }}>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>{mode === "Archive" ? "Validated net edge" : "Last price"}</Text>
-                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : (snapshot?.state?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"))}</Text>
+                <View style={styles.marketCardActions}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Backtest</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Share " + item.symbol} onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Share</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Like " + item.symbol + "; " + social.likes + " likes"} accessibilityState={{ selected: social.liked }} onPress={() => toggleCardLike(item)} style={styles.marketCardAction}><Text style={[styles.marketCardActionIcon, social.liked && styles.marketCardActionLiked]}>{social.liked ? "♥" : "♡"}</Text><Text style={styles.marketCardActionLabel}>{social.likes}</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open comments for " + item.symbol + "; " + social.comments.length + " comments"} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>{social.comments.length}</Text></Pressable>
                 </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Engine assessment</Text>
-                  <Text numberOfLines={1} style={{ color: "#F0B90B", fontSize: 12, fontWeight: "700" }}>{mode === "Archive" ? (item.demo ? "Sample only" : archiveAction || "Not validated") : (decision?.action?.toUpperCase() || "No signal")}</Text>
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={{ color: "#848E9C", fontSize: 9, fontWeight: "700" }}>Spread</Text>
-                  <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 11, fontWeight: "700" }}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                <Text style={{ color: "#848E9C", fontSize: 10 }}>7 variables · 7 × 7 measurements</Text>
-                <Text style={{ color: "#848E9C", fontSize: 9 }}>{(cardSocial[cardSocialId(item)]?.comments.length || 0)} {(cardSocial[cardSocialId(item)]?.comments.length || 0) === 1 ? "comment" : "comments"}</Text>
-              </View>
-
-              <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 }}>
-                <Text style={{ color: "#848E9C", fontSize: 15 }}>◦</Text>
-                <Text numberOfLines={1} style={{ flex: 1, color: "#B7BDC6", fontSize: 11 }}>
-                  {cardSocial[cardSocialId(item)]?.comments.slice(-1)[0] ? cardSocial[cardSocialId(item)]!.comments.slice(-1)[0].author + ": " + cardSocial[cardSocialId(item)]!.comments.slice(-1)[0].body : "Be the first to comment on this instrument"}
-                </Text>
-              </Pressable>
-
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 10 }}>
-                <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: "#B7BDC6", fontSize: 10 }}>{(cardSocial[cardSocialId(item)]?.comments.length || 0) ? "Join the discussion" : "Add a market comment…"}</Text>
-                </Pressable>
-                <Text style={{ color: "#848E9C", fontSize: 9 }}>{item.symbol} · {item.market}</Text>
-              </View>
-
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-around", gap: 4, marginTop: 7 }}>
-                <Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(item, "live")} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>↗</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Live</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(item, "backtest")} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>◷</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Backtest</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>↗</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>Share</Text></Pressable>
-                <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(cardSocial[cardSocialId(item)]?.liked) }} onPress={() => toggleCardLike(item)} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: cardSocial[cardSocialId(item)]?.liked ? "#F6465D" : "#F0B90B", fontSize: 15 }}>{cardSocial[cardSocialId(item)]?.liked ? "♥" : "♡"}</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>{cardSocial[cardSocialId(item)]?.likes || 0}</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={{ flex: 1, minHeight: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 }}><Text style={{ color: "#F0B90B", fontSize: 14 }}>☰</Text><Text style={{ color: "#848E9C", fontSize: 9 }}>{cardSocial[cardSocialId(item)]?.comments.length || 0}</Text></Pressable>
               </View>
             </View>;
           })}
@@ -1265,6 +1271,44 @@ const styles = StyleSheet.create({
   cardSwipeHint: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
 
 
+  marketChatCard: { width: "100%", minWidth: 0, marginBottom: 10, paddingTop: 12, paddingBottom: 8, backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
+  marketCardContent: { minWidth: 0, paddingHorizontal: 12 },
+  marketCardMeta: { minHeight: 24, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  marketCardIdentity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7 },
+  marketCardAvatar: { width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" },
+  marketCardAvatarText: { color: "#F0B90B", fontSize: 10, fontWeight: "800" },
+  marketCardName: { flex: 1, minWidth: 0, gap: 1 },
+  marketCardNameText: { color: "#EAECEF", fontSize: 14, fontWeight: "700" },
+  marketCardSymbol: { color: "#848E9C", fontSize: 9, lineHeight: 12 },
+  marketCardStatus: { flexShrink: 0, color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  marketCardStatusActive: { color: "#F0B90B" },
+  marketCardSecondary: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 },
+  marketCardSecondaryText: { color: "#848E9C", fontSize: 10, lineHeight: 14 },
+  marketCardPreview: { flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 },
+  marketCardPreviewMark: { color: "#848E9C", fontSize: 12, paddingTop: 1 },
+  marketCardPreviewCopy: { flex: 1, minWidth: 0, gap: 2 },
+  marketCardPreviewLabel: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  marketCardPreviewText: { color: "#B7BDC6", fontSize: 13, lineHeight: 17 },
+  marketCardResult: { flexDirection: "row", gap: 8, marginTop: 9 },
+  marketCardMetric: { flex: 1, minWidth: 0, gap: 3 },
+  marketCardMetricLabel: { color: "#848E9C", fontSize: 9, fontWeight: "700", lineHeight: 12 },
+  marketCardMetricValue: { color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  marketCardMetricAction: { color: "#F0B90B", fontSize: 12, fontWeight: "700" },
+  marketCardActivity: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4, marginTop: 8 },
+  marketCardActivityText: { color: "#848E9C", fontSize: 9, lineHeight: 13 },
+  marketCardCommentPreview: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
+  marketCardCommentMark: { color: "#848E9C", fontSize: 15, lineHeight: 18 },
+  marketCardCommentText: { flex: 1, minWidth: 0, color: "#B7BDC6", fontSize: 11 },
+  marketCardFooter: { minWidth: 0, marginTop: 10, paddingHorizontal: 12 },
+  marketCardFooterTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  marketCardCommentPrompt: { flex: 1, minWidth: 0 },
+  marketCardCommentPromptText: { color: "#B7BDC6", fontSize: 10 },
+  marketCardFooterSymbol: { flexShrink: 0, color: "#848E9C", fontSize: 9 },
+  marketCardActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2, marginTop: 7 },
+  marketCardAction: { flex: 1, minWidth: 0, minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
+  marketCardActionIcon: { color: "#F0B90B", fontSize: 15, lineHeight: 18 },
+  marketCardActionLabel: { color: "#848E9C", fontSize: 9 },
+  marketCardActionLiked: { color: "#F6465D" },
   instrumentList: { width: "100%", gap: 0 },
   instrumentListRow: { flexDirection: "column", justifyContent: "space-between", minWidth: 0, overflow: "hidden" },
   instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 8 },
