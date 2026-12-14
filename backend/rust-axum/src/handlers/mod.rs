@@ -2948,7 +2948,9 @@ pub(crate) async fn ingest(
                 "model_version":"qoin-seven-force-vector-v1",
                 "window_start_ms":window_start_ms,"window_end_ms":window_end_ms,
                 "valid_windows":valid_windows,"required_valid_windows":config.min_valid_windows,
-                "combined_state":combined_state,"adaptive_v2":adaptive_v2
+                "combined_state":combined_state,"adaptive_v2":adaptive_v2,
+                "market_mechanics":market_mechanics_decision.clone().unwrap_or(serde_json::Value::Null),
+                "market_mechanics_gate":market_mechanics_action.as_deref().unwrap_or("WAIT")
             });
         } else {
             let combined_observation = ForceObservation {
