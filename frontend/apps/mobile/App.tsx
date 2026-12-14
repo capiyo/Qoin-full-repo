@@ -7,7 +7,7 @@ import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-
 import { clearQoinPrivateCache } from "@qoin/cache";
 import { QoinQueryProvider } from "../../packages/cache/src/QueryProvider";
 import { nativeQoinPersister } from "../../packages/cache/src/persistence/nativePersister";
-import { Animated, View, Pressable, StyleSheet, Text as NativeText, TextInput as NativeTextInput } from "react-native";
+import { Animated, View, Pressable, StyleSheet } from "react-native";
 import Svg, { Path, Circle } from "react-native-svg";
 import { useFonts, DMSans_400Regular, DMSans_500Medium, DMSans_700Bold } from "@expo-google-fonts/dm-sans";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,16 +15,6 @@ import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
 
 setQoinAuthStorage(AsyncStorage);
 
-// Apply the Archive card typeface to every native screen, including screens
-// that import React Native Text directly rather than the Archive Text helper.
-NativeText.defaultProps = {
-  ...NativeText.defaultProps,
-  style: [{ fontFamily: "DMSans_400Regular" }, NativeText.defaultProps?.style],
-};
-NativeTextInput.defaultProps = {
-  ...NativeTextInput.defaultProps,
-  style: [{ fontFamily: "DMSans_400Regular" }, NativeTextInput.defaultProps?.style],
-};
 
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
