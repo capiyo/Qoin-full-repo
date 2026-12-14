@@ -6028,6 +6028,7 @@ pub(crate) async fn spawn_mt5_stream(
         .and_then(|value| value.parse::<u64>().ok()).unwrap_or(1000).clamp(250, 10_000);
     let endpoint = format!("http://{axum_addr}/internal/events");
     let http = reqwest::Client::new();
+    let mut account_tasks = tokio::task::JoinSet::new();
     for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
         let Some(credentials) = environment.credentials(broker_id) else { continue; };
         for account_id in credentials.account_ids().to_vec() {
@@ -6037,7 +6038,7 @@ pub(crate) async fn spawn_mt5_stream(
             let stream_http = http.clone();
             let stream_account_id = account_id.clone();
             let stream_broker_id = broker_id;
-            tokio::spawn(async move {
+            account_tasks.spawn(async move {
                 let mut available_symbols = std::collections::HashMap::<String, String>::new();
                 let mut selected_symbols = Vec::<String>::new();
                 let mut last_discovery = None::<tokio::time::Instant>;
@@ -6152,6 +6153,11 @@ pub(crate) async fn spawn_mt5_stream(
                     tokio::time::sleep(Duration::from_millis(interval_ms)).await;
                 }
             });
+        }
+    }
+    while let Some(result) = account_tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(error=%error, "MT5 account quote worker task failed");
         }
     }
 }
