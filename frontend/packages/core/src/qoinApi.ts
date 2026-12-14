@@ -287,7 +287,7 @@ export type QoinMarketMechanicsSnapshot = {
 export type QoinMarketMechanicsDecision = {
   profile: QoinMarketProfile;
   instrument_id: string;
-  decision: "BUY" | "SELL" | "WAIT";
+  decision: "BUY" | "SELL" | "WAIT" | "NEUTRAL";
   score: number;
   alignment: number;
   coverage: number;
