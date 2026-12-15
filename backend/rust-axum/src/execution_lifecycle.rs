@@ -101,16 +101,6 @@ impl OrderLifecycle {
 
     /// Apply one broker event. Duplicate execution IDs are harmless no-ops.
     pub fn apply(&mut self, event: BrokerEvent) -> Result<bool, LifecycleError> {
-        // Broker streams and reconciliation polls can replay fills after the
-        // order becomes terminal. Deduplicate before checking terminal status.
-        let replayed_execution = match &event {
-            BrokerEvent::PartialFill { execution_id, .. }
-            | BrokerEvent::Filled { execution_id, .. } => self.seen_execution_ids.contains(execution_id),
-            _ => false,
-        };
-        if replayed_execution {
-            return Ok(false);
-        }
         if self.status.is_terminal() {
             return Err(LifecycleError::TerminalOrder);
         }
@@ -225,13 +215,6 @@ impl OrderLifecycle {
         price: Decimal,
         final_fill: bool,
     ) -> Result<bool, LifecycleError> {
-        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending) {
-            return Err(if self.status == OrderStatus::PendingSubmit {
-                LifecycleError::MissingBrokerOrderId
-            } else {
-                LifecycleError::InvalidTransition
-            });
-        }
         if execution_id.trim().is_empty()
             || execution_id.len() > 128
             || quantity <= Decimal::ZERO
@@ -253,6 +236,13 @@ impl OrderLifecycle {
             } else {
                 Err(LifecycleError::ConflictingExecutionReplay)
             };
+        }
+        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending) {
+            return Err(if self.status == OrderStatus::PendingSubmit {
+                LifecycleError::MissingBrokerOrderId
+            } else {
+                LifecycleError::InvalidTransition
+            });
         }
         let next_filled = self.filled_quantity.checked_add(quantity).ok_or(LifecycleError::Arithmetic)?;
         if next_filled > self.requested_quantity {
