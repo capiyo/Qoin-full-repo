@@ -23,6 +23,10 @@ expect_status() {
       local diagnostic_url="${QOIN_DIAGNOSTIC_API_URL%/}/health" diagnostic_status
       diagnostic_status="$(curl --silent --show-error --location --connect-timeout 5 --max-time 10 --output "$TMP_DIR/diagnostic-body" --write-out "%{http_code}" "$diagnostic_url" || true)"
       echo "DIAGNOSTIC ONLY: Render blueprint service hostname ${QOIN_DIAGNOSTIC_API_URL} returned ${diagnostic_status:-no response}; configured production URL remains $API_URL"
+      if [[ "$diagnostic_status" == "$expected" ]]; then
+        echo "FAIL configured production API hostname is unreachable while the Render blueprint hostname responds; no automatic hostname substitution was made"
+        return 1
+      fi
     fi
     if [[ "$actual" == "$expected" ]]; then
       echo "PASS $name (HTTP $actual)"
