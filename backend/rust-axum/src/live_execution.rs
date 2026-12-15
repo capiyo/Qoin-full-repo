@@ -729,6 +729,7 @@ pub struct CancelOrderRequest {
 pub struct ModifyOrderRequest {
     pub broker_id: String,
     pub account_id: String,
+    pub price: Option<rust_decimal::Decimal>,
     pub stop_loss: Option<rust_decimal::Decimal>,
     pub take_profit: Option<rust_decimal::Decimal>,
 }
@@ -750,11 +751,12 @@ pub(crate) async fn modify_live_order(
     if broker_id.is_empty()||account_id.is_empty()||broker_order_id.is_empty()
         || key.len()<12||key.len()>128
         || !key.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'~'))
-        || request.stop_loss.is_none()&&request.take_profit.is_none()
+        || request.price.is_none()&&request.stop_loss.is_none()&&request.take_profit.is_none()
+        || request.price.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
         || request.stop_loss.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
         || request.take_profit.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
     {
-        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, order, idempotency key and at least one positive protective level are required"}))).into_response();
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, order, idempotency key and at least one positive entry/protection price are required"}))).into_response();
     }
     match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
         Ok(Some(_))=>{},
@@ -775,7 +777,8 @@ pub(crate) async fn modify_live_order(
         tracing::error!(error=%error,"broker order operation index unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker order operation ledger unavailable"}))).into_response();
     }
-    let fingerprint=format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}",
+    let fingerprint=format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}|{}",
+        request.price.map(|v|v.normalize().to_string()).unwrap_or_default(),
         request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
         request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default());
     if let Ok(Some(existing))=operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key},None).await {
@@ -788,7 +791,10 @@ pub(crate) async fn modify_live_order(
     let now=chrono::Utc::now().timestamp_millis();
     let inserted=match operations.insert_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key,"fingerprint":&fingerprint,
         "broker_id":&broker_id,"account_id":account_id,"broker_order_id":broker_order_id,
-        "operation":"modify_order","status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
+        "operation":"modify_order","requested_price":request.price.map(|v|v.normalize().to_string()),
+        "requested_stop_loss":request.stop_loss.map(|v|v.normalize().to_string()),
+        "requested_take_profit":request.take_profit.map(|v|v.normalize().to_string()),
+        "status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
         Ok(value)=>value.inserted_id,
         Err(error)=>{tracing::error!(error=%error,"broker order modification reservation failed");return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"modification reservation already exists or could not be created; do not resubmit"}))).into_response();}
     };
@@ -796,7 +802,7 @@ pub(crate) async fn modify_live_order(
         Ok(value)=>value,
         Err(error)=>{let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();}
     };
-    match adapter.modify_order(&owner_uid,account_id,broker_order_id,request.stop_loss,request.take_profit,key).await {
+    match adapter.modify_order(&owner_uid,account_id,broker_order_id,request.price,request.stop_loss,request.take_profit,key).await {
         Ok(receipt)=>{
             if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id||receipt.broker_order_id!=broker_order_id {
                 let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"modification receipt identity mismatch"}},None).await;
