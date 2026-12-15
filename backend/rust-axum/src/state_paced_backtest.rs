@@ -1681,6 +1681,9 @@ mod tests {
         state.venue = "exness".to_owned();
         state.symbol = "EURUSD".to_owned();
         state.trade_count = 2;
+        state.last_trade_ts_ms = Some(10_000);
+        state.last_price_ts_ms = Some(10_000);
+        state.recent_return_observations = VecDeque::from([(9_000, 0.01), (9_500, -0.01)]);
         state.order_flow_imbalance = 0.7;
         state.ewma_abs_return = 0.0;
         state.state_quality = 0.9;
