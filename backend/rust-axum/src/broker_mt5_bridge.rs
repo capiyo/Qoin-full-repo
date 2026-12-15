@@ -783,8 +783,43 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "provider_asset_class":actual_asset_class
         })));
     }
-    let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
-        &state.market_instrument_definitions, &venue, &instrument,
+    if instrument_spec.broker_id != broker_id || instrument_spec.broker_symbol != instrument {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"MT5 bridge instrument identity does not match the selected broker and symbol"
+        })));
+    }
+    if let Err(error) = instrument_spec.validate() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":format!("MT5 bridge instrument specification failed validation: {error}")
+        })));
+    }
+    let canonical_market_class = match instrument_spec.asset_class {
+        AssetClass::Forex => crate::market_instrument::MarketClass::Forex,
+        AssetClass::Equity => crate::market_instrument::MarketClass::Equity,
+        AssetClass::Etf => crate::market_instrument::MarketClass::Etf,
+        _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"MT5 instrument class has no supported live market-mechanics profile"
+        }))),
+    };
+    let proposed_definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("{venue}:{instrument}"),
+        market_class: canonical_market_class,
+        venue_id: venue.clone(),
+        native_symbol: instrument.clone(),
+        underlying_instrument_id: None,
+        base_currency: instrument_spec.base_currency.clone(),
+        quote_currency: instrument_spec.quote_currency.clone(),
+        settlement_currency: instrument_spec.settlement_currency.clone(),
+        contract_multiplier: instrument_spec.contract_multiplier,
+        tick_size: instrument_spec.tick_size,
+        quantity_step: instrument_spec.quantity_step,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: None,
+    };
+    let canonical = match crate::state_paced_backtest::register_or_resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, proposed_definition,
     ).await {
         Ok(definition) => definition,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
