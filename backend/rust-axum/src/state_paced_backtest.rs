@@ -39,14 +39,20 @@ pub(crate) async fn resolve_canonical_market_instrument(
         .find_one(doc! { "venue_id": venue, "native_symbol": symbol }, None)
         .await
         .map_err(|error| format!("canonical market instrument lookup failed: {error}"))?
-        .ok_or_else(|| format!("no canonical market instrument is registered for {venue}:{symbol}"))?;
+        .ok_or_else(|| {
+            format!("no canonical market instrument is registered for {venue}:{symbol}")
+        })?;
     let definition: crate::market_instrument::InstrumentDefinition =
         mongodb::bson::from_document(document)
             .map_err(|error| format!("canonical market instrument is invalid: {error}"))?;
-    definition.validate()
+    definition
+        .validate()
         .map_err(|error| format!("canonical market instrument failed validation: {error}"))?;
     if definition.venue_id != venue || definition.native_symbol != symbol {
-        return Err("canonical market instrument lookup returned a different venue or native symbol".to_owned());
+        return Err(
+            "canonical market instrument lookup returned a different venue or native symbol"
+                .to_owned(),
+        );
     }
     Ok(definition)
 }
