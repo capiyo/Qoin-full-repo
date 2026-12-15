@@ -69,12 +69,13 @@ export function DashboardScreen() {
           </Text>
           <CandleChart candles={candlesBySymbol[active]} width={320} height={200} />
         </View>
-        {market === "FOREX" ? <OrderTicket symbol={active} quote={q} /> : (
+        <OrderTicket symbol={active} quote={q} />
+        {market !== "FOREX" ? (
           <View style={styles.executionNote}>
-            <Text style={styles.executionNoteTitle}>Market data and research</Text>
-            <Text style={styles.executionNoteText}>A live order route is not currently enabled for this instrument class. Funspot will not send an order using a mismatched broker symbol.</Text>
+            <Text style={styles.executionNoteTitle}>Provider-gated execution</Text>
+            <Text style={styles.executionNoteText}>Live order entry is available only when the selected broker confirms this exact instrument, market data, trading permissions and protective-order support. Research coverage alone never enables execution.</Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
