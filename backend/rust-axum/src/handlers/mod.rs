@@ -1976,7 +1976,10 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
             let stale_before_ms = now_ms.saturating_sub(60_000);
             let filter = doc! {
                 "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
-                "updated_at_ms": {"$lte": stale_before_ms},
+                "$or": [
+                    {"updated_at_ms": {"$lte": stale_before_ms}},
+                    {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
+                ],
                 "$and": [
                     {"$or": [
                         {"recovery_retry_at_ms": {"$exists": false}},
@@ -2011,6 +2014,10 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "owner_uid": &owner_uid,
                         "client_order_id": &client_order_id,
                         "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
+                        "$or": [
+                            {"updated_at_ms": {"$lte": stale_before_ms}},
+                            {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
+                        ],
                         "$and": [
                             {"$or": [
                                 {"recovery_retry_at_ms": {"$exists": false}},
@@ -2136,7 +2143,8 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "reconciliation_required": !complete,
                         "status": if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
                         "recovery_last_attempt_at_ms": now,
-                        "updated_at_ms": now
+                        "updated_at_ms": now,
+                        "updated_at": mongodb::bson::DateTime::from_millis(now)
                     };
                     if let Some(lifecycle) = lifecycle {
                         fields.insert("execution_lifecycle", mongodb::bson::to_bson(&lifecycle)
@@ -2166,7 +2174,8 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                             "reconciliation_required": true,
                             "recovery_error": &error,
                             "recovery_retry_at_ms": retry_at,
-                            "recovery_last_attempt_at_ms": chrono::Utc::now().timestamp_millis()
+                            "recovery_last_attempt_at_ms": chrono::Utc::now().timestamp_millis(),
+                            "updated_at": mongodb::bson::DateTime::now()
                         }, "$unset": {
                             "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
                         }}, None).await;
