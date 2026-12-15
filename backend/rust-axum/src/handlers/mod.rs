@@ -2084,7 +2084,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let stale_before_ms = now_ms.saturating_sub(60_000);
             let filter = doc! {
-                "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
+                "status": {"$in": ["dispatching", "unknown", "reconciliation_required", "accepted", "partially_filled", "cancel_pending", "cancelled"]},
                 "$or": [
                     {"updated_at_ms": {"$lte": stale_before_ms}},
                     {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
@@ -2122,7 +2122,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "_id": &id,
                         "owner_uid": &owner_uid,
                         "client_order_id": &client_order_id,
-                        "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
+                        "status": {"$in": ["dispatching", "unknown", "reconciliation_required", "accepted", "partially_filled", "cancel_pending", "cancelled"]},
                         "$or": [
                             {"updated_at_ms": {"$lte": stale_before_ms}},
                             {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
