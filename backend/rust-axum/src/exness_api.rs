@@ -1449,8 +1449,6 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "error":"Exness contract size cannot be represented safely by the backtest simulator"
         }))),
     };
-    let minimum_volume_f64 = minimum_volume.to_string().parse::<f64>().unwrap_or(f64::NAN);
-    let quantity_step_f64 = quantity_step.to_string().parse::<f64>().unwrap_or(f64::NAN);
     let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
         Ok(profile) => profile,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
