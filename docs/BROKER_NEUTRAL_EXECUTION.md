@@ -144,3 +144,26 @@ This does not imply that every provider supports position close. Adapters that h
 ## Full-money product direction
 
 Funspot's required product capability is automated real-money trading. Paper sessions and backtests are optional research tools, not the product's permanent mode. Live execution must be enabled per verified provider/account/instrument after explicit user authorization and release-readiness checks. Do not require manual approval for every signal or order where the user has already authorized automated live trading under the configured risk policy. Keep server-side ownership, funding, risk, idempotency and kill-switch enforcement mandatory.
+
+
+## Pending-order modification
+
+The shared `BrokerAdapter::modify_order` contract amends protective stop-loss
+and take-profit levels without changing unspecified order fields. The
+authenticated Axum route is
+`POST /internal/orders/{broker_order_id}/modify`; the Drogon gateway exposes
+`POST /api/v1/orders/{broker_order_id}/modify`. Requests require an owner-
+scoped `Idempotency-Key`, the mapped active live broker account, and at least
+one finite positive protective level. The MongoDB operation journal reserves
+the request before adapter dispatch and stores the acknowledgement; ambiguous
+outcomes are not automatically retried.
+
+The shared MT5 bridge implements this operation for bridge-owned active
+pending orders. It verifies the ticket against the bridge's owner/account order
+journal, preserves the existing entry price and any unspecified protective
+level, and uses a separate majority-write MongoDB idempotency journal. A
+repeated identical key returns the stored acknowledgement; reuse with changed
+parameters is rejected. This is an adapter acknowledgement, not proof that
+the broker's final order state has converged; callers must reconcile order
+status after an uncertain outcome. Other adapters remain unsupported until
+they implement equivalent ownership, idempotency, and provider-side checks.
