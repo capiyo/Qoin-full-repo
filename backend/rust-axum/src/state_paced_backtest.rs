@@ -1323,6 +1323,7 @@ mod tests {
         let state = SymbolState {
             symbol: "BTCUSDT".into(),
             last_event_ts_ms: Some(950),
+            last_trade_ts_ms: Some(950),
             last_book_ts_ms: Some(900),
             spread_bps: Some(2.0),
             liquidity_available: true,
@@ -1331,9 +1332,12 @@ mod tests {
             order_flow_imbalance: 0.4,
             ewma_abs_return: 0.02,
             funding_rate: Some(0.0001),
+            last_funding_ts_ms: Some(900),
             open_interest: Some(10_000.0),
+            last_open_interest_change_ts_ms: Some(940),
             open_interest_change: 0.05,
             liquidation_events: 1,
+            last_liquidation_ts_ms: Some(970),
             liquidation_pressure: -0.2,
             basis_bps: Some(1.5),
             state_quality: 0.95,
@@ -1351,11 +1355,11 @@ mod tests {
 
         assert_eq!(result.instrument_id, "canonical:BTCUSDT");
         assert_eq!(result.profile, qoin_vector_engine::MarketProfile::Derivatives);
-        assert!((result.coverage - 5.0 / 7.0).abs() < 1e-12);
+        assert!((result.coverage - 4.0 / 7.0).abs() < 1e-12);
         assert_eq!(result.decision, "WAIT");
         assert_eq!(
             result.unavailable_features,
-            vec!["options_implied_volatility", "put_call_pressure"]
+            vec!["options_implied_volatility", "put_call_pressure", "futures_basis_carry"]
         );
         assert!(result.attention.iter().all(|row| row.len() == 7));
         assert!(result.attention.iter().flatten().all(|weight| weight.is_finite()));
