@@ -384,6 +384,28 @@ impl ExnessApiClient {
         self.request_json_at(&origin, reqwest::Method::DELETE, &path, None, idempotency_key).await
     }
 
+    /// Amend an active Exness order, including the SLTP order attached to a position.
+    pub async fn modify_active_order(
+        &self, order_id: &str, body: Value, idempotency_key: &str,
+    ) -> Result<Value, String> {
+        if order_id.is_empty() || order_id.len() > 20
+            || !order_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 5 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || !body.as_object().is_some_and(|fields| {
+                ["price", "stop_loss_price", "take_profit_price"].iter().any(|field| fields.contains_key(*field))
+            })
+        {
+            return Err("invalid Exness order amendment identity, body or idempotency key".into());
+        }
+        let origin = self.resolve_access_point().await?;
+        self.request_json_at(
+            &origin, reqwest::Method::PATCH,
+            &format!("/v1/trading/accounts/{}/orders/{order_id}", self.account_id),
+            Some(body), idempotency_key,
+        ).await
+    }
+
     pub async fn get_operation_status(&self, operation_id: &str) -> Result<Value, String> {
         if operation_id.is_empty() || operation_id.len() > 20
             || !operation_id.bytes().all(|b| b.is_ascii_digit()) {
