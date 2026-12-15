@@ -405,14 +405,6 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
       max_events: input.maxEvents, window_minutes: input.windowMinutes,
     }),
   },
-  binance_spot: {
-    assetClasses: ["crypto_spot"], requiresAccount: false, maxEvents: 1_000_000,
-    dataMode: "Trade-level aggregate trades",
-    run: input => runQoinBinanceSpotStatePacedBacktest({
-      symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
-      max_events: input.maxEvents, window_minutes: input.windowMinutes,
-    }),
-  },
   binance_usdm: {
     assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
     dataMode: "Trade-level aggregate trades",
@@ -553,7 +545,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
       <label>Historical provider <select value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)}>
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
         <option value="exness" disabled={!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
-        <option value="binance_spot" disabled={!historicalProviderSupportsAssetClass("binance_spot",assetClass)}>Binance Spot · crypto aggregate trades</option>
+        <option value="binance_spot" disabled>Binance Spot · unavailable until live CryptoSpot decision profile exists</option>
         <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass)}>Binance USD-M · futures aggregate trades (1x long/short cash-equivalent execution)</option>
         <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
         {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId} disabled={!historicalProviderSupportsAssetClass("mt5_"+brokerId,assetClass)}>MT5 · {brokerId.toUpperCase()} (Forex / stock &amp; ETF instruments)</option>)}
