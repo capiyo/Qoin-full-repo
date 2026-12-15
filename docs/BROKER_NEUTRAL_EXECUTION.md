@@ -169,8 +169,9 @@ position ownership and protection semantics.
 
 ## Pending-order modification
 
-The shared `BrokerAdapter::modify_order` contract amends protective stop-loss
-and take-profit levels without changing unspecified order fields. The
+The shared `BrokerAdapter::modify_order` contract amends a pending order's
+entry price and/or protective stop-loss/take-profit levels without changing
+unspecified order fields. The
 authenticated Axum route is
 `POST /internal/orders/{broker_order_id}/modify`; the Drogon gateway exposes
 `POST /api/v1/orders/{broker_order_id}/modify`. Requests require an owner-
