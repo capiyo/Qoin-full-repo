@@ -1110,6 +1110,26 @@ mod tests {
 
     fn d(value: &str) -> Decimal { value.parse().expect("valid test decimal") }
 
+    #[test]
+    fn legacy_capability_payload_defaults_new_operations_to_unsupported() {
+        let capabilities: BrokerCapabilities = serde_json::from_value(serde_json::json!({
+            "market_orders": true, "limit_orders": false, "stop_orders": false,
+            "stop_limit_orders": false, "native_protective_orders": false,
+            "amend_orders": false, "cancel_orders": false, "fractional_quantity": false,
+            "streaming_execution_reports": false
+        })).expect("legacy capability payload remains readable");
+        assert!(capabilities.market_orders);
+        assert!(!capabilities.position_inventory);
+        assert!(!capabilities.close_positions);
+        assert!(!capabilities.partial_close_positions);
+        assert!(!capabilities.position_protection);
+        assert!(!capabilities.execution_history);
+        assert!(!capabilities.commission_schedule);
+        assert!(!capabilities.order_reconciliation);
+        assert!(!capabilities.position_reconciliation);
+        assert!(!capabilities.financing_costs);
+    }
+
     fn instrument(asset_class: AssetClass, symbol: &str, multiplier: &str, rate: &str) -> InstrumentSpec {
         InstrumentSpec {
             instrument_id: format!("{:?}:{}", asset_class, symbol),
