@@ -57,6 +57,50 @@ pub(crate) async fn resolve_canonical_market_instrument(
     Ok(definition)
 }
 
+pub(crate) async fn register_or_resolve_canonical_market_instrument(
+    definitions: &Collection<Document>,
+    definition: crate::market_instrument::InstrumentDefinition,
+) -> Result<crate::market_instrument::InstrumentDefinition, String> {
+    definition
+        .validate()
+        .map_err(|error| format!("provider instrument definition failed validation: {error}"))?;
+    let filter = doc! {
+        "venue_id": &definition.venue_id,
+        "native_symbol": &definition.native_symbol,
+    };
+    if let Some(existing) = definitions
+        .find_one(filter.clone(), None)
+        .await
+        .map_err(|error| format!("canonical instrument lookup failed: {error}"))?
+    {
+        let existing: crate::market_instrument::InstrumentDefinition =
+            mongodb::bson::from_document(existing)
+                .map_err(|error| format!("stored canonical instrument is invalid: {error}"))?;
+        existing
+            .validate()
+            .map_err(|error| format!("stored canonical instrument failed validation: {error}"))?;
+        if existing != definition {
+            return Err(
+                "stored canonical instrument conflicts with the authenticated provider specification"
+                    .to_owned(),
+            );
+        }
+        return Ok(existing);
+    }
+    let document = mongodb::bson::to_document(&definition)
+        .map_err(|error| format!("canonical instrument serialization failed: {error}"))?;
+    definitions
+        .replace_one(
+            filter,
+            document,
+            Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
+        )
+        .await
+        .map_err(|error| format!("canonical instrument registration failed: {error}"))?;
+    resolve_canonical_market_instrument(definitions, &definition.venue_id, &definition.native_symbol)
+        .await
+}
+
 pub(crate) fn market_profile_for_definition(
     definition: &crate::market_instrument::InstrumentDefinition,
 ) -> Result<qoin_vector_engine::MarketProfile, String> {
