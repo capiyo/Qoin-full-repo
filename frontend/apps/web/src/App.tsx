@@ -381,7 +381,7 @@ type HistoricalBacktestAdapter = {
   requiresAccount: boolean;
   maxEvents: number;
   dataMode: string;
-  supportsSelection?: (assetClass: HistoricalBacktestAssetClass, rawAssetClass: string) => boolean;
+  supportsSelection?: (assetClass: HistoricalBacktestAssetClass, rawAssetClass: string, contractType?: string) => boolean;
   run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
 };
 
@@ -408,7 +408,7 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
   binance_usdm: {
     assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
     dataMode: "Trade-level aggregate trades",
-    supportsSelection: (_assetClass, rawAssetClass) => !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),
+    supportsSelection: (_assetClass, rawAssetClass, contractType) => contractType?.toUpperCase() === "PERPETUAL" && !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),
     run: input => runQoinBinanceUsdMStatePacedBacktest({
       symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
       max_events: input.maxEvents, window_minutes: input.windowMinutes,
@@ -435,10 +435,10 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
   return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
 }
 
-function historicalProviderSupportsAssetClass(providerId: string, assetClass: string): boolean {
+function historicalProviderSupportsAssetClass(providerId: string, assetClass: string, contractType?: string): boolean {
   const adapter = resolveHistoricalBacktestAdapter(providerId);
   const normalized = normalizeHistoricalAssetClass(assetClass, providerId);
-  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized) && (!adapter.supportsSelection || adapter.supportsSelection(normalized, assetClass)));
+  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized) && (!adapter.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
 }
 
 function historicalProviderId(provider: string, venue: string): string {
@@ -455,9 +455,9 @@ function historicalProviderId(provider: string, venue: string): string {
 function localDateTimeValue(date:Date):string {
   return new Date(date.getTime()-date.getTimezoneOffset()*60_000).toISOString().slice(0,16);
 }
-function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequireAuth}:{
+function BacktestPanel({symbol,venue,provider,assetClass,contractType,authenticated,onRequireAuth}:{
   symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
-  assetClass:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
+  assetClass:string;contractType?:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
  
 }) {
   const [from,setFrom]=useState(()=>localDateTimeValue(new Date(Date.now()-30*24*60*60_000)));
@@ -501,7 +501,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         setStatus("The selected instrument has no supported backtest asset-class mapping. Choose Forex, derivatives or stocks explicitly.");
         return;
       }
-      if(!adapter.assetClasses.includes(normalizedAssetClass) || (adapter.supportsSelection && !adapter.supportsSelection(normalizedAssetClass,assetClass))){
+      if(!adapter.assetClasses.includes(normalizedAssetClass) || (adapter.supportsSelection && !adapter.supportsSelection(normalizedAssetClass,assetClass,contractType))){
         setStatus("The selected provider does not support the selected asset class. Choose a provider compatible with "+normalizedAssetClass+".");
         return;
       }
@@ -534,7 +534,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
         <option value="exness" disabled={!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
         <option value="binance_spot" disabled>Binance Spot · unavailable until live CryptoSpot decision profile exists</option>
-        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass)}>Binance USD-M · futures aggregate trades (1x long/short cash-equivalent execution)</option>
+        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades (1x long/short cash-equivalent execution)</option>
         <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
         {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId} disabled={!historicalProviderSupportsAssetClass("mt5_"+brokerId,assetClass)}>MT5 · {brokerId.toUpperCase()} (Forex / stock &amp; ETF instruments)</option>)}
       </select></label>
@@ -728,7 +728,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="funspot-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
         <div className="funspot-history-sheet-content">
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} />
         </div>
       </section>
     </div>, document.body) : null}
@@ -1933,7 +1933,7 @@ export default function App() {
             </section>
             <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>
             
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
+            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} contractType={selected.contractType} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />
             <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : mechanicsTab === "history" ? <div className="mechanics-set-view"><ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></div> : mechanicsTab === "vector" ? <>
           <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
