@@ -65,17 +65,23 @@ export function OrderTicket({ symbol }: Props) {
   },[open,fxPair]);
 
   const selected=useMemo(()=>accounts.find(item=>item.broker_id+":"+item.account_id===accountKey)??null,[accounts,accountKey]);
+  const selectedCapabilities = readiness?.account_capabilities?.find(item =>
+    item.broker_id === selected?.broker_id
+    && item.account_id === selected?.account_id
+    && item.instrument_id === orderInstrumentId
+  )?.capabilities ?? null;
   useEffect(()=>{
     if(!open||!selected){setReadiness(null);return;}
     let active=true;setReadiness(null);
-    getQoinBrokerReadiness([selected.broker_id]).then(result=>{if(active)setReadiness(result);})
+    getQoinBrokerReadiness([selected.broker_id],selected.account_id,orderInstrumentId).then(result=>{if(active)setReadiness(result);})
       .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Live account readiness could not be checked.");});
     return()=>{active=false;};
-  },[open,selected?.broker_id,selected?.account_id]);
+  },[open,selected?.broker_id,selected?.account_id,orderInstrumentId]);
 
   const qty=Number(quantity),protectiveStop=Number(stop);
   const canReview=!!selected&&selected.account_type==="live"&&selected.status==="active"
     &&selected.trading_enabled&&!!readiness?.can_submit&&readiness.dispatch_enabled
+    &&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true
     &&!!readiness?.items.some(item=>item.id===selected.broker_id&&item.execution_ready)
     &&(!fxPair||(!routeLoading&&!!routePreview?.routes.some(route=>route.broker_id===selected.broker_id&&route.account_id===selected.account_id)))
     &&Number.isFinite(qty)&&qty>0&&Number.isFinite(protectiveStop)&&protectiveStop>0&&!busy;
@@ -140,7 +146,7 @@ export function OrderTicket({ symbol }: Props) {
             </View>
             <Text style={styles.label}>Quantity</Text><TextInput value={quantity} onChangeText={value=>{setQuantity(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input}/>
             <Text style={styles.label}>Protective stop price</Text><TextInput value={stop} onChangeText={value=>{setStop(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input} placeholder="Required for a new position" placeholderTextColor="#848E9C"/>
-            {readiness?<View style={styles.readiness}><Text style={styles.readinessTitle}>{readiness.can_submit?"Live account ready":"Live execution blocked"}</Text>{readiness.blockers.map(item=><Text key={item} style={styles.blocker}>{item}</Text>)}</View>:<Text style={styles.note}>Checking broker account and operator release gates…</Text>}
+            {readiness?<View style={styles.readiness}><Text style={styles.readinessTitle}>{readiness.can_submit&&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true?"Live account ready":"Live execution blocked"}</Text>{readiness.blockers.map(item=><Text key={item} style={styles.blocker}>{item}</Text>)}<Text style={styles.blocker}>{selectedCapabilities ? "Provider market orders: "+(selectedCapabilities.market_orders?"yes":"no")+" · native protection: "+(selectedCapabilities.native_protective_orders?"yes":"no")+" · account snapshot: "+(selectedCapabilities.account_snapshots?"yes":"no")+" · wallet funding: "+(selectedCapabilities.wallet_to_broker_funding?"yes":"no") : "Provider capabilities for this account/instrument are unavailable; live submission remains disabled."}</Text></View>:<Text style={styles.note}>Checking broker account and operator release gates…</Text>}
             {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
               <Text style={styles.note}>This sends a real-money order. Server-side quote, margin, instrument and risk checks run before dispatch.</Text>
               <Pressable disabled={!canReview||busy} style={[styles.primary,(!canReview||busy)&&styles.disabled]} onPress={()=>Alert.alert("Confirm real-money order",side.toUpperCase()+" "+quantity+" "+symbol+" will be sent to "+(selected?.account_name??"the selected account")+".",[ {text:"Cancel",style:"cancel"},{text:"Confirm & submit",style:"destructive",onPress:()=>void commit()} ])}>
@@ -149,7 +155,7 @@ export function OrderTicket({ symbol }: Props) {
             </View>:<Pressable disabled={!canReview} style={[styles.primary,!canReview&&styles.disabled]} onPress={()=>setReview(true)}><Text style={styles.primaryText}>Review live order</Text></Pressable>}
           </>}
           {error?<Text style={styles.error}>{error}</Text>:null}
-          {error.toLowerCase().includes("reconcil")&&lastClientOrderId?<Pressable style={styles.secondary} disabled={reconcileBusy} onPress={()=>void reconcile()}><Text style={styles.sideText}>{reconcileBusy?"Checking broker…":"Reconcile existing order"}</Text></Pressable>:null}
+          {error.toLowerCase().includes("reconcil")&&lastClientOrderId?<Pressable style={styles.secondary} disabled={selectedCapabilities?.order_reconciliation!==true||reconcileBusy} onPress={()=>void reconcile()}><Text style={styles.sideText}>{reconcileBusy?"Checking broker…":"Reconcile existing order"}</Text></Pressable>:null}
           {receipt?<View style={styles.receipt}><Text style={styles.readinessTitle}>Broker acknowledgement received</Text><Text style={styles.note}>{receipt.broker_receipt.status} · {receipt.broker_receipt.broker_order_id}</Text><Text style={styles.note}>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</Text></View>:null}
           {reconciledReceipt?<View style={styles.receipt}><Text style={styles.readinessTitle}>Broker order reconciled</Text><Text style={styles.note}>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</Text></View>:null}
         </ScrollView>
