@@ -986,6 +986,8 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
             "minimum_quantity_enforced":false,
             "quantity_step_enforced":false,
+            "price_tick_enforcement":false,
+            "commission_schedule":"broker commission schedule is not applied; configured fee_bps is used",
             "margin_model":"1x cash-equivalent long/short exposure; leverage, margin calls, swap, borrow and corporate actions are not modeled",
             "live_orders_submitted":false
         }));
