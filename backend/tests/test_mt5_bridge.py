@@ -94,6 +94,7 @@ class FakeTerminal:
     TRADE_ACTION_PENDING = 5
     TRADE_ACTION_MODIFY = 7
     TRADE_ACTION_REMOVE = 8
+    TRADE_ACTION_SLTP = 6
     ORDER_TYPE_BUY = 0
     ORDER_TYPE_SELL = 1
     ORDER_TYPE_BUY_LIMIT = 2
@@ -268,6 +269,43 @@ class Mt5BridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "finite positive"):
                 BRIDGE.modify_order("hfm", "77", "12345", {
                     "idempotency_key":"modify-123456789", "stop_loss":"0",
+                })
+        self.assertEqual(terminal.send_count, 0)
+
+    def test_open_position_protection_amendment_is_idempotent_and_preserves_other_level(self):
+        terminal = FakeTerminal()
+        terminal.positions = [SimpleNamespace(
+            ticket=67890, symbol="EURUSD", type=FakeTerminal.POSITION_TYPE_BUY,
+            price_current=1.1, sl=1.09, tp=1.12,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        payload = {"idempotency_key":"position-protect-123", "stop_loss":"1.095"}
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            receipt = BRIDGE.modify_position_protection("hfm", "77", "67890", payload)
+            replay = BRIDGE.modify_position_protection("hfm", "77", "67890", payload)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["action"], terminal.TRADE_ACTION_SLTP)
+        self.assertEqual(terminal.request["position"], 67890)
+        self.assertEqual(terminal.request["sl"], 1.095)
+        self.assertEqual(terminal.request["tp"], 1.12)
+        self.assertEqual(receipt, replay)
+        self.assertEqual(receipt["status"], "protection_acknowledged")
+
+    def test_open_position_protection_cannot_loosen_existing_stop_or_send_for_closed_position(self):
+        terminal = FakeTerminal()
+        terminal.positions = [SimpleNamespace(
+            ticket=67890, symbol="EURUSD", type=FakeTerminal.POSITION_TYPE_BUY,
+            price_current=1.1, sl=1.09, tp=1.12,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            with self.assertRaisesRegex(ValueError, "never loosen"):
+                BRIDGE.modify_position_protection("hfm", "77", "67890", {
+                    "idempotency_key":"position-protect-456", "stop_loss":"1.08",
                 })
         self.assertEqual(terminal.send_count, 0)
 
