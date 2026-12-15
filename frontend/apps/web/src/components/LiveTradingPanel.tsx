@@ -92,7 +92,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       .then((result) => {
         if (!active) return;
         const liveAccounts = result.items.filter((item) =>
-          item.account_type === "live" && item.status === "active" && item.trading_enabled
+          item.account_type === "live" && item.status === "active"
         );
         setAccounts(liveAccounts);
         const firstLive = liveAccounts[0];
@@ -514,7 +514,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     {open ? <div className="qoin-live-trading-body">
       {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><ExnessCredentialConnect onConnected={async () => {
         const result = await getQoinBrokerAccounts();
-        const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active" && item.trading_enabled);
+        const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active");
         setAccounts(liveAccounts);
         if (liveAccounts[0]) setAccountKey(liveAccounts[0].broker_id + ":" + liveAccounts[0].account_id);
       }} />
