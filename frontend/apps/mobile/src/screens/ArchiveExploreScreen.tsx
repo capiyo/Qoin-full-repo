@@ -34,6 +34,19 @@ type Instrument = {
   portfolioRiskSnapshotId?: string;
 };
 
+const MOBILE_DEMO_ARCHIVE: Instrument[] = [
+  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "Euro / US Dollar", market: "FX" as Market, detail: "Rate differentials and macro-event sensitivity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "British Pound / US Dollar", market: "FX" as Market, detail: "UK-US rate repricing and session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "USDJPY", engineSymbol: "USDJPY", name: "US Dollar / Japanese Yen", market: "FX" as Market, detail: "Yield spread, intervention risk and carry dynamics.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "JPY", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "AUDUSD", engineSymbol: "AUDUSD", name: "Australian Dollar / US Dollar", market: "FX" as Market, detail: "Commodity sensitivity and Asia-Pacific session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Consumer devices, services and ecosystem demand.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Cloud infrastructure, software subscriptions and enterprise AI.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "NVDA", engineSymbol: "NVDA", name: "NVIDIA", market: "Equities" as Market, detail: "Accelerated computing, data-centre demand and chip supply.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "SPX500", engineSymbol: "SPX500", name: "S&P 500 Index", market: "Indices" as Market, detail: "Market breadth, volatility regime and macro positioning.", venue: "Demo Index Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold / US Dollar", market: "Commodities" as Market, detail: "Real-yield sensitivity and defensive allocation research.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "WTI", engineSymbol: "WTI", name: "West Texas Intermediate", market: "Commodities" as Market, detail: "Inventory events, term structure and supply risk.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+];
+
 type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
 type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
 
@@ -627,7 +640,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
     }
   };
-  const archived = useMemo(() => validatedOpportunities.map((opportunity) => {
+  const archived = useMemo(() => {
+    if (!validatedOpportunities.length) return MOBILE_DEMO_ARCHIVE;
+    return validatedOpportunities.map((opportunity) => {
     const instrument = items.find((item) =>
       item.engineVenue === opportunity.venue_id
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
@@ -668,7 +683,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
       portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
     };
-  }), [items, validatedOpportunities]);
+    });
+  }, [items, validatedOpportunities]);
   const instruments = items;
   const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
   const stockInstruments = useMemo(() => items.filter((item) => !item.archived && (stockRegistrySymbols.has(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(item.market))), [items, stockRegistrySymbols]);
