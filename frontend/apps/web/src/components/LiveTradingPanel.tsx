@@ -572,7 +572,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         </div> : <button className="qoin-live-review-button" type="button" disabled={!canReview} onClick={() => setReview(true)}>Review live order</button>}
       </>}</>}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
-      {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
+      {error && lastClientOrderId ? <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.order_reconciliation !== true || reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Reconcile original order"}</button> : null}
       {receipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation acknowledged</strong><span>{receipt.broker_receipt.status} · Operation {receipt.broker_receipt.broker_order_id}</span><small>Risk-checked notional: {receipt.risk.notional_account_currency} · Maximum loss at stop: {receipt.risk.maximum_loss_account_currency}</small><button type="button" className="qoin-live-review-button" disabled={reconcileBusy} onClick={() => void reconcileOrder()}>{reconcileBusy ? "Checking broker…" : "Check execution status"}</button></div> : null}
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
       <div className="qoin-live-order-history">
@@ -633,7 +633,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
             </small> : null}
             {item.reconciliation_required ? <small>Broker reconciliation still required; do not resubmit this order.</small> : null}
             {needsReconciliation ? <button type="button" className="qoin-live-review-button"
-              disabled={historyBusyId === item.client_order_id}
+              disabled={selectedCapabilities?.order_reconciliation !== true || historyBusyId === item.client_order_id}
               onClick={() => void reconcileHistoryOrder(item.client_order_id)}>
               {historyBusyId === item.client_order_id ? "Reconciling…" : "Reconcile"}
             </button> : null}
@@ -651,7 +651,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           </div>;
         })}
       </div>
-      <small>{selectedCapabilities ? "Provider capabilities for " + orderInstrumentId + ": market " + (selectedCapabilities.market_orders ? "yes" : "no") + " · pending amend " + (selectedCapabilities.amend_orders ? "yes" : "no") + " · cancel " + (selectedCapabilities.cancel_orders ? "yes" : "no") + " · full close " + (selectedCapabilities.close_positions ? "yes" : "no") + " · partial close " + (selectedCapabilities.partial_close_positions ? "yes" : "no") + " · protection " + (selectedCapabilities.position_protection ? "yes" : "no") + " · execution history " + (selectedCapabilities.execution_history ? "yes" : "no") : "Provider capabilities for this account and instrument are unavailable; live actions remain disabled until verified."}</small>
+      <small>{selectedCapabilities ? "Provider capabilities for " + orderInstrumentId + ": market " + (selectedCapabilities.market_orders ? "yes" : "no") + " · amend " + (selectedCapabilities.amend_orders ? "yes" : "no") + " · cancel " + (selectedCapabilities.cancel_orders ? "yes" : "no") + " · inventory " + (selectedCapabilities.position_inventory ? "yes" : "no") + " · full/partial close " + (selectedCapabilities.close_positions && selectedCapabilities.partial_close_positions ? "yes" : "no") + " · protection " + (selectedCapabilities.position_protection ? "yes" : "no") + " · execution history " + (selectedCapabilities.execution_history ? "yes" : "no") + " · commission schedule " + (selectedCapabilities.commission_schedule ? "yes" : "no") + " · order/position reconciliation " + (selectedCapabilities.order_reconciliation && selectedCapabilities.position_reconciliation ? "yes" : "no") + " · financing costs " + (selectedCapabilities.financing_costs ? "yes" : "no") : "Provider capabilities for this account and instrument are unavailable; live actions remain disabled until verified."}</small>
     </div> : null}
   </section>;
 }
