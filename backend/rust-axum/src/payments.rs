@@ -338,6 +338,8 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     Ok(())
 }
 
+const MAX_B2C_STATUS_QUERY_ATTEMPTS: i64 = 30;
+
 fn b2c_status_query_payload(
     initiator: &str,
     credential: &str,
@@ -376,6 +378,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
     let filter = doc!{
         "type":"withdrawal",
         "status":{"$in":["pending","processing","unknown"]},
+        "status_query_attempts":{"$lt":MAX_B2C_STATUS_QUERY_ATTEMPTS},
         "$or":[
             {"status_query_last_requested_at":{"$exists":false}},
             {"status_query_last_requested_at":{"$lte":cutoff}}
@@ -392,10 +395,12 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
         let receipt = item.get_str("receipt_number").unwrap_or_default().to_owned();
         let requested_at = DateTime::now();
         let claimed = transaction_collection(s).update_one(
-            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]},"$or":[
-                {"status_query_last_requested_at":{"$exists":false}},
-                {"status_query_last_requested_at":{"$lte":cutoff}}
-            ]},
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]},
+                "status_query_attempts":{"$lt":MAX_B2C_STATUS_QUERY_ATTEMPTS},
+                "$or":[
+                    {"status_query_last_requested_at":{"$exists":false}},
+                    {"status_query_last_requested_at":{"$lte":cutoff}}
+                ]},
             doc!{"$set":{"status_query_last_requested_at":requested_at},"$inc":{"status_query_attempts":1}},
             None,
         ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
@@ -450,6 +455,11 @@ pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"status_query_originator_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"status_query_originator_ids":1}).build(),None).await?;
+    tx.update_many(doc!{"type":"withdrawal","status_query_attempts":{"$exists":false}},
+        doc!{"$set":{"status_query_attempts":0}},None).await?;
+    tx.update_many(doc!{"type":"withdrawal","status":{"$in":["pending","processing","unknown"]},
+        "status_query_attempts":{"$gte":MAX_B2C_STATUS_QUERY_ATTEMPTS}},
+        doc!{"$set":{"manual_reconciliation_required":true,"status_query_exhausted_at":DateTime::now()}},None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"originator_conversation_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await?;
@@ -619,7 +629,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
     let id = new_id();
     let originator_id = new_originator_id();
     tx.insert_one(doc!{"_id":&id,"user_id":&uid,"idempotency_key":key,"type":"withdrawal","amount_kes":input.amount_kes,
-        "phone_number":&phone,"originator_conversation_id":&originator_id,"status":"reserving","created_at":DateTime::now(),"currency":"KES"},None).await
+        "phone_number":&phone,"originator_conversation_id":&originator_id,"status":"reserving","status_query_attempts":0,"created_at":DateTime::now(),"currency":"KES"},None).await
         .map_err(|e| if e.to_string().contains("E11000") {StatusCode::CONFLICT} else {StatusCode::SERVICE_UNAVAILABLE})?;
     let reserve = wallet_collection(&s).update_one(
         doc!{"_id":&uid,"balance_kes":{"$gte":input.amount_kes},"reserved_transactions":{"$ne":&id}},
@@ -1091,6 +1101,11 @@ mod tests {
         for expected in ["initiating", "pending", "processing", "unknown"] {
             assert!(statuses.iter().any(|value| value.as_str() == Some(expected)));
         }
+    }
+
+    #[test]
+    fn bounds_automatic_b2c_status_query_retries() {
+        assert_eq!(MAX_B2C_STATUS_QUERY_ATTEMPTS, 30);
     }
 
     #[test]
