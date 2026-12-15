@@ -881,6 +881,99 @@ def open_positions(broker_id: str, account_id: str):
     return result
 
 
+
+def modify_position_protection(broker_id: str, account_id: str, ticket: str, payload: dict):
+    if not ticket.isdigit() or len(ticket) > 20:
+        raise ValueError("invalid MT5 position ticket")
+    client_id = str(payload.get("idempotency_key", "")).strip()
+    if not client_id or len(client_id) < 12 or len(client_id) > 128 or not all(c.isalnum() or c in "._-~" for c in client_id):
+        raise ValueError("stable position-protection idempotency key is required")
+    requested = {}
+    for field in ("stop_loss", "take_profit"):
+        raw = payload.get(field)
+        if raw is not None:
+            value = Decimal(str(raw))
+            if not value.is_finite() or value <= 0:
+                raise ValueError(f"{field} must be a finite positive price")
+            requested[field] = decimal_text(value)
+    if not requested:
+        raise ValueError("at least one protective level must be supplied")
+    terminal, account = account_for(broker_id, account_id)
+    if str(account.login) != str(account_id):
+        raise PermissionError("MT5 position account does not match the authenticated account")
+    fingerprint = request_fingerprint({
+        "broker_id": broker_id, "account_id": str(account_id),
+        "position_id": ticket, "levels": requested,
+    })
+    journal = order_modification_keys()
+    reservation_id = f"position:{broker_id}:{account_id}:{client_id}"
+    try:
+        journal.insert_one({
+            "_id": reservation_id, "broker_id": broker_id, "account_id": str(account_id),
+            "position_id": ticket, "fingerprint": fingerprint,
+            "status": "dispatching", "created_at_ms": now_ms(),
+        })
+    except Exception as error:
+        if not _is_duplicate_key(error):
+            raise RuntimeError("could not durably reserve MT5 position-protection modification") from error
+        existing = journal.find_one({"_id": reservation_id})
+        if not existing or existing.get("fingerprint") != fingerprint or existing.get("position_id") != ticket:
+            raise IdempotencyConflict("position-protection key was reused with different parameters")
+        if existing.get("status") == "acknowledged" and existing.get("receipt"):
+            return existing["receipt"]
+        raise RuntimeError("position-protection outcome is unresolved; reconcile position state before retrying")
+    with LOCK:
+        active = terminal.positions_get(ticket=int(ticket))
+        if not active or str(active[0].ticket) != ticket:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
+            raise LookupError("position is no longer open; reconcile broker position history")
+        position = active[0]
+        info = terminal.symbol_info(position.symbol)
+        if info is None or Decimal(str(getattr(info, "point", 0))) <= 0:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 instrument metadata unavailable for position-protection modification")
+        if int(position.type) == int(terminal.POSITION_TYPE_BUY):
+            is_buy = True
+        elif int(position.type) == int(terminal.POSITION_TYPE_SELL):
+            is_buy = False
+        else:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
+            raise ValueError("unsupported MT5 position side")
+        current_price = Decimal(str(position.price_current))
+        current_stop = Decimal(str(position.sl or 0))
+        stop_loss = Decimal(requested.get("stop_loss", str(position.sl or 0)))
+        take_profit = Decimal(requested.get("take_profit", str(position.tp or 0)))
+        minimum_distance = Decimal(str(info.point)) * Decimal(str(getattr(info, "trade_stops_level", 0)))
+        if (not current_price.is_finite() or current_price <= 0
+                or any(value and (not value.is_finite() or value <= 0) for value in (stop_loss, take_profit))
+                or (stop_loss and ((is_buy and stop_loss >= current_price) or (not is_buy and stop_loss <= current_price)
+                    or abs(current_price - stop_loss) < minimum_distance
+                    or (current_stop > 0 and ((is_buy and stop_loss < current_stop)
+                        or (not is_buy and stop_loss > current_stop)))))
+                or (take_profit and ((is_buy and take_profit <= current_price) or (not is_buy and take_profit >= current_price)
+                    or abs(take_profit - current_price) < minimum_distance))):
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
+            raise ValueError("position protection must be on the correct side of market, satisfy broker stop distance and never loosen an existing stop")
+        result = terminal.order_send({
+            "action": terminal.TRADE_ACTION_SLTP,
+            "position": int(ticket),
+            "symbol": position.symbol,
+            "sl": float(stop_loss),
+            "tp": float(take_profit),
+        })
+        if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 position-protection outcome is unconfirmed; reconcile before retry")
+        receipt = _receipt(broker_id, account_id, client_id, ticket, "protection_acknowledged", result.retcode)
+        updated = journal.update_one(
+            {"_id": reservation_id, "status": "dispatching"},
+            {"$set": {"status": "acknowledged", "receipt": receipt, "updated_at_ms": now_ms()}},
+        )
+        if updated.matched_count != 1:
+            raise RuntimeError("MT5 position protection acknowledged but durable journal update failed")
+        return receipt
+
+
 def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
     terminal, account = account_for(broker_id, account_id)
     if not ticket.isdigit() or len(ticket) > 20:
@@ -1180,6 +1273,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = submit_order(broker_id, account_id, self.read_json())
             elif len(parts) == 6 and parts[3] == "positions" and parts[5] == "close" and self.command == "POST":
                 result = close_position(broker_id, account_id, parts[4], self.read_json())
+            elif len(parts) == 6 and parts[3] == "positions" and parts[5] == "protection" and self.command == "POST":
+                result = modify_position_protection(broker_id, account_id, parts[4], self.read_json())
             elif len(parts) == 5 and parts[3] == "orders" and parts[4] == "by-client-id" and self.command == "GET":
                 self.send_json(400, {"error":"client_order_id_required"}); return
             elif len(parts) == 6 and parts[3:5] == ["orders","by-client-id"] and self.command == "GET":
