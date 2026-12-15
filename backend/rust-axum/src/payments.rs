@@ -190,6 +190,9 @@ pub(crate) fn spawn_reconciliation_worker(s: AppState) {
             if let Err(status)=reconcile_pending_stk(&s).await {
                 tracing::warn!(?status,"M-Pesa STK reconciliation cycle failed");
             }
+            if let Err(status)=reconcile_pending_b2c(&s).await {
+                tracing::warn!(?status,"M-Pesa B2C withdrawal reconciliation cycle failed");
+            }
         }
     });
 }
@@ -307,11 +310,95 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     Ok(())
 }
 
+async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
+    use futures_util::TryStreamExt;
+    let token = match access_token(s).await { Ok(value) => value, Err(_) => return Ok(()) };
+    let initiator = match config("QOIN_MPESA_B2C_INITIATOR_NAME") { Ok(value) => value, Err(_) => return Ok(()) };
+    let credential = match config("QOIN_MPESA_B2C_SECURITY_CREDENTIAL") { Ok(value) => value, Err(_) => return Ok(()) };
+    let shortcode = match config("QOIN_MPESA_SHORTCODE") { Ok(value) => value, Err(_) => return Ok(()) };
+    let result_url = match callback_url("QOIN_MPESA_B2C_RESULT_URL") { Ok(value) => value, Err(_) => return Ok(()) };
+    let timeout_url = match callback_url("QOIN_MPESA_B2C_TIMEOUT_URL") { Ok(value) => value, Err(_) => return Ok(()) };
+    let base = match base_url() { Ok(value) => value, Err(_) => return Ok(()) };
+    let cutoff = DateTime::from_millis(chrono::Utc::now().timestamp_millis().saturating_sub(60_000));
+    let filter = doc!{
+        "type":"withdrawal",
+        "status":{"$in":["processing","unknown"]},
+        "$or":[
+            {"status_query_last_requested_at":{"$exists":false}},
+            {"status_query_last_requested_at":{"$lte":cutoff}}
+        ]
+    };
+    let mut cursor = transaction_collection(s).find(
+        filter,
+        Some(mongodb::options::FindOptions::builder().sort(doc!{"created_at":1}).limit(25).build())
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    while let Some(item) = cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)? {
+        let id = item.get_str("_id").unwrap_or_default().to_owned();
+        let original_conversation = item.get_str("originator_conversation_id").unwrap_or_default().to_owned();
+        if id.is_empty() || original_conversation.is_empty() { continue; }
+        let receipt = item.get_str("receipt_number").unwrap_or_default().to_owned();
+        let requested_at = DateTime::now();
+        let claimed = transaction_collection(s).update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]},"$or":[
+                {"status_query_last_requested_at":{"$exists":false}},
+                {"status_query_last_requested_at":{"$lte":cutoff}}
+            ]},
+            doc!{"$set":{"status_query_last_requested_at":requested_at},"$inc":{"status_query_attempts":1}},
+            None,
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        if claimed.matched_count == 0 { continue; }
+
+        // TransactionStatusQuery is read-only: it reconciles the original
+        // conversation and never resubmits the customer's payout.
+        let payload = json!({
+            "Initiator":initiator,
+            "SecurityCredential":credential,
+            "CommandID":"TransactionStatusQuery",
+            "TransactionID":receipt,
+            "OriginalConversationID":original_conversation,
+            "PartyA":shortcode,
+            "IdentifierType":4,
+            "QueueTimeOutURL":timeout_url,
+            "ResultURL":result_url,
+            "Remarks":"Funspot withdrawal status reconciliation",
+            "Occasion":id
+        });
+        let response = match s.http_client.post(format!("{}/mpesa/transactionstatus/v1/query",base))
+            .bearer_auth(&token).json(&payload).timeout(Duration::from_secs(20)).send().await {
+                Ok(value) => value,
+                Err(error) => {
+                    let _=transaction_collection(s).update_one(doc!{"_id":&id},
+                        doc!{"$set":{"status_query_error":error.to_string()}},None).await;
+                    continue;
+                }
+            };
+        let http_status = response.status();
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        if !http_status.is_success() || json_i64(&body["ResponseCode"]) != Some(0) {
+            let _=transaction_collection(s).update_one(doc!{"_id":&id},
+                doc!{"$set":{"status_query_error":body["ResponseDescription"].as_str().unwrap_or("M-Pesa status query was not accepted")}},None).await;
+            continue;
+        }
+        let query_originator = body["OriginatorConversationID"].as_str().unwrap_or_default();
+        if query_originator.is_empty() { continue; }
+        let query_conversation = body["ConversationID"].as_str().unwrap_or_default();
+        let _=transaction_collection(s).update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"$set":{"status_query_originator_id":query_originator,"status_query_conversation_id":query_conversation,"status_query_accepted_at":DateTime::now()},
+                 "$addToSet":{"status_query_originator_ids":query_originator}},
+            None,
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error> {
     let tx = transaction_collection(s);
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"idempotency_key":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"checkout_request_id":1})
+        .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"status_query_originator_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"originator_conversation_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
@@ -739,7 +826,10 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let originator=result["OriginatorConversationID"].as_str().unwrap_or_default();
     if originator.is_empty() { return StatusCode::BAD_REQUEST; }
     let tx=transaction_collection(&s);
-    if let Some(status_query) = match tx.find_one(doc!{"status_query_originator_id":originator,"type":"withdrawal"},None).await {
+    if let Some(status_query) = match tx.find_one(doc!{"$or":[
+        {"status_query_originator_id":originator},
+        {"status_query_originator_ids":originator}
+    ],"type":"withdrawal"},None).await {
         Ok(value) => value,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
     } {
@@ -806,7 +896,8 @@ fn b2c_timeout_filter(originator: &str) -> Document {
     doc!{
         "$or":[
             {"originator_conversation_id":originator},
-            {"status_query_originator_id":originator}
+            {"status_query_originator_id":originator},
+            {"status_query_originator_ids":originator}
         ],
         "type":"withdrawal",
         "status":{"$in":["initiating","pending","processing","unknown"]}
