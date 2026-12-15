@@ -698,6 +698,18 @@ int main() {
             "/internal/positions/" + drogon::utils::urlEncode(positionId) + "/close", true);
     }, {drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/order-operations/{1}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& idempotencyKey) {
+        if (idempotencyKey.size() < 12 || idempotencyKey.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid order operation key"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb),
+            "/internal/order-operations/" + drogon::utils::urlEncode(idempotencyKey), true);
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/position-operations/{1}", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& idempotencyKey) {
         if (idempotencyKey.size() < 12 || idempotencyKey.size() > 128) {
