@@ -465,6 +465,105 @@ pub(crate) async fn get_live_positions(
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifyPositionProtectionRequest {
+    pub broker_id: String,
+    pub account_id: String,
+    pub stop_loss: Option<rust_decimal::Decimal>,
+    pub take_profit: Option<rust_decimal::Decimal>,
+}
+
+pub(crate) async fn modify_live_position_protection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(position_id): axum::extract::Path<String>,
+    Json(request): Json<ModifyPositionProtectionRequest>,
+) -> Response {
+    let owner_uid=match handlers::authenticated_owner_uid(&state,&headers).await {
+        Ok(uid)=>uid,
+        Err(status)=>return (status,Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id=request.broker_id.trim().to_ascii_lowercase();
+    let account_id=request.account_id.trim();
+    let position_id=position_id.trim();
+    let key=headers.get("idempotency-key").and_then(|v|v.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty()||account_id.is_empty()||position_id.is_empty()||position_id.len()>128
+        ||key.len()<12||key.len()>128
+        ||!key.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'~'))
+        ||request.stop_loss.is_none()&&request.take_profit.is_none()
+        ||request.stop_loss.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+        ||request.take_profit.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, position, idempotency key and at least one positive protection level are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
+        Ok(Some(_))=>{},
+        Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error)=>{tracing::error!(error=%error,"live position protection account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
+    }
+    let authorized=if broker_id=="exness" {
+        let connections=state.database.collection::<Document>("broker_connections");
+        match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await {
+            Ok(Some(_))=>true,Ok(None)=>false,Err(error)=>{tracing::error!(error=%error,"broker credential lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();}
+        }
+    } else {state.broker_environment.account_authorized(&broker_id,account_id)};
+    if !authorized{return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();}
+    let operations=state.database.collection::<Document>("broker_position_operations");
+    let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_broker_position_operation_owner_key".to_string()).build()).build();
+    if let Err(error)=operations.create_index(index,None).await {
+        tracing::error!(error=%error,"broker position operation index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker position operation ledger unavailable"}))).into_response();
+    }
+    let fingerprint=format!("{broker_id}|{account_id}|protection|{position_id}|{}|{}",
+        request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+        request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default());
+    if let Ok(Some(existing))=operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key},None).await {
+        if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another position operation"}))).into_response();
+        }
+        if let Ok(receipt)=existing.get_document("receipt") {return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();}
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection outcome unresolved; reconcile position before retry"}))).into_response();
+    }
+    let now=chrono::Utc::now().timestamp_millis();
+    let inserted=match operations.insert_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key,"fingerprint":&fingerprint,
+        "broker_id":&broker_id,"account_id":account_id,"position_id":position_id,
+        "operation":"modify_position_protection","status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
+        Ok(value)=>value.inserted_id,
+        Err(error)=>{tracing::error!(error=%error,"broker position protection reservation failed");return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection reservation already exists or could not be created; do not resubmit"}))).into_response();}
+    };
+    let adapter=match state.broker_registry.resolve(&broker_id) {
+        Ok(value)=>value,
+        Err(error)=>{let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();}
+    };
+    match adapter.modify_position_protection(&owner_uid,account_id,position_id,request.stop_loss,request.take_profit,key).await {
+        Ok(receipt)=>{
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id
+                ||receipt.broker_order_id!=position_id||receipt.client_order_id!=key {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"position-protection receipt identity mismatch"}},None).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker protection acknowledgement identity mismatch; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc=match mongodb::bson::to_document(&receipt){Ok(v)=>v,Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged protection but receipt serialization failed"}))).into_response()};
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+                tracing::error!(error=%error,"broker position protection accepted but receipt persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker protection accepted but receipt persistence failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        },
+        Err(error)=>{
+            let (status,label)=match &error {
+                crate::broker_contract::ContractError::Unsupported(_)=>(StatusCode::NOT_IMPLEMENTED,"unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_)|crate::broker_contract::ContractError::InvalidOrder(_)=>(StatusCode::BAD_REQUEST,"rejected"),
+                crate::broker_contract::ContractError::Rejected(_)=>(StatusCode::UNPROCESSABLE_ENTITY,"rejected"),
+                _=>(StatusCode::BAD_GATEWAY,"unknown"),
+            };
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            (status,Json(serde_json::json!({"error":error.to_string(),"outcome":if label=="unknown" {"unknown_reconcile_before_retry"} else {label}}))).into_response()
+        }
+    }
+}
+
 pub(crate) async fn close_live_position(
     State(state): State<AppState>,
     headers: HeaderMap,
