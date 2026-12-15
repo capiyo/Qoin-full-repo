@@ -2201,6 +2201,45 @@ mod exness_stream_currency_tests {
     }
 
     #[test]
+    fn extracts_verified_exness_contract_volume_and_price_precision() {
+        let conditions = serde_json::json!({
+            "data":{"instrument":{
+                "category":"Forex",
+                "base_currency":"EUR",
+                "quote_currency":"USD",
+                "contract_size":"100000",
+                "volume_min":"0.01",
+                "volume_step":"0.01",
+                "point_digits":5
+            }}
+        });
+        assert_eq!(
+            extract_text_value(&conditions, &["category"]),
+            Some("Forex".to_owned())
+        );
+        assert_eq!(
+            extract_currency_code(&conditions, &["base_currency", "baseCurrency"]),
+            Some("EUR".to_owned())
+        );
+        assert_eq!(
+            extract_decimal_value(&conditions, &["contract_size", "contractSize"]),
+            Some("100000".parse().unwrap())
+        );
+        assert_eq!(
+            extract_decimal_value(&conditions, &["volume_min", "volumeMin"]),
+            Some("0.01".parse().unwrap())
+        );
+        assert_eq!(
+            extract_decimal_value(&conditions, &["volume_step", "volumeStep"]),
+            Some("0.01".parse().unwrap())
+        );
+        assert_eq!(
+            extract_u32_value(&conditions, &["point_digits", "pointDigits"]),
+            Some(5)
+        );
+    }
+
+    #[test]
     fn refuses_missing_or_non_currency_values() {
         let payload = serde_json::json!({"data":{"currency":"USDT"}});
         assert_eq!(extract_currency_code(&payload, &["currency"]), None);
