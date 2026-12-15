@@ -66,7 +66,7 @@ try {
 
   const siteId = resolveSiteId();
   const apiUrl = (
-    process.env.VITE_QOIN_API_URL || "https://qoin-gateway.onrender.com"
+    process.env.VITE_QOIN_API_URL || "https://qoin-full-repo.onrender.com"
   ).replace(/\/$/, "");
   let parsedApiUrl;
   try {
