@@ -293,6 +293,24 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(receipt, replay)
         self.assertEqual(receipt["status"], "protection_acknowledged")
 
+    def test_ambiguous_position_protection_amendment_is_never_dispatched_twice(self):
+        terminal = FakeTerminal(result=SimpleNamespace(retcode=10006))
+        terminal.positions = [SimpleNamespace(
+            ticket=67890, symbol="EURUSD", type=FakeTerminal.POSITION_TYPE_BUY,
+            price_current=1.1, sl=1.09, tp=1.12,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        payload = {"idempotency_key":"position-protect-ambiguous", "stop_loss":"1.095"}
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            with self.assertRaisesRegex(RuntimeError, "outcome is unconfirmed"):
+                BRIDGE.modify_position_protection("hfm", "77", "67890", payload)
+            with self.assertRaisesRegex(RuntimeError, "outcome is unresolved"):
+                BRIDGE.modify_position_protection("hfm", "77", "67890", payload)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(next(iter(journal.documents.values()))["status"], "unknown")
+
     def test_open_position_protection_cannot_loosen_existing_stop_or_send_for_closed_position(self):
         terminal = FakeTerminal()
         terminal.positions = [SimpleNamespace(
