@@ -185,13 +185,31 @@ impl OrderLifecycle {
             (None, None) => None,
             _ => return Err(LifecycleError::InvalidFee),
         };
+        let base_fingerprint = format!(
+            "{}|{}|{}",
+            quantity.normalize(),
+            price.normalize(),
+            final_fill,
+        );
+        let fee_fingerprint = match (&next_fees, fee_amount) {
+            (Some((_, currency)), Some(amount)) => format!("{}|fee:{}|currency:{}", base_fingerprint, amount.normalize(), currency),
+            (None, None) => format!("{}|fee:none", base_fingerprint),
+            _ => return Err(LifecycleError::InvalidFee),
+        };
+        if self.seen_execution_ids.contains(&execution_id) {
+            return match self.execution_payloads.get(&execution_id) {
+                Some(previous) if previous != &fee_fingerprint => Err(LifecycleError::ConflictingExecutionReplay),
+                _ => Ok(false),
+            };
+        }
         let event = if final_fill {
-            BrokerEvent::Filled { execution_id, quantity, price }
+            BrokerEvent::Filled { execution_id: execution_id.clone(), quantity, price }
         } else {
-            BrokerEvent::PartialFill { execution_id, quantity, price }
+            BrokerEvent::PartialFill { execution_id: execution_id.clone(), quantity, price }
         };
         let applied = self.apply(event)?;
         if applied {
+            self.execution_payloads.insert(execution_id, fee_fingerprint);
             if let Some((total, currency)) = next_fees {
                 self.total_fees = total;
                 self.fee_currency = Some(currency);
@@ -297,6 +315,25 @@ mod tests {
         assert_eq!(order.total_fees, d("-0.25"));
         assert_eq!(order.fee_currency.as_deref(), Some("USD"));
     }
+
+    #[test]
+    fn execution_id_replay_with_changed_fee_is_rejected() {
+        let mut order = accepted();
+        assert!(order.apply_execution(
+            "fee-conflict".into(), d("4"), d("100"), false,
+            Some(d("-0.25")), Some("USD"),
+        ).unwrap());
+        assert_eq!(
+            order.apply_execution(
+                "fee-conflict".into(), d("4"), d("100"), false,
+                Some(d("-0.30")), Some("USD"),
+            ),
+            Err(LifecycleError::ConflictingExecutionReplay)
+        );
+        assert_eq!(order.total_fees, d("-0.25"));
+        assert_eq!(order.filled_quantity, d("4"));
+    }
+
 
     #[test]
     fn duplicate_execution_id_is_a_noop() {
