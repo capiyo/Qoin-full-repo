@@ -2272,15 +2272,21 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     Ok(complete) => tracing::info!(owner_uid=%owner_uid, client_order_id=%client_order_id,
                         complete, "broker execution recovery attempt finished"),
                     Err(error) => {
-                        let retry_at = chrono::Utc::now().timestamp_millis().saturating_add(60_000);
+                        let manual_review = error.contains("authoritative client-order lookup unavailable")
+                            || error.contains("no matching order in its authoritative client-ID history");
+                        let retry_at = if manual_review { i64::MAX }
+                            else { chrono::Utc::now().timestamp_millis().saturating_add(60_000) };
+                        let next_status = if manual_review { "manual_reconciliation_required" }
+                            else { "reconciliation_required" };
                         tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
-                            "broker execution recovery requires another attempt or operator review");
+                            manual_review, "broker execution recovery requires another attempt or operator review");
                         let _ = state.orders.update_one(doc! {
                             "_id": &id, "owner_uid": &owner_uid,
                             "recovery_lease_owner": &worker_id
                         }, doc! {"$set": {
-                            "status": "reconciliation_required",
+                            "status": next_status,
                             "reconciliation_required": true,
+                            "recovery_disposition": if manual_review { "manual_reconciliation_required" } else { "retry_scheduled" },
                             "recovery_error": &error,
                             "recovery_retry_at_ms": retry_at,
                             "recovery_last_attempt_at_ms": chrono::Utc::now().timestamp_millis(),
