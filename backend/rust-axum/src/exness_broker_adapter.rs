@@ -816,6 +816,91 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() || broker_order_id.trim().is_empty() || from_ms <= 0 || to_ms <= from_ms {
             return Err(ContractError::InvalidOrder("Exness execution reconciliation range or identity is invalid".into()));
         }
+        // Position-close operations are persisted in their own durable ledger,
+        // not in the entry-order collection. Reconcile their finalized close deals
+        // by the owner/account-scoped idempotency key and provider operation ID.
+        let position_operations = self.database.collection::<mongodb::bson::Document>("broker_position_operations");
+        if let Some(operation) = position_operations.find_one(doc! {
+            "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+            "operation": "position_close", "receipt.broker_order_id": broker_order_id,
+        }, None).await.map_err(|_| ContractError::Broker("owner-scoped Exness position-close lookup failed".into()))? {
+            let position_id = operation.get_str("position_id")
+                .map_err(|_| ContractError::Broker("durable Exness close operation omitted position identity".into()))?;
+            let client_request_id = operation.get_str("idempotency_key")
+                .map_err(|_| ContractError::Broker("durable Exness close operation omitted idempotency identity".into()))?;
+            let events = self.database.collection::<mongodb::bson::Document>("broker_execution_events");
+            let mut cursor = events.find(doc! {
+                "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+                "client_request_id": client_request_id, "operation_id": broker_order_id,
+                "event_type": "transaction_event",
+            }, Some(mongodb::options::FindOptions::builder()
+                .sort(doc! { "received_at_ms": 1 }).build()))
+                .await.map_err(|_| ContractError::Broker("Exness close transaction event lookup failed".into()))?;
+            let mut seen_deals = HashSet::new();
+            let mut parsed: Vec<(String, Decimal, Decimal, i64)> = Vec::new();
+            while let Some(event) = cursor.try_next().await
+                .map_err(|_| ContractError::Broker("Exness close event cursor failed".into()))? {
+                if event.get_str("client_request_id").ok() != Some(client_request_id)
+                    || event.get_str("operation_id").ok() != Some(broker_order_id) {
+                    return Err(ContractError::Broker("Exness close event identity does not match the durable operation".into()));
+                }
+                let provider_event = event.get_document("provider_event")
+                    .map_err(|_| ContractError::Broker("stored Exness close event is malformed".into()))?;
+                if provider_event.get_str("status").ok() != Some("success") {
+                    return Err(ContractError::Unsupported("Exness close event is not a successful finalized execution".into()));
+                }
+                let payload = provider_event.get_document("payload")
+                    .map_err(|_| ContractError::Unsupported("Exness close event has no finalized payload".into()))?;
+                let deals = payload.get_array("deals")
+                    .map_err(|_| ContractError::Unsupported("Exness close event contains no deal records".into()))?;
+                for item in deals {
+                    let deal = item.as_document()
+                        .ok_or_else(|| ContractError::Broker("Exness close event contains a malformed deal".into()))?;
+                    if deal.get_str("type").ok() != Some("close")
+                        || deal.get_str("position_id").ok() != Some(position_id) {
+                        continue;
+                    }
+                    let deal_id = deal.get_str("deal_id")
+                        .map_err(|_| ContractError::Broker("Exness close deal omitted deal ID".into()))?;
+                    if deal_id.is_empty() { return Err(ContractError::Broker("Exness close deal ID is empty".into())); }
+                    if !seen_deals.insert(deal_id.to_owned()) { continue; }
+                    let quantity = Decimal::from_str(deal.get_str("volume")
+                        .map_err(|_| ContractError::Broker("Exness close deal omitted volume".into()))?)
+                        .map_err(|_| ContractError::Broker("Exness close deal volume is invalid".into()))?;
+                    let price = Decimal::from_str(deal.get_str("price")
+                        .map_err(|_| ContractError::Broker("Exness close deal omitted price".into()))?)
+                        .map_err(|_| ContractError::Broker("Exness close deal price is invalid".into()))?;
+                    let created = deal.get_str("create_time")
+                        .map_err(|_| ContractError::Broker("Exness close deal omitted execution timestamp".into()))?;
+                    let event_time_ms = chrono::DateTime::parse_from_rfc3339(created)
+                        .map_err(|_| ContractError::Broker("Exness close deal timestamp is invalid".into()))?
+                        .timestamp_millis();
+                    if quantity <= Decimal::ZERO || price <= Decimal::ZERO {
+                        return Err(ContractError::Broker("Exness close deal quantity and price must be positive".into()));
+                    }
+                    if event_time_ms >= from_ms && event_time_ms <= to_ms {
+                        parsed.push((deal_id.to_owned(), quantity, price, event_time_ms));
+                    }
+                }
+            }
+            if parsed.is_empty() {
+                return Err(ContractError::Unsupported("no finalized Exness close fills were received for this position operation".into()));
+            }
+            parsed.sort_by_key(|fill| (fill.3, fill.0.clone()));
+            let mut cumulative = Decimal::ZERO;
+            let mut reports = Vec::with_capacity(parsed.len());
+            for (deal_id, quantity, price, event_time_ms) in parsed {
+                cumulative = cumulative.checked_add(quantity)
+                    .ok_or_else(|| ContractError::Broker("Exness close cumulative volume overflow".into()))?;
+                reports.push(crate::broker_contract::BrokerExecutionReport {
+                    broker_id: "exness".into(), account_id: account_id.into(),
+                    broker_order_id: broker_order_id.into(), execution_id: deal_id,
+                    cumulative_quantity: cumulative, last_fill_quantity: quantity,
+                    last_fill_price: price, fee_amount: None, fee_currency: None, event_time_ms,
+                });
+            }
+            return Ok(reports);
+        }
         let orders = self.database.collection::<mongodb::bson::Document>("orders");
         let order = orders.find_one(doc! { "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
             "broker_receipt.broker_order_id": broker_order_id }, None).await
