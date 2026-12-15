@@ -736,14 +736,25 @@ def open_positions(broker_id: str, account_id: str):
         entry_price = Decimal(str(position.price_open))
         mark_price = Decimal(str(position.price_current))
         pnl = Decimal(str(position.profit)) + Decimal(str(getattr(position, "swap", 0)))
-        if quantity <= 0 or entry_price <= 0 or mark_price <= 0:
-            raise RuntimeError("MT5 open-position inventory contains invalid quantity or price")
+        position_type = int(position.type)
+        if position_type == int(terminal.POSITION_TYPE_BUY):
+            side = "Buy"
+        elif position_type == int(terminal.POSITION_TYPE_SELL):
+            side = "Sell"
+        else:
+            raise RuntimeError("MT5 open-position inventory contains an unsupported position side")
+        position_id = str(position.ticket)
+        instrument_id = str(position.symbol).strip()
+        if (not position_id.isdigit() or not instrument_id
+                or not all(value.is_finite() for value in (quantity, entry_price, mark_price, pnl))
+                or quantity <= 0 or entry_price <= 0 or mark_price <= 0):
+            raise RuntimeError("MT5 open-position inventory contains invalid identity, quantity, price or P&L")
         result.append({
             "broker_id": broker_id,
             "account_id": str(account_id),
-            "position_id": str(position.ticket),
-            "instrument_id": str(position.symbol),
-            "side": "Buy" if int(position.type) == int(terminal.POSITION_TYPE_BUY) else "Sell",
+            "position_id": position_id,
+            "instrument_id": instrument_id,
+            "side": side,
             "quantity": decimal_text(quantity),
             "entry_price": decimal_text(entry_price),
             "mark_price": decimal_text(mark_price),
