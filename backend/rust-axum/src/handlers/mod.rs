@@ -1231,6 +1231,53 @@ async fn persist_broker_execution_reports(
     Ok(())
 }
 
+
+async fn load_persisted_broker_execution_reports(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    receipt: &broker_contract::BrokerOrderReceipt,
+) -> Result<Vec<broker_contract::BrokerExecutionReport>, String> {
+    let events = database.collection::<Document>("broker_execution_events");
+    let mut cursor = events.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": receipt.broker_id.to_ascii_lowercase(),
+        "account_id": &receipt.account_id,
+        "client_order_id": &receipt.client_order_id,
+        "broker_order_id": &receipt.broker_order_id
+    }, Some(mongodb::options::FindOptions::builder()
+        .sort(doc! { "event_time_ms": 1, "execution_id": 1 })
+        .build())).await.map_err(|error| format!("durable execution event query failed: {error}"))?;
+    let mut reports = Vec::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("durable execution event cursor failed: {error}"))? {
+        let decimal = |field: &str| -> Result<rust_decimal::Decimal, String> {
+            document.get_str(field).map_err(|_| format!("durable execution event is missing {field}"))?
+                .parse::<rust_decimal::Decimal>()
+                .map_err(|error| format!("durable execution event {field} is invalid: {error}"))
+        };
+        let fee_amount = match document.get_str("fee_amount") {
+            Ok(value) => Some(value.parse::<rust_decimal::Decimal>()
+                .map_err(|error| format!("durable execution fee is invalid: {error}"))?),
+            Err(_) => None,
+        };
+        let fee_currency = document.get_str("fee_currency").ok().map(str::to_owned);
+        reports.push(broker_contract::BrokerExecutionReport {
+            broker_id: document.get_str("broker_id").map_err(|_| "durable execution event broker identity is missing".to_string())?.to_owned(),
+            account_id: document.get_str("account_id").map_err(|_| "durable execution event account identity is missing".to_string())?.to_owned(),
+            broker_order_id: document.get_str("broker_order_id").map_err(|_| "durable execution event order identity is missing".to_string())?.to_owned(),
+            execution_id: document.get_str("execution_id").map_err(|_| "durable execution event ID is missing".to_string())?.to_owned(),
+            cumulative_quantity: decimal("cumulative_quantity")?,
+            last_fill_quantity: decimal("quantity")?,
+            last_fill_price: decimal("price")?,
+            fee_amount,
+            fee_currency,
+            event_time_ms: document.get_i64("event_time_ms")
+                .map_err(|_| "durable execution event timestamp is missing".to_string())?,
+        });
+    }
+    Ok(reports)
+}
+
 #[cfg(test)]
 mod broker_receipt_lifecycle_tests {
     use super::*;
@@ -1954,22 +2001,6 @@ pub(crate) async fn reconcile_live_order(
                         let execution_reports_complete = execution_reports.as_ref().is_some_and(|reports| {
                             reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity)
                         }) || terminal_without_fills;
-                        let existing_lifecycle = record.get_document("execution_lifecycle").ok()
-                            .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
-                        let lifecycle = match apply_broker_execution_reports(
-                            existing_lifecycle, &updated, submission.order.quantity,
-                            execution_reports.as_deref().unwrap_or(&[]),
-                        ) {
-                            Ok(value) => value,
-                            Err(error) => {
-                                tracing::error!(error=%error,client_order_id=%client_order_id,
-                                    "Exness execution reports failed lifecycle validation");
-                                return (StatusCode::CONFLICT,Json(serde_json::json!({
-                                    "error":error,"client_order_id":client_order_id,
-                                    "reconciliation_required":true
-                                })));
-                            }
-                        };
                         if let Err(error) = persist_broker_execution_reports(
                             &s.database, &owner_uid, &updated,
                             execution_reports.as_deref().unwrap_or(&[]),
@@ -1983,6 +2014,30 @@ pub(crate) async fn reconcile_live_order(
                                 "reconciliation_required":true
                             })));
                         }
+                        let durable_reports = match load_persisted_broker_execution_reports(
+                            &s.database, &owner_uid, &updated,
+                        ).await {
+                            Ok(reports) => reports,
+                            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":error,"client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            }))),
+                        };
+                        let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                            .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+                        let lifecycle = match apply_broker_execution_reports(
+                            existing_lifecycle, &updated, submission.order.quantity, &durable_reports,
+                        ) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,client_order_id=%client_order_id,
+                                    "Exness durable execution reports failed lifecycle validation");
+                                return (StatusCode::CONFLICT,Json(serde_json::json!({
+                                    "error":error,"client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        };
                         let updated_receipt = match mongodb::bson::to_bson(&updated) {
                             Ok(value) => value,
                             Err(error) => {
@@ -2064,21 +2119,6 @@ pub(crate) async fn reconcile_live_order(
                     "reconciliation_required":true
                 }))),
             };
-            let existing_lifecycle = record.get_document("execution_lifecycle").ok()
-                .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
-            let lifecycle = match apply_broker_execution_reports(
-                existing_lifecycle, &receipt, submission.order.quantity, &execution_reports,
-            ) {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::error!(error=%error,client_order_id=%client_order_id,
-                        "broker execution reports failed lifecycle validation");
-                    return (StatusCode::CONFLICT, Json(serde_json::json!({
-                        "error":error,"client_order_id":client_order_id,
-                        "reconciliation_required":true
-                    })));
-                }
-            };
             if let Err(error) = persist_broker_execution_reports(
                 &s.database, &owner_uid, &receipt, &execution_reports,
                 submission.order.quantity,
@@ -2091,6 +2131,30 @@ pub(crate) async fn reconcile_live_order(
                     "reconciliation_required":true
                 })));
             }
+            let durable_reports = match load_persisted_broker_execution_reports(
+                &s.database, &owner_uid, &receipt,
+            ).await {
+                Ok(reports) => reports,
+                Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":error,"client_order_id":client_order_id,
+                    "reconciliation_required":true
+                }))),
+            };
+            let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+            let lifecycle = match apply_broker_execution_reports(
+                existing_lifecycle, &receipt, submission.order.quantity, &durable_reports,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%client_order_id,
+                        "durable broker execution reports failed lifecycle validation");
+                    return (StatusCode::CONFLICT, Json(serde_json::json!({
+                        "error":error,"client_order_id":client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
             let receipt_document = match mongodb::bson::to_bson(&receipt) {
                 Ok(value) => value,
                 Err(error) => {
