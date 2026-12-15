@@ -1,9 +1,11 @@
 //! Exness implementation of Qoin's broker-neutral order contract.
 //!
 //! The adapter uses Exness Trader API directly. It supports immediate market
-//! positions with a native attached stop-loss. Pending orders and position
-//! close operations remain unsupported until their complete order/position
-//! identity lifecycle is represented by the shared contract.
+//! positions with a native attached stop-loss, owner-scoped open-position
+//! inventory, full and partial position closes, native position protection,
+//! operation-status polling, and finalized close-fill reconciliation.
+//! Pending-order placement, cancellation, and amendment remain explicitly
+//! unsupported until their provider order identity lifecycle is complete.
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
