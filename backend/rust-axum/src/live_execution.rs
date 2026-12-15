@@ -529,6 +529,8 @@ pub(crate) async fn modify_live_position_protection(
     let now=chrono::Utc::now().timestamp_millis();
     let inserted=match operations.insert_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key,"fingerprint":&fingerprint,
         "broker_id":&broker_id,"account_id":account_id,"position_id":position_id,
+        "requested_stop_loss":request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+        "requested_take_profit":request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default(),
         "operation":"modify_position_protection","status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
         Ok(value)=>value.inserted_id,
         Err(error)=>{tracing::error!(error=%error,"broker position protection reservation failed");return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection reservation already exists or could not be created; do not resubmit"}))).into_response();}
@@ -985,18 +987,104 @@ pub(crate) async fn get_position_operation(
     }
     let operations = state.database.collection::<Document>("broker_position_operations");
     match operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&idempotency_key}, None).await {
-        Ok(Some(operation)) => {
+        Ok(Some(mut operation)) => {
+            let operation_kind=operation.get_str("operation").unwrap_or("").to_owned();
+            let current_status=operation.get_str("status").unwrap_or("unknown").to_owned();
+            let mut reconciliation_status: Option<String>=None;
+            let mut reconciliation_error: Option<String>=None;
+            if matches!(current_status.as_str(),"dispatching"|"unknown")
+                && matches!(operation_kind.as_str(),"position_close"|"modify_position_protection")
+            {
+                let broker_id=operation.get_str("broker_id").unwrap_or("").to_owned();
+                let account_id=operation.get_str("account_id").unwrap_or("").to_owned();
+                let position_id=operation.get_str("position_id").unwrap_or("").to_owned();
+                let mapped=state.broker_accounts.find_one(doc!{
+                    "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":&account_id,
+                    "account_type":"live","status":"active"
+                },None).await;
+                match mapped {
+                    Ok(Some(_))=>{
+                        let authorized=if broker_id=="exness" {
+                            let connections=state.database.collection::<Document>("broker_connections");
+                            matches!(connections.find_one(doc!{
+                                "owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active"
+                            },None).await,Ok(Some(_)))
+                        } else {
+                            state.broker_environment.account_authorized(&broker_id,&account_id)
+                        };
+                        if authorized {
+                            match state.broker_registry.resolve(&broker_id) {
+                                Ok(adapter)=>match adapter.open_positions(&owner_uid,&account_id).await {
+                                    Ok(positions)=>{
+                                        let current=positions.iter().find(|position|position.position_id==position_id);
+                                        if operation_kind=="position_close" {
+                                            if current.is_none() {
+                                                reconciliation_status=Some("confirmed_closed".into());
+                                            } else if operation.get_str("volume").ok()==Some("all") {
+                                                reconciliation_status=Some("still_open".into());
+                                            } else {
+                                                reconciliation_status=Some("partial_close_requires_fill_reconciliation".into());
+                                            }
+                                        } else if let Some(position)=current {
+                                            let expected_sl=operation.get_str("requested_stop_loss").unwrap_or("");
+                                            let expected_tp=operation.get_str("requested_take_profit").unwrap_or("");
+                                            let actual_sl=position.stop_loss.map(|value|value.normalize().to_string()).unwrap_or_default();
+                                            let actual_tp=position.take_profit.map(|value|value.normalize().to_string()).unwrap_or_default();
+                                            if (expected_sl.is_empty()||actual_sl==expected_sl)
+                                                && (expected_tp.is_empty()||actual_tp==expected_tp)
+                                            {
+                                                reconciliation_status=Some("protection_confirmed".into());
+                                            } else {
+                                                reconciliation_status=Some("protection_not_converged".into());
+                                            }
+                                        } else {
+                                            reconciliation_status=Some("position_not_open".into());
+                                        }
+                                    },
+                                    Err(error)=>reconciliation_error=Some(error.to_string()),
+                                },
+                                Err(error)=>reconciliation_error=Some(error.to_string()),
+                            }
+                        } else {
+                            reconciliation_error=Some("broker account credentials are no longer authorized".into());
+                        }
+                    },
+                    Ok(None)=>reconciliation_error=Some("active broker account mapping is unavailable".into()),
+                    Err(error)=>reconciliation_error=Some(error.to_string()),
+                }
+            }
+            if let Some(result)=reconciliation_status.as_deref() {
+                let mut update=doc!{
+                    "reconciliation_status":result,
+                    "last_reconciled_at_ms":chrono::Utc::now().timestamp_millis()
+                };
+                if result=="confirmed_closed"||result=="protection_confirmed" {
+                    update.insert("status",if result=="confirmed_closed"{"reconciled_closed"}else{"reconciled"});
+                }
+                if let Err(error)=operations.update_one(
+                    doc!{"_id":operation.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null)},
+                    doc!{"$set":update},None
+                ).await {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,"position operation reconciliation update failed");
+                    reconciliation_error=Some("broker state was observed but reconciliation could not be persisted".into());
+                } else {
+                    operation.extend(update);
+                }
+            }
             let receipt = operation.get_document("receipt").ok()
                 .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+            let status=operation.get_str("status").unwrap_or("unknown");
             (StatusCode::OK, Json(serde_json::json!({
-                "operation": operation.get_str("operation").unwrap_or(""),
+                "operation": operation_kind,
                 "broker_id": operation.get_str("broker_id").unwrap_or(""),
                 "account_id": operation.get_str("account_id").unwrap_or(""),
                 "position_id": operation.get_str("position_id").unwrap_or(""),
-                "status": operation.get_str("status").unwrap_or("unknown"),
+                "status": status,
                 "error": operation.get_str("error").ok(),
                 "receipt": receipt,
-                "reconciliation_required": matches!(operation.get_str("status").ok(), Some("dispatching" | "unknown"))
+                "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
+                "reconciliation_error": reconciliation_error,
+                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation")
             }))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
