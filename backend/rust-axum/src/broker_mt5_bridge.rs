@@ -783,7 +783,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "provider_asset_class":actual_asset_class
         })));
     }
-    if instrument_spec.broker_id != broker_id || instrument_spec.venue_id != venue || instrument_spec.broker_symbol != instrument {
+    if instrument_spec.broker_id != broker_id || instrument_spec.broker_symbol != instrument {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
             "error":"MT5 bridge instrument identity does not match the selected broker and symbol"
         })));
