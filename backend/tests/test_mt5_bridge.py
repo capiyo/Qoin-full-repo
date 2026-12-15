@@ -331,6 +331,22 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(rows[0]["unrealized_pnl"], "2.4")
         self.assertGreater(rows[0]["observed_at_ms"], 0)
 
+    def test_open_position_inventory_rejects_unknown_side_and_nonfinite_values(self):
+        terminal = FakeTerminal()
+        terminal.positions = [SimpleNamespace(
+            ticket=778, symbol="EURUSD", volume=0.1,
+            type=99, price_open=1.08, price_current=1.081,
+            profit=0.0, swap=0.0,
+        )]
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=123456))):
+            with self.assertRaisesRegex(RuntimeError, "unsupported position side"):
+                BRIDGE.open_positions("hfm", "123456")
+        terminal.positions[0].type = terminal.POSITION_TYPE_BUY
+        terminal.positions[0].profit = float("nan")
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=123456))):
+            with self.assertRaisesRegex(RuntimeError, "invalid identity"):
+                BRIDGE.open_positions("hfm", "123456")
+
     def _close(self, terminal, key="qoin-close-001", volume=None):
         terminal.positions = [SimpleNamespace(
             ticket=777, symbol="EURUSD", volume=0.10,
