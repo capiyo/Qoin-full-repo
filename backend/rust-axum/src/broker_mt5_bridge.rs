@@ -992,6 +992,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "quote_only_fill_assumption":"without displayed depth, each quote observation fills at most max_participation_rate of the original target order; no depth is fabricated",
             "contract_multiplier":contract_multiplier,
             "quantity_unit":format!("{:?}",instrument_spec.quantity_unit),
+            "allow_short":allow_short,
             "minimum_quantity_enforced":false,
             "quantity_step_enforced":false,
             "price_tick_enforcement":false,
