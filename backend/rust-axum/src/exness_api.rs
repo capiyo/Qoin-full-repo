@@ -359,33 +359,6 @@ impl ExnessApiClient {
         ).await
     }
 
-    /// Submit a full or partial position close. Exness acknowledges this
-    /// asynchronously; callers must reconcile the returned operation ID.
-    pub async fn close_position(
-        &self,
-        position_id: &str,
-        volume: Option<rust_decimal::Decimal>,
-        idempotency_key: &str,
-    ) -> Result<Value, String> {
-        if position_id.is_empty() || position_id.len() > 20
-            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
-            || volume.is_some_and(|value| value <= rust_decimal::Decimal::ZERO)
-        {
-            return Err("invalid Exness position close identity or volume".into());
-        }
-        let origin = self.resolve_access_point().await?;
-        let path = format!("/v1/trading/accounts/{}/positions/{}", self.account_id, position_id);
-        let query = volume.map(|value| format!("?volume={}", value.normalize()))
-            .unwrap_or_default();
-        self.request_json_at(
-            &origin,
-            reqwest::Method::DELETE,
-            &format!("{path}{query}"),
-            None,
-            idempotency_key,
-        ).await
-    }
-
     pub async fn get_operation_status(&self, operation_id: &str) -> Result<Value, String> {
         if operation_id.is_empty() || operation_id.len() > 20
             || !operation_id.bytes().all(|b| b.is_ascii_digit()) {
