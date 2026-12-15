@@ -180,7 +180,7 @@ async fn reverse_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amoun
     }
     transaction_collection(s).update_one(
         doc!{"_id":transaction_id},
-        doc!{"$set":{"status":"reversed","wallet_reversed":true,"wallet_released":true,"reversed_at":DateTime::now()}},
+        doc!{"$set":{"status":"reversed","wallet_reversed":true,"wallet_released":true,"manual_reconciliation_required":false,"reversed_at":DateTime::now()}},
         None,
     ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
@@ -784,13 +784,13 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
             return StatusCode::OK;
         }
         let updated=match tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
-            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"completed_at":DateTime::now()}},None).await {
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"manual_reconciliation_required":false,"completed_at":DateTime::now()}},None).await {
                 Ok(result)=>result,Err(_)=>return StatusCode::INTERNAL_SERVER_ERROR
             };
         if updated.matched_count>0 && apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
     } else if current_status=="pending" || current_status=="initiating" {
         if tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
-            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await.is_err() {
+            doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"manual_reconciliation_required":false,"completed_at":DateTime::now()}},None).await.is_err() {
                 return StatusCode::INTERNAL_SERVER_ERROR;
             }
     }
@@ -888,7 +888,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         }
         match tx.update_one(
             doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
-            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(receipt),"status_query_transaction_status":transaction_status,"completed_at":DateTime::now()}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(receipt),"status_query_transaction_status":transaction_status,"manual_reconciliation_required":false,"completed_at":DateTime::now()}},
             None,
         ).await {
             Ok(updated) if updated.matched_count > 0 => {},
@@ -904,7 +904,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     if matches!(transaction_status.as_str(), "failed" | "cancelled" | "canceled" | "rejected") {
         match tx.update_one(
             doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
-            doc!{"$set":{"status":"failed","status_query_transaction_status":transaction_status,"failure_reason":mpesa_result_parameter(result,"TransactionReason").and_then(Value::as_str).unwrap_or("M-Pesa confirmed withdrawal failure"),"completed_at":DateTime::now()}},
+            doc!{"$set":{"status":"failed","status_query_transaction_status":transaction_status,"failure_reason":mpesa_result_parameter(result,"TransactionReason").and_then(Value::as_str).unwrap_or("M-Pesa confirmed withdrawal failure"),"manual_reconciliation_required":false,"completed_at":DateTime::now()}},
             None,
         ).await {
             Ok(updated) if updated.matched_count > 0 => {},
