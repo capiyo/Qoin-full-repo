@@ -103,6 +103,7 @@ class FakeTerminal:
         self.request = None
         self.on_send = None
         self.positions = []
+        self.orders = []
 
     DEAL_TYPE_BUY = 0
     DEAL_TYPE_SELL = 1
@@ -116,6 +117,9 @@ class FakeTerminal:
     def positions_get(self, ticket=None):
         return [position for position in self.positions if ticket is None or position.ticket == ticket]
 
+    def orders_get(self, ticket=None):
+        return [order for order in self.orders if ticket is None or order.ticket == ticket]
+
     def order_check(self, _request):
         return SimpleNamespace(retcode=0)
 
@@ -128,6 +132,29 @@ class FakeTerminal:
 
 
 class Mt5BridgeTests(unittest.TestCase):
+    def test_cancel_requires_exact_active_bridge_owned_pending_order(self):
+        terminal = FakeTerminal()
+        terminal.orders = [SimpleNamespace(ticket=12345, symbol="EURUSD", state=0)]
+        account = SimpleNamespace(login=77)
+        collection = FakeCollection()
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_keys", return_value=collection):
+            receipt = BRIDGE.cancel_order("hfm", "77", "12345")
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["order"], 12345)
+        self.assertEqual(receipt["status"], "cancel_requested")
+        self.assertEqual(collection.find_one({"client_order_id": "client-order-1"})["state"], "cancelled")
+
+    def test_cancel_never_dispatches_when_pending_order_is_not_active(self):
+        terminal = FakeTerminal()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"):
+            with self.assertRaises(LookupError):
+                BRIDGE.cancel_order("hfm", "77", "12345")
+        self.assertEqual(terminal.send_count, 0)
+
     def test_client_order_comment_is_deterministic_and_mt5_safe(self):
         first = BRIDGE.comment_for("qoin-client-order-123")
         self.assertEqual(first, BRIDGE.comment_for("qoin-client-order-123"))
