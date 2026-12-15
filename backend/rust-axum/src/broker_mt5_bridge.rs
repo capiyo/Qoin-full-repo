@@ -444,7 +444,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
             || (stop_loss.is_none() && take_profit.is_none())
             || stop_loss.is_some_and(|price| price <= Decimal::ZERO)
-            || take_profit.is_some_and(|price| !price.is_finite() || price <= Decimal::ZERO)
+            || take_profit.is_some_and(|price| price <= Decimal::ZERO)
         {
             return Err(ContractError::InvalidOrder("invalid MT5 order modification levels or idempotency key".into()));
         }
