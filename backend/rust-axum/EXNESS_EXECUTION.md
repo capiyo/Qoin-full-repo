@@ -24,7 +24,7 @@ This is an Exness-to-Exness wallet/account transfer. It does **not** withdraw fr
 
 ## Live order scope
 
-The current adapter supports **opening market positions with an attached native stop-loss**. It uses Exness's signed Trader API and the provider's idempotency key. It does not currently expose pending orders, order cancellation, partial closes or position-close controls.
+The current adapter supports **opening market positions with an attached native stop-loss, complete owner-scoped open-position inventory, full and volume-limited partial position closes, and native stop-loss/take-profit modification**. It uses Exness's signed Trader API and provider idempotency keys. Close operations are correlated to durable owner/account-scoped operation records and are not treated as completed until finalized transaction events and deal fills reconcile. Pending-order placement, pending-order cancellation and pending-order amendment remain unsupported and must not be advertised as available capabilities.
 
 An Exness REST acknowledgement is an asynchronous operation acknowledgement, not a fill. Qoin persists the operation ID and polls Exness operation status during reconciliation. Exness retains operation status for 24 hours. If the original acknowledgement was not durably stored, Qoin does not automatically resend the order; inspect the Exness account/provider transaction state before any further action.
 
