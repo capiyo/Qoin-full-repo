@@ -445,7 +445,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
         let _=transaction_collection(s).update_one(
             doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status_query_originator_id":query_originator,"status_query_conversation_id":query_conversation,"status_query_accepted_at":DateTime::now()},
-                 "$push":{"status_query_originator_ids":{"$each":[query_originator],"$slice":-20}}},
+                 "$push":{"status_query_originator_ids":{"$each":[query_originator],"$slice":-30}}},
             None,
         ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     }
