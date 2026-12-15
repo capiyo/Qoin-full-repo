@@ -2103,7 +2103,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
             let mut options = mongodb::options::FindOptions::default();
             options.sort = Some(doc! {"updated_at_ms": 1});
             options.limit = Some(20);
-            let mut cursor = match state.orders.find(filter, options).await {
+            let mut cursor = match state.orders.find(filter, Some(options)).await {
                 Ok(cursor) => cursor,
                 Err(error) => {
                     tracing::error!(error=%error, "broker execution recovery scan failed");
@@ -2143,8 +2143,8 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "recovery_lease_expires_at_ms": lease_until,
                         "recovery_started_at_ms": now_ms
                     }},
-                    mongodb::options::FindOneAndUpdateOptions::builder()
-                        .return_document(mongodb::options::ReturnDocument::After).build()
+                    Some(mongodb::options::FindOneAndUpdateOptions::builder()
+                        .return_document(mongodb::options::ReturnDocument::After).build())
                 ).await;
                 let record = match claimed {
                     Ok(Some(record)) => record,
