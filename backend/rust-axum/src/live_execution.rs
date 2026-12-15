@@ -777,10 +777,18 @@ pub(crate) async fn modify_live_order(
         tracing::error!(error=%error,"broker order operation index unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker order operation ledger unavailable"}))).into_response();
     }
-    let fingerprint=format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}|{}",
-        request.price.map(|v|v.normalize().to_string()).unwrap_or_default(),
-        request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
-        request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default());
+    // Preserve the pre-entry-price fingerprint for protective-only replays
+    // so in-flight operations created by the previous API version remain idempotent.
+    let fingerprint=if request.price.is_none() {
+        format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}",
+            request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default())
+    } else {
+        format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}|{}",
+            request.price.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default())
+    };
     if let Ok(Some(existing))=operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key},None).await {
         if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another order operation"}))).into_response();
