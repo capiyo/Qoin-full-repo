@@ -364,7 +364,7 @@ function getBaseUrl(): string {
   const configured = expoConfigured || viteConfigured || runtime.__QOIN_API_URL || env?.EXPO_PUBLIC_QOIN_API_URL || env?.VITE_QOIN_API_URL || env?.NEXT_PUBLIC_QOIN_API_URL;
   if (configured) return configured.replace(/\/$/, "");
   if (location?.host) return (location.protocol === "https:" ? "https://" : "http://") + location.host;
-  return "https://qoin-gateway.onrender.com";
+  return "https://qoin-full-repo.onrender.com";
 }
 
 async function performRequest<T>(path: string, init?: RequestInit, authenticated = false): Promise<T> {
