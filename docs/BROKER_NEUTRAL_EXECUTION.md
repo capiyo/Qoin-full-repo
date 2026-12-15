@@ -127,7 +127,7 @@ The public gateway exposes `POST /api/v1/orders/{broker_order_id}/cancel`. The r
 
 ### Authenticated open-position inventory
 
-The public gateway exposes `GET /api/v1/positions?broker_id=...&account_id=...`. Axum scopes the request to the signed-in owner and an active mapped live account, verifies the connected credentials, and asks the selected adapter for its complete open-position inventory. The shared `BrokerPositionSnapshot` normalizes broker/account identity, position ticket, instrument, side, quantity, entry/mark prices, unrealized P&L and observation time. The MT5 adapter currently implements this inventory for its configured accounts; other adapters remain explicitly unsupported until they can provide authoritative complete inventory. Responses with mismatched or stale rows are rejected.
+The public gateway exposes `GET /api/v1/positions?broker_id=...&account_id=...`. Axum scopes the request to the signed-in owner and an active mapped live account, verifies the connected credentials, and asks the selected adapter for its complete open-position inventory. The shared `BrokerPositionSnapshot` normalizes broker/account identity, position ticket, instrument, side, quantity, entry/mark prices, unrealized P&L, broker-confirmed optional stop-loss/take-profit levels and observation time. The MT5 adapter currently implements this inventory for its configured accounts; other adapters remain explicitly unsupported until they can provide authoritative complete inventory. Responses with mismatched or stale rows are rejected.
 
 ### Authenticated close endpoint
 
