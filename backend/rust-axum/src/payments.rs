@@ -985,15 +985,32 @@ mod tests {
     }
 
     #[test]
-    fn b2c_timeout_filter_recovers_timeout_before_synchronous_acknowledgement() {
+    fn b2c_timeout_filter_recovers_original_and_status_query_timeouts() {
         let filter = b2c_timeout_filter("originator-123");
-        assert_eq!(filter.get_str("originator_conversation_id").ok(), Some("originator-123"));
         assert_eq!(filter.get_str("type").ok(), Some("withdrawal"));
+        let correlations = filter.get_array("$or").expect("callback correlation alternatives");
+        assert!(correlations.iter().any(|value| value.as_document()
+            .and_then(|doc| doc.get_str("originator_conversation_id").ok()) == Some("originator-123")));
+        assert!(correlations.iter().any(|value| value.as_document()
+            .and_then(|doc| doc.get_str("status_query_originator_ids").ok()) == Some("originator-123")));
         let statuses = filter.get_document("status").expect("status transition filter")
             .get_array("$in").expect("allowed statuses");
-        for expected in ["initiating", "pending", "processing"] {
+        for expected in ["initiating", "pending", "processing", "unknown"] {
             assert!(statuses.iter().any(|value| value.as_str() == Some(expected)));
         }
+    }
+
+    #[test]
+    fn reads_transaction_status_query_result_parameters() {
+        let result = serde_json::json!({"ResultParameters":{"ResultParameter":[
+            {"Key":"TransactionStatus","Value":"Completed"},
+            {"Key":"ReceiptNo","Value":"ABC123"},
+            {"Key":"Amount","Value":150}
+        ]}});
+        assert_eq!(mpesa_result_parameter(&result,"TransactionStatus").and_then(Value::as_str),Some("Completed"));
+        assert_eq!(mpesa_result_parameter(&result,"ReceiptNo").and_then(Value::as_str),Some("ABC123"));
+        assert_eq!(mpesa_result_parameter(&result,"Amount").and_then(json_i64),Some(150));
+        assert!(mpesa_result_parameter(&result,"Missing").is_none());
     }
 
     #[test]
