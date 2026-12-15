@@ -1116,6 +1116,118 @@ fn apply_broker_execution_reports(
     Ok(Some(lifecycle))
 }
 
+
+/// Persist broker execution reports before the parent order can be marked
+/// reconciled. The unique owner/provider/account/execution identity index makes
+/// concurrent stream and polling delivery converge on one immutable event.
+fn broker_execution_fingerprint(
+    report: &broker_contract::BrokerExecutionReport,
+    client_order_id: &str,
+) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        client_order_id,
+        report.broker_order_id,
+        report.cumulative_quantity.normalize(),
+        report.last_fill_quantity.normalize(),
+        report.last_fill_price.normalize(),
+        report.fee_amount.map(|value| value.normalize().to_string()).unwrap_or_else(|| "none".into()),
+        report.fee_currency.as_deref().unwrap_or(""),
+        report.event_time_ms,
+        report.broker_id.to_ascii_lowercase(),
+        report.account_id,
+    )
+}
+
+async fn persist_broker_execution_reports(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    receipt: &broker_contract::BrokerOrderReceipt,
+    reports: &[broker_contract::BrokerExecutionReport],
+    requested_quantity: rust_decimal::Decimal,
+) -> Result<(), String> {
+    if owner_uid.trim().is_empty()
+        || receipt.broker_id.trim().is_empty()
+        || receipt.account_id.trim().is_empty()
+        || receipt.broker_order_id.trim().is_empty()
+        || receipt.client_order_id.trim().is_empty()
+        || requested_quantity <= rust_decimal::Decimal::ZERO
+    {
+        return Err("execution ledger identity is incomplete".into());
+    }
+    let events = database.collection::<Document>("broker_execution_events");
+    let index = mongodb::IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1,
+            "broker_id": 1,
+            "account_id": 1,
+            "execution_id": 1
+        })
+        .options(mongodb::options::IndexOptions::builder()
+            .unique(true)
+            .name("uq_broker_execution_owner_account_identity".to_string())
+            .build())
+        .build();
+    events.create_index(index, None).await
+        .map_err(|error| format!("durable broker execution identity index unavailable: {error}"))?;
+
+    for report in reports {
+        if !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+            || report.account_id != receipt.account_id
+            || report.broker_order_id != receipt.broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.event_time_ms <= 0
+            || report.cumulative_quantity <= rust_decimal::Decimal::ZERO
+            || report.cumulative_quantity > requested_quantity
+            || report.last_fill_quantity <= rust_decimal::Decimal::ZERO
+            || report.last_fill_price <= rust_decimal::Decimal::ZERO
+            || report.fee_amount.is_some() != report.fee_currency.is_some()
+            || report.fee_currency.as_ref().is_some_and(|value| value.trim().is_empty() || value.len() > 12)
+        {
+            return Err("broker execution report cannot be persisted because its identity or economics are invalid".into());
+        }
+        let fingerprint = broker_execution_fingerprint(report, &receipt.client_order_id);
+        let event = doc! {
+            "owner_uid": owner_uid,
+            "broker_id": report.broker_id.to_ascii_lowercase(),
+            "account_id": &report.account_id,
+            "broker_order_id": &report.broker_order_id,
+            "client_order_id": &receipt.client_order_id,
+            "execution_id": &report.execution_id,
+            "cumulative_quantity": report.cumulative_quantity.normalize().to_string(),
+            "quantity": report.last_fill_quantity.normalize().to_string(),
+            "price": report.last_fill_price.normalize().to_string(),
+            "fee_amount": report.fee_amount.map(|value| value.normalize().to_string()),
+            "fee_currency": &report.fee_currency,
+            "final_fill": report.cumulative_quantity == requested_quantity,
+            "event_time_ms": report.event_time_ms,
+            "fingerprint": &fingerprint,
+            "persisted_at_ms": chrono::Utc::now().timestamp_millis()
+        };
+        match events.insert_one(event, None).await {
+            Ok(_) => {}
+            Err(error) if error.to_string().contains("E11000") => {
+                let existing = events.find_one(doc! {
+                    "owner_uid": owner_uid,
+                    "broker_id": report.broker_id.to_ascii_lowercase(),
+                    "account_id": &report.account_id,
+                    "execution_id": &report.execution_id
+                }, None).await
+                    .map_err(|lookup| format!("duplicate execution event lookup failed: {lookup}"))?
+                    .ok_or_else(|| "execution identity collision could not be read back".to_string())?;
+                if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
+                    return Err(format!(
+                        "conflicting broker execution replay for account {} execution {}",
+                        report.account_id, report.execution_id
+                    ));
+                }
+            }
+            Err(error) => return Err(format!("broker execution event persistence failed: {error}")),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod broker_receipt_lifecycle_tests {
     use super::*;
@@ -1855,6 +1967,19 @@ pub(crate) async fn reconcile_live_order(
                                 })));
                             }
                         };
+                        if let Err(error) = persist_broker_execution_reports(
+                            &s.database, &owner_uid, &updated,
+                            execution_reports.as_deref().unwrap_or(&[]),
+                            submission.order.quantity,
+                        ).await {
+                            tracing::error!(error=%error, client_order_id=%client_order_id,
+                                "broker execution reports could not be durably persisted");
+                            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":"broker status was retrieved but execution events were not durably recorded; reconciliation remains required",
+                                "client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            })));
+                        }
                         let updated_receipt = match mongodb::bson::to_bson(&updated) {
                             Ok(value) => value,
                             Err(error) => {
@@ -1951,6 +2076,18 @@ pub(crate) async fn reconcile_live_order(
                     })));
                 }
             };
+            if let Err(error) = persist_broker_execution_reports(
+                &s.database, &owner_uid, &receipt, &execution_reports,
+                submission.order.quantity,
+            ).await {
+                tracing::error!(error=%error, client_order_id=%client_order_id,
+                    "broker execution reports could not be durably persisted");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"broker was queried but execution events were not durably recorded; reconciliation remains required",
+                    "client_order_id":client_order_id,
+                    "reconciliation_required":true
+                })));
+            }
             let receipt_document = match mongodb::bson::to_bson(&receipt) {
                 Ok(value) => value,
                 Err(error) => {
