@@ -190,3 +190,18 @@ is an adapter acknowledgement, not proof that the broker's final order state
 has converged; callers must reconcile order status after an uncertain outcome.
 Other adapters remain unsupported until they implement equivalent ownership,
 idempotency, and provider-side checks.
+
+## Partial position-close reconciliation
+
+The owner-scoped position-operation status route reconciles MT5 partial closes
+against the broker's execution-deal history, not just the remaining position
+snapshot. It validates broker/account/order identity, event-time ordering,
+unique execution IDs, positive fill quantities and prices, and each
+provider-reported cumulative quantity against the ordered fill sequence.
+The durable operation record stores the confirmed filled quantity and
+execution IDs. A fully filled requested partial close becomes
+`reconciled_partial_close`; incomplete fills and overfills remain flagged for
+further reconciliation and are never resubmitted automatically. Adapters
+without complete authoritative execution reports (including the current
+Exness adapter) remain explicitly unresolved rather than inferring fills from
+a position that is still open.
