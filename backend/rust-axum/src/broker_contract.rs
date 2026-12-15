@@ -325,7 +325,8 @@ impl NormalizedOrder {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BrokerCapabilities {
     pub market_orders: bool,
     pub limit_orders: bool,
@@ -336,6 +337,24 @@ pub struct BrokerCapabilities {
     pub cancel_orders: bool,
     pub fractional_quantity: bool,
     pub streaming_execution_reports: bool,
+    /// Provider can return owner/account-scoped open-position inventory.
+    pub position_inventory: bool,
+    /// Provider can execute full position closes.
+    pub close_positions: bool,
+    /// Provider can execute volume-limited partial position closes.
+    pub partial_close_positions: bool,
+    /// Provider can modify protection on an existing open position.
+    pub position_protection: bool,
+    /// Provider exposes order-linked fill/execution history.
+    pub execution_history: bool,
+    /// Provider exposes account/instrument commission schedule lookup.
+    pub commission_schedule: bool,
+    /// Provider exposes order state/history sufficient for reconciliation.
+    pub order_reconciliation: bool,
+    /// Provider exposes position inventory sufficient for reconciliation.
+    pub position_reconciliation: bool,
+    /// Provider exposes verified swap/financing terms for the instrument.
+    pub financing_costs: bool,
 }
 
 /// Provider-published commission schedule for one account/instrument pair.
@@ -1415,6 +1434,9 @@ mod tests {
                 market_orders: true, limit_orders: true, stop_orders: true, stop_limit_orders: true,
                 native_protective_orders: true, amend_orders: true, cancel_orders: true,
                 fractional_quantity: true, streaming_execution_reports: true,
+                position_inventory: false, close_positions: false, partial_close_positions: false,
+                position_protection: false, execution_history: false, commission_schedule: false,
+                order_reconciliation: false, position_reconciliation: false, financing_costs: false,
             })
         }
 
@@ -1651,6 +1673,9 @@ mod tests {
             market_orders: true, limit_orders: false, stop_orders: false, stop_limit_orders: false,
             native_protective_orders: true, amend_orders: false, cancel_orders: true,
             fractional_quantity: false, streaming_execution_reports: false,
+            position_inventory: false, close_positions: false, partial_close_positions: false,
+            position_protection: false, execution_history: false, commission_schedule: false,
+            order_reconciliation: false, position_reconciliation: false, financing_costs: false,
         };
         assert!(validate_capabilities(&order, &capabilities).is_ok());
         let mut unsupported = order.clone();

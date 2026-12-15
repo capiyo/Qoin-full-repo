@@ -91,6 +91,9 @@ impl BrokerAdapter for MockProvider {
             cancel_orders: true,
             fractional_quantity: self.config.quantity_step != "1",
             streaming_execution_reports: false,
+            position_inventory: false, close_positions: false, partial_close_positions: false,
+            position_protection: false, execution_history: false, commission_schedule: false,
+            order_reconciliation: false, position_reconciliation: false, financing_costs: false,
         })
     }
 

@@ -268,6 +268,9 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             cancel_orders: true,
             fractional_quantity: true,
             streaming_execution_reports: false,
+            position_inventory: true, close_positions: true, partial_close_positions: true,
+            position_protection: true, execution_history: true, commission_schedule: true,
+            order_reconciliation: true, position_reconciliation: true, financing_costs: false,
         })
     }
 
