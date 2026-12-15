@@ -1408,7 +1408,7 @@ mod tests {
         assert!((result.coverage - 4.0 / 7.0).abs() < 1e-12);
         assert_eq!(result.decision, "WAIT");
         assert_eq!(
-            result.unavailable_features,
+            result.unavailable_features.iter().map(String::as_str).collect::<Vec<_>>(),
             vec!["options_implied_volatility", "put_call_pressure", "futures_basis_carry"]
         );
         assert!(result.attention.iter().all(|row| row.len() == 7));
