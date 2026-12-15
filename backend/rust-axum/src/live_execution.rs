@@ -614,6 +614,123 @@ pub(crate) async fn close_live_position(
 }
 
 
+
+#[derive(Debug, serde::Deserialize)]
+pub struct CancelOrderRequest {
+    pub broker_id: String,
+    pub account_id: String,
+}
+
+pub(crate) async fn cancel_live_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(broker_order_id): axum::extract::Path<String>,
+    Json(request): Json<CancelOrderRequest>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id = request.broker_id.trim().to_ascii_lowercase();
+    let account_id = request.account_id.trim();
+    let broker_order_id = broker_order_id.trim();
+    let idempotency_key = headers.get("idempotency-key")
+        .and_then(|value| value.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty() || account_id.is_empty() || broker_order_id.is_empty()
+        || broker_order_id.len() > 128 || idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id, account_id, broker order ID and valid Idempotency-Key are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active","trading_enabled":true
+    },None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live order cancel account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
+        }
+    }
+    let authorized = if broker_id == "exness" {
+        let connections = state.database.collection::<Document>("broker_connections");
+        matches!(connections.find_one(doc! {
+            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
+        },None).await, Ok(Some(_)))
+    } else {
+        state.broker_environment.account_authorized(&broker_id,account_id)
+    };
+    if !authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
+    }
+    let operations = state.database.collection::<Document>("broker_order_operations");
+    let index = IndexModel::builder()
+        .keys(doc! {"owner_uid":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_broker_order_operation_owner_key".to_string()).build())
+        .build();
+    if let Err(error) = operations.create_index(index,None).await {
+        tracing::error!(error=%error,"broker order operation index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker order operation ledger unavailable"}))).into_response();
+    }
+    let fingerprint = format!("{broker_id}|{account_id}|cancel|{broker_order_id}");
+    if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key},None).await {
+        if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another order operation"}))).into_response();
+        }
+        if let Ok(receipt)=existing.get_document("receipt") {
+            return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();
+        }
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"cancel outcome is unresolved; reconcile broker order before retrying"}))).into_response();
+    }
+    let now_ms=chrono::Utc::now().timestamp_millis();
+    let inserted=match operations.insert_one(doc!{
+        "owner_uid":&owner_uid,"idempotency_key":idempotency_key,"fingerprint":&fingerprint,
+        "broker_id":&broker_id,"account_id":account_id,"broker_order_id":broker_order_id,
+        "operation":"cancel_order","status":"dispatching","created_at_ms":now_ms,"updated_at_ms":now_ms
+    },None).await {
+        Ok(result)=>result.inserted_id,
+        Err(error)=>{
+            tracing::error!(error=%error,"broker order cancel reservation failed");
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"cancel reservation already exists or could not be created; do not resubmit"}))).into_response();
+        }
+    };
+    let adapter=match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter)=>adapter,
+        Err(error)=>{
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;
+            return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();
+        }
+    };
+    match adapter.cancel_order(&owner_uid,account_id,broker_order_id).await {
+        Ok(receipt)=>{
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id||receipt.broker_order_id!=broker_order_id {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"cancel receipt identity mismatch"}},None).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker cancel acknowledgement identity mismatch; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc=match mongodb::bson::to_document(&receipt) {
+                Ok(value)=>value,
+                Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged cancel but receipt serialization failed"}))).into_response()
+            };
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+                tracing::error!(error=%error,"broker cancel accepted but durable receipt update failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker cancel accepted but receipt persistence failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        }
+        Err(error)=>{
+            let (status,label)=match &error {
+                crate::broker_contract::ContractError::Unsupported(_)=>(StatusCode::NOT_IMPLEMENTED,"unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_)|crate::broker_contract::ContractError::InvalidOrder(_)=>(StatusCode::BAD_REQUEST,"rejected"),
+                crate::broker_contract::ContractError::Rejected(_)=>(StatusCode::UNPROCESSABLE_ENTITY,"rejected"),
+                _=>(StatusCode::BAD_GATEWAY,"unknown"),
+            };
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            (status,Json(serde_json::json!({"error":error.to_string(),"outcome":if label=="unknown" {"unknown_reconcile_before_retry"} else {label}}))).into_response()
+        }
+    }
+}
+
 pub(crate) async fn get_position_operation(
     State(state): State<AppState>,
     headers: HeaderMap,
