@@ -64,12 +64,35 @@ class FakeCollection:
         return SimpleNamespace(matched_count=0, modified_count=0)
 
 
+class FakeModificationCollection:
+    def __init__(self):
+        self.documents = {}
+
+    def insert_one(self, document):
+        key = document["_id"]
+        if key in self.documents:
+            raise FakeDuplicateKey("E11000 duplicate key")
+        self.documents[key] = copy.deepcopy(document)
+        return SimpleNamespace(inserted_id=key)
+
+    def find_one(self, query):
+        return copy.deepcopy(self.documents.get(query.get("_id")))
+
+    def update_one(self, query, update):
+        document = self.documents.get(query.get("_id"))
+        if not document or any(document.get(k) != v for k, v in query.items() if k != "_id"):
+            return SimpleNamespace(matched_count=0)
+        document.update(copy.deepcopy(update.get("$set", {})))
+        return SimpleNamespace(matched_count=1)
+
+
 _DEFAULT_ORDER_RESULT = object()
 
 
 class FakeTerminal:
     TRADE_ACTION_DEAL = 1
     TRADE_ACTION_PENDING = 5
+    TRADE_ACTION_MODIFY = 7
     ORDER_TYPE_BUY = 0
     ORDER_TYPE_SELL = 1
     ORDER_TYPE_BUY_LIMIT = 2
@@ -113,6 +136,8 @@ class FakeTerminal:
 
     def symbol_info_tick(self, _symbol):
         return SimpleNamespace(ask=100.2, bid=100.0)
+    def symbol_info(self, _symbol):
+        return SimpleNamespace(point=0.00001, trade_stops_level=0)
 
     def positions_get(self, ticket=None):
         return [position for position in self.positions if ticket is None or position.ticket == ticket]
@@ -132,6 +157,40 @@ class FakeTerminal:
 
 
 class Mt5BridgeTests(unittest.TestCase):
+    def test_pending_order_modification_is_durable_and_preserves_unspecified_levels(self):
+        terminal = FakeTerminal()
+        order = SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0, price_open=1.1,
+            sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )
+        terminal.orders = [order]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            payload = {"idempotency_key":"modify-123456789", "stop_loss":"1.095"}
+            receipt = BRIDGE.modify_order("hfm", "77", "12345", payload)
+            replay = BRIDGE.modify_order("hfm", "77", "12345", payload)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["action"], terminal.TRADE_ACTION_MODIFY)
+        self.assertEqual(terminal.request["price"], 1.1)
+        self.assertEqual(terminal.request["sl"], 1.095)
+        self.assertEqual(terminal.request["tp"], 1.12)
+        self.assertEqual(receipt, replay)
+        self.assertEqual(receipt["status"], "modification_acknowledged")
+
+    def test_pending_order_modification_rejects_nonpositive_levels_before_dispatch(self):
+        terminal = FakeTerminal()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"):
+            with self.assertRaisesRegex(ValueError, "finite positive"):
+                BRIDGE.modify_order("hfm", "77", "12345", {
+                    "idempotency_key":"modify-123456789", "stop_loss":"0",
+                })
+        self.assertEqual(terminal.send_count, 0)
+
     def test_cancel_requires_exact_active_bridge_owned_pending_order(self):
         terminal = FakeTerminal()
         terminal.orders = [SimpleNamespace(ticket=12345, symbol="EURUSD", state=0)]
