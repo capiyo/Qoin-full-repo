@@ -711,9 +711,10 @@ pub(crate) fn evaluate_market_profile_state(
             // trade must never make an old funding/OI/liquidation value look fresh.
             let observed: Option<(f64, i64, i64)> = match variable.key {
                 "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => {
-                    state.last_trade_ts_ms
+                    state.last_signed_trade_ts_ms
                         .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
                             && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
+                        .filter(|_| state.classified_trade_size > 0.0)
                         .map(|timestamp| (state.order_flow_imbalance, timestamp, timestamp))
                 }
                 "liquidity_spread" | "market_depth_liquidity" => {
