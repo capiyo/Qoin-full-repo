@@ -250,6 +250,9 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   async function closeBrokerPosition(position: QoinBrokerPosition, partial: boolean) {
     if (!selectedAccount || positionBusyId) return;
     const volume = partial ? (partialCloseVolumes[position.position_id] ?? "").trim() : "";
+    if (!window.confirm(partial
+      ? "Send a real-money partial close for " + position.instrument_id + "?"
+      : "Close the entire real-money position in " + position.instrument_id + "?")) return;
     if (partial && (!volume || !Number.isFinite(Number(volume)) || Number(volume) <= 0 || Number(volume) >= Number(position.quantity))) {
       setPositionError("Partial-close volume must be positive and smaller than the current broker position quantity.");
       return;
@@ -315,6 +318,8 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       setPositionsLoading(false);
       return;
     }
+    setLivePositions([]);
+    setPositionError("");
     let active = true;
     let inFlight = false;
     const refresh = async () => {
