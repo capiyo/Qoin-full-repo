@@ -644,7 +644,7 @@ pub(crate) async fn cancel_live_order(
     }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","trading_enabled":true
+        "account_type":"live","status":"active"
     },None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
