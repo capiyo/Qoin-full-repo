@@ -1015,6 +1015,20 @@ pub trait BrokerAdapter: Send + Sync {
     ) -> Result<Vec<BrokerPositionSnapshot>, ContractError> {
         Err(ContractError::Unsupported("adapter does not expose authoritative open-position inventory".into()))
     }
+    /// Amend native stop-loss/take-profit protection on an existing position.
+    /// Adapters must verify owner/account/position identity and reserve the key
+    /// durably before dispatching a provider-side SL/TP modification.
+    async fn modify_position_protection(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+        _position_id: &str,
+        _stop_loss: Option<Decimal>,
+        _take_profit: Option<Decimal>,
+        _idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        Err(ContractError::Unsupported("adapter does not support native position-protection amendments".into()))
+    }
     /// Close all or part of an existing provider position. The adapter must
     /// verify that the position belongs to this owner/account before dispatch.
     /// The idempotency key is persisted by the caller before crossing the broker boundary.
