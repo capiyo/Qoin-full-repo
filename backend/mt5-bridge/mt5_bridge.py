@@ -236,6 +236,7 @@ def snapshot(broker_id: str, account_id: str):
         "account_currency": account.currency,
         "account_healthy": bool(terminal_info and terminal_info.connected),
         "trading_enabled": bool(account.trade_allowed and account.trade_expert),
+        "balance": decimal_text(account.balance),
         "equity": decimal_text(account.equity),
         "available_margin": decimal_text(max(0.0, account.margin_free)),
         "gross_exposure": decimal_text(gross),

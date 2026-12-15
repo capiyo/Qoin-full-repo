@@ -222,6 +222,8 @@ pub struct BrokerAccountSnapshot {
     pub broker_id: String,
     pub account_id: String,
     pub account_currency: String,
+    #[serde(default)]
+    pub balance: Option<Decimal>,
     pub account_healthy: bool,
     pub trading_enabled: bool,
     pub equity: Decimal,
@@ -244,7 +246,8 @@ impl BrokerAccountSnapshot {
         {
             return Err(ContractError::InvalidAccount("account identity, currency and observation time are required".into()));
         }
-        if self.equity <= Decimal::ZERO
+        if self.balance.is_some_and(|balance| balance < Decimal::ZERO)
+            || self.equity <= Decimal::ZERO
             || self.available_margin < Decimal::ZERO
             || self.gross_exposure < Decimal::ZERO
         {
@@ -1290,6 +1293,7 @@ mod tests {
         let account = BrokerAccountSnapshot {
             broker_id: "broker".into(), account_id: "account".into(),
             account_currency: "KES".into(), account_healthy: true, trading_enabled: true, equity: d("100000"),
+            balance: None,
             available_margin: d("50000"), gross_exposure: d("20000"),
             daily_realized_pnl: d("-1000"), daily_unrealized_pnl: d("-500"),
             open_positions: 2, pending_orders: 0, observed_at_ms: 1,
@@ -1304,6 +1308,7 @@ mod tests {
         let account = BrokerAccountSnapshot {
             broker_id:"selected-broker".into(), account_id:"acct".into(),
             account_currency:"EUR".into(), account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"),
+            balance: None,
             gross_exposure:Decimal::ZERO, daily_realized_pnl:Decimal::ZERO,
             daily_unrealized_pnl:Decimal::ZERO, open_positions:0, pending_orders:0, observed_at_ms:10_000
         };
@@ -1329,6 +1334,7 @@ mod tests {
         let mut account = BrokerAccountSnapshot {
             broker_id: "selected-broker".into(), account_id: "acct".into(),
             account_currency: "USD".into(), account_healthy: true, trading_enabled: true,
+            balance: None,
             equity: d("10000"), available_margin: d("5000"), gross_exposure: Decimal::ZERO,
             daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
             open_positions: 0, pending_orders: 1, observed_at_ms: 10_000,
@@ -1358,6 +1364,7 @@ mod tests {
         let account = BrokerAccountSnapshot {
             broker_id:"selected-broker".into(), account_id:"acct".into(),
             account_currency:"USD".into(), account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"),
+            balance: None,
             gross_exposure:Decimal::ZERO, daily_realized_pnl:Decimal::ZERO,
             daily_unrealized_pnl:Decimal::ZERO, open_positions:0, pending_orders:0, observed_at_ms:10_000
         };
@@ -1388,6 +1395,7 @@ mod tests {
         spec.quote_currency = "USD".into();
         let account = BrokerAccountSnapshot {
             broker_id:"selected-broker".into(), account_id:"acct".into(), account_currency:"USD".into(),
+            balance: None,
             account_healthy:true, trading_enabled:true, equity:d("10000"), available_margin:d("5000"), gross_exposure:Decimal::ZERO,
             daily_realized_pnl:Decimal::ZERO, daily_unrealized_pnl:Decimal::ZERO,
             open_positions:0, pending_orders:0, observed_at_ms:10_000
@@ -1408,6 +1416,7 @@ mod tests {
         let spec = instrument_at(AssetClass::Equity, "ABC", "1", "1", 10_000);
         let account = BrokerAccountSnapshot {
             broker_id:"selected-broker".into(), account_id:"acct".into(), account_currency:"USD".into(),
+            balance: None,
             account_healthy:true, trading_enabled:true, equity:d("1000"), available_margin:d("1000"), gross_exposure:d("2000"),
             daily_realized_pnl:Decimal::ZERO, daily_unrealized_pnl:Decimal::ZERO,
             open_positions:5, pending_orders:0, observed_at_ms:10_000
@@ -1431,6 +1440,7 @@ mod tests {
         let account = BrokerAccountSnapshot {
             broker_id: "selected-broker".into(), account_id: "acct".into(),
             account_currency: "USD".into(), account_healthy: true, trading_enabled: true,
+            balance: None,
             equity: d("10000"), available_margin: d("5000"), gross_exposure: Decimal::ZERO,
             daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
             open_positions: 0, pending_orders: 0, observed_at_ms: 10_000,
@@ -1484,6 +1494,7 @@ mod tests {
         async fn account_snapshot(&self, _owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError> {
             Ok(BrokerAccountSnapshot {
                 broker_id: "mock".into(), account_id: account_id.into(), account_currency: "USD".into(),
+            balance: None,
                 account_healthy: account_id != "unhealthy", trading_enabled: account_id != "disabled", equity: d("10000"),
                 available_margin: d("5000"), gross_exposure: Decimal::ZERO,
                 daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,

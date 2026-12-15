@@ -269,6 +269,7 @@ mod tests {
             broker_id: "test-fx".into(),
             account_id: "account-1".into(),
             account_currency: "USD".into(),
+            balance: None,
             account_healthy: true,
             trading_enabled: true,
             equity: Decimal::from(1000u32),

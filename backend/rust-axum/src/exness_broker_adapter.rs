@@ -585,6 +585,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             broker_id: "exness".into(),
             account_id: account_id.into(),
             account_currency: currency.into(),
+            balance: Some(balance),
             account_healthy,
             trading_enabled,
             equity,

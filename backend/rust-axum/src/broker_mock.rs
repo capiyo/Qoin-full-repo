@@ -106,6 +106,7 @@ impl BrokerAdapter for MockProvider {
             broker_id: self.config.id.into(),
             account_id: account_id.into(),
             account_currency: self.config.quote_currency.into(),
+            balance: Some(Self::decimal("100000")?),
             account_healthy: self.config.account_healthy,
             trading_enabled: true,
             equity: Self::decimal("100000")?,

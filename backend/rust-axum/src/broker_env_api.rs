@@ -74,6 +74,7 @@ pub(super) async fn get_broker_readiness(
     let mut funded_provider_ids = HashSet::new();
     let mut account_blockers = Vec::new();
     let mut account_capabilities: Vec<serde_json::Value> = Vec::new();
+    let mut account_snapshots: Vec<serde_json::Value> = Vec::new();
     loop {
         let account = match account_cursor.try_next().await {
             Ok(Some(account)) => account,
@@ -125,6 +126,22 @@ pub(super) async fn get_broker_readiness(
                 let identity_matches = snapshot.broker_id.eq_ignore_ascii_case(&broker_id)
                     && snapshot.account_id == account_id;
                 if fresh && identity_matches && snapshot.validate().is_ok() {
+                    account_snapshots.push(serde_json::json!({
+                        "broker_id": snapshot.broker_id,
+                        "account_id": snapshot.account_id,
+                        "account_currency": snapshot.account_currency,
+                        "balance": snapshot.balance.as_ref().map(|value| value.to_string()),
+                        "equity": snapshot.equity.to_string(),
+                        "available_margin": snapshot.available_margin.to_string(),
+                        "gross_exposure": snapshot.gross_exposure.to_string(),
+                        "daily_realized_pnl": snapshot.daily_realized_pnl.to_string(),
+                        "daily_unrealized_pnl": snapshot.daily_unrealized_pnl.to_string(),
+                        "open_positions": snapshot.open_positions,
+                        "pending_orders": snapshot.pending_orders,
+                        "observed_at_ms": snapshot.observed_at_ms,
+                        "account_healthy": snapshot.account_healthy,
+                        "trading_enabled": snapshot.trading_enabled
+                    }));
                     connected_account_count += 1;
                     ready_provider_ids.insert(broker_id.clone());
                     if let Some(instrument_id) = instrument_id {
@@ -248,6 +265,7 @@ pub(super) async fn get_broker_readiness(
         "dispatch_enabled": dispatch_enabled,
         "items": selected,
         "account_capabilities": account_capabilities,
+        "account_snapshots": account_snapshots,
         "blockers": blockers,
         "message": if can_submit {
             "Selected live broker accounts passed the current account-readiness checks."
