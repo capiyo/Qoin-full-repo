@@ -31,7 +31,7 @@ The original integration scope comprised ten crypto venues and ten FX/CFD broker
 | 20 | CMC Markets | FX/CFD | Scaffold only |
 | 21 | HFM | FX/CFD | Shared MT5 bridge adapter; account setup required |
 | 22 | XM | FX/CFD | Shared MT5 bridge adapter; account setup required |
-| 23 | Exness | FX/CFD | Native signed account, historical candle and live tick data; execution disabled |
+| 23 | Exness | FX/CFD | Native signed account/data integration and limited market-open execution adapter; close/cancel unsupported |
 | 24 | FXPesa | FX/CFD | Shared MT5 bridge adapter; account setup required |
 | 25 | FXTM | FX/CFD | Shared MT5 bridge adapter; account setup required |
 
@@ -39,7 +39,7 @@ The directory is a provider-selection catalogue, not proof that an account is el
 
 ## What is implemented
 
-- A broker-neutral Rust contract covers normalized instruments, account details, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status and cancellation.
+- A broker-neutral Rust contract covers normalized instruments, account details, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status, cancellation, execution reports, position inventory, position closes and protective amendments.
 - A runtime broker registry exists. HFM, XM, FXPesa and FXTM register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The registry remains without those MT5 adapters when bridge configuration is absent.
 - The runtime registers `ExnessBrokerAdapter` against owner-scoped encrypted Exness credentials. The adapter supports opening market positions with native attached stop-loss and provider-operation reconciliation; pending orders, cancellation and position closes remain unsupported.
 - Twenty-five provider IDs are represented by the catalogue/scaffold directory. HFM, XM, FXPesa and FXTM use `broker_mt5_bridge.rs`; remaining providers are fail-closed scaffolds unless a concrete adapter is separately implemented and registered.
@@ -51,7 +51,7 @@ The directory is a provider-selection catalogue, not proof that an account is el
 
 - The four MT5 adapters register only when their bridge URL, bearer token and account allowlist are configured; the default registry can therefore lack those providers in an unconfigured deployment.
 - The Exness adapter is registered, but its current order-operation scope is limited to opening market positions with attached native stop-loss and reconciling provider operations. Pending orders, cancellation, partial closes and position-close controls are not implemented.
-- The MT5 bridge supports its declared account, instrument, quote, margin, submit, lookup, status and cancellation contract, but account-specific sandbox/live conformance and exact broker terminal configuration still require verification. Unsupported order semantics remain rejected.
+- The MT5 bridge supports its declared account, instrument, quote, margin, submit, lookup, status, cancellation, execution-report, position-inventory, position-close and protective-amendment operations. Account-specific sandbox/live conformance and exact broker terminal configuration still require verification. General pending-order price/quantity amendments and stop-limit orders remain unsupported.
 - A general multi-tenant MT5 bridge fleet, per-user MT5 credential onboarding and automated account discovery across arbitrary end-user terminals are not implemented.
 - The Qoin M-Pesa deposit/withdrawal integration is not a broker deposit rail. The live order handler requires a confirmed `broker_funding_transfers` record, but the Qoin-wallet-to-broker deposit workflow that creates and reconciles that record is not complete. Exness internal transfers are Exness-account-to-Exness-account only.
 - Remaining provider IDs are fail-closed scaffolds, not working execution adapters.
@@ -108,7 +108,7 @@ The following providers are included in the neutral Qoin provider architecture:
 | `xm` | XM | Shared authenticated MT5 terminal bridge; XM partner API is not order execution | Adapter implemented; account setup required |
 | `exness` | Exness | Native signed REST + WebSocket Trader API | Registered execution adapter; market opens with attached stop-loss and operation reconciliation; close/cancel scope incomplete |
 | `fxpesa` | FXPesa / EGM Securities | Shared authenticated MT5 terminal bridge | Adapter implemented; account setup required |
-| `fxtm` | FXTM | MT4/MT5 integration route; direct API availability must be confirmed for the contracting entity | Scaffold only |
+| `fxtm` | FXTM | Shared authenticated MT5 terminal bridge | Adapter implemented; account setup and entity entitlement verification required |
 
 Official integration references: Exness Trader API [getting started](https://www.exness-api.com/trading/get-started), [authentication and host setup](https://www.exness-api.com/authentication/api-key-and-host-setup), FXPesa [platforms](https://www.fxpesa.com/ke-en/platforms/), HFM [platform comparison](https://www.hfm.com/int/en/platforms/trading-platforms-comparison), and XM [platforms](https://www.xm.com/platforms).
 
@@ -137,7 +137,7 @@ HFM, XM, FXPesa and FXTM now share a Rust `Mt5BridgeAdapter` implementing the co
 
 Configure each provider's `QOIN_BROKER_{HFM|XM|FXPESA|FXTM}_API_TOKEN`, `_ACCOUNT_IDS`, and `_BASE_URL` secrets on Render. Adapters register only when token, account allowlist and bridge URL are present. Use one MT5 terminal/bridge instance per active broker account; MT5's Python integration controls the terminal's currently logged-in account and must not be treated as multi-account multiplexing. The current Qoin environment registry exposes one bridge URL/token pair per provider, so this is an integration/test-account deployment, not yet a multi-tenant bridge fleet for many separate users at the same broker. Each account must be explicitly allowlisted and operator-provisioned. A per-user bridge fleet/router is a separate scale-out task. The authenticated account diagnostics, instrument discovery and historical candles are available at `/internal/brokers/mt5/connection`, `/internal/brokers/mt5/instruments`, and `/internal/brokers/mt5/candles`.
 
-Live order dispatch remains gated by release approval, account ownership, confirmed broker funding, current provider data, risk preflight and the operator kill switch. The four bridge adapters are technical execution routes, not confirmation of each broker's retail API entitlement, contract terms, Kenyan account eligibility, or KSh 200 funding/minimum-order suitability. Those are checked account by account. The bridge does not yet implement stop-limit orders, reduce-only closes requiring a position ticket, or streaming execution reports; unsupported operations fail closed.
+Live order dispatch remains gated by release approval, account ownership, confirmed broker funding, current provider data, risk preflight and the operator kill switch. The four bridge adapters are technical execution routes, not confirmation of each broker's retail API entitlement, contract terms, Kenyan account eligibility, or KSh 200 funding/minimum-order suitability. Those are checked account by account. The bridge supports position-ticket-based full/partial closes and authoritative order execution reports for fill reconciliation. Stop-limit orders, general pending-order price/quantity amendments, broker funding transfers and a multi-tenant bridge fleet remain unsupported; unsupported operations fail closed.
 
 
 ## KSh 200 onboarding target
