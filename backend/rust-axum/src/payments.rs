@@ -403,9 +403,14 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
 
         // TransactionStatusQuery is read-only: it reconciles the original
         // conversation and never resubmits the customer's payout.
+        let transaction_reference = if receipt.is_empty() {
+            original_conversation.as_str()
+        } else {
+            receipt.as_str()
+        };
         let payload = b2c_status_query_payload(
             &initiator, &credential, &shortcode, &result_url, &timeout_url,
-            &receipt, &original_conversation, &id,
+            transaction_reference, &original_conversation, &id,
         );
         let response = match s.http_client.post(format!("{}/mpesa/transactionstatus/v1/query",base))
             .bearer_auth(&token).json(&payload).timeout(Duration::from_secs(20)).send().await {
@@ -1094,10 +1099,10 @@ mod tests {
             "initiator", "encrypted-credential", "600000",
             "https://example.test/result?token=secret",
             "https://example.test/timeout?token=secret",
-            "", "original-b2c-reference", "withdrawal-123",
+            "original-b2c-reference", "original-b2c-reference", "withdrawal-123",
         );
         assert_eq!(payload["CommandID"], "TransactionStatusQuery");
-        assert_eq!(payload["TransactionID"], "");
+        assert_eq!(payload["TransactionID"], "original-b2c-reference");
         assert_eq!(payload["OriginalConversationID"], "original-b2c-reference");
         assert_eq!(payload["IdentifierType"], 4);
         assert_eq!(payload["Occasion"], "withdrawal-123");
