@@ -666,7 +666,7 @@ pub(crate) async fn withdraw(State(s): State<AppState>, headers: HeaderMap, Json
             .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
         let state=current.as_ref().and_then(|value|value.get_str("status").ok())
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        if !matches!(state, "succeeded" | "failed" | "processing" | "pending") {
+        if !matches!(state, "succeeded" | "failed" | "processing" | "pending" | "unknown") {
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
         return Ok(Json(json!({"transaction_id":id,"status":state,"message":"Withdrawal state was advanced by the provider callback."})));
@@ -833,7 +833,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     };
     match tx.update_one(
         doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
-        doc!{"$set":{"status":next_status,"status_query_transaction_status":transaction_status,"status_query_checked_at":DateTime::now()}},
+        doc!{"$set":{"status":next_status,"status_query_transaction_status":transaction_status,"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
         None,
     ).await {
         Ok(_) => StatusCode::OK,
@@ -892,7 +892,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
             if release_withdrawal_reservation(&s,&uid,&id).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
             return StatusCode::OK;
         }
-        match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing"]}},
+        match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing","unknown"]}},
             doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(""),"conversation_id":conversation,"completed_at":DateTime::now()}},None).await {
                 Ok(updated) if updated.matched_count>0 => {},
                 Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
@@ -902,7 +902,7 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     } else {
         if current_status=="succeeded" { return StatusCode::OK; }
         if current_status!="failed" {
-            match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing"]}},
+            match tx.update_one(doc!{"_id":&id,"status":{"$in":["initiating","pending","processing","unknown"]}},
                 doc!{"$set":{"status":"failed","result_code":code,"result_description":result["ResultDesc"].as_str().unwrap_or(""),"completed_at":DateTime::now()}},None).await {
                     Ok(updated) if updated.matched_count>0 => {},
                     Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
