@@ -311,6 +311,9 @@ mod tests {
                 stop_limit_orders: true, native_protective_orders: true,
                 amend_orders: false, cancel_orders: true, fractional_quantity: true,
                 streaming_execution_reports: false,
+                position_inventory: false, close_positions: false, partial_close_positions: false,
+                position_protection: false, execution_history: false, commission_schedule: false,
+                order_reconciliation: false, position_reconciliation: false, financing_costs: false,
             })
         }
 
@@ -400,6 +403,9 @@ mod tests {
             stop_limit_orders: true, native_protective_orders: true,
             amend_orders: false, cancel_orders: true, fractional_quantity: true,
             streaming_execution_reports: false,
+            position_inventory: false, close_positions: false, partial_close_positions: false,
+            position_protection: false, execution_history: false, commission_schedule: false,
+            order_reconciliation: false, position_reconciliation: false, financing_costs: false,
         };
         assert!(fx_capabilities_eligible(&capabilities));
         let mut unsupported = capabilities;
