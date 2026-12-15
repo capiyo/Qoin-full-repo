@@ -705,6 +705,110 @@ def cancel_order(broker_id: str, account_id: str, ticket: str):
     return receipt
 
 
+
+def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
+    terminal, account = account_for(broker_id, account_id)
+    if not ticket.isdigit() or len(ticket) > 20:
+        raise ValueError("invalid MT5 position ticket")
+    client_id = str(payload.get("idempotency_key", "")).strip()
+    if not client_id or len(client_id) > 128 or not all(c.isalnum() or c in "._-~" for c in client_id):
+        raise ValueError("stable close idempotency key is required")
+    position = terminal.positions_get(ticket=int(ticket))
+    if not position:
+        raise LookupError("position is not open in the authenticated MT5 account")
+    position = position[0]
+    if str(position.ticket) != ticket:
+        raise LookupError("MT5 position ticket did not match the requested position")
+    info = symbol_for(terminal, position.symbol)
+    open_volume = Decimal(str(position.volume))
+    requested = Decimal(str(payload["volume"])) if payload.get("volume") is not None else open_volume
+    step = Decimal(str(info.volume_step))
+    minimum = Decimal(str(info.volume_min))
+    if requested <= 0 or requested > open_volume or requested < minimum or requested % step != 0:
+        raise ValueError("close volume is outside the open position or broker volume step")
+    normalized_account = str(account.login)
+    fingerprint_payload = {
+        "operation": "position_close", "broker_id": broker_id,
+        "account_id": normalized_account, "position_ticket": ticket,
+        "volume": decimal_text(requested),
+    }
+    fingerprint = request_fingerprint(fingerprint_payload)
+    collection = order_keys()
+    reservation = {
+        "client_order_id": "close:" + client_id,
+        "broker_id": broker_id, "account_id": normalized_account,
+        "operation_type": "position_close", "position_ticket": ticket,
+        "request_fingerprint": fingerprint, "state": "submitting",
+        "created_at_ms": now_ms(), "updated_at_ms": now_ms(),
+    }
+    with LOCK:
+        try:
+            collection.insert_one(reservation)
+        except Exception as error:
+            if not _is_duplicate_key(error):
+                raise RuntimeError("MongoDB could not reserve position-close idempotency key; broker close was not attempted") from error
+            existing = collection.find_one({"client_order_id": "close:" + client_id})
+            if existing is None or existing.get("broker_id") != broker_id or str(existing.get("account_id")) != normalized_account:
+                raise IdempotencyConflict("position-close idempotency key conflicts with another broker account") from error
+            if existing.get("request_fingerprint") != fingerprint:
+                raise IdempotencyConflict("position-close idempotency key was reused with different close parameters") from error
+            if existing.get("receipt"):
+                return existing["receipt"]
+            raise RuntimeError("position-close outcome is ambiguous; reconcile the position and broker history; never resubmit automatically") from error
+
+        tick = terminal.symbol_info_tick(position.symbol)
+        if tick is None or tick.bid <= 0 or tick.ask < tick.bid:
+            collection.update_one({"client_order_id": "close:" + client_id}, {"$set": {"state": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 returned no valid close quote; close reservation retained")
+        is_buy = int(position.type) == int(terminal.POSITION_TYPE_BUY)
+        request = {
+            "action": terminal.TRADE_ACTION_DEAL,
+            "symbol": position.symbol,
+            "position": int(position.ticket),
+            "volume": float(requested),
+            "type": terminal.ORDER_TYPE_SELL if is_buy else terminal.ORDER_TYPE_BUY,
+            "price": float(tick.bid if is_buy else tick.ask),
+            "deviation": 20,
+            "magic": magic_for(client_id),
+            "comment": comment_for("close:" + client_id),
+            "type_time": terminal.ORDER_TIME_GTC,
+            "type_filling": (
+                terminal.ORDER_FILLING_FOK if info.filling_mode & terminal.SYMBOL_FILLING_FOK
+                else terminal.ORDER_FILLING_IOC if info.filling_mode & terminal.SYMBOL_FILLING_IOC
+                else terminal.ORDER_FILLING_RETURN
+            ),
+        }
+        check = terminal.order_check(request)
+        if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
+            collection.update_one({"client_order_id": "close:" + client_id}, {"$set": {
+                "state": "rejected", "last_error": "MT5 close order_check rejected the request", "updated_at_ms": now_ms()
+            }})
+            raise ValueError("MT5 rejected the position-close preflight")
+        result = terminal.order_send(request)
+        if result is None or result.retcode not in (
+            terminal.TRADE_RETCODE_DONE, terminal.TRADE_RETCODE_DONE_PARTIAL,
+            terminal.TRADE_RETCODE_PLACED,
+        ):
+            collection.update_one({"client_order_id": "close:" + client_id}, {"$set": {
+                "state": "unknown" if result is None else "rejected",
+                "broker_retcode": int(result.retcode) if result is not None else None,
+                "updated_at_ms": now_ms(),
+            }})
+            raise RuntimeError("MT5 position-close result is ambiguous or rejected; inspect broker history before retry")
+        close_ticket = result.order or result.deal
+        if not close_ticket:
+            collection.update_one({"client_order_id": "close:" + client_id}, {"$set": {"state": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 accepted position close without a ticket; reservation retained for reconciliation")
+        receipt = _receipt(broker_id, account_id, client_id, close_ticket, "accepted", result.retcode)
+        updated = collection.update_one(
+            {"client_order_id": "close:" + client_id, "state": "submitting"},
+            {"$set": {"state": "accepted", "ticket": str(close_ticket), "receipt": receipt, "updated_at_ms": now_ms()}},
+        )
+        if updated.matched_count != 1:
+            raise RuntimeError("MT5 close was accepted but MongoDB acknowledgement persistence failed; reconcile before retry")
+        return receipt
+
+
 def normalize_book_rows(rows, buy_type: int, sell_type: int):
     bids, asks = [], []
     for row in rows or []:
@@ -888,6 +992,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = order_margin(broker_id, account_id, self.read_json())
             elif parts[3] == "orders" and self.command == "POST":
                 result = submit_order(broker_id, account_id, self.read_json())
+            elif len(parts) == 6 and parts[3] == "positions" and parts[5] == "close" and self.command == "POST":
+                result = close_position(broker_id, account_id, parts[4], self.read_json())
             elif len(parts) == 5 and parts[3] == "orders" and parts[4] == "by-client-id" and self.command == "GET":
                 self.send_json(400, {"error":"client_order_id_required"}); return
             elif len(parts) == 6 and parts[3:5] == ["orders","by-client-id"] and self.command == "GET":
