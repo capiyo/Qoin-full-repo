@@ -382,9 +382,10 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   }
 
   useEffect(() => {
-    if (!open || !selectedAccount) {
+    if (!open || !selectedAccount || selectedCapabilities?.position_inventory !== true) {
       setLivePositions([]);
       setPositionsLoading(false);
+      setPositionError("");
       return;
     }
     setLivePositions([]);
@@ -411,7 +412,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     void refresh();
     const interval = window.setInterval(() => { void refresh(); }, 5_000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, selectedCapabilities?.position_inventory]);
 
   const quantityValue = Number(quantity);
   const stopValue = Number(protectiveStop);
@@ -577,11 +578,11 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       <div className="qoin-live-order-history">
         <div className="qoin-live-order-history-heading">
           <strong>Broker-confirmed open positions</strong>
-          <button type="button" className="qoin-live-review-button" onClick={() => void refreshBrokerPositions()} disabled={positionsLoading}>Refresh</button>
+          <button type="button" className="qoin-live-review-button" onClick={() => void refreshBrokerPositions()} disabled={selectedCapabilities?.position_inventory !== true || positionsLoading}>Refresh</button>
         </div>
         {positionsLoading ? <p>Refreshing broker positions…</p> : null}
         {positionError ? <p className="qoin-live-error" role="alert">{positionError}</p> : null}
-        {!positionsLoading && livePositions.length === 0 ? <p>No open positions reported by this broker account.</p> : null}
+        {selectedCapabilities?.position_inventory !== true ? <p>This provider does not expose verified position inventory for the selected account and instrument.</p> : !positionsLoading && livePositions.length === 0 ? <p>No open positions reported by this broker account.</p> : null}
         {livePositions.map((position) => <div className="qoin-live-receipt" key={position.position_id}>
           <strong>{position.instrument_id} · {position.side.toUpperCase()}</strong>
           <span>Qty {position.quantity} · Entry {position.entry_price} · Mark {position.mark_price}</span>
