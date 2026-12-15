@@ -2666,71 +2666,12 @@ pub(crate) async fn ingest(
                                     _ => None,
                                 };
                                 if let Some(profile) = profile {
-                                    let variables = qoin_vector_engine::profile_variables(profile)
-                                        .iter()
-                                        .map(|variable| {
-                                            // Only fields actually present in the rolling
-                                            // provider state are mapped. Unfed macro,
-                                            // earnings, options and positioning variables
-                                            // remain explicitly unavailable; they are
-                                            // never synthesized from unrelated metrics.
-                                            let raw: Option<f64> = match variable.key {
-                                                "order_flow_imbalance" | "equity_order_flow"
-                                                | "derivative_order_flow" =>
-                                                    (snapshot.trade_count > 0)
-                                                        .then_some(snapshot.order_flow_imbalance),
-                                                "liquidity_spread" | "market_depth_liquidity" =>
-                                                    snapshot.liquidity_available
-                                                        .then_some(snapshot.liquidity_imbalance),
-                                                "realized_volatility" =>
-                                                    (snapshot.trade_count > 1)
-                                                        .then_some(snapshot.ewma_abs_return),
-                                                "open_interest_change" =>
-                                                    snapshot.open_interest.map(|_| snapshot.open_interest_change),
-                                                "funding_pressure" =>
-                                                    snapshot.funding_rate,
-                                                "liquidation_pressure" =>
-                                                    (snapshot.liquidation_events > 0)
-                                                        .then_some(snapshot.liquidation_pressure),
-                                                "futures_basis_carry" =>
-                                                    snapshot.basis_bps,
-                                                _ => None,
-                                            };
-                                            let value = raw
-                                                .filter(|value| value.is_finite())
-                                                .map(f64::tanh);
-                                            let available = value.is_some();
-                                            qoin_vector_engine::VariableObservation {
-                                                key: variable.key.to_owned(),
-                                                value,
-                                                quality: if available {
-                                                    snapshot.state_quality.clamp(0.0, 1.0)
-                                                } else { 0.0 },
-                                                source: available.then(|| format!(
-                                                    "state_paced_rolling:{}:{}",
-                                                    event.venue, event.symbol
-                                                )),
-                                                event_time_ms: available.then(|| {
-                                                    snapshot.last_event_ts_ms.unwrap_or(event.ts_ms)
-                                                }),
-                                                available_at_ms: available.then_some(event.ts_ms),
-                                            }
-                                        })
-                                        .collect::<Vec<_>>();
-                                    let mechanics_snapshot = qoin_vector_engine::MarketMechanicsSnapshot {
+                                    match crate::state_paced_backtest::evaluate_market_profile_state(
+                                        &event,
+                                        &snapshot,
                                         profile,
-                                        instrument_id: definition.instrument_id.clone(),
-                                        venue_id: definition.venue_id.clone(),
-                                        event_time_cutoff_ms: event.ts_ms,
-                                        variables,
-                                        spread_bps: snapshot.spread_bps,
-                                        spread_age_ms: snapshot.last_book_ts_ms
-                                            .zip(snapshot.last_event_ts_ms)
-                                            .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
-                                    };
-                                    match qoin_vector_engine::evaluate_market_snapshot(
-                                        &mechanics_snapshot,
-                                        &qoin_vector_engine::MarketMechanicsConfig::default(),
+                                        &definition.instrument_id,
+                                        &definition.venue_id,
                                     ) {
                                         Ok(decision) => {
                                             market_mechanics_action = Some(decision.decision.to_owned());
