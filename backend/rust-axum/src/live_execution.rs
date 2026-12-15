@@ -594,6 +594,8 @@ pub(crate) async fn close_live_position(
             _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"close volume must be a positive decimal string"}))).into_response(),
         }
     };
+    // Closing reduces exposure and must remain available when new trading is
+    // disabled; account ownership and active status are still mandatory.
     let _account = match state.broker_accounts.find_one(doc! {
         "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": account_id,
         "account_type": "live", "status": "active"
