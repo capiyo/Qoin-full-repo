@@ -446,6 +446,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         if info is None or Decimal(str(getattr(info, "point", 0))) <= 0:
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
             raise RuntimeError("MT5 instrument metadata unavailable for order modification")
+        current_stop_loss = Decimal(str(order.sl or 0))
         stop_loss = Decimal(requested.get("stop_loss", str(order.sl or 0)))
         take_profit = Decimal(requested.get("take_profit", str(order.tp or 0)))
         entry_price = Decimal(str(order.price_open))
@@ -460,7 +461,9 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         if (not entry_price.is_finite() or entry_price <= 0
                 or any(value and (not value.is_finite() or value <= 0) for value in (stop_loss, take_profit))
                 or (stop_loss and ((is_buy and stop_loss >= entry_price) or (not is_buy and stop_loss <= entry_price)
-                    or abs(entry_price - stop_loss) < minimum_distance))
+                    or abs(entry_price - stop_loss) < minimum_distance
+                    or (current_stop_loss > 0 and ((is_buy and stop_loss < current_stop_loss)
+                        or (not is_buy and stop_loss > current_stop_loss)))))
                 or (take_profit and ((is_buy and take_profit <= entry_price) or (not is_buy and take_profit >= entry_price)
                     or abs(take_profit - entry_price) < minimum_distance))):
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
