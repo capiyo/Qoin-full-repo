@@ -19,6 +19,11 @@ expect_status() {
   actual=""
   for attempt in $(seq 1 30); do
     actual="$(curl "${args[@]}" "$url" || true)"
+    if [[ "$name" == "gateway health" && "$attempt" == "1" && "$actual" != "$expected" && -n "${QOIN_DIAGNOSTIC_API_URL:-}" ]]; then
+      local diagnostic_url="${QOIN_DIAGNOSTIC_API_URL%/}/health" diagnostic_status
+      diagnostic_status="$(curl --silent --show-error --location --connect-timeout 5 --max-time 10 --output "$TMP_DIR/diagnostic-body" --write-out "%{http_code}" "$diagnostic_url" || true)"
+      echo "DIAGNOSTIC ONLY: Render blueprint service hostname ${QOIN_DIAGNOSTIC_API_URL} returned ${diagnostic_status:-no response}; configured production URL remains $API_URL"
+    fi
     if [[ "$actual" == "$expected" ]]; then
       echo "PASS $name (HTTP $actual)"
       return 0
