@@ -783,19 +783,37 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             "provider_asset_class":actual_asset_class
         })));
     }
-    let market_profile = match actual_asset_class {
-        "forex" => qoin_vector_engine::MarketProfile::Forex,
-        "stocks" => qoin_vector_engine::MarketProfile::Stocks,
-        _ => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"unsupported market profile for historical MT5 stream"
-        }))),
+    let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, &venue, &instrument,
+    ).await {
+        Ok(definition) => definition,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    let canonical_asset_class = match canonical.market_class {
+        crate::market_instrument::MarketClass::Forex => "forex",
+        crate::market_instrument::MarketClass::Equity | crate::market_instrument::MarketClass::Etf => "stocks",
+        _ => "unsupported",
+    };
+    if canonical_asset_class != actual_asset_class
+        || canonical.quote_currency != instrument_spec.quote_currency
+        || canonical.contract_multiplier != instrument_spec.contract_multiplier
+    {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"canonical instrument master and linked MT5 contract specification do not match",
+            "canonical_asset_class":canonical_asset_class,
+            "provider_asset_class":actual_asset_class
+        })));
+    }
+    let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
+        Ok(profile) => profile,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     let metadata = crate::state_paced_backtest::WindowSourceMetadata {
         provider: format!("mt5_{broker_id}_historical_ticks"),
         dataset_id: None,
         symbol: instrument.clone(),
         venue: venue.clone(),
-        instrument_id: Some(format!("mt5:{}:{}", broker_id, instrument.to_ascii_uppercase())),
+        instrument_id: Some(canonical.instrument_id.clone()),
         market_profile: Some(market_profile),
         data_mode: crate::state_paced::BacktestDataMode::Proxy,
         range_start_ms: Some(request.from_ms),
