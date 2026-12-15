@@ -70,6 +70,29 @@ fn validate_exness_close_volume(
     Ok(())
 }
 
+fn calculate_position_unrealized_pnl(
+    side: crate::broker_contract::OrderSide,
+    quantity: Decimal,
+    entry_price: Decimal,
+    mark_price: Decimal,
+    contract_multiplier: Decimal,
+    price_currency_to_account_rate: Decimal,
+) -> Result<Decimal, ContractError> {
+    if quantity <= Decimal::ZERO || entry_price <= Decimal::ZERO || mark_price <= Decimal::ZERO
+        || contract_multiplier <= Decimal::ZERO || price_currency_to_account_rate <= Decimal::ZERO
+    {
+        return Err(ContractError::InvalidAccount("Exness position valuation inputs must be positive".into()));
+    }
+    let price_delta = match side {
+        crate::broker_contract::OrderSide::Buy => mark_price.checked_sub(entry_price),
+        crate::broker_contract::OrderSide::Sell => entry_price.checked_sub(mark_price),
+    }.ok_or_else(|| ContractError::Broker("Exness position P&L price difference overflow".into()))?;
+    price_delta.checked_mul(quantity)
+        .and_then(|value| value.checked_mul(contract_multiplier))
+        .and_then(|value| value.checked_mul(price_currency_to_account_rate))
+        .ok_or_else(|| ContractError::Broker("Exness position P&L conversion overflow".into()))
+}
+
 fn correlate_fill_to_quote(
     owner_uid: &str, account_id: &str, instrument_id: &str,
     side: crate::broker_contract::OrderSide, fill_timestamp_ms: i64,
@@ -888,6 +911,78 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         })
     }
 
+    async fn open_positions(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<Vec<crate::broker_contract::BrokerPositionSnapshot>, ContractError> {
+        let client = self.client(owner_uid, account_id).await?;
+        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
+        let payload = snapshot.get("payload").unwrap_or(&snapshot);
+        let positions = Self::snapshot_positions(payload)?;
+        let orders = payload.get("orders").and_then(Value::as_array)
+            .ok_or_else(|| ContractError::Broker("Exness account snapshot omitted a valid active-orders array".into()))?;
+        let observed_at_ms = Self::now_ms()?;
+        let mut seen_positions = HashSet::new();
+        let mut result = Vec::with_capacity(positions.len());
+        for position in positions {
+            let position_id = position.get("position_id").and_then(Value::as_str).unwrap_or_default();
+            let instrument_id = position.get("instrument").and_then(Value::as_str).unwrap_or_default();
+            let direction = position.get("direction").and_then(Value::as_str).unwrap_or_default();
+            if position_id.is_empty() || position_id.len() > 20
+                || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+                || instrument_id.is_empty() || position.get("state").and_then(Value::as_str) != Some("open")
+                || !seen_positions.insert(position_id.to_owned())
+            {
+                return Err(ContractError::Broker("Exness open-position inventory contains invalid or duplicate identity".into()));
+            }
+            let side = match direction {
+                "buy" => crate::broker_contract::OrderSide::Buy,
+                "sell" => crate::broker_contract::OrderSide::Sell,
+                _ => return Err(ContractError::Broker("Exness open-position inventory contains an invalid direction".into())),
+            };
+            let quantity = Self::decimal(position.get("volume"), "open position volume")?;
+            let entry_price = Self::decimal(position.get("open_price"), "open position entry price")?;
+            let quote = self.latest_quote(owner_uid, account_id, instrument_id).await?;
+            let mark_price = match side {
+                crate::broker_contract::OrderSide::Buy => quote.bid,
+                crate::broker_contract::OrderSide::Sell => quote.ask,
+            };
+            let instrument = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
+            let unrealized_pnl = calculate_position_unrealized_pnl(
+                side, quantity, entry_price, mark_price,
+                instrument.contract_multiplier, instrument.price_currency_to_account_rate,
+            )?;
+            let mut protective_order: Option<&Value> = None;
+            for order in orders {
+                if order.get("order_type").and_then(Value::as_str) == Some("sltp")
+                    && order.get("position_id").and_then(Value::as_str) == Some(position_id)
+                    && matches!(order.get("state").and_then(Value::as_str), Some("pending_new" | "placed"))
+                {
+                    if protective_order.is_some() {
+                        return Err(ContractError::Broker("Exness position has duplicate active SLTP orders".into()));
+                    }
+                    protective_order = Some(order);
+                }
+            }
+            let stop_loss = protective_order.and_then(|order| order.get("stop_loss_price"))
+                .filter(|value| !value.is_null())
+                .map(|value| Self::decimal(Some(value), "position stop-loss price"))
+                .transpose()?;
+            let take_profit = protective_order.and_then(|order| order.get("take_profit_price"))
+                .filter(|value| !value.is_null())
+                .map(|value| Self::decimal(Some(value), "position take-profit price"))
+                .transpose()?;
+            let normalized = crate::broker_contract::BrokerPositionSnapshot {
+                broker_id: "exness".into(), account_id: account_id.into(),
+                position_id: position_id.into(), instrument_id: instrument_id.into(),
+                side, quantity, entry_price, mark_price, unrealized_pnl,
+                stop_loss, take_profit, observed_at_ms,
+            };
+            normalized.validate("exness", account_id)?;
+            result.push(normalized);
+        }
+        Ok(result)
+    }
+
     async fn close_position(
         &self, owner_uid: &str, account_id: &str, position_id: &str,
         volume: Option<Decimal>, idempotency_key: &str,
@@ -971,6 +1066,27 @@ mod tests {
         assert!(validate_attached_stop(OrderSide::Sell, Decimal::from_str("1.1002").unwrap(), bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ZERO, bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ONE, ask, bid).is_err());
+    }
+
+    #[test]
+    fn exness_position_valuation_uses_liquidation_side_and_account_conversion() {
+        use crate::broker_contract::OrderSide;
+        let quantity = Decimal::from_str("0.10").unwrap();
+        let multiplier = Decimal::from(100_000);
+        let conversion = Decimal::from_str("0.90").unwrap();
+        let buy = calculate_position_unrealized_pnl(
+            OrderSide::Buy, quantity, Decimal::from_str("1.1000").unwrap(),
+            Decimal::from_str("1.1010").unwrap(), multiplier, conversion,
+        ).unwrap();
+        let sell = calculate_position_unrealized_pnl(
+            OrderSide::Sell, quantity, Decimal::from_str("1.1000").unwrap(),
+            Decimal::from_str("1.0990").unwrap(), multiplier, conversion,
+        ).unwrap();
+        assert_eq!(buy, Decimal::from_str("9.00").unwrap());
+        assert_eq!(sell, Decimal::from_str("9.00").unwrap());
+        assert!(calculate_position_unrealized_pnl(
+            OrderSide::Buy, quantity, Decimal::ONE, Decimal::ONE, multiplier, Decimal::ZERO,
+        ).is_err());
     }
 
     #[test]
