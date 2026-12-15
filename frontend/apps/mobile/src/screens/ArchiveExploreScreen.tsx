@@ -363,13 +363,20 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   }, [mode, onHeaderVisibilityChange]);
   const handleWorkspaceScroll = (event: { nativeEvent: { contentOffset: { y: number } } }) => {
     const nextY = Math.max(0, event.nativeEvent.contentOffset.y);
+    if (searchFocused || selected || commentsTarget) {
+      if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
+      setChromeVisibility(true);
+      lastScrollYRef.current = nextY;
+      return;
+    }
     if (Math.abs(nextY - lastScrollYRef.current) > 1) setChromeVisibility(false);
     if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
-    chromeIdleTimerRef.current = setTimeout(() => setChromeVisibility(true), 2);
+    chromeIdleTimerRef.current = setTimeout(() => setChromeVisibility(true), 180);
     lastScrollYRef.current = nextY;
   };
   const [items, setItems] = useState<Instrument[]>([]);
   const [instrumentSearch, setInstrumentSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -876,7 +883,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
         <View style={styles.topline}><Text style={styles.brand}>Funspot</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
-        <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
+        <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} onFocus={() => { setSearchFocused(true); setChromeVisibility(true); }} onBlur={() => setSearchFocused(false)} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
       </View>
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={[styles.content, { paddingBottom: Math.max(68, insets.bottom + 60) }]} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
