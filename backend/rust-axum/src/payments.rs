@@ -776,14 +776,6 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         }
         return StatusCode::OK;
     }
-    if query_code != 0 {
-        let _ = tx.update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
-            doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
-            None,
-        ).await;
-        return StatusCode::OK;
-    }
     if matches!(transaction_status.as_str(), "completed" | "successful" | "success") {
         let receipt = mpesa_result_parameter(result, "ReceiptNo")
             .or_else(|| mpesa_result_parameter(result, "TransactionReceipt"))
@@ -797,7 +789,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         if receipt.is_empty() || confirmed_amount != Some(amount) || !receiver.starts_with(&phone) {
             let _ = tx.update_one(
                 doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
-                doc!{"$set":{"status":"unknown","status_query_error":"completed status did not match the reserved withdrawal amount/recipient/receipt","status_query_checked_at":DateTime::now()}},
+                doc!{"$set":{"status":"unknown","status_query_error":"completed status did not match the reserved withdrawal amount/recipient/receipt","status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
                 None,
             ).await;
             tracing::error!(transaction_id=%id,"M-Pesa status query did not match the recorded withdrawal");
