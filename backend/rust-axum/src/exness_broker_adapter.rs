@@ -70,6 +70,45 @@ fn validate_exness_close_volume(
     Ok(())
 }
 
+fn validate_exness_position_protection(
+    side: crate::broker_contract::OrderSide,
+    stop_loss: Option<Decimal>,
+    take_profit: Option<Decimal>,
+    current_stop_loss: Option<Decimal>,
+    bid: Decimal,
+    ask: Decimal,
+) -> Result<(), ContractError> {
+    if bid <= Decimal::ZERO || ask < bid {
+        return Err(ContractError::InvalidOrder("Exness protection quote is invalid".into()));
+    }
+    if let Some(stop) = stop_loss {
+        let protective_side = match side {
+            crate::broker_contract::OrderSide::Buy => stop < bid,
+            crate::broker_contract::OrderSide::Sell => stop > ask,
+        };
+        let does_not_loosen = current_stop_loss.is_none_or(|current| match side {
+            crate::broker_contract::OrderSide::Buy => stop >= current,
+            crate::broker_contract::OrderSide::Sell => stop <= current,
+        });
+        if stop <= Decimal::ZERO || !protective_side || !does_not_loosen {
+            return Err(ContractError::InvalidOrder("Exness stop-loss must remain on the protective side of market and cannot loosen existing protection".into()));
+        }
+    }
+    if let Some(target) = take_profit {
+        let protective_side = match side {
+            crate::broker_contract::OrderSide::Buy => target > bid,
+            crate::broker_contract::OrderSide::Sell => target < ask,
+        };
+        if target <= Decimal::ZERO || !protective_side {
+            return Err(ContractError::InvalidOrder("Exness take-profit must remain on the profit side of market".into()));
+        }
+    }
+    if stop_loss.is_none() && take_profit.is_none() {
+        return Err(ContractError::InvalidOrder("at least one Exness protective level must be supplied".into()));
+    }
+    Ok(())
+}
+
 fn calculate_position_unrealized_pnl(
     side: crate::broker_contract::OrderSide,
     quantity: Decimal,
@@ -911,6 +950,96 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         })
     }
 
+    async fn modify_position_protection(
+        &self, owner_uid: &str, account_id: &str, position_id: &str,
+        stop_loss: Option<Decimal>, take_profit: Option<Decimal>, idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty()
+            || position_id.is_empty() || position_id.len() > 20
+            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 12 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || (stop_loss.is_none() && take_profit.is_none())
+        {
+            return Err(ContractError::InvalidOrder("invalid Exness position protection identity, levels or idempotency key".into()));
+        }
+        let client = self.client(owner_uid, account_id).await?;
+        client.ensure_transaction_stream().await.map_err(ContractError::Broker)?;
+        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
+        let payload = snapshot.get("payload").unwrap_or(&snapshot);
+        let positions = Self::snapshot_positions(payload)?;
+        let position = positions.iter().find(|position| {
+            position.get("position_id").and_then(Value::as_str) == Some(position_id)
+        }).ok_or_else(|| ContractError::InvalidAccount(
+            "requested Exness position is not open in this authenticated account".into(),
+        ))?;
+        if position.get("state").and_then(Value::as_str) != Some("open") {
+            return Err(ContractError::InvalidAccount("requested Exness position is not open".into()));
+        }
+        let instrument_id = position.get("instrument").and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| ContractError::Broker("Exness position omitted instrument identity".into()))?;
+        let side = match position.get("direction").and_then(Value::as_str) {
+            Some("buy") => crate::broker_contract::OrderSide::Buy,
+            Some("sell") => crate::broker_contract::OrderSide::Sell,
+            _ => return Err(ContractError::Broker("Exness position direction is invalid".into())),
+        };
+        let orders = payload.get("orders").and_then(Value::as_array)
+            .ok_or_else(|| ContractError::Broker("Exness snapshot omitted active orders".into()))?;
+        let mut sltp_order: Option<&Value> = None;
+        for order in orders {
+            if order.get("order_type").and_then(Value::as_str) == Some("sltp")
+                && order.get("position_id").and_then(Value::as_str) == Some(position_id)
+                && matches!(order.get("state").and_then(Value::as_str), Some("pending_new" | "placed"))
+            {
+                if sltp_order.is_some() {
+                    return Err(ContractError::Broker("Exness position has duplicate active SLTP orders".into()));
+                }
+                sltp_order = Some(order);
+            }
+        }
+        let sltp_order = sltp_order.ok_or_else(|| ContractError::Unsupported(
+            "Exness position has no active SLTP order to amend; creating a new protective order is not enabled".into(),
+        ))?;
+        let order_id = sltp_order.get("order_id").and_then(Value::as_str).unwrap_or_default();
+        if order_id.is_empty() || order_id.len() > 20 || !order_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(ContractError::Broker("Exness SLTP order ID is missing or invalid".into()));
+        }
+        let current_stop_loss = sltp_order.get("stop_loss_price").filter(|value| !value.is_null())
+            .map(|value| Self::decimal(Some(value), "current stop-loss price")).transpose()?;
+        let quote = self.latest_quote(owner_uid, account_id, instrument_id).await?;
+        let instrument = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
+        if let Some(price) = stop_loss { instrument.validate_price(price)?; }
+        if let Some(price) = take_profit { instrument.validate_price(price)?; }
+        validate_exness_position_protection(side, stop_loss, take_profit, current_stop_loss, quote.bid, quote.ask)?;
+        let mut body = serde_json::Map::new();
+        if let Some(price) = stop_loss {
+            body.insert("stop_loss_price".into(), Value::String(price.normalize().to_string()));
+        }
+        if let Some(price) = take_profit {
+            body.insert("take_profit_price".into(), Value::String(price.normalize().to_string()));
+        }
+        let ack = client.modify_active_order(order_id, Value::Object(body), idempotency_key).await
+            .map_err(ContractError::Broker)?;
+        let operation_id = ack.get("operation_id")
+            .and_then(|value| value.as_str().map(str::to_owned)
+                .or_else(|| value.as_u64().map(|id| id.to_string())))
+            .filter(|value| !value.is_empty() && value.len() <= 20
+                && value.bytes().all(|byte| byte.is_ascii_digit()))
+            .ok_or_else(|| ContractError::Broker("Exness accepted protection amendment without a valid operation ID".into()))?;
+        let client_request_id = ack.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+        if !client_request_id.is_empty() && client_request_id != idempotency_key {
+            return Err(ContractError::Broker("Exness protection ACK returned a mismatched idempotency key".into()));
+        }
+        Ok(BrokerOrderReceipt {
+            broker_id: "exness".into(), account_id: account_id.into(),
+            client_order_id: idempotency_key.into(), broker_order_id: operation_id,
+            status: ack.get("status").and_then(Value::as_str).unwrap_or("accepted").into(),
+            accepted_at_ms: Self::now_ms()?,
+            raw_status: ack.get("status").and_then(Value::as_str).map(str::to_owned),
+        })
+    }
+
     async fn open_positions(
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<Vec<crate::broker_contract::BrokerPositionSnapshot>, ContractError> {
@@ -1066,6 +1195,20 @@ mod tests {
         assert!(validate_attached_stop(OrderSide::Sell, Decimal::from_str("1.1002").unwrap(), bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ZERO, bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ONE, ask, bid).is_err());
+    }
+
+    #[test]
+    fn exness_position_protection_cannot_cross_market_or_loosen_a_stop() {
+        use crate::broker_contract::OrderSide;
+        let bid = Decimal::from_str("1.1000").unwrap();
+        let ask = Decimal::from_str("1.1002").unwrap();
+        let old_buy_stop = Some(Decimal::from_str("1.0950").unwrap());
+        assert!(validate_exness_position_protection(OrderSide::Buy, Some(Decimal::from_str("1.0960").unwrap()), None, old_buy_stop, bid, ask).is_ok());
+        assert!(validate_exness_position_protection(OrderSide::Buy, Some(Decimal::from_str("1.0940").unwrap()), None, old_buy_stop, bid, ask).is_err());
+        assert!(validate_exness_position_protection(OrderSide::Buy, Some(Decimal::from_str("1.1000").unwrap()), None, old_buy_stop, bid, ask).is_err());
+        assert!(validate_exness_position_protection(OrderSide::Sell, Some(Decimal::from_str("1.1050").unwrap()), None, None, bid, ask).is_ok());
+        assert!(validate_exness_position_protection(OrderSide::Sell, None, Some(Decimal::from_str("1.0990").unwrap()), None, bid, ask).is_ok());
+        assert!(validate_exness_position_protection(OrderSide::Buy, None, None, None, bid, ask).is_err());
     }
 
     #[test]
