@@ -966,6 +966,19 @@ pub trait BrokerAdapter: Send + Sync {
     }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
+    /// Close all or part of an existing provider position. The adapter must
+    /// verify that the position belongs to this owner/account before dispatch.
+    /// The idempotency key is persisted by the caller before crossing the broker boundary.
+    async fn close_position(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+        _position_id: &str,
+        _volume: Option<Decimal>,
+        _idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        Err(ContractError::Unsupported("adapter does not support position close operations".into()))
+    }
 }
 
 /// Look up an ambiguous submission and reject receipts that do not match the
