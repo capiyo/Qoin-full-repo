@@ -276,6 +276,10 @@ class Mt5BridgeTests(unittest.TestCase):
         terminal.orders = [SimpleNamespace(ticket=12345, symbol="EURUSD", state=0)]
         account = SimpleNamespace(login=77)
         collection = FakeCollection()
+        collection.documents["client-order-1"] = {
+            "client_order_id": "client-order-1", "broker_id": "hfm",
+            "account_id": "77", "ticket": "12345", "broker_comment": "Qtest",
+        }
         with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
              patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
              patch.object(BRIDGE, "order_keys", return_value=collection):
