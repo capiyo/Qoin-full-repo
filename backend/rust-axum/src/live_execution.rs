@@ -391,6 +391,80 @@ pub struct ClosePositionRequest {
     pub volume: Option<String>,
 }
 
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PositionInventoryQuery {
+    pub broker_id: String,
+    pub account_id: String,
+}
+
+pub(crate) async fn get_live_positions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<PositionInventoryQuery>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id = query.broker_id.trim().to_ascii_lowercase();
+    let account_id = query.account_id.trim();
+    if broker_id.is_empty() || account_id.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id and account_id are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active"
+    },None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped to this user"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live position account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
+        }
+    }
+    let credentials_authorized = if broker_id == "exness" {
+        let connections = state.database.collection::<Document>("broker_connections");
+        match connections.find_one(doc! {
+            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
+        },None).await {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "Exness credential ownership lookup failed for position inventory");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();
+            }
+        }
+    } else {
+        state.broker_environment.account_authorized(&broker_id,account_id)
+    };
+    if !credentials_authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
+    }
+    let adapter = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string()}))).into_response(),
+    };
+    match adapter.open_positions(&owner_uid,account_id).await {
+        Ok(positions) => {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            if positions.iter().any(|position| position.validate(&broker_id,account_id).is_err()
+                || position.observed_at_ms > now_ms
+                || now_ms.saturating_sub(position.observed_at_ms) > 5_000)
+            {
+                return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"broker position inventory is stale or contains mismatched records"}))).into_response();
+            }
+            (StatusCode::OK, Json(serde_json::json!({
+                "broker_id":broker_id,"account_id":account_id,
+                "observed_at_ms":now_ms,"positions":positions
+            }))).into_response()
+        }
+        Err(crate::broker_contract::ContractError::Unsupported(reason)) =>
+            (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"error":reason}))).into_response(),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error.to_string()}))).into_response(),
+    }
+}
+
 pub(crate) async fn close_live_position(
     State(state): State<AppState>,
     headers: HeaderMap,
