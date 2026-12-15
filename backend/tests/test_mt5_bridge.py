@@ -534,7 +534,7 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         terminal.positions = [SimpleNamespace(
             ticket=777, symbol="EURUSD", volume=0.25,
             type=terminal.POSITION_TYPE_BUY, price_open=1.08,
-            price_current=1.081, profit=2.5, swap=-0.1,
+            price_current=1.081, profit=2.5, swap=-0.1, sl=1.07, tp=1.09,
         )]
         with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=123456))):
             rows = BRIDGE.open_positions("hfm", "123456")
@@ -545,7 +545,20 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(rows[0]["quantity"], "0.25")
         self.assertEqual(rows[0]["entry_price"], "1.08")
         self.assertEqual(rows[0]["unrealized_pnl"], "2.4")
+        self.assertEqual(rows[0]["stop_loss"], "1.07")
+        self.assertEqual(rows[0]["take_profit"], "1.09")
         self.assertGreater(rows[0]["observed_at_ms"], 0)
+
+    def test_open_position_inventory_rejects_negative_protection_levels(self):
+        terminal = FakeTerminal()
+        terminal.positions = [SimpleNamespace(
+            ticket=779, symbol="EURUSD", volume=0.1,
+            type=terminal.POSITION_TYPE_BUY, price_open=1.08,
+            price_current=1.081, profit=0.0, swap=0.0, sl=-1.0, tp=0.0,
+        )]
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=123456))):
+            with self.assertRaisesRegex(RuntimeError, "invalid identity"):
+                BRIDGE.open_positions("hfm", "123456")
 
     def test_open_position_inventory_rejects_unknown_side_and_nonfinite_values(self):
         terminal = FakeTerminal()
