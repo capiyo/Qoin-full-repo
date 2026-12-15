@@ -1215,6 +1215,60 @@ mod tests {
         HistoricalWindowSource::new(events, BacktestDataMode::Synthetic).unwrap()
     }
 
+    fn test_instrument_definition(
+        market_class: crate::market_instrument::MarketClass,
+    ) -> crate::market_instrument::InstrumentDefinition {
+        crate::market_instrument::InstrumentDefinition {
+            instrument_id: "canonical-test-instrument".to_owned(),
+            market_class,
+            venue_id: "test-venue".to_owned(),
+            native_symbol: "TEST".to_owned(),
+            underlying_instrument_id: None,
+            base_currency: Some("USD".to_owned()),
+            quote_currency: "USD".to_owned(),
+            settlement_currency: "USD".to_owned(),
+            contract_multiplier: rust_decimal::Decimal::new(1, 0),
+            tick_size: rust_decimal::Decimal::new(1, 0),
+            quantity_step: rust_decimal::Decimal::new(1, 0),
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: None,
+        }
+    }
+
+    #[test]
+    fn backtest_profiles_match_live_canonical_market_class_mapping() {
+        use crate::market_instrument::MarketClass;
+        assert_eq!(
+            market_profile_for_definition(&test_instrument_definition(MarketClass::Forex)).unwrap(),
+            qoin_vector_engine::MarketProfile::Forex,
+        );
+        for market_class in [MarketClass::Equity, MarketClass::Etf] {
+            assert_eq!(
+                market_profile_for_definition(&test_instrument_definition(market_class)).unwrap(),
+                qoin_vector_engine::MarketProfile::Stocks,
+            );
+        }
+        for market_class in [
+            MarketClass::Future,
+            MarketClass::Option,
+            MarketClass::Forward,
+            MarketClass::PerpetualSwap,
+        ] {
+            assert_eq!(
+                market_profile_for_definition(&test_instrument_definition(market_class)).unwrap(),
+                qoin_vector_engine::MarketProfile::Derivatives,
+            );
+        }
+        assert!(market_profile_for_definition(
+            &test_instrument_definition(MarketClass::CryptoSpot)
+        ).is_err());
+        assert!(market_profile_for_definition(
+            &test_instrument_definition(MarketClass::Index)
+        ).is_err());
+    }
+
     #[test]
     fn mongo_trade_level_requires_real_size_and_aggressor_side() {
         let events = synthetic_fixture_events("BTCUSDT", "fixture", 300_000, 1, 2);
