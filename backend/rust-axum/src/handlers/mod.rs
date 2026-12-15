@@ -1998,7 +1998,7 @@ pub(crate) async fn reconcile_live_order(
                             updated.status.trim().to_ascii_lowercase().as_str(),
                             "rejected" | "failed"
                         );
-                        let execution_reports_complete = execution_reports.as_ref().is_some_and(|reports| {
+                        let mut execution_reports_complete = execution_reports.as_ref().is_some_and(|reports| {
                             reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity)
                         }) || terminal_without_fills;
                         if let Err(error) = persist_broker_execution_reports(
@@ -2023,6 +2023,8 @@ pub(crate) async fn reconcile_live_order(
                                 "reconciliation_required":true
                             }))),
                         };
+                        execution_reports_complete = execution_reports_complete
+                            || durable_reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity);
                         let existing_lifecycle = record.get_document("execution_lifecycle").ok()
                             .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
                         let lifecycle = match apply_broker_execution_reports(
@@ -2106,7 +2108,7 @@ pub(crate) async fn reconcile_live_order(
             let now_ms = chrono::Utc::now().timestamp_millis();
             let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
                 .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
-            let (execution_reports, execution_reports_complete) = match adapter.execution_reports(
+            let (execution_reports, mut execution_reports_complete) = match adapter.execution_reports(
                 &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
                 from_ms, now_ms,
             ).await {
@@ -2140,6 +2142,8 @@ pub(crate) async fn reconcile_live_order(
                     "reconciliation_required":true
                 }))),
             };
+            execution_reports_complete = execution_reports_complete
+                || durable_reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity);
             let existing_lifecycle = record.get_document("execution_lifecycle").ok()
                 .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
             let lifecycle = match apply_broker_execution_reports(
