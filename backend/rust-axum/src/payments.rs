@@ -612,7 +612,8 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
         for item in items {
             match item["Name"].as_str().unwrap_or_default() {
                 "MpesaReceiptNumber" => receipt=item["Value"].as_str().map(str::to_owned).unwrap_or_else(||item["Value"].to_string()),
-                "Amount" => confirmed_amount=item["Value"].as_i64().or_else(||item["Value"].as_f64().map(|v|v as i64)),
+                // Accept only exact integral KES values; never truncate a fractional callback amount.
+                "Amount" => confirmed_amount=json_i64(&item["Value"]),
                 "PhoneNumber" => confirmed_phone=item["Value"].as_i64().map(|v|v.to_string()).or_else(||item["Value"].as_str().map(str::to_owned)),
                 _ => {}
             }
@@ -754,6 +755,14 @@ mod tests {
     }
 
     #[test]
+    fn parses_daraja_amounts_without_truncating_fractional_kes() {
+        assert_eq!(json_i64(&serde_json::json!(150)), Some(150));
+        assert_eq!(json_i64(&serde_json::json!("150")), Some(150));
+        assert_eq!(json_i64(&serde_json::json!(150.0)), Some(150));
+        assert_eq!(json_i64(&serde_json::json!(150.75)), None);
+        assert_eq!(json_i64(&serde_json::json!(-0.5)), None);
+    }
+
     fn parses_daraja_numeric_codes_from_string_or_number() {
         assert_eq!(json_i64(&serde_json::json!(0)), Some(0));
         assert_eq!(json_i64(&serde_json::json!("1032")), Some(1032));
