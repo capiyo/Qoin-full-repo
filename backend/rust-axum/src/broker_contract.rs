@@ -1121,6 +1121,27 @@ mod tests {
     }
 
     #[test]
+    fn normalized_position_snapshot_validates_optional_protective_levels() {
+        let mut position = BrokerPositionSnapshot {
+            broker_id: "hfm".into(),
+            account_id: "77".into(),
+            position_id: "12345".into(),
+            instrument_id: "forex:EURUSD".into(),
+            side: OrderSide::Buy,
+            quantity: d("0.1"),
+            entry_price: d("1.08"),
+            mark_price: d("1.09"),
+            unrealized_pnl: d("1.0"),
+            stop_loss: Some(d("1.07")),
+            take_profit: Some(d("1.11")),
+            observed_at_ms: 1,
+        };
+        assert!(position.validate("hfm", "77").is_ok());
+        position.stop_loss = Some(Decimal::ZERO);
+        assert!(position.validate("hfm", "77").is_err());
+    }
+
+    #[test]
     fn broker_quote_uses_ask_for_buys_and_bid_for_sells() {
         let quote = BrokerQuote {
             broker_id: "adapter".into(), account_id: "account".into(),
