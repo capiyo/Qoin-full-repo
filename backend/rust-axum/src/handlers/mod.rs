@@ -1123,9 +1123,10 @@ fn apply_broker_execution_reports(
 fn broker_execution_fingerprint(
     report: &broker_contract::BrokerExecutionReport,
     client_order_id: &str,
+    requested_quantity: rust_decimal::Decimal,
 ) -> String {
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         client_order_id,
         report.broker_order_id,
         report.cumulative_quantity.normalize(),
@@ -1136,6 +1137,8 @@ fn broker_execution_fingerprint(
         report.event_time_ms,
         report.broker_id.to_ascii_lowercase(),
         report.account_id,
+        requested_quantity.normalize(),
+        report.cumulative_quantity == requested_quantity,
     )
 }
 
@@ -1186,7 +1189,7 @@ async fn persist_broker_execution_reports(
         {
             return Err("broker execution report cannot be persisted because its identity or economics are invalid".into());
         }
-        let fingerprint = broker_execution_fingerprint(report, &receipt.client_order_id);
+        let fingerprint = broker_execution_fingerprint(report, &receipt.client_order_id, requested_quantity);
         let event = doc! {
             "owner_uid": owner_uid,
             "broker_id": report.broker_id.to_ascii_lowercase(),
