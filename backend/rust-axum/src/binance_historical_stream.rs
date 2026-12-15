@@ -523,6 +523,11 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "open_interest_available_from_ms":open_interest_available_from_ms,
             "liquidity_assumption":"aggregate trade volume is a participation-cap proxy; resting order-book depth and queue position are not modeled",
             "position_quantity_unit":"base_asset_units",
+            "allow_short":true,
+            "canonical_market_class":"perpetual_swap",
+            "contract_multiplier":canonical.contract_multiplier,
+            "tick_size":canonical.tick_size,
+            "quantity_step":canonical.quantity_step,
             "simulated_capital_currency":"instrument_quote_asset",
             "margin_model":"1x cash-equivalent long/short exposure; leverage, maintenance margin and liquidation are not modeled",
             "live_orders_submitted":false
