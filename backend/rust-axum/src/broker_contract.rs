@@ -993,6 +993,19 @@ pub trait BrokerAdapter: Send + Sync {
     }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
+    /// Amend protective levels on a provider-owned pending order. Adapters must
+    /// preserve all unspecified broker order fields and verify account ownership.
+    async fn modify_order(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+        _broker_order_id: &str,
+        _stop_loss: Option<Decimal>,
+        _take_profit: Option<Decimal>,
+        _idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        Err(ContractError::Unsupported("adapter does not support pending-order modification".into()))
+    }
     /// Fetch the authenticated account's complete open-position inventory.
     /// Adapters unable to provide a complete snapshot must return Unsupported.
     async fn open_positions(
