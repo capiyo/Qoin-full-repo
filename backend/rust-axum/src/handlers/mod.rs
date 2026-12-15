@@ -6825,7 +6825,7 @@ mod binance_options_stream_tests {
         let envelope = json!({
             "stream": "btc-261225-100000-c@ticker",
             "data": {
-                "e": "24hrTicker", "E": 1_800_000_000_000,
+                "e": "24hrTicker", "E": 1_800_000_000_000_i64,
                 "s": "BTC-261225-100000-C", "c": "1250.5", "Q": "0.2"
             }
         });
