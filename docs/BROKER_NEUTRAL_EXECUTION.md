@@ -176,7 +176,7 @@ authenticated Axum route is
 `POST /internal/orders/{broker_order_id}/modify`; the Drogon gateway exposes
 `POST /api/v1/orders/{broker_order_id}/modify`. Requests require an owner-
 scoped `Idempotency-Key`, the mapped active live broker account, and at least
-one finite positive protective level. The MongoDB operation journal reserves
+one finite positive entry or protective price. The MongoDB operation journal reserves
 the request before adapter dispatch and stores the acknowledgement; ambiguous
 outcomes are not automatically retried.
 
