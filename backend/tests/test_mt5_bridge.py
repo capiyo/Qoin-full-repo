@@ -212,7 +212,7 @@ class Mt5BridgeTests(unittest.TestCase):
         invalid_terminal = FakeTerminal()
         invalid_terminal.orders = [SimpleNamespace(
             ticket=12346, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
-            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+            price_open=1.1, sl=0, tp=0, type_time=0, time_expiration=0,
         )]
         invalid_journal = FakeModificationCollection()
         with patch.object(BRIDGE, "account_for", return_value=(invalid_terminal, account)), \
