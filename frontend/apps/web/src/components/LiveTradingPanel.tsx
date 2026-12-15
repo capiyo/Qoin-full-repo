@@ -87,6 +87,9 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     && item.account_id === selectedAccount?.account_id
     && item.instrument_id === orderInstrumentId
   )?.capabilities ?? null;
+  const selectedSnapshot = readiness?.account_snapshots?.find((item) =>
+    item.broker_id === selectedAccount?.broker_id && item.account_id === selectedAccount?.account_id
+  ) ?? null;
 
   useEffect(() => {
     if (!open) return;
@@ -559,6 +562,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         {readiness ? <div className={readiness.can_submit && quoteReady ? "qoin-live-readiness ready" : "qoin-live-readiness blocked"}>
           <strong>{readiness.can_submit && quoteReady ? "Live account ready" : "Live execution blocked"}</strong>
           {readiness.blockers.map((item) => <small key={item}>{item}</small>)}
+          <small>{selectedSnapshot ? "Verified broker account · Balance " + (selectedSnapshot.balance ?? "not reported") + " " + selectedSnapshot.account_currency + " · Equity " + selectedSnapshot.equity + " · Available margin " + selectedSnapshot.available_margin + " · Gross exposure " + selectedSnapshot.gross_exposure + " · Open positions " + selectedSnapshot.open_positions + " · Pending orders " + selectedSnapshot.pending_orders : "Verified broker account balance/equity snapshot is unavailable."}</small>
           <small>{quoteStatus}</small>
         </div> : <p>Checking selected broker account and operator release gates…</p>}
         {!quoteReady ? <p className="qoin-live-account-state">{quoteStatus || "Waiting for a fresh broker quote…"}</p> : null}

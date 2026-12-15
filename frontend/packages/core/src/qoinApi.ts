@@ -466,12 +466,20 @@ export type QoinBrokerCapabilities = {
   account_discovery: boolean; account_snapshots: boolean; instrument_discovery: boolean; instrument_specifications: boolean;
   internal_account_transfers: boolean; wallet_to_broker_funding: boolean; broker_to_wallet_withdrawals: boolean;
 };
+export type QoinBrokerAccountSnapshot = {
+  broker_id: string; account_id: string; account_currency: string; balance: string | null;
+  equity: string; available_margin: string; gross_exposure: string;
+  daily_realized_pnl: string; daily_unrealized_pnl: string;
+  open_positions: number; pending_orders: number; observed_at_ms: number;
+  account_healthy: boolean; trading_enabled: boolean;
+};
 export type QoinBrokerReadiness = {
   selected_count: number; execution_ready_count: number; connected_account_count: number; funding_confirmed_count?: number;
   configured_adapter_count?: number; configured_adapters?: string[];
   can_submit: boolean; dispatch_enabled: boolean;
   items: Array<QoinBrokerDirectoryItem | { id: string; known: false; execution_ready: false; reason: string }>;
   account_capabilities?: Array<{ broker_id: string; account_id: string; instrument_id: string; capabilities: QoinBrokerCapabilities | null }>;
+  account_snapshots?: QoinBrokerAccountSnapshot[];
   blockers: string[]; message: string;
 };
 /** Checks selected provider eligibility. This endpoint never submits an order. */
