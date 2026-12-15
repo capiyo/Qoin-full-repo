@@ -764,6 +764,15 @@ export type QoinOrderHistoryItem = {
   account_id: string;
   status: string;
   broker_status?: string;
+  broker_receipt?: {
+    broker_id: string;
+    account_id: string;
+    client_order_id: string;
+    broker_order_id: string;
+    status: string;
+    accepted_at_ms: number;
+    raw_status?: string | null;
+  } | null;
   dispatch_started?: boolean;
   reconciliation_required?: boolean;
   request?: QoinOrderSubmission;
