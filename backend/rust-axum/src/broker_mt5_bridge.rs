@@ -429,6 +429,35 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Broker("MT5 cancellation acknowledgement missing".into()))
     }
 
+    async fn modify_order(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        broker_order_id: &str,
+        stop_loss: Option<Decimal>,
+        take_profit: Option<Decimal>,
+        idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if broker_order_id.is_empty() || broker_order_id.len() > 20
+            || !broker_order_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 12 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || (stop_loss.is_none() && take_profit.is_none())
+            || stop_loss.is_some_and(|price| !price.is_finite() || price <= Decimal::ZERO)
+            || take_profit.is_some_and(|price| !price.is_finite() || price <= Decimal::ZERO)
+        {
+            return Err(ContractError::InvalidOrder("invalid MT5 order modification levels or idempotency key".into()));
+        }
+        let body = serde_json::json!({
+            "idempotency_key": idempotency_key,
+            "stop_loss": stop_loss.map(|price| price.normalize().to_string()),
+            "take_profit": take_profit.map(|price| price.normalize().to_string()),
+        });
+        let suffix = format!("orders/{broker_order_id}/modify");
+        self.request(owner_uid, account_id, reqwest::Method::POST, &suffix, Some(body), false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 order modification acknowledgement missing".into()))
+    }
+
     async fn open_positions(
         &self,
         owner_uid: &str,
