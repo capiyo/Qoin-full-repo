@@ -1966,6 +1966,206 @@ pub(crate) async fn submit_live_order(
     }
 }
 
+/// Recover stale live-order records from MongoDB without ever resubmitting an
+/// order. Every claim is fenced by a per-attempt token and scoped to its owner.
+pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        let worker_id = mongodb::bson::oid::ObjectId::new().to_hex();
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let stale_before_ms = now_ms.saturating_sub(60_000);
+            let filter = doc! {
+                "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
+                "updated_at_ms": {"$lte": stale_before_ms},
+                "$or": [
+                    {"recovery_lease_expires_at_ms": {"$exists": false}},
+                    {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                ]
+            };
+            let mut options = mongodb::options::FindOptions::default();
+            options.sort = Some(doc! {"updated_at_ms": 1});
+            options.limit = Some(20);
+            let mut cursor = match state.orders.find(filter, options).await {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    tracing::error!(error=%error, "broker execution recovery scan failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    continue;
+                }
+            };
+            while let Ok(Some(candidate)) = cursor.try_next().await {
+                let Some(id) = candidate.get("_id").cloned() else { continue; };
+                let owner_uid = candidate.get_str("owner_uid").unwrap_or("").to_owned();
+                let client_order_id = candidate.get_str("client_order_id").unwrap_or("").to_owned();
+                if owner_uid.is_empty() || client_order_id.is_empty() { continue; }
+                let lease_until = now_ms.saturating_add(120_000);
+                let claimed = state.orders.find_one_and_update(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "client_order_id": &client_order_id,
+                        "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
+                        "$or": [
+                            {"recovery_lease_expires_at_ms": {"$exists": false}},
+                            {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                        ]
+                    },
+                    doc! {"$set": {
+                        "recovery_lease_owner": &worker_id,
+                        "recovery_lease_expires_at_ms": lease_until,
+                        "recovery_started_at_ms": now_ms
+                    }},
+                    mongodb::options::FindOneAndUpdateOptions::builder()
+                        .return_document(mongodb::options::ReturnDocument::After).build()
+                ).await;
+                let record = match claimed {
+                    Ok(Some(record)) => record,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
+                            "broker execution recovery lease acquisition failed");
+                        continue;
+                    }
+                };
+                let result = async {
+                    let request = record.get_document("request")
+                        .map_err(|_| "stored order request is missing".to_owned())?.clone();
+                    let submission: BrokerOrderSubmission = mongodb::bson::from_document(request)
+                        .map_err(|error| format!("stored order request is invalid: {error}"))?;
+                    if submission.order.client_order_id != client_order_id {
+                        return Err("stored client-order identity does not match the recovery key".into());
+                    }
+                    let broker_id = submission.broker_id.trim().to_ascii_lowercase();
+                    let account_id = submission.order.account_id.clone();
+                    let mapping = state.broker_accounts.find_one(doc! {
+                        "owner_uid": &owner_uid, "broker_id": &broker_id,
+                        "account_id": &account_id, "account_type": "live", "status": "active"
+                    }, None).await.map_err(|error| format!("broker account mapping lookup failed: {error}"))?;
+                    if mapping.is_none() {
+                        return Err("active owner-scoped broker account mapping is unavailable".into());
+                    }
+                    let authorized = if broker_id == "exness" {
+                        let connections = state.database.collection::<Document>("broker_connections");
+                        matches!(connections.find_one(doc! {
+                            "owner_uid": &owner_uid, "broker_id": "exness",
+                            "account_id": &account_id, "status": "active"
+                        }, None).await, Ok(Some(_)))
+                    } else {
+                        state.broker_environment.account_authorized(&broker_id, &account_id)
+                    };
+                    if !authorized {
+                        return Err("broker account credentials are no longer authorized".into());
+                    }
+                    let adapter = state.broker_registry.resolve(&broker_id)
+                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    let mut receipt = if let Ok(stored) = record.get_document("broker_receipt") {
+                        mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(stored.clone())
+                            .map_err(|error| format!("stored broker receipt is invalid: {error}"))?
+                    } else {
+                        // Lookup only. An absent result or unsupported lookup is never permission to submit again.
+                        adapter.find_order_by_client_order_id(
+                            &owner_uid, &account_id, &client_order_id
+                        ).await.map_err(|error| format!("authoritative client-order lookup unavailable: {error}"))?
+                            .ok_or_else(|| "broker has no matching order in its authoritative client-ID history; manual reconciliation required".to_owned())?
+                    };
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.client_order_id != client_order_id
+                        || receipt.broker_order_id.trim().is_empty()
+                    {
+                        return Err("broker recovery receipt identity does not match owner-scoped order intent".into());
+                    }
+                    // Query provider status for an existing broker order; never dispatch from recovery.
+                    if record.get_document("broker_receipt").is_ok() {
+                        receipt = adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id)
+                            .await.map_err(|error| format!("broker operation status unavailable: {error}"))?;
+                        receipt.client_order_id = client_order_id.clone();
+                        if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                            || receipt.account_id != account_id
+                        {
+                            return Err("broker status identity does not match the recorded account".into());
+                        }
+                    }
+                    let now = chrono::Utc::now().timestamp_millis();
+                    let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                        .max(now.saturating_sub(90 * 24 * 60 * 60 * 1000));
+                    let reports = match adapter.execution_reports(
+                        &owner_uid, &account_id, &receipt.broker_order_id, from_ms, now
+                    ).await {
+                        Ok(reports) => Some(reports),
+                        Err(broker_contract::ContractError::Unsupported(_)) => None,
+                        Err(error) => return Err(format!("broker execution history unavailable: {error}")),
+                    };
+                    if let Some(reports) = reports.as_deref() {
+                        persist_broker_execution_reports(
+                            &state.database, &owner_uid, &receipt, reports, submission.order.quantity
+                        ).await?;
+                    }
+                    let durable_reports = load_persisted_broker_execution_reports(
+                        &state.database, &owner_uid, &receipt
+                    ).await?;
+                    let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                        .and_then(|value| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(value.clone()).ok());
+                    let lifecycle = apply_broker_execution_reports(
+                        existing_lifecycle, &receipt, submission.order.quantity, &durable_reports
+                    )?;
+                    let terminal_without_fills = matches!(
+                        receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
+                    );
+                    let complete = terminal_without_fills || lifecycle.as_ref().is_some_and(|value|
+                        value.status == crate::execution_lifecycle::OrderStatus::Filled
+                    );
+                    let receipt_doc = mongodb::bson::to_document(&receipt)
+                        .map_err(|error| format!("broker receipt serialization failed: {error}"))?;
+                    let mut fields = doc! {
+                        "broker_receipt": receipt_doc,
+                        "broker_status": &receipt.status,
+                        "execution_reports_complete": complete,
+                        "reconciliation_required": !complete,
+                        "status": if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
+                        "recovery_last_attempt_at_ms": now,
+                        "updated_at_ms": now
+                    };
+                    if let Some(lifecycle) = lifecycle {
+                        fields.insert("execution_lifecycle", mongodb::bson::to_bson(&lifecycle)
+                            .map_err(|error| format!("lifecycle serialization failed: {error}"))?);
+                    }
+                    state.orders.update_one(doc! {
+                        "_id": &id, "owner_uid": &owner_uid,
+                        "client_order_id": &client_order_id,
+                        "recovery_lease_owner": &worker_id
+                    }, doc! {"$set": fields, "$unset": {
+                        "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
+                    }}, None).await.map_err(|error| format!("recovered order persistence failed: {error}"))?;
+                    Ok::<bool, String>(complete)
+                }.await;
+                match result {
+                    Ok(complete) => tracing::info!(owner_uid=%owner_uid, client_order_id=%client_order_id,
+                        complete, "broker execution recovery attempt finished"),
+                    Err(error) => {
+                        let retry_at = chrono::Utc::now().timestamp_millis().saturating_add(60_000);
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
+                            "broker execution recovery requires another attempt or operator review");
+                        let _ = state.orders.update_one(doc! {
+                            "_id": &id, "owner_uid": &owner_uid,
+                            "recovery_lease_owner": &worker_id
+                        }, doc! {"$set": {
+                            "status": "reconciliation_required",
+                            "reconciliation_required": true,
+                            "recovery_error": &error,
+                            "recovery_retry_at_ms": retry_at,
+                            "recovery_last_attempt_at_ms": chrono::Utc::now().timestamp_millis()
+                        }, "$unset": {
+                            "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
+                        }}, None).await;
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
 pub(crate) async fn reconcile_live_order(
     State(s): State<AppState>,
     Path(client_order_id): Path<String>,
