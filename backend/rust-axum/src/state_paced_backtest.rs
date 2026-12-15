@@ -727,7 +727,7 @@ pub(crate) fn evaluate_market_profile_state(
                     state.last_price_ts_ms
                         .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
                             && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
-                        .filter(|_| state.trade_count > 1)
+                        .filter(|_| state.recent_return_observations.len() > 1)
                         .map(|timestamp| (state.ewma_abs_return, timestamp, timestamp))
                 }
                 "open_interest_change" => {
