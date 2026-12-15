@@ -686,23 +686,40 @@ def order_executions(broker_id: str, account_id: str, ticket: str, from_ms: int,
 
 
 def cancel_order(broker_id: str, account_id: str, ticket: str):
+    if not ticket.isdigit() or len(ticket) > 20:
+        raise ValueError("invalid MT5 pending-order ticket")
     client_id = _client_id_for_ticket(broker_id, account_id, ticket)
-    terminal, _ = account_for(broker_id, account_id)
-    result = terminal.order_send({"action": terminal.TRADE_ACTION_REMOVE, "order": int(ticket)})
-    if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
-        raise RuntimeError("MT5 cancellation was not confirmed")
-    receipt = _receipt(broker_id, account_id, client_id, ticket, "cancel_requested", result.retcode)
-    updated = order_keys().update_one(
-        {"client_order_id": client_id, "broker_id": broker_id, "account_id": str(account_id)},
-        {"$set": {
-            "state": "cancelled",
-            "receipt": receipt,
-            "updated_at_ms": now_ms(),
-        }},
-    )
-    if updated.matched_count != 1:
-        raise RuntimeError("MT5 cancellation was confirmed but the MongoDB journal update failed")
-    return receipt
+    terminal, account = account_for(broker_id, account_id)
+    # Never send TRADE_ACTION_REMOVE for an arbitrary or already-filled ticket.
+    # Confirm that the exact bridge-owned order is still active in this account.
+    active = terminal.orders_get(ticket=int(ticket))
+    if not active:
+        raise LookupError("pending order is no longer active; reconcile broker history instead of retrying cancellation")
+    order = active[0]
+    if str(order.ticket) != ticket:
+        raise LookupError("MT5 active order ticket did not match the requested order")
+    if str(account.login) != str(account_id):
+        raise PermissionError("MT5 active order account does not match the authenticated account")
+    with LOCK:
+        # Re-read immediately before dispatch to narrow the fill/cancel race.
+        active = terminal.orders_get(ticket=int(ticket))
+        if not active or str(active[0].ticket) != ticket:
+            raise LookupError("pending order ceased to be active before cancellation; reconcile broker history")
+        result = terminal.order_send({"action": terminal.TRADE_ACTION_REMOVE, "order": int(ticket)})
+        if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+            raise RuntimeError("MT5 cancellation was not confirmed; reconcile broker history before retry")
+        receipt = _receipt(broker_id, account_id, client_id, ticket, "cancel_requested", result.retcode)
+        updated = order_keys().update_one(
+            {"client_order_id": client_id, "broker_id": broker_id, "account_id": str(account_id)},
+            {"$set": {
+                "state": "cancelled",
+                "receipt": receipt,
+                "updated_at_ms": now_ms(),
+            }},
+        )
+        if updated.matched_count != 1:
+            raise RuntimeError("MT5 cancellation was confirmed but the MongoDB journal update failed")
+        return receipt
 
 
 
