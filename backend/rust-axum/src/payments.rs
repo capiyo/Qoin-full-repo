@@ -538,6 +538,10 @@ pub(crate) async fn transactions(State(s): State<AppState>, headers: HeaderMap) 
             "phone_number":item.get_str("phone_number").unwrap_or(""),
             "status":item.get_str("status").unwrap_or(""),
             "receipt_number":item.get_str("receipt_number").ok(),
+            "status_query_error":item.get_str("status_query_error").ok(),
+            "status_query_attempts":item.get_i64("status_query_attempts").unwrap_or(0),
+            "manual_reconciliation_required":item.get_bool("manual_reconciliation_required").unwrap_or(false),
+            "wallet_reversed":item.get_bool("wallet_reversed").unwrap_or(false),
             "created_at":item.get_datetime("created_at").ok().and_then(|v|chrono::DateTime::<chrono::Utc>::from_timestamp_millis(v.timestamp_millis())).map(|v|v.to_rfc3339())
         }));
     }

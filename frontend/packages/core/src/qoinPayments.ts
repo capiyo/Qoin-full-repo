@@ -11,6 +11,8 @@ export type QoinPaymentTransaction = {
   id: string; type: "deposit" | "withdrawal"; amount_kes: number; phone_number: string;
   status: "initiating" | "pending" | "processing" | "succeeded" | "failed" | "rejected" | string;
   receipt_number?: string | null; created_at?: string | null;
+  status_query_error?: string | null; status_query_attempts?: number;
+  manual_reconciliation_required?: boolean; wallet_reversed?: boolean;
 };
 export type QoinPaymentHistory = { items: QoinPaymentTransaction[]; currency: "KES" };
 export type QoinPaymentResult = { transaction_id: string; status: string; message: string };
