@@ -2250,7 +2250,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "broker_status": &receipt.status,
                         "execution_reports_complete": complete,
                         "reconciliation_required": !complete,
-                        "status": if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
+                        "status": if complete && !terminal_without_fills { "filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
                         "recovery_last_attempt_at_ms": now,
                         "updated_at_ms": now,
                         "updated_at": mongodb::bson::DateTime::from_millis(now)
