@@ -263,7 +263,8 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             stop_orders: true,
             stop_limit_orders: false,
             native_protective_orders: true,
-            amend_orders: false,
+            // The provider-neutral MT5 bridge implements and journals pending-order amendments.
+            amend_orders: true,
             cancel_orders: true,
             fractional_quantity: true,
             streaming_execution_reports: false,
