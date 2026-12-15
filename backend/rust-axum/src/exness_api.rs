@@ -359,6 +359,31 @@ impl ExnessApiClient {
         ).await
     }
 
+    /// Close all or part of an owner-verified open position. Exness returns an
+    /// asynchronous ACK; final execution is delivered through the transaction stream.
+    pub async fn close_position(
+        &self, position_id: &str, volume: Option<rust_decimal::Decimal>, idempotency_key: &str,
+    ) -> Result<Value, String> {
+        if position_id.is_empty() || position_id.len() > 20
+            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 5 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || volume.is_some_and(|quantity| quantity <= rust_decimal::Decimal::ZERO)
+        {
+            return Err("invalid Exness position close identity, volume or idempotency key".into());
+        }
+        let origin = self.resolve_access_point().await?;
+        let base_path = format!("/v1/trading/accounts/{}/positions/{position_id}", self.account_id);
+        let path = if let Some(quantity) = volume {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.append_pair("volume", &quantity.normalize().to_string());
+            format!("{base_path}?{}", query.finish())
+        } else {
+            base_path
+        };
+        self.request_json_at(&origin, reqwest::Method::DELETE, &path, None, idempotency_key).await
+    }
+
     pub async fn get_operation_status(&self, operation_id: &str) -> Result<Value, String> {
         if operation_id.is_empty() || operation_id.len() > 20
             || !operation_id.bytes().all(|b| b.is_ascii_digit()) {
