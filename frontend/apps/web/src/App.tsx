@@ -995,11 +995,20 @@ export default function App() {
   function reportHomeScroll(source: HTMLElement) {
     const offset = Math.max(0, source.scrollTop);
     const state = homeScrollStateRef.current.get(source) ?? { lastOffset: 0 };
+    const activeElement = document.activeElement;
+    const inputFocused = activeElement instanceof HTMLElement && activeElement.matches("input,textarea,select,[contenteditable='true']");
+    if (inputFocused || commentsTarget || selected || accountPage) {
+      if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
+      setHomeChromeVisible(true);
+      state.lastOffset = offset;
+      homeScrollStateRef.current.set(source, state);
+      return;
+    }
     if (Math.abs(offset - state.lastOffset) > 1) setHomeChromeVisible(false);
     state.lastOffset = offset;
     homeScrollStateRef.current.set(source, state);
     if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
-    homeChromeTimerRef.current = window.setTimeout(() => setHomeChromeVisible(true), 2);
+    homeChromeTimerRef.current = window.setTimeout(() => setHomeChromeVisible(true), 180);
   }
   function goToHomeSlide(nextTab: Tab) {
     setTab(nextTab);
@@ -1765,7 +1774,7 @@ export default function App() {
         </section>
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Funspot Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
-            <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => reportHomeScroll(event.currentTarget)}>
+            <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} />; })}</div> : null}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
@@ -1803,7 +1812,7 @@ export default function App() {
                 })}
               </section>}
             </section>
-            <section className="qoin-home-slide qoin-explore-slide" aria-label={mobileMarketTab + " instruments"} onScroll={(event) => reportHomeScroll(event.currentTarget)}>
+            <section className="qoin-home-slide qoin-explore-slide" aria-label={mobileMarketTab + " instruments"} onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               <div className="instrument-list">
                 {filteredMobileMarketInstruments.length ? filteredMobileMarketInstruments.map((item) => {
                   const id = "market:" + item.symbol.toUpperCase();
