@@ -707,9 +707,27 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
 pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
     if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let originator=body["Result"]["OriginatorConversationID"].as_str().unwrap_or_default();
-    let _=transaction_collection(&s).update_one(doc!{"originator_conversation_id":originator,"type":"withdrawal","status":"pending"},
-        doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},None).await;
-    StatusCode::OK
+    if originator.is_empty() || originator.len() > 64 {
+        return StatusCode::BAD_REQUEST;
+    }
+    // Daraja can deliver the timeout callback before the synchronous B2C
+    // acknowledgement is persisted. Include "initiating" so that race does
+    // not leave a later acknowledgement in "pending" with funds reserved.
+    match transaction_collection(&s).update_one(
+        doc!{
+            "originator_conversation_id":originator,
+            "type":"withdrawal",
+            "status":{"$in":["initiating","pending","processing"]}
+        },
+        doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},
+        None,
+    ).await {
+        Ok(_) => StatusCode::OK,
+        Err(error) => {
+            tracing::error!(error=%error, "M-Pesa B2C timeout callback could not be persisted");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
 }
 
 #[cfg(test)]
