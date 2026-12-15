@@ -1007,11 +1007,12 @@ pub trait BrokerAdapter: Send + Sync {
         _owner_uid: &str,
         _account_id: &str,
         _broker_order_id: &str,
+        _price: Option<Decimal>,
         _stop_loss: Option<Decimal>,
         _take_profit: Option<Decimal>,
         _idempotency_key: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
-        Err(ContractError::Unsupported("adapter does not support pending-order modification".into()))
+        Err(ContractError::Unsupported("adapter does not support pending-order price or protective-level modification".into()))
     }
     /// Fetch the authenticated account's complete open-position inventory.
     /// Adapters unable to provide a complete snapshot must return Unsupported.
