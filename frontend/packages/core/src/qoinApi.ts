@@ -805,6 +805,114 @@ export async function reconcileQoinOrder(clientOrderId: string): Promise<QoinRec
   );
 }
 
+export type QoinBrokerPosition = {
+  broker_id: string;
+  account_id: string;
+  position_id: string;
+  instrument_id: string;
+  side: "Buy" | "Sell" | string;
+  quantity: string;
+  entry_price: string;
+  mark_price: string;
+  unrealized_pnl: string;
+  stop_loss?: string | null;
+  take_profit?: string | null;
+  observed_at_ms: number;
+};
+
+export type QoinBrokerOperationStatus = {
+  operation: string;
+  broker_id: string;
+  account_id: string;
+  broker_order_id?: string;
+  position_id?: string;
+  status: string;
+  error?: string | null;
+  reconciliation_status?: string | null;
+  reconciliation_error?: string | null;
+  reconciliation_required?: boolean;
+  execution_reconciliation?: {
+    broker_order_id: string;
+    fill_count: number;
+    filled_quantity: string;
+    requested_quantity: string;
+    execution_ids: string[];
+  } | null;
+  receipt?: QoinReconciledOrderReceipt | null;
+};
+
+function brokerOperationHeaders(idempotencyKey: string): HeadersInit {
+  const key = idempotencyKey.trim();
+  if (key.length < 12 || key.length > 128 || !/^[A-Za-z0-9._~-]+$/.test(key)) {
+    throw new Error("A unique Idempotency-Key of 12–128 valid characters is required.");
+  }
+  return { "content-type": "application/json", "idempotency-key": key };
+}
+
+/** Returns the authenticated account's broker-confirmed open-position inventory. */
+export function getQoinBrokerPositions(brokerId: string, accountId: string): Promise<{ items: QoinBrokerPosition[] }> {
+  const params = new URLSearchParams({ broker_id: brokerId, account_id: accountId });
+  return authenticatedQoinRequest("/api/v1/positions?" + params.toString());
+}
+
+/** Closes all or part of a broker position; partial volume is expressed in broker quantity units. */
+export function closeQoinBrokerPosition(
+  positionId: string,
+  input: { broker_id: string; account_id: string; volume?: string },
+  idempotencyKey: string,
+): Promise<QoinReconciledOrderReceipt> {
+  return authenticatedQoinRequest(
+    "/api/v1/positions/" + encodeURIComponent(positionId) + "/close",
+    { method: "POST", headers: brokerOperationHeaders(idempotencyKey), body: JSON.stringify(input) },
+  );
+}
+
+/** Tightens or otherwise amends native broker SL/TP; server policy rejects loosening an existing stop. */
+export function modifyQoinBrokerPositionProtection(
+  positionId: string,
+  input: { broker_id: string; account_id: string; stop_loss?: string | null; take_profit?: string | null },
+  idempotencyKey: string,
+): Promise<QoinReconciledOrderReceipt> {
+  return authenticatedQoinRequest(
+    "/api/v1/positions/" + encodeURIComponent(positionId) + "/protection",
+    { method: "POST", headers: brokerOperationHeaders(idempotencyKey), body: JSON.stringify(input) },
+  );
+}
+
+/** Cancels an active pending order through its mapped broker account. */
+export function cancelQoinBrokerOrder(
+  brokerOrderId: string,
+  input: { broker_id: string; account_id: string },
+  idempotencyKey: string,
+): Promise<QoinReconciledOrderReceipt> {
+  return authenticatedQoinRequest(
+    "/api/v1/orders/" + encodeURIComponent(brokerOrderId) + "/cancel",
+    { method: "POST", headers: brokerOperationHeaders(idempotencyKey), body: JSON.stringify(input) },
+  );
+}
+
+/** Amends a pending order's entry price and/or native protective levels; quantity changes are not implied. */
+export function modifyQoinBrokerOrder(
+  brokerOrderId: string,
+  input: { broker_id: string; account_id: string; price?: string | null; stop_loss?: string | null; take_profit?: string | null },
+  idempotencyKey: string,
+): Promise<QoinReconciledOrderReceipt> {
+  return authenticatedQoinRequest(
+    "/api/v1/orders/" + encodeURIComponent(brokerOrderId) + "/modify",
+    { method: "POST", headers: brokerOperationHeaders(idempotencyKey), body: JSON.stringify(input) },
+  );
+}
+
+/** Reads durable order-operation state after an ambiguous broker acknowledgement. */
+export function getQoinOrderOperation(idempotencyKey: string): Promise<QoinBrokerOperationStatus> {
+  return authenticatedQoinRequest("/api/v1/order-operations/" + encodeURIComponent(idempotencyKey));
+}
+
+/** Reads durable close/protection operation state, including partial-close fill reconciliation. */
+export function getQoinPositionOperation(idempotencyKey: string): Promise<QoinBrokerOperationStatus> {
+  return authenticatedQoinRequest("/api/v1/position-operations/" + encodeURIComponent(idempotencyKey));
+}
+
 /** Order submission is server-orchestrated; browser/mobile clients never receive the operator execution token. */
 
 export type QoinInstrument = {
