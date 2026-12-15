@@ -179,6 +179,14 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(terminal.request["tp"], 1.12)
         self.assertEqual(receipt, replay)
         self.assertEqual(receipt["status"], "modification_acknowledged")
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            with self.assertRaises(BRIDGE.IdempotencyConflict):
+                BRIDGE.modify_order("hfm", "77", "12345", {
+                    "idempotency_key":"modify-123456789", "take_profit":"1.13",
+                })
+        self.assertEqual(terminal.send_count, 1)
 
     def test_pending_order_modification_rejects_nonpositive_levels_before_dispatch(self):
         terminal = FakeTerminal()
