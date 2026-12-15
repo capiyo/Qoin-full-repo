@@ -429,6 +429,22 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .ok_or_else(|| ContractError::Broker("MT5 cancellation acknowledgement missing".into()))
     }
 
+    async fn open_positions(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+    ) -> Result<Vec<crate::broker_contract::BrokerPositionSnapshot>, ContractError> {
+        let value = self.request(
+            owner_uid, account_id, reqwest::Method::GET, "positions", None, false,
+        ).await?;
+        let positions: Vec<crate::broker_contract::BrokerPositionSnapshot> = value
+            .ok_or_else(|| ContractError::Broker("MT5 open-position inventory response missing".into()))?;
+        for position in &positions {
+            position.validate(self.broker_id(), account_id)?;
+        }
+        Ok(positions)
+    }
+
     async fn close_position(
         &self,
         owner_uid: &str,
