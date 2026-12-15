@@ -706,6 +706,36 @@ def cancel_order(broker_id: str, account_id: str, ticket: str):
 
 
 
+
+def open_positions(broker_id: str, account_id: str):
+    terminal, _account = account_for(broker_id, account_id)
+    positions = terminal.positions_get()
+    if positions is None:
+        raise RuntimeError("MT5 open-position inventory query failed")
+    observed_at = now_ms()
+    result = []
+    for position in positions:
+        quantity = Decimal(str(position.volume))
+        entry_price = Decimal(str(position.price_open))
+        mark_price = Decimal(str(position.price_current))
+        pnl = Decimal(str(position.profit)) + Decimal(str(getattr(position, "swap", 0)))
+        if quantity <= 0 or entry_price <= 0 or mark_price <= 0:
+            raise RuntimeError("MT5 open-position inventory contains invalid quantity or price")
+        result.append({
+            "broker_id": broker_id,
+            "account_id": str(account_id),
+            "position_id": str(position.ticket),
+            "instrument_id": str(position.symbol),
+            "side": "buy" if int(position.type) == int(terminal.POSITION_TYPE_BUY) else "sell",
+            "quantity": decimal_text(quantity),
+            "entry_price": decimal_text(entry_price),
+            "mark_price": decimal_text(mark_price),
+            "unrealized_pnl": decimal_text(pnl),
+            "observed_at_ms": observed_at,
+        })
+    return result
+
+
 def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
     terminal, account = account_for(broker_id, account_id)
     if not ticket.isdigit() or len(ticket) > 20:
@@ -997,6 +1027,8 @@ class Handler(BaseHTTPRequestHandler):
                         int(q.get("limit",["5000"])[0]))
                 else:
                     self.send_json(404, {"error":"not_found"}); return
+            elif parts[3] == "positions" and len(parts) == 4 and self.command == "GET":
+                result = open_positions(broker_id, account_id)
             elif parts[3] == "margin" and self.command == "POST":
                 result = order_margin(broker_id, account_id, self.read_json())
             elif parts[3] == "orders" and self.command == "POST":
