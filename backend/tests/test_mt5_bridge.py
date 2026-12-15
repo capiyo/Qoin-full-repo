@@ -190,6 +190,40 @@ class Mt5BridgeTests(unittest.TestCase):
                 })
         self.assertEqual(terminal.send_count, 1)
 
+    def test_pending_order_entry_price_amendment_is_tick_aligned_and_market_side_checked(self):
+        terminal = FakeTerminal()
+        terminal.orders = [SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
+            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            BRIDGE.modify_order("hfm", "77", "12345", {
+                "idempotency_key":"modify-price-123", "price":"1.099",
+            })
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["price"], 1.099)
+        self.assertEqual(terminal.request["sl"], 1.09)
+        self.assertEqual(terminal.request["tp"], 1.12)
+
+        invalid_terminal = FakeTerminal()
+        invalid_terminal.orders = [SimpleNamespace(
+            ticket=12346, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
+            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        invalid_journal = FakeModificationCollection()
+        with patch.object(BRIDGE, "account_for", return_value=(invalid_terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-2"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=invalid_journal):
+            with self.assertRaisesRegex(ValueError, "wrong side of the live market"):
+                BRIDGE.modify_order("hfm", "77", "12346", {
+                    "idempotency_key":"modify-price-invalid-123", "price":"100.3",
+                })
+        self.assertEqual(invalid_terminal.send_count, 0)
+
     def test_ambiguous_pending_order_modification_is_never_dispatched_twice(self):
         terminal = FakeTerminal(result=SimpleNamespace(retcode=10006))
         terminal.orders = [SimpleNamespace(
