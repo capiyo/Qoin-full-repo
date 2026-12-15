@@ -609,36 +609,45 @@ fn market_profile_decision(
     profile: qoin_vector_engine::MarketProfile,
     instrument_id: &str,
 ) -> Option<serde_json::Value> {
-    let variables = qoin_vector_engine::profile_variables(profile).iter().map(|variable| {
-        // Match live ingestion: only measured rolling-state fields are mapped.
-        // Macro, earnings, valuation, options-IV and put/call inputs stay missing
-        // until an actual provider supplies them.
-        let raw: Option<f64> = match variable.key {
-            "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" =>
-                (state.trade_count > 0).then_some(state.order_flow_imbalance),
-            "liquidity_spread" | "market_depth_liquidity" =>
-                state.liquidity_available.then_some(state.liquidity_imbalance),
-            "realized_volatility" =>
-                (state.trade_count > 1).then_some(state.ewma_abs_return),
-            "open_interest_change" =>
-                state.open_interest.map(|_| state.open_interest_change),
-            "funding_pressure" => state.funding_rate,
-            "liquidation_pressure" =>
-                (state.liquidation_events > 0).then_some(state.liquidation_pressure),
-            "futures_basis_carry" => state.basis_bps,
-            _ => None,
-        };
-        let value = raw.filter(|value| value.is_finite()).map(f64::tanh);
-        let available = value.is_some();
-        qoin_vector_engine::VariableObservation {
-            key: variable.key.to_owned(),
-            value,
-            quality: if available { state.state_quality.clamp(0.0, 1.0) } else { 0.0 },
-            source: available.then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
-            event_time_ms: available.then(|| state.last_event_ts_ms.unwrap_or(event.ts_ms)),
-            available_at_ms: available.then_some(event.ts_ms),
-        }
-    }).collect::<Vec<_>>();
+    let variables = qoin_vector_engine::profile_variables(profile)
+        .iter()
+        .map(|variable| {
+            // Match live ingestion: only measured rolling-state fields are mapped.
+            // Macro, earnings, valuation, options-IV and put/call inputs stay missing
+            // until an actual provider supplies them.
+            let raw: Option<f64> = match variable.key {
+                "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => {
+                    (state.trade_count > 0).then_some(state.order_flow_imbalance)
+                }
+                "liquidity_spread" | "market_depth_liquidity" => state
+                    .liquidity_available
+                    .then_some(state.liquidity_imbalance),
+                "realized_volatility" => (state.trade_count > 1).then_some(state.ewma_abs_return),
+                "open_interest_change" => state.open_interest.map(|_| state.open_interest_change),
+                "funding_pressure" => state.funding_rate,
+                "liquidation_pressure" => {
+                    (state.liquidation_events > 0).then_some(state.liquidation_pressure)
+                }
+                "futures_basis_carry" => state.basis_bps,
+                _ => None,
+            };
+            let value = raw.filter(|value| value.is_finite()).map(f64::tanh);
+            let available = value.is_some();
+            qoin_vector_engine::VariableObservation {
+                key: variable.key.to_owned(),
+                value,
+                quality: if available {
+                    state.state_quality.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                source: available
+                    .then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
+                event_time_ms: available.then(|| state.last_event_ts_ms.unwrap_or(event.ts_ms)),
+                available_at_ms: available.then_some(event.ts_ms),
+            }
+        })
+        .collect::<Vec<_>>();
     let snapshot = qoin_vector_engine::MarketMechanicsSnapshot {
         profile,
         instrument_id: instrument_id.to_owned(),
@@ -646,12 +655,17 @@ fn market_profile_decision(
         event_time_cutoff_ms: event.ts_ms,
         variables,
         spread_bps: state.spread_bps,
-        spread_age_ms: state.last_book_ts_ms.zip(state.last_event_ts_ms)
+        spread_age_ms: state
+            .last_book_ts_ms
+            .zip(state.last_event_ts_ms)
             .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
     };
     qoin_vector_engine::evaluate_market_snapshot(
-        &snapshot, &qoin_vector_engine::MarketMechanicsConfig::default(),
-    ).ok().and_then(|decision| serde_json::to_value(decision).ok())
+        &snapshot,
+        &qoin_vector_engine::MarketMechanicsConfig::default(),
+    )
+    .ok()
+    .and_then(|decision| serde_json::to_value(decision).ok())
 }
 
 fn decision_from_boundary(
@@ -669,9 +683,9 @@ fn decision_from_boundary(
 ) -> Result<StatePacedBacktestDecision, String> {
     let profile_required = market_profile.is_some();
     let market_mechanics = match (market_profile, instrument_id) {
-        (Some(profile), Some(instrument_id)) => market_profile_decision(
-            event, rolling_state, profile, instrument_id,
-        ),
+        (Some(profile), Some(instrument_id)) => {
+            market_profile_decision(event, rolling_state, profile, instrument_id)
+        }
         _ => None,
     };
     let valid_windows = ring.valid_window_count();
@@ -724,13 +738,19 @@ fn decision_from_boundary(
     crate::state_paced::normalize_bson_json_numbers(&mut vector_trace)
         .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
     let generic_action = weighted.action.to_ascii_uppercase();
-    let market_gate_action = market_mechanics.as_ref()
+    let market_gate_action = market_mechanics
+        .as_ref()
         .and_then(|value| value.get("decision").and_then(serde_json::Value::as_str));
-    let profile_gate_passed = !profile_required || matches!(
-        (generic_action.as_str(), market_gate_action),
-        ("BUY", Some("BUY")) | ("SELL", Some("SELL"))
-    );
-    let action = if profile_gate_passed { weighted.action.clone() } else { "wait".to_owned() };
+    let profile_gate_passed = !profile_required
+        || matches!(
+            (generic_action.as_str(), market_gate_action),
+            ("BUY", Some("BUY")) | ("SELL", Some("SELL"))
+        );
+    let action = if profile_gate_passed {
+        weighted.action.clone()
+    } else {
+        "wait".to_owned()
+    };
     let reason = if profile_gate_passed {
         weighted.reject_reason.map(|reason| format!("{reason:?}"))
     } else {
@@ -1402,11 +1422,18 @@ mod tests {
         state.state_quality = 0.9;
         state.last_event_ts_ms = Some(10_000);
         let decision = market_profile_decision(
-            &event, &state, qoin_vector_engine::MarketProfile::Forex, "exness:EURUSD",
-        ).expect("profile evaluation should return a fail-closed decision");
+            &event,
+            &state,
+            qoin_vector_engine::MarketProfile::Forex,
+            "exness:EURUSD",
+        )
+        .expect("profile evaluation should return a fail-closed decision");
         assert_eq!(decision["decision"], "WAIT");
         assert!((decision["coverage"].as_f64().unwrap() - (2.0 / 7.0)).abs() < 1e-12);
-        assert_eq!(decision["unavailable_features"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            decision["unavailable_features"].as_array().unwrap().len(),
+            5
+        );
     }
 
     #[tokio::test]
