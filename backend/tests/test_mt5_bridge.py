@@ -155,6 +155,23 @@ class Mt5BridgeTests(unittest.TestCase):
                 BRIDGE.cancel_order("hfm", "77", "12345")
         self.assertEqual(terminal.send_count, 0)
 
+    def test_cancel_rechecks_pending_order_immediately_before_dispatch(self):
+        terminal = FakeTerminal()
+        order = SimpleNamespace(ticket=12345, symbol="EURUSD", state=0)
+        terminal.orders = [order]
+        calls = {"count": 0}
+        def disappears_on_second_read(ticket=None):
+            calls["count"] += 1
+            return [order] if calls["count"] == 1 else []
+        terminal.orders_get = disappears_on_second_read
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"):
+            with self.assertRaisesRegex(LookupError, "ceased to be active"):
+                BRIDGE.cancel_order("hfm", "77", "12345")
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(terminal.send_count, 0)
+
     def test_client_order_comment_is_deterministic_and_mt5_safe(self):
         first = BRIDGE.comment_for("qoin-client-order-123")
         self.assertEqual(first, BRIDGE.comment_for("qoin-client-order-123"))
