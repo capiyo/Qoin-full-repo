@@ -1266,6 +1266,68 @@ mod tests {
     use super::*;
     use crate::state_paced::DEFAULT_MODEL_VERSION;
 
+    #[test]
+    fn shared_live_and_backtest_profile_builder_preserves_only_observed_derivative_inputs() {
+        let event = MarketEvent {
+            event_id: "event-1000".into(),
+            venue: "binance_usdm".into(),
+            symbol: "BTCUSDT".into(),
+            event_type: "trade".into(),
+            ts_ms: 1_000,
+            price: Some(50_000.0),
+            size: Some(0.25),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        let state = SymbolState {
+            symbol: "BTCUSDT".into(),
+            last_event_ts_ms: Some(950),
+            last_book_ts_ms: Some(900),
+            spread_bps: Some(2.0),
+            liquidity_available: true,
+            liquidity_imbalance: 0.3,
+            trade_count: 2,
+            order_flow_imbalance: 0.4,
+            ewma_abs_return: 0.02,
+            funding_rate: Some(0.0001),
+            open_interest: Some(10_000.0),
+            open_interest_change: 0.05,
+            liquidation_events: 1,
+            liquidation_pressure: -0.2,
+            basis_bps: Some(1.5),
+            state_quality: 0.95,
+            ..SymbolState::default()
+        };
+
+        let result = evaluate_market_profile_state(
+            &event,
+            &state,
+            qoin_vector_engine::MarketProfile::Derivatives,
+            "canonical:BTCUSDT",
+            "binance_usdm",
+        )
+        .unwrap();
+
+        assert_eq!(result.instrument_id, "canonical:BTCUSDT");
+        assert_eq!(result.profile, qoin_vector_engine::MarketProfile::Derivatives);
+        assert!((result.coverage - 5.0 / 7.0).abs() < 1e-12);
+        assert_eq!(result.decision, "WAIT");
+        assert_eq!(
+            result.unavailable_features,
+            vec!["options_implied_volatility", "put_call_pressure"]
+        );
+        assert!(result.attention.iter().all(|row| row.len() == 7));
+        assert!(result.attention.iter().flatten().all(|weight| weight.is_finite()));
+        assert_eq!(result.feature_names.len(), 7);
+        assert_eq!(result.directional_contributions.len(), 7);
+    }
+
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
         synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
     }
