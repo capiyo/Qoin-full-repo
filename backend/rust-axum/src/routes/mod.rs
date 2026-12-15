@@ -2631,8 +2631,9 @@ pub(crate) async fn run(){
         let binance_enabled=stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
         if binance_enabled {
             let provider_state = state.clone();
+            let worker_addr = internal_addr.clone();
             tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-market", move || {
-                let address = internal_addr.clone();
+                let address = worker_addr.clone();
                 async move {
                     spawn_registry_market_stream(address, RegistryStreamProvider::BinanceUsdm).await;
                 }
@@ -2645,8 +2646,9 @@ pub(crate) async fn run(){
         // used to register instrument identities; do not invent a static symbol list.
         if stream_enabled("QOIN_BINANCE_COINM_STREAM_ENABLED", true) {
             let provider_state = state.clone();
+            let worker_addr = internal_addr.clone();
             tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-coinm-market", move || {
-                let address = internal_addr.clone();
+                let address = worker_addr.clone();
                 async move {
                     spawn_registry_market_stream(address, RegistryStreamProvider::BinanceCoinm).await;
                 }
@@ -2657,8 +2659,9 @@ pub(crate) async fn run(){
 
         if stream_enabled("QOIN_BINANCE_OPTIONS_STREAM_ENABLED", true) {
             let provider_state = state.clone();
+            let worker_addr = internal_addr.clone();
             tokio::spawn(run_leased_market_provider_worker(provider_state, "binance-options-market", move || {
-                let address = internal_addr.clone();
+                let address = worker_addr.clone();
                 async move {
                     spawn_registry_market_stream(address, RegistryStreamProvider::BinanceOptions).await;
                 }
@@ -2725,8 +2728,9 @@ pub(crate) async fn run(){
             tracing::info!("Coinbase public market stream disabled by configuration");
         }
         let provider_state = state.clone();
+        let worker_addr = internal_addr.clone();
         tokio::spawn(run_leased_market_provider_worker(provider_state, "finnhub-market", move || {
-            let address = internal_addr.clone();
+            let address = worker_addr.clone();
             async move {
                 spawn_registry_market_stream(address, RegistryStreamProvider::Finnhub).await;
             }
