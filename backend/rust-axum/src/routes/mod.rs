@@ -2270,7 +2270,7 @@ pub(crate) async fn run(){
     let orders:Collection<Document>=db.collection("live_orders");
     orders.create_index(
         mongodb::IndexModel::builder()
-            .keys(doc!{"status":1,"updated_at_ms":1,"recovery_lease_expires_at_ms":1})
+            .keys(doc!{"status":1,"updated_at":1,"updated_at_ms":1,"recovery_lease_expires_at_ms":1})
             .build(),
         None,
     ).await.expect("bounded broker execution recovery scan index");
