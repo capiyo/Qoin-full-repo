@@ -36,6 +36,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Drogon build dependencies
         run: |
+          # The hosted Ubuntu image may contain Microsoft's optional package feed.
+          # It has intermittently returned HTTP 403 and is not needed for these
+          # Ubuntu/Drogon dependencies; remove only that external feed before
+          # refreshing the standard Ubuntu package indexes.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo rm -f "$source"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install --yes cmake g++ libdrogon-dev libjsoncpp-dev libsqlite3-dev uuid-dev libmariadb-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev
       - name: Build Axum
