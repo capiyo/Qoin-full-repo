@@ -942,7 +942,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                   <Text style={styles.marketCardPreviewMark}>●</Text>
                   <View style={styles.marketCardPreviewCopy}>
                     <Text style={styles.marketCardPreviewLabel}>Market brief</Text>
-                    <Text numberOfLines={2} style={styles.marketCardPreviewText}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
+                    <Text numberOfLines={3} style={styles.marketCardPreviewText}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
                   </View>
                 </View>
 
