@@ -82,6 +82,11 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [routeLoading, setRouteLoading] = useState(false);
   const fxPair = /^forex$/i.test(assetClass.trim()) ? forexPairFor(symbol) : null;
   const orderInstrumentId = fxPair ? "FX:" + fxPair : symbol;
+  const selectedCapabilities = readiness?.account_capabilities?.find((item) =>
+    item.broker_id === selectedAccount?.broker_id
+    && item.account_id === selectedAccount?.account_id
+    && item.instrument_id === orderInstrumentId
+  )?.capabilities ?? null;
 
   useEffect(() => {
     if (!open) return;
@@ -176,16 +181,16 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     let active = true;
     setReadiness(null);
     const refreshReadiness = () => {
-      getQoinBrokerReadiness([selectedAccount.broker_id], selectedAccount.account_id)
+      getQoinBrokerReadiness([selectedAccount.broker_id], selectedAccount.account_id, orderInstrumentId)
         .then((result) => { if (active) setReadiness(result); })
         .catch((reason) => {
           if (active) setError(reason instanceof Error ? reason.message : "Live account readiness could not be checked.");
         });
     };
     refreshReadiness();
-    const interval = window.setInterval(refreshReadiness, 5_000);
+    const interval = window.setInterval(refreshReadiness, 30_000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id, orderInstrumentId]);
 
   useEffect(() => {
     if (!open || !fxPair) { setRoutePreview(null); setRouteLoading(false); return; }
@@ -417,6 +422,8 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     && selectedAccount.trading_enabled
     && readiness?.can_submit
     && readiness.dispatch_enabled
+    && selectedCapabilities?.market_orders === true
+    && selectedCapabilities?.native_protective_orders === true
     && readiness.items.some((item) => item.id === selectedAccount.broker_id && item.execution_ready)
     && quoteReady
     && !decisionLoading
@@ -585,9 +592,9 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
             <label>Take-profit<input inputMode="decimal" value={positionTakeProfitDrafts[position.position_id] ?? position.take_profit ?? ""} onChange={(event) => setPositionTakeProfitDrafts(current => ({ ...current, [position.position_id]: event.target.value }))} placeholder="Existing level preserved if blank" /></label>
           </div>
           <div className="qoin-live-order-actions">
-            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, false)}>{positionBusyId === position.position_id ? "Processing…" : "Close position"}</button>
-            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, true)}>Partial close</button>
-            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void amendPositionProtection(position)}>Update protection</button>
+            <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.close_positions !== true || positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, false)}>{positionBusyId === position.position_id ? "Processing…" : "Close position"}</button>
+            <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.partial_close_positions !== true || positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, true)}>Partial close</button>
+            <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.position_protection !== true || positionBusyId === position.position_id || !!positionBusyId} onClick={() => void amendPositionProtection(position)}>Update protection</button>
           </div>
           {positionOperationStates[position.position_id] ? <small>Last operation: {positionOperationStates[position.position_id]}</small> : null}
         </div>)}
@@ -636,14 +643,14 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
                 <label>New take-profit<input inputMode="decimal" value={draft.take_profit} onChange={(event) => setOrderAmendDrafts(current => ({ ...current, [item.client_order_id]: { ...draft, take_profit: event.target.value } }))} placeholder="Keep current level" /></label>
               </div>
               <div className="qoin-live-order-actions">
-                <button type="button" className="qoin-live-review-button" disabled={!!orderOperationBusyId} onClick={() => void amendHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Amending…" : "Amend pending order"}</button>
-                <button type="button" className="qoin-live-review-button" disabled={!!orderOperationBusyId} onClick={() => void cancelHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Processing…" : "Cancel pending order"}</button>
+                <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.amend_orders !== true || !!orderOperationBusyId} onClick={() => void amendHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Amending…" : "Amend pending order"}</button>
+                <button type="button" className="qoin-live-review-button" disabled={selectedCapabilities?.cancel_orders !== true || !!orderOperationBusyId} onClick={() => void cancelHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Processing…" : "Cancel pending order"}</button>
               </div>
             </> : null}
           </div>;
         })}
       </div>
-      <small>Available operations depend on the selected broker adapter. MT5-backed accounts support pending-order price/protection amendments, cancellation, full/partial closes and native protection; other providers expose only their implemented capabilities. Quantity amendments and wallet-to-broker funding remain unsupported.</small>
+      <small>{selectedCapabilities ? "Provider capabilities for " + orderInstrumentId + ": market " + (selectedCapabilities.market_orders ? "yes" : "no") + " · pending amend " + (selectedCapabilities.amend_orders ? "yes" : "no") + " · cancel " + (selectedCapabilities.cancel_orders ? "yes" : "no") + " · full close " + (selectedCapabilities.close_positions ? "yes" : "no") + " · partial close " + (selectedCapabilities.partial_close_positions ? "yes" : "no") + " · protection " + (selectedCapabilities.position_protection ? "yes" : "no") + " · execution history " + (selectedCapabilities.execution_history ? "yes" : "no") : "Provider capabilities for this account and instrument are unavailable; live actions remain disabled until verified."}</small>
     </div> : null}
   </section>;
 }

@@ -456,19 +456,29 @@ export type QoinBrokerCatalogue = {
   };
   items: QoinBrokerDirectoryItem[]; warning: string;
 };
+export type QoinBrokerCapabilities = {
+  market_orders: boolean; limit_orders: boolean; stop_orders: boolean; stop_limit_orders: boolean;
+  native_protective_orders: boolean; amend_orders: boolean; cancel_orders: boolean;
+  fractional_quantity: boolean; streaming_execution_reports: boolean;
+  position_inventory: boolean; close_positions: boolean; partial_close_positions: boolean;
+  position_protection: boolean; execution_history: boolean; commission_schedule: boolean;
+  order_reconciliation: boolean; position_reconciliation: boolean; financing_costs: boolean;
+};
 export type QoinBrokerReadiness = {
   selected_count: number; execution_ready_count: number; connected_account_count: number; funding_confirmed_count?: number;
   configured_adapter_count?: number; configured_adapters?: string[];
   can_submit: boolean; dispatch_enabled: boolean;
   items: Array<QoinBrokerDirectoryItem | { id: string; known: false; execution_ready: false; reason: string }>;
+  account_capabilities?: Array<{ broker_id: string; account_id: string; instrument_id: string; capabilities: QoinBrokerCapabilities | null }>;
   blockers: string[]; message: string;
 };
 /** Checks selected provider eligibility. This endpoint never submits an order. */
-export function getQoinBrokerReadiness(brokerIds: string[], accountId?: string): Promise<QoinBrokerReadiness> {
+export function getQoinBrokerReadiness(brokerIds: string[], accountId?: string, instrumentId?: string): Promise<QoinBrokerReadiness> {
   const params = new URLSearchParams();
   const brokers = [...new Set(brokerIds)].slice(0, 20).join(",");
   if (brokers) params.set("brokers", brokers);
   if (accountId) params.set("account_id", accountId);
+  if (instrumentId) params.set("instrument_id", instrumentId);
   const query = params.toString();
   return authenticatedQoinRequest<QoinBrokerReadiness>("/api/v1/trading/readiness" + (query ? "?" + query : ""));
 }

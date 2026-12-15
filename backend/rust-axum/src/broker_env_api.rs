@@ -2,7 +2,7 @@ use super::*;
 use crate::handlers::{ensure_user_record, execution_token_authorized, qoin_uid_from_headers};
 
 #[derive(Deserialize)]
-pub(super) struct BrokerReadinessQuery { brokers: Option<String>, account_id: Option<String> }
+pub(super) struct BrokerReadinessQuery { brokers: Option<String>, account_id: Option<String>, instrument_id: Option<String> }
 
 pub(super) async fn get_broker_readiness(
     State(s): State<AppState>,
@@ -16,6 +16,13 @@ pub(super) async fn get_broker_readiness(
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
+    if query.instrument_id.as_deref().is_some_and(|value| {
+        let value = value.trim();
+        value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+    }) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid instrument_id for broker capability lookup"})));
+    }
+    let instrument_id = query.instrument_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let (wallet_eligible, wallet_balance_kes, wallet_minimum_kes) =
         match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
             Ok(result) => result,
@@ -66,6 +73,7 @@ pub(super) async fn get_broker_readiness(
     let mut ready_provider_ids = HashSet::new();
     let mut funded_provider_ids = HashSet::new();
     let mut account_blockers = Vec::new();
+    let mut account_capabilities: Vec<serde_json::Value> = Vec::new();
     loop {
         let account = match account_cursor.try_next().await {
             Ok(Some(account)) => account,
@@ -119,6 +127,23 @@ pub(super) async fn get_broker_readiness(
                 if fresh && identity_matches && snapshot.validate().is_ok() {
                     connected_account_count += 1;
                     ready_provider_ids.insert(broker_id.clone());
+                    if let Some(instrument_id) = instrument_id {
+                        let capabilities = match adapter.capabilities(&owner_uid, account_id, instrument_id).await {
+                            Ok(value) => serde_json::to_value(value).ok(),
+                            Err(error) => {
+                                tracing::warn!(broker_id=%broker_id, account_id=%account_id,
+                                    instrument_id=%instrument_id, error=%error,
+                                    "broker instrument capability lookup failed");
+                                None
+                            }
+                        };
+                        account_capabilities.push(serde_json::json!({
+                            "broker_id": broker_id,
+                            "account_id": account_id,
+                            "instrument_id": instrument_id,
+                            "capabilities": capabilities
+                        }));
+                    }
                     let funding_transfers = s.database.collection::<Document>("broker_funding_transfers");
                     match funding_transfers.find_one(doc!{
                         "owner_uid":&owner_uid,
@@ -222,6 +247,7 @@ pub(super) async fn get_broker_readiness(
         "can_submit": can_submit,
         "dispatch_enabled": dispatch_enabled,
         "items": selected,
+        "account_capabilities": account_capabilities,
         "blockers": blockers,
         "message": if can_submit {
             "Selected live broker accounts passed the current account-readiness checks."
