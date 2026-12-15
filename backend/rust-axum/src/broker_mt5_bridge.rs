@@ -428,6 +428,31 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         self.request(owner_uid, account_id, reqwest::Method::DELETE, &suffix, None, false).await?
             .ok_or_else(|| ContractError::Broker("MT5 cancellation acknowledgement missing".into()))
     }
+
+    async fn close_position(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        position_id: &str,
+        volume: Option<Decimal>,
+        idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if position_id.is_empty() || position_id.len() > 20
+            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 5 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || volume.is_some_and(|quantity| quantity <= Decimal::ZERO)
+        {
+            return Err(ContractError::InvalidOrder("invalid MT5 position close ticket, volume or idempotency key".into()));
+        }
+        let suffix = format!("positions/{position_id}/close");
+        let body = serde_json::json!({
+            "idempotency_key": idempotency_key,
+            "volume": volume.map(|quantity| quantity.normalize().to_string()),
+        });
+        self.request(owner_uid, account_id, reqwest::Method::POST, &suffix, Some(body), false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 position-close acknowledgement missing".into()))
+    }
 }
 
 #[cfg(test)]
