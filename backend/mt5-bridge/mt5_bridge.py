@@ -853,6 +853,8 @@ def open_positions(broker_id: str, account_id: str):
         entry_price = Decimal(str(position.price_open))
         mark_price = Decimal(str(position.price_current))
         pnl = Decimal(str(position.profit)) + Decimal(str(getattr(position, "swap", 0)))
+        stop_loss = Decimal(str(getattr(position, "sl", 0) or 0))
+        take_profit = Decimal(str(getattr(position, "tp", 0) or 0))
         position_type = int(position.type)
         if position_type == int(terminal.POSITION_TYPE_BUY):
             side = "Buy"
@@ -863,8 +865,9 @@ def open_positions(broker_id: str, account_id: str):
         position_id = str(position.ticket)
         instrument_id = str(position.symbol).strip()
         if (not position_id.isdigit() or not instrument_id
-                or not all(value.is_finite() for value in (quantity, entry_price, mark_price, pnl))
-                or quantity <= 0 or entry_price <= 0 or mark_price <= 0):
+                or not all(value.is_finite() for value in (quantity, entry_price, mark_price, pnl, stop_loss, take_profit))
+                or quantity <= 0 or entry_price <= 0 or mark_price <= 0
+                or stop_loss < 0 or take_profit < 0):
             raise RuntimeError("MT5 open-position inventory contains invalid identity, quantity, price or P&L")
         result.append({
             "broker_id": broker_id,
@@ -876,6 +879,8 @@ def open_positions(broker_id: str, account_id: str):
             "entry_price": decimal_text(entry_price),
             "mark_price": decimal_text(mark_price),
             "unrealized_pnl": decimal_text(pnl),
+            "stop_loss": decimal_text(stop_loss) if stop_loss > 0 else None,
+            "take_profit": decimal_text(take_profit) if take_profit > 0 else None,
             "observed_at_ms": observed_at,
         })
     return result
