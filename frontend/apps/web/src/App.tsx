@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinMarketDataCoverage, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinMarketDataCoverage, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -471,8 +471,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   const [accountId,setAccountId]=useState("");
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
-  const [coverage,setCoverage]=useState<QoinMarketDataCoverage|null>(null);
-  const [coverageError,setCoverageError]=useState("");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
   const exnessMinimumWindow=exnessIntervalMinutes*30;
@@ -482,10 +480,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   useEffect(()=>{const selectedClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider==="exness"&&hasExness;const needsMt5=!sourceProvider.startsWith("mt5_")&&((selectedClass==="stocks")||(selectedClass==="forex"&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
-  useEffect(()=>{let active=true;setCoverage(null);setCoverageError("");
-    getQoinMarketDataCoverage(symbol,venue).then(value=>{if(active)setCoverage(value);}).catch(error=>{if(active)setCoverageError(error instanceof Error?error.message:"Historical archive coverage unavailable.");});
-    return()=>{active=false;};
-  },[symbol,venue]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -533,12 +527,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,authenticated,onRequire
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
-    <div className="backtest-metrics" aria-live="polite">
-      <div><span>Stored historical events</span><strong>{coverage?coverage.historical_event_count.toLocaleString():coverageError||"Loading…"}</strong></div>
-      <div><span>Historical range</span><strong>{coverage?.first_event_ts_ms?new Date(coverage.first_event_ts_ms).toLocaleDateString(): "—"} – {coverage?.last_event_ts_ms?new Date(coverage.last_event_ts_ms).toLocaleDateString():"—"}</strong></div>
-      <div><span>Event types</span><strong>{coverage?Object.entries(coverage.event_type_counts||{}).map(([name,count])=>name+" "+count).join(" · ")||"None":"—"}</strong></div>
-    </div>
-    <p className="disclaimer">Live ticks remain memory-first and are not archived in MongoDB. Coverage above describes stored historical source records only.</p>
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
