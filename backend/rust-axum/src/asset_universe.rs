@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(AssetClass::from_market_class(MarketClass::Future), Some(AssetClass::Derivative));
         assert_eq!(AssetClass::from_market_class(MarketClass::Option), Some(AssetClass::Derivative));
         assert_eq!(AssetClass::from_market_class(MarketClass::CryptoSpot), None);
-        assert_eq!(AssetClass::from_market_class(MarketClass::Etf), None);
+        assert_eq!(AssetClass::from_market_class(MarketClass::Etf), Some(AssetClass::Stock));
     }
 
     #[test]
