@@ -349,6 +349,33 @@ pub struct BrokerCommissionSchedule {
     pub observed_at_ms: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerPositionSnapshot {
+    pub broker_id: String,
+    pub account_id: String,
+    pub position_id: String,
+    pub instrument_id: String,
+    pub side: OrderSide,
+    pub quantity: Decimal,
+    pub entry_price: Decimal,
+    pub mark_price: Decimal,
+    pub unrealized_pnl: Decimal,
+    pub observed_at_ms: i64,
+}
+
+impl BrokerPositionSnapshot {
+    pub fn validate(&self, broker_id: &str, account_id: &str) -> Result<(), ContractError> {
+        if !self.broker_id.eq_ignore_ascii_case(broker_id) || self.account_id != account_id
+            || self.position_id.trim().is_empty() || self.instrument_id.trim().is_empty()
+            || self.quantity <= Decimal::ZERO || self.entry_price <= Decimal::ZERO
+            || self.mark_price <= Decimal::ZERO || self.observed_at_ms <= 0
+        {
+            return Err(ContractError::InvalidAccount("broker position identity, quantity, prices or observation time is invalid".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrokerOrderReceipt {
     pub broker_id: String,
@@ -966,6 +993,15 @@ pub trait BrokerAdapter: Send + Sync {
     }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
+    /// Fetch the authenticated account's complete open-position inventory.
+    /// Adapters unable to provide a complete snapshot must return Unsupported.
+    async fn open_positions(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+    ) -> Result<Vec<BrokerPositionSnapshot>, ContractError> {
+        Err(ContractError::Unsupported("adapter does not expose authoritative open-position inventory".into()))
+    }
     /// Close all or part of an existing provider position. The adapter must
     /// verify that the position belongs to this owner/account before dispatch.
     /// The idempotency key is persisted by the caller before crossing the broker boundary.
