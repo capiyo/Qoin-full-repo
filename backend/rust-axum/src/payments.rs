@@ -746,7 +746,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     if query_code != 0 {
         let _ = tx.update_one(
             doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
-            doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now()}},
+            doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
             None,
         ).await;
         return StatusCode::OK;
@@ -754,6 +754,36 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
 
     let transaction_status = mpesa_result_parameter(result, "TransactionStatus")
         .and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase();
+    let current_status = existing.get_str("status").unwrap_or_default();
+    if matches!(current_status, "succeeded" | "failed" | "rejected") {
+        let agrees = (current_status == "succeeded"
+            && matches!(transaction_status.as_str(), "completed" | "successful" | "success"))
+            || (current_status == "failed"
+                && matches!(transaction_status.as_str(), "failed" | "cancelled" | "canceled" | "rejected"));
+        if agrees && current_status == "succeeded" {
+            if release_withdrawal_reservation(s, &uid, &id).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
+        } else if agrees && current_status == "failed" {
+            if refund_withdrawal(s, &uid, &id, amount).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
+        } else {
+            tracing::error!(transaction_id=%id, current_status=%current_status, provider_status=%transaction_status,
+                "Late M-Pesa status query conflicts with an already settled withdrawal; funds were not moved again");
+            let _ = tx.update_one(doc!{"_id":&id},
+                doc!{"$set":{"status_query_conflict":transaction_status,"status_query_conflict_at":DateTime::now()}},None).await;
+        }
+        return StatusCode::OK;
+    }
+    if query_code != 0 {
+        let _ = tx.update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
+            None,
+        ).await;
+        return StatusCode::OK;
+    }
     if matches!(transaction_status.as_str(), "completed" | "successful" | "success") {
         let receipt = mpesa_result_parameter(result, "ReceiptNo")
             .or_else(|| mpesa_result_parameter(result, "TransactionReceipt"))
