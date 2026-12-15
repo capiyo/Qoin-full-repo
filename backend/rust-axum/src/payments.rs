@@ -773,11 +773,13 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     };
     let tx = transaction_collection(s);
     if query_code != 0 {
-        let _ = tx.update_one(
+        if tx.update_one(
             doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
             None,
-        ).await;
+        ).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
         return StatusCode::OK;
     }
 
@@ -813,8 +815,10 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         } else {
             tracing::error!(transaction_id=%id, current_status=%current_status, provider_status=%transaction_status,
                 "Late M-Pesa status query conflicts with an already settled withdrawal; funds were not moved again");
-            let _ = tx.update_one(doc!{"_id":&id},
-                doc!{"$set":{"status_query_conflict":transaction_status,"status_query_conflict_at":DateTime::now()}},None).await;
+            if tx.update_one(doc!{"_id":&id},
+                doc!{"$set":{"status_query_conflict":transaction_status,"status_query_conflict_at":DateTime::now()}},None).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
         }
         return StatusCode::OK;
     }
@@ -831,11 +835,13 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
             .or_else(|| mpesa_result_parameter(result, "ReceiverPartyPublicName"))
             .and_then(Value::as_str).unwrap_or_default();
         if receipt.is_empty() || confirmed_amount != Some(amount) || !receiver.starts_with(&phone) {
-            let _ = tx.update_one(
+            if tx.update_one(
                 doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
                 doc!{"$set":{"status":"unknown","status_query_error":"completed status did not match the reserved withdrawal amount/recipient/receipt","status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
                 None,
-            ).await;
+            ).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
             tracing::error!(transaction_id=%id,"M-Pesa status query did not match the recorded withdrawal");
             return StatusCode::OK;
         }
