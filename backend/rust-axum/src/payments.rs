@@ -781,6 +781,7 @@ mod tests {
         assert_eq!(json_i64(&serde_json::json!(-0.5)), None);
     }
 
+    #[test]
     fn parses_daraja_numeric_codes_from_string_or_number() {
         assert_eq!(json_i64(&serde_json::json!(0)), Some(0));
         assert_eq!(json_i64(&serde_json::json!("1032")), Some(1032));
