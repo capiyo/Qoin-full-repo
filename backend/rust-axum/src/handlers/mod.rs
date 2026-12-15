@@ -1348,6 +1348,37 @@ mod broker_receipt_lifecycle_tests {
     }
 
     #[test]
+    fn durable_execution_fingerprint_covers_fee_identity_and_fill_semantics() {
+        let original = execution_report("deal-fingerprint", "1.0", "1.0", "100", "-0.1", 1000);
+        let base = broker_execution_fingerprint(
+            &original, "client-1", rust_decimal::Decimal::from(1),
+        );
+        assert_eq!(
+            base,
+            broker_execution_fingerprint(&original, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        let mut changed_fee = original.clone();
+        changed_fee.fee_amount = Some("-0.2".parse().unwrap());
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&changed_fee, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        let mut changed_account = original.clone();
+        changed_account.account_id = "account-2".to_owned();
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&changed_account, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&original, "client-1", rust_decimal::Decimal::from(2)),
+        );
+    }
+
+    #[test]
     fn broker_execution_reports_update_fill_average_and_fees_idempotently() {
         let first = execution_report("deal-1", "0.6", "0.6", "100", "-0.1", 1000);
         let second = execution_report("deal-2", "1.0", "0.4", "110", "-0.2", 2000);
