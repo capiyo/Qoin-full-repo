@@ -2592,6 +2592,7 @@ pub(crate) async fn run(){
         .route("/internal/orders/:broker_order_id/cancel",post(crate::live_execution::cancel_live_order))
         .route("/internal/order-operations/:idempotency_key",get(crate::live_execution::get_order_operation))
         .route("/internal/positions",get(crate::live_execution::get_live_positions))
+        .route("/internal/positions/:position_id/protection",post(crate::live_execution::modify_live_position_protection))
         .route("/internal/positions/:position_id/close",post(crate::live_execution::close_live_position))
         .route("/internal/position-operations/:idempotency_key",get(crate::live_execution::get_position_operation))
         .route("/internal/trading/kill-switch",post(set_trading_enabled))
