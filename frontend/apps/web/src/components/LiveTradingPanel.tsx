@@ -13,6 +13,9 @@ import {
   closeQoinBrokerPosition,
   modifyQoinBrokerPositionProtection,
   getQoinPositionOperation,
+  cancelQoinBrokerOrder,
+  modifyQoinBrokerOrder,
+  getQoinOrderOperation,
   type QoinBrokerPosition,
   type QoinBrokerOperationStatus,
   type QoinOrderHistoryItem,
@@ -63,6 +66,8 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyBusyId, setHistoryBusyId] = useState("");
+  const [orderOperationBusyId, setOrderOperationBusyId] = useState("");
+  const [orderAmendDrafts, setOrderAmendDrafts] = useState<Record<string, { price: string; stop_loss: string; take_profit: string }>>({});
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [livePositions, setLivePositions] = useState<QoinBrokerPosition[]>([]);
@@ -230,6 +235,65 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       setHistoryError(reason instanceof Error ? reason.message : "Order reconciliation failed.");
     } finally {
       setHistoryBusyId("");
+    }
+  }
+
+  async function cancelHistoryOrder(item: QoinOrderHistoryItem) {
+    const brokerOrderId = item.broker_receipt?.broker_order_id;
+    if (!brokerOrderId || orderOperationBusyId || !window.confirm("Cancel this pending broker order?")) return;
+    const key = clientOrderId();
+    setOrderOperationBusyId(item.client_order_id);
+    setHistoryError("");
+    try {
+      await cancelQoinBrokerOrder(
+        brokerOrderId,
+        { broker_id: item.broker_id, account_id: item.account_id },
+        key,
+      );
+      const status = await getQoinOrderOperation(key);
+      setHistoryError("Cancellation operation: " + (status.reconciliation_status ?? status.status)
+        + (status.reconciliation_required ? " · broker reconciliation still required" : ""));
+      await refreshOrderHistory();
+    } catch (reason) {
+      setHistoryError((reason instanceof Error ? reason.message : "Broker cancellation is unresolved.")
+        + " Reconcile the original operation before retrying.");
+    } finally {
+      setOrderOperationBusyId("");
+    }
+  }
+
+  async function amendHistoryOrder(item: QoinOrderHistoryItem) {
+    const brokerOrderId = item.broker_receipt?.broker_order_id;
+    if (!brokerOrderId || orderOperationBusyId) return;
+    const draft = orderAmendDrafts[item.client_order_id] ?? { price: "", stop_loss: "", take_profit: "" };
+    if (!draft.price.trim() && !draft.stop_loss.trim() && !draft.take_profit.trim()) {
+      setHistoryError("Enter a new pending entry price, stop-loss or take-profit.");
+      return;
+    }
+    const key = clientOrderId();
+    setOrderOperationBusyId(item.client_order_id);
+    setHistoryError("");
+    try {
+      await modifyQoinBrokerOrder(
+        brokerOrderId,
+        {
+          broker_id: item.broker_id,
+          account_id: item.account_id,
+          ...(draft.price.trim() ? { price: draft.price.trim() } : {}),
+          ...(draft.stop_loss.trim() ? { stop_loss: draft.stop_loss.trim() } : {}),
+          ...(draft.take_profit.trim() ? { take_profit: draft.take_profit.trim() } : {}),
+        },
+        key,
+      );
+      const status = await getQoinOrderOperation(key);
+      setHistoryError("Amendment operation: " + (status.reconciliation_status ?? status.status)
+        + (status.reconciliation_required ? " · broker reconciliation still required" : ""));
+      await refreshOrderHistory();
+    } catch (reason) {
+      setHistoryError((reason instanceof Error ? reason.message : "Broker order amendment is unresolved.")
+        + " Reconcile the original operation before retrying.");
+    } finally {
+      setOrderOperationBusyId("");
     }
   }
 
@@ -538,6 +602,14 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         {orderHistory.slice(0, 8).map((item) => {
           const order = item.request?.order;
           const lifecycle = item.execution_lifecycle;
+          const brokerOrderId = item.broker_receipt?.broker_order_id;
+          const pendingOrder = Boolean(order && order.order_type !== "market" && brokerOrderId
+            && !["filled", "rejected", "failed", "cancelled", "canceled", "expired"].includes(item.status));
+          const draft = orderAmendDrafts[item.client_order_id] ?? {
+            price: order?.limit_price ?? order?.stop_price ?? "",
+            stop_loss: "",
+            take_profit: "",
+          };
           const needsReconciliation = item.reconciliation_required === true
             || (item.dispatch_started === true
               && !["filled", "rejected", "failed", "rejected_preflight", "cancelled", "canceled", "expired"].includes(item.status));
@@ -555,6 +627,17 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
               onClick={() => void reconcileHistoryOrder(item.client_order_id)}>
               {historyBusyId === item.client_order_id ? "Reconciling…" : "Reconcile"}
             </button> : null}
+            {pendingOrder ? <>
+              <div className="qoin-live-order-fields">
+                <label>New entry price<input inputMode="decimal" value={draft.price} onChange={(event) => setOrderAmendDrafts(current => ({ ...current, [item.client_order_id]: { ...draft, price: event.target.value } }))} placeholder="Keep current price" /></label>
+                <label>New stop-loss<input inputMode="decimal" value={draft.stop_loss} onChange={(event) => setOrderAmendDrafts(current => ({ ...current, [item.client_order_id]: { ...draft, stop_loss: event.target.value } }))} placeholder="Keep current level" /></label>
+                <label>New take-profit<input inputMode="decimal" value={draft.take_profit} onChange={(event) => setOrderAmendDrafts(current => ({ ...current, [item.client_order_id]: { ...draft, take_profit: event.target.value } }))} placeholder="Keep current level" /></label>
+              </div>
+              <div className="qoin-live-order-actions">
+                <button type="button" className="qoin-live-review-button" disabled={!!orderOperationBusyId} onClick={() => void amendHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Amending…" : "Amend pending order"}</button>
+                <button type="button" className="qoin-live-review-button" disabled={!!orderOperationBusyId} onClick={() => void cancelHistoryOrder(item)}>{orderOperationBusyId === item.client_order_id ? "Processing…" : "Cancel pending order"}</button>
+              </div>
+            </> : null}
           </div>;
         })}
       </div>
