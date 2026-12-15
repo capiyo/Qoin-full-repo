@@ -777,9 +777,11 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         return StatusCode::OK;
     }
     if matches!(transaction_status.as_str(), "completed" | "successful" | "success") {
+        // A status-query OriginatorConversationID/TransactionID is not a payout
+        // receipt. Require the provider's explicit receipt parameter before success.
         let receipt = mpesa_result_parameter(result, "ReceiptNo")
             .or_else(|| mpesa_result_parameter(result, "TransactionReceipt"))
-            .and_then(Value::as_str).or_else(|| result["TransactionID"].as_str()).unwrap_or_default();
+            .and_then(Value::as_str).unwrap_or_default();
         let confirmed_amount = mpesa_result_parameter(result, "Amount")
             .or_else(|| mpesa_result_parameter(result, "TransactionAmount"))
             .and_then(json_i64);
