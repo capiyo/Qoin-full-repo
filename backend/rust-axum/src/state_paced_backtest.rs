@@ -25,6 +25,47 @@ use crate::{
     MarketEvent, SymbolState,
 };
 
+/// Resolve the exact instrument identity and market class used by live ingestion.
+/// Provider names and symbol spelling are never allowed to select a mechanics profile.
+pub(crate) async fn resolve_canonical_market_instrument(
+    definitions: &Collection<Document>,
+    venue: &str,
+    symbol: &str,
+) -> Result<crate::market_instrument::InstrumentDefinition, String> {
+    if venue.trim().is_empty() || symbol.trim().is_empty() {
+        return Err("canonical market instrument requires a venue and native symbol".to_owned());
+    }
+    let document = definitions
+        .find_one(doc! { "venue_id": venue, "native_symbol": symbol }, None)
+        .await
+        .map_err(|error| format!("canonical market instrument lookup failed: {error}"))?
+        .ok_or_else(|| format!("no canonical market instrument is registered for {venue}:{symbol}"))?;
+    let definition: crate::market_instrument::InstrumentDefinition =
+        mongodb::bson::from_document(document)
+            .map_err(|error| format!("canonical market instrument is invalid: {error}"))?;
+    definition.validate()
+        .map_err(|error| format!("canonical market instrument failed validation: {error}"))?;
+    if definition.venue_id != venue || definition.native_symbol != symbol {
+        return Err("canonical market instrument lookup returned a different venue or native symbol".to_owned());
+    }
+    Ok(definition)
+}
+
+pub(crate) fn market_profile_for_definition(
+    definition: &crate::market_instrument::InstrumentDefinition,
+) -> Result<qoin_vector_engine::MarketProfile, String> {
+    use crate::market_instrument::MarketClass;
+    match definition.market_class {
+        MarketClass::Forex => Ok(qoin_vector_engine::MarketProfile::Forex),
+        MarketClass::Equity | MarketClass::Etf => Ok(qoin_vector_engine::MarketProfile::Stocks),
+        class if class.is_derivative() => Ok(qoin_vector_engine::MarketProfile::Derivatives),
+        MarketClass::CryptoSpot => Err(
+            "Crypto Spot has no live seven-variable mechanics profile; backtesting is disabled to preserve live decision parity".to_owned()
+        ),
+        _ => Err("canonical instrument class has no live seven-variable mechanics profile".to_owned()),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct WindowSourceMetadata {
     /// Provider identity is provenance, not an engine or venue selector.
