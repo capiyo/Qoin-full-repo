@@ -7129,6 +7129,7 @@ mod vector_ingestion_tests {
         assert_eq!(state.mark_price, Some(101.0));
         assert_eq!(state.basis_bps, Some(100.0));
         assert_eq!(state.funding_rate, Some(0.001));
+        assert_eq!(state.last_funding_ts_ms, Some(2_000));
     }
 
     #[test]
@@ -7179,6 +7180,7 @@ mod vector_ingestion_tests {
         liquidation.liquidation_side = Some("long".into());
         apply(&mut state, &liquidation);
         assert_eq!(state.liquidation_pressure, -1.0);
+        assert_eq!(state.last_liquidation_ts_ms, Some(1_000));
 
         let next = event("trade-1", "trade", 61_000);
         apply(&mut state, &next);
@@ -7191,11 +7193,13 @@ mod vector_ingestion_tests {
         let mut first = event("oi-1", "open_interest", 1_000);
         first.open_interest = Some(1_000.0);
         apply(&mut state, &first);
+        assert_eq!(state.last_open_interest_change_ts_ms, None);
         let mut second = event("oi-2", "open_interest", 2_000);
         second.open_interest = Some(1_100.0);
         apply(&mut state, &second);
 
         assert_eq!(state.open_interest, Some(1_100.0));
+        assert_eq!(state.last_open_interest_change_ts_ms, Some(2_000));
         assert!((state.open_interest_change - 0.1).abs() < 1e-12);
     }
 }
