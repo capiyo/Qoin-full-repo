@@ -322,7 +322,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
     let cutoff = DateTime::from_millis(chrono::Utc::now().timestamp_millis().saturating_sub(60_000));
     let filter = doc!{
         "type":"withdrawal",
-        "status":{"$in":["processing","unknown"]},
+        "status":{"$in":["pending","processing","unknown"]},
         "$or":[
             {"status_query_last_requested_at":{"$exists":false}},
             {"status_query_last_requested_at":{"$lte":cutoff}}
@@ -339,7 +339,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
         let receipt = item.get_str("receipt_number").unwrap_or_default().to_owned();
         let requested_at = DateTime::now();
         let claimed = transaction_collection(s).update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]},"$or":[
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]},"$or":[
                 {"status_query_last_requested_at":{"$exists":false}},
                 {"status_query_last_requested_at":{"$lte":cutoff}}
             ]},
@@ -383,7 +383,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
         if query_originator.is_empty() { continue; }
         let query_conversation = body["ConversationID"].as_str().unwrap_or_default();
         let _=transaction_collection(s).update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status_query_originator_id":query_originator,"status_query_conversation_id":query_conversation,"status_query_accepted_at":DateTime::now()},
                  "$addToSet":{"status_query_originator_ids":query_originator}},
             None,
@@ -745,7 +745,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     let tx = transaction_collection(s);
     if query_code != 0 {
         let _ = tx.update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
             None,
         ).await;
@@ -790,7 +790,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
             .and_then(Value::as_str).unwrap_or_default();
         if receipt.is_empty() || confirmed_amount != Some(amount) || !receiver.starts_with(&phone) {
             let _ = tx.update_one(
-                doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+                doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
                 doc!{"$set":{"status":"unknown","status_query_error":"completed status did not match the reserved withdrawal amount/recipient/receipt","status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
                 None,
             ).await;
@@ -798,7 +798,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
             return StatusCode::OK;
         }
         match tx.update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(receipt),"status_query_transaction_status":transaction_status,"completed_at":DateTime::now()}},
             None,
         ).await {
@@ -814,7 +814,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
 
     if matches!(transaction_status.as_str(), "failed" | "cancelled" | "canceled" | "rejected") {
         match tx.update_one(
-            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status":"failed","status_query_transaction_status":transaction_status,"failure_reason":mpesa_result_parameter(result,"TransactionReason").and_then(Value::as_str).unwrap_or("M-Pesa confirmed withdrawal failure"),"completed_at":DateTime::now()}},
             None,
         ).await {
@@ -834,7 +834,7 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
         "unknown"
     };
     match tx.update_one(
-        doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+        doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
         doc!{"$set":{"status":next_status,"status_query_transaction_status":transaction_status,"status_query_checked_at":DateTime::now(),"status_query_last_requested_at":DateTime::now()}},
         None,
     ).await {
