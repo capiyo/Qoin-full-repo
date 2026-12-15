@@ -592,6 +592,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           {positionOperationStates[position.position_id] ? <small>Last operation: {positionOperationStates[position.position_id]}</small> : null}
         </div>)}
       </div>
+      <div className="qoin-live-order-history">
         <div className="qoin-live-order-history-heading">
           <strong>Recent broker orders</strong>
           <button type="button" className="qoin-live-review-button" onClick={() => void refreshOrderHistory()} disabled={historyLoading}>Refresh</button>
