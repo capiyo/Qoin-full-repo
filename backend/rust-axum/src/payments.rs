@@ -338,6 +338,31 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
     Ok(())
 }
 
+fn b2c_status_query_payload(
+    initiator: &str,
+    credential: &str,
+    shortcode: &str,
+    result_url: &str,
+    timeout_url: &str,
+    receipt: &str,
+    original_conversation: &str,
+    occasion: &str,
+) -> Value {
+    json!({
+        "Initiator":initiator,
+        "SecurityCredential":credential,
+        "CommandID":"TransactionStatusQuery",
+        "TransactionID":receipt,
+        "OriginalConversationID":original_conversation,
+        "PartyA":shortcode,
+        "IdentifierType":4,
+        "QueueTimeOutURL":timeout_url,
+        "ResultURL":result_url,
+        "Remarks":"Funspot withdrawal status reconciliation",
+        "Occasion":occasion
+    })
+}
+
 async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
     use futures_util::TryStreamExt;
     let token = match access_token(s).await { Ok(value) => value, Err(_) => return Ok(()) };
@@ -378,19 +403,10 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
 
         // TransactionStatusQuery is read-only: it reconciles the original
         // conversation and never resubmits the customer's payout.
-        let payload = json!({
-            "Initiator":initiator,
-            "SecurityCredential":credential,
-            "CommandID":"TransactionStatusQuery",
-            "TransactionID":receipt,
-            "OriginalConversationID":original_conversation,
-            "PartyA":shortcode,
-            "IdentifierType":4,
-            "QueueTimeOutURL":timeout_url,
-            "ResultURL":result_url,
-            "Remarks":"Funspot withdrawal status reconciliation",
-            "Occasion":id
-        });
+        let payload = b2c_status_query_payload(
+            &initiator, &credential, &shortcode, &result_url, &timeout_url,
+            &receipt, &original_conversation, &id,
+        );
         let response = match s.http_client.post(format!("{}/mpesa/transactionstatus/v1/query",base))
             .bearer_auth(&token).json(&payload).timeout(Duration::from_secs(20)).send().await {
                 Ok(value) => value,
@@ -1070,6 +1086,23 @@ mod tests {
         for expected in ["initiating", "pending", "processing", "unknown"] {
             assert!(statuses.iter().any(|value| value.as_str() == Some(expected)));
         }
+    }
+
+    #[test]
+    fn builds_read_only_b2c_status_query_using_original_reference() {
+        let payload = b2c_status_query_payload(
+            "initiator", "encrypted-credential", "600000",
+            "https://example.test/result?token=secret",
+            "https://example.test/timeout?token=secret",
+            "", "original-b2c-reference", "withdrawal-123",
+        );
+        assert_eq!(payload["CommandID"], "TransactionStatusQuery");
+        assert_eq!(payload["TransactionID"], "");
+        assert_eq!(payload["OriginalConversationID"], "original-b2c-reference");
+        assert_eq!(payload["IdentifierType"], 4);
+        assert_eq!(payload["Occasion"], "withdrawal-123");
+        assert_eq!(payload["ResultURL"], "https://example.test/result?token=secret");
+        assert_eq!(payload["QueueTimeOutURL"], "https://example.test/timeout?token=secret");
     }
 
     #[test]
