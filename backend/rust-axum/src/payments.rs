@@ -640,6 +640,98 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
     StatusCode::OK
 }
 
+fn mpesa_result_parameter<'a>(result: &'a Value, key: &str) -> Option<&'a Value> {
+    result["ResultParameters"]["ResultParameter"].as_array()?.iter()
+        .find(|item| item["Key"].as_str() == Some(key))
+        .map(|item| &item["Value"])
+}
+
+async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result: &Value) -> StatusCode {
+    let id = existing.get_str("_id").unwrap_or_default().to_owned();
+    let uid = existing.get_str("user_id").unwrap_or_default().to_owned();
+    let amount = existing.get_i64("amount_kes").unwrap_or(0);
+    let phone = existing.get_str("phone_number").unwrap_or_default().to_owned();
+    let query_code = match callback_result_code(&result["ResultCode"]) {
+        Some(code) => code,
+        None => return StatusCode::BAD_REQUEST,
+    };
+    let tx = transaction_collection(s);
+    if query_code != 0 {
+        let _ = tx.update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"$set":{"status":"unknown","status_query_error":result["ResultDesc"].as_str().unwrap_or("M-Pesa status query failed"),"status_query_checked_at":DateTime::now()}},
+            None,
+        ).await;
+        return StatusCode::OK;
+    }
+
+    let transaction_status = mpesa_result_parameter(result, "TransactionStatus")
+        .and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase();
+    if matches!(transaction_status.as_str(), "completed" | "successful" | "success") {
+        let receipt = mpesa_result_parameter(result, "ReceiptNo")
+            .or_else(|| mpesa_result_parameter(result, "TransactionReceipt"))
+            .and_then(Value::as_str).or_else(|| result["TransactionID"].as_str()).unwrap_or_default();
+        let confirmed_amount = mpesa_result_parameter(result, "Amount")
+            .or_else(|| mpesa_result_parameter(result, "TransactionAmount"))
+            .and_then(json_i64);
+        let receiver = mpesa_result_parameter(result, "CreditPartyName")
+            .or_else(|| mpesa_result_parameter(result, "ReceiverPartyPublicName"))
+            .and_then(Value::as_str).unwrap_or_default();
+        if receipt.is_empty() || confirmed_amount != Some(amount) || !receiver.starts_with(&phone) {
+            let _ = tx.update_one(
+                doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+                doc!{"$set":{"status":"unknown","status_query_error":"completed status did not match the reserved withdrawal amount/recipient/receipt","status_query_checked_at":DateTime::now()}},
+                None,
+            ).await;
+            tracing::error!(transaction_id=%id,"M-Pesa status query did not match the recorded withdrawal");
+            return StatusCode::OK;
+        }
+        match tx.update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"$set":{"status":"succeeded","receipt_number":receipt,"mpesa_transaction_id":result["TransactionID"].as_str().unwrap_or(receipt),"status_query_transaction_status":transaction_status,"completed_at":DateTime::now()}},
+            None,
+        ).await {
+            Ok(updated) if updated.matched_count > 0 => {},
+            Ok(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+        }
+        if release_withdrawal_reservation(s, &uid, &id).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
+        return StatusCode::OK;
+    }
+
+    if matches!(transaction_status.as_str(), "failed" | "cancelled" | "canceled" | "rejected") {
+        match tx.update_one(
+            doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+            doc!{"$set":{"status":"failed","status_query_transaction_status":transaction_status,"failure_reason":mpesa_result_parameter(result,"TransactionReason").and_then(Value::as_str).unwrap_or("M-Pesa confirmed withdrawal failure"),"completed_at":DateTime::now()}},
+            None,
+        ).await {
+            Ok(updated) if updated.matched_count > 0 => {},
+            Ok(_) => return StatusCode::OK,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+        }
+        if refund_withdrawal(s, &uid, &id, amount).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
+        return StatusCode::OK;
+    }
+
+    let next_status = if matches!(transaction_status.as_str(), "pending" | "processing" | "queued" | "in progress") {
+        "processing"
+    } else {
+        "unknown"
+    };
+    match tx.update_one(
+        doc!{"_id":&id,"status":{"$in":["processing","unknown"]}},
+        doc!{"$set":{"status":next_status,"status_query_transaction_status":transaction_status,"status_query_checked_at":DateTime::now()}},
+        None,
+    ).await {
+        Ok(_) => StatusCode::OK,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
     if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let result=&body["Result"];
@@ -647,6 +739,12 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     let originator=result["OriginatorConversationID"].as_str().unwrap_or_default();
     if originator.is_empty() { return StatusCode::BAD_REQUEST; }
     let tx=transaction_collection(&s);
+    if let Some(status_query) = match tx.find_one(doc!{"status_query_originator_id":originator,"type":"withdrawal"},None).await {
+        Ok(value) => value,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR,
+    } {
+        return apply_b2c_status_query_result(&s, status_query, result).await;
+    }
     let existing=match tx.find_one(doc!{"originator_conversation_id":originator,"type":"withdrawal"},None).await {
         Ok(Some(value))=>value,_=>return StatusCode::INTERNAL_SERVER_ERROR
     };
@@ -706,9 +804,12 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
 
 fn b2c_timeout_filter(originator: &str) -> Document {
     doc!{
-        "originator_conversation_id":originator,
+        "$or":[
+            {"originator_conversation_id":originator},
+            {"status_query_originator_id":originator}
+        ],
         "type":"withdrawal",
-        "status":{"$in":["initiating","pending","processing"]}
+        "status":{"$in":["initiating","pending","processing","unknown"]}
     }
 }
 
@@ -723,7 +824,7 @@ pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<Ca
     // not leave a later acknowledgement in "pending" with funds reserved.
     match transaction_collection(&s).update_one(
         b2c_timeout_filter(originator),
-        doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},
+        doc!{"$set":{"status":"unknown","timeout_received_at":DateTime::now()}},
         None,
     ).await {
         Ok(_) => StatusCode::OK,
