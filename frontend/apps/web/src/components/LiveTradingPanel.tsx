@@ -9,6 +9,12 @@ import {
   submitQoinOrder,
   reconcileQoinOrder,
   getQoinOrderHistory,
+  getQoinBrokerPositions,
+  closeQoinBrokerPosition,
+  modifyQoinBrokerPositionProtection,
+  getQoinPositionOperation,
+  type QoinBrokerPosition,
+  type QoinBrokerOperationStatus,
   type QoinOrderHistoryItem,
   type QoinReconciledOrderReceipt,
   type QoinBrokerAccount,
@@ -59,6 +65,14 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [historyBusyId, setHistoryBusyId] = useState("");
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [livePositions, setLivePositions] = useState<QoinBrokerPosition[]>([]);
+  const [positionsLoading, setPositionsLoading] = useState(false);
+  const [positionError, setPositionError] = useState("");
+  const [positionBusyId, setPositionBusyId] = useState("");
+  const [partialCloseVolumes, setPartialCloseVolumes] = useState<Record<string, string>>({});
+  const [positionStopLossDrafts, setPositionStopLossDrafts] = useState<Record<string, string>>({});
+  const [positionTakeProfitDrafts, setPositionTakeProfitDrafts] = useState<Record<string, string>>({});
+  const [positionOperationStates, setPositionOperationStates] = useState<Record<string, string>>({});
   const [routePreview, setRoutePreview] = useState<QoinForexRoutePreview | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const fxPair = /^forex$/i.test(assetClass.trim()) ? forexPairFor(symbol) : null;
@@ -218,6 +232,112 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       setHistoryBusyId("");
     }
   }
+
+  async function refreshBrokerPositions() {
+    if (!selectedAccount) return;
+    setPositionsLoading(true);
+    try {
+      const result = await getQoinBrokerPositions(selectedAccount.broker_id, selectedAccount.account_id);
+      setLivePositions(result.items);
+      setPositionError("");
+    } catch (reason) {
+      setPositionError(reason instanceof Error ? reason.message : "Broker position inventory is unavailable.");
+    } finally {
+      setPositionsLoading(false);
+    }
+  }
+
+  async function closeBrokerPosition(position: QoinBrokerPosition, partial: boolean) {
+    if (!selectedAccount || positionBusyId) return;
+    const volume = partial ? (partialCloseVolumes[position.position_id] ?? "").trim() : "";
+    if (partial && (!volume || !Number.isFinite(Number(volume)) || Number(volume) <= 0 || Number(volume) >= Number(position.quantity))) {
+      setPositionError("Partial-close volume must be positive and smaller than the current broker position quantity.");
+      return;
+    }
+    const key = clientOrderId();
+    setPositionBusyId(position.position_id);
+    setPositionError("");
+    try {
+      await closeQoinBrokerPosition(
+        position.position_id,
+        { broker_id: selectedAccount.broker_id, account_id: selectedAccount.account_id, ...(partial ? { volume } : {}) },
+        key,
+      );
+      const status: QoinBrokerOperationStatus = await getQoinPositionOperation(key);
+      setPositionOperationStates(current => ({ ...current, [position.position_id]: status.reconciliation_status ?? status.status }));
+      await refreshBrokerPositions();
+    } catch (reason) {
+      setPositionError((reason instanceof Error ? reason.message : "Broker position close is unresolved.")
+        + " Check the original operation before attempting another close.");
+      setPositionOperationStates(current => ({ ...current, [position.position_id]: "reconciliation_required" }));
+    } finally {
+      setPositionBusyId("");
+    }
+  }
+
+  async function amendPositionProtection(position: QoinBrokerPosition) {
+    if (!selectedAccount || positionBusyId) return;
+    const stopLoss = (positionStopLossDrafts[position.position_id] ?? position.stop_loss ?? "").trim();
+    const takeProfit = (positionTakeProfitDrafts[position.position_id] ?? position.take_profit ?? "").trim();
+    if (!stopLoss && !takeProfit) {
+      setPositionError("Supply at least one positive stop-loss or take-profit price.");
+      return;
+    }
+    const key = clientOrderId();
+    setPositionBusyId(position.position_id);
+    setPositionError("");
+    try {
+      await modifyQoinBrokerPositionProtection(
+        position.position_id,
+        {
+          broker_id: selectedAccount.broker_id,
+          account_id: selectedAccount.account_id,
+          ...(stopLoss ? { stop_loss: stopLoss } : {}),
+          ...(takeProfit ? { take_profit: takeProfit } : {}),
+        },
+        key,
+      );
+      const status: QoinBrokerOperationStatus = await getQoinPositionOperation(key);
+      setPositionOperationStates(current => ({ ...current, [position.position_id]: status.reconciliation_status ?? status.status }));
+      await refreshBrokerPositions();
+    } catch (reason) {
+      setPositionError((reason instanceof Error ? reason.message : "Broker protection amendment is unresolved.")
+        + " Reconcile the original operation before retrying.");
+      setPositionOperationStates(current => ({ ...current, [position.position_id]: "reconciliation_required" }));
+    } finally {
+      setPositionBusyId("");
+    }
+  }
+
+  useEffect(() => {
+    if (!open || !selectedAccount) {
+      setLivePositions([]);
+      setPositionsLoading(false);
+      return;
+    }
+    let active = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      setPositionsLoading(true);
+      try {
+        const result = await getQoinBrokerPositions(selectedAccount.broker_id, selectedAccount.account_id);
+        if (active) {
+          setLivePositions(result.items);
+          setPositionError("");
+        }
+      } catch (reason) {
+        if (active) setPositionError(reason instanceof Error ? reason.message : "Broker position inventory is unavailable.");
+      } finally {
+        inFlight = false;
+        if (active) setPositionsLoading(false);
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => { void refresh(); }, 5_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [open, selectedAccount?.broker_id, selectedAccount?.account_id]);
 
   const quantityValue = Number(quantity);
   const stopValue = Number(protectiveStop);
@@ -380,6 +500,30 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       {reconciledReceipt ? <div className="qoin-live-receipt" role="status"><strong>Broker operation reconciled</strong><span>{reconciledReceipt.status} · {reconciledReceipt.broker_order_id}</span></div> : null}
       <div className="qoin-live-order-history">
         <div className="qoin-live-order-history-heading">
+          <strong>Broker-confirmed open positions</strong>
+          <button type="button" className="qoin-live-review-button" onClick={() => void refreshBrokerPositions()} disabled={positionsLoading}>Refresh</button>
+        </div>
+        {positionsLoading ? <p>Refreshing broker positions…</p> : null}
+        {positionError ? <p className="qoin-live-error" role="alert">{positionError}</p> : null}
+        {!positionsLoading && livePositions.length === 0 ? <p>No open positions reported by this broker account.</p> : null}
+        {livePositions.map((position) => <div className="qoin-live-receipt" key={position.position_id}>
+          <strong>{position.instrument_id} · {position.side.toUpperCase()}</strong>
+          <span>Qty {position.quantity} · Entry {position.entry_price} · Mark {position.mark_price}</span>
+          <small>Unrealized P/L {position.unrealized_pnl} · SL {position.stop_loss ?? "—"} · TP {position.take_profit ?? "—"}</small>
+          <div className="qoin-live-order-fields">
+            <label>Partial close volume<input inputMode="decimal" value={partialCloseVolumes[position.position_id] ?? ""} onChange={(event) => setPartialCloseVolumes(current => ({ ...current, [position.position_id]: event.target.value }))} placeholder="Optional broker quantity" /></label>
+            <label>Stop-loss<input inputMode="decimal" value={positionStopLossDrafts[position.position_id] ?? position.stop_loss ?? ""} onChange={(event) => setPositionStopLossDrafts(current => ({ ...current, [position.position_id]: event.target.value }))} placeholder="Existing level preserved if blank" /></label>
+            <label>Take-profit<input inputMode="decimal" value={positionTakeProfitDrafts[position.position_id] ?? position.take_profit ?? ""} onChange={(event) => setPositionTakeProfitDrafts(current => ({ ...current, [position.position_id]: event.target.value }))} placeholder="Existing level preserved if blank" /></label>
+          </div>
+          <div className="qoin-live-order-actions">
+            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, false)}>{positionBusyId === position.position_id ? "Processing…" : "Close position"}</button>
+            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void closeBrokerPosition(position, true)}>Partial close</button>
+            <button type="button" className="qoin-live-review-button" disabled={positionBusyId === position.position_id || !!positionBusyId} onClick={() => void amendPositionProtection(position)}>Update protection</button>
+          </div>
+          {positionOperationStates[position.position_id] ? <small>Last operation: {positionOperationStates[position.position_id]}</small> : null}
+        </div>)}
+      </div>
+        <div className="qoin-live-order-history-heading">
           <strong>Recent broker orders</strong>
           <button type="button" className="qoin-live-review-button" onClick={() => void refreshOrderHistory()} disabled={historyLoading}>Refresh</button>
         </div>
@@ -409,7 +553,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           </div>;
         })}
       </div>
-      <small>Only opening market positions with an attached stop-loss are supported. Pending orders, cancellation and position closing are not enabled yet.</small>
+      <small>Available operations depend on the selected broker adapter. MT5-backed accounts support pending-order price/protection amendments, cancellation, full/partial closes and native protection; other providers expose only their implemented capabilities. Quantity amendments and wallet-to-broker funding remain unsupported.</small>
     </div> : null}
   </section>;
 }
