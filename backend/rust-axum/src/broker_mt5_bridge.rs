@@ -273,6 +273,8 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             position_inventory: true, close_positions: true, partial_close_positions: true,
             position_protection: true, execution_history: true, commission_schedule: commission_schedule_available,
             order_reconciliation: true, position_reconciliation: true, financing_costs: false,
+            account_discovery: false, account_snapshots: true, instrument_discovery: false, instrument_specifications: true,
+            internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
         })
     }
 

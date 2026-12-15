@@ -313,7 +313,7 @@ mod tests {
                 streaming_execution_reports: false,
                 position_inventory: false, close_positions: false, partial_close_positions: false,
                 position_protection: false, execution_history: false, commission_schedule: false,
-                order_reconciliation: false, position_reconciliation: false, financing_costs: false,
+                order_reconciliation: false, position_reconciliation: false, financing_costs: false, account_discovery: false, account_snapshots: false, instrument_discovery: false, instrument_specifications: false, internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
             })
         }
 
@@ -405,7 +405,7 @@ mod tests {
             streaming_execution_reports: false,
             position_inventory: false, close_positions: false, partial_close_positions: false,
             position_protection: false, execution_history: false, commission_schedule: false,
-            order_reconciliation: false, position_reconciliation: false, financing_costs: false,
+            order_reconciliation: false, position_reconciliation: false, financing_costs: false, account_discovery: false, account_snapshots: false, instrument_discovery: false, instrument_specifications: false, internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
         };
         assert!(fx_capabilities_eligible(&capabilities));
         let mut unsupported = capabilities;

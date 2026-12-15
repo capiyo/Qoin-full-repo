@@ -463,6 +463,8 @@ export type QoinBrokerCapabilities = {
   position_inventory: boolean; close_positions: boolean; partial_close_positions: boolean;
   position_protection: boolean; execution_history: boolean; commission_schedule: boolean;
   order_reconciliation: boolean; position_reconciliation: boolean; financing_costs: boolean;
+  account_discovery: boolean; account_snapshots: boolean; instrument_discovery: boolean; instrument_specifications: boolean;
+  internal_account_transfers: boolean; wallet_to_broker_funding: boolean; broker_to_wallet_withdrawals: boolean;
 };
 export type QoinBrokerReadiness = {
   selected_count: number; execution_ready_count: number; connected_account_count: number; funding_confirmed_count?: number;

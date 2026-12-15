@@ -355,6 +355,20 @@ pub struct BrokerCapabilities {
     pub position_reconciliation: bool,
     /// Provider exposes verified swap/financing terms for the instrument.
     pub financing_costs: bool,
+    /// Provider can discover accounts independently of linked account IDs.
+    pub account_discovery: bool,
+    /// Provider can return a verified account balance/equity/margin snapshot.
+    pub account_snapshots: bool,
+    /// Provider can enumerate instruments for the selected account.
+    pub instrument_discovery: bool,
+    /// Provider can return validated specifications for a known instrument.
+    pub instrument_specifications: bool,
+    /// Provider supports transfers between its own accounts, not Funspot wallet funding.
+    pub internal_account_transfers: bool,
+    /// Provider can fund a broker account directly from the Funspot wallet.
+    pub wallet_to_broker_funding: bool,
+    /// Provider can withdraw broker funds directly into the Funspot wallet.
+    pub broker_to_wallet_withdrawals: bool,
 }
 
 /// Provider-published commission schedule for one account/instrument pair.
@@ -1456,7 +1470,7 @@ mod tests {
                 fractional_quantity: true, streaming_execution_reports: true,
                 position_inventory: false, close_positions: false, partial_close_positions: false,
                 position_protection: false, execution_history: false, commission_schedule: false,
-                order_reconciliation: false, position_reconciliation: false, financing_costs: false,
+                order_reconciliation: false, position_reconciliation: false, financing_costs: false, account_discovery: false, account_snapshots: false, instrument_discovery: false, instrument_specifications: false, internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
             })
         }
 
@@ -1695,7 +1709,7 @@ mod tests {
             fractional_quantity: false, streaming_execution_reports: false,
             position_inventory: false, close_positions: false, partial_close_positions: false,
             position_protection: false, execution_history: false, commission_schedule: false,
-            order_reconciliation: false, position_reconciliation: false, financing_costs: false,
+            order_reconciliation: false, position_reconciliation: false, financing_costs: false, account_discovery: false, account_snapshots: false, instrument_discovery: false, instrument_specifications: false, internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
         };
         assert!(validate_capabilities(&order, &capabilities).is_ok());
         let mut unsupported = order.clone();
