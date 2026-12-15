@@ -474,6 +474,35 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         Ok(positions)
     }
 
+    async fn modify_position_protection(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        position_id: &str,
+        stop_loss: Option<Decimal>,
+        take_profit: Option<Decimal>,
+        idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if position_id.is_empty() || position_id.len() > 20
+            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 12 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+            || (stop_loss.is_none() && take_profit.is_none())
+            || stop_loss.is_some_and(|price| price <= Decimal::ZERO)
+            || take_profit.is_some_and(|price| price <= Decimal::ZERO)
+        {
+            return Err(ContractError::InvalidOrder("invalid MT5 position protection levels or idempotency key".into()));
+        }
+        let body = serde_json::json!({
+            "idempotency_key": idempotency_key,
+            "stop_loss": stop_loss.map(|price| price.normalize().to_string()),
+            "take_profit": take_profit.map(|price| price.normalize().to_string()),
+        });
+        let suffix = format!("positions/{position_id}/protection");
+        self.request(owner_uid, account_id, reqwest::Method::POST, &suffix, Some(body), false).await?
+            .ok_or_else(|| ContractError::Broker("MT5 position-protection acknowledgement missing".into()))
+    }
+
     async fn close_position(
         &self,
         owner_uid: &str,
