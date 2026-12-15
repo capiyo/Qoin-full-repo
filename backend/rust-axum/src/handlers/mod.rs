@@ -2694,16 +2694,9 @@ pub(crate) async fn ingest(
                                 // Resolve the seven-variable profile exclusively
                                 // from the validated canonical instrument master.
                                 // Do not infer a market from symbol spelling.
-                                let profile = match definition.market_class {
-                                    crate::market_instrument::MarketClass::Forex =>
-                                        Some(qoin_vector_engine::MarketProfile::Forex),
-                                    crate::market_instrument::MarketClass::Equity
-                                    | crate::market_instrument::MarketClass::Etf =>
-                                        Some(qoin_vector_engine::MarketProfile::Stocks),
-                                    class if class.is_derivative() =>
-                                        Some(qoin_vector_engine::MarketProfile::Derivatives),
-                                    _ => None,
-                                };
+                                let profile = crate::state_paced_backtest::market_profile_for_definition(
+                                    &definition,
+                                ).ok();
                                 if let Some(profile) = profile {
                                     match crate::state_paced_backtest::evaluate_market_profile_state(
                                         &event,
