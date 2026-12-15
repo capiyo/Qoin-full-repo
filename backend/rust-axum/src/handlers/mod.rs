@@ -512,17 +512,31 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
                 Some("sell")=>{state.signed_flow-=size;state.signed_quote_flow-=quote_volume;}, _=>{} }
             state.total_trade_size+=size; state.total_trade_quote_volume+=quote_volume;
             state.trade_count=state.trade_count.saturating_add(1); state.event_intensity+=1.0; }
-        "liquidation" => { state.liquidation_events+=1; state.event_intensity+=2.0;
-            state.last_liquidation_side=event.liquidation_side.clone();
-            match event.liquidation_side.as_deref() { Some("long")=>state.liquidation_pressure-=1.0,
-                Some("short")=>state.liquidation_pressure+=1.0, _=>{} } }
-        "funding" => if event.funding_rate.is_some(){state.funding_rate=event.funding_rate;},
-        "mark_price" => if event.funding_rate.is_some() { state.funding_rate = event.funding_rate; },
-        "open_interest" => if let Some(current) = event.open_interest {
+        "liquidation" => {
+            if matches!(event.liquidation_side.as_deref(), Some("long" | "short")) {
+                state.liquidation_events += 1;
+                state.event_intensity += 2.0;
+                state.last_liquidation_side = event.liquidation_side.clone();
+                state.last_liquidation_ts_ms = Some(event.ts_ms);
+                match event.liquidation_side.as_deref() {
+                    Some("long") => state.liquidation_pressure -= 1.0,
+                    Some("short") => state.liquidation_pressure += 1.0,
+                    _ => {}
+                }
+            }
+        }
+        "funding" | "mark_price" => {
+            if let Some(rate) = event.funding_rate.filter(|value| value.is_finite()) {
+                state.funding_rate = Some(rate);
+                state.last_funding_ts_ms = Some(event.ts_ms);
+            }
+        }
+        "open_interest" => if let Some(current) = event.open_interest.filter(|value| value.is_finite() && *value > 0.0) {
             if let Some(previous) = state.open_interest.filter(|value| *value > 0.0) {
                 state.open_interest_change = ((current - previous) / previous).clamp(-3.0, 3.0);
             }
             state.open_interest = Some(current);
+            state.last_open_interest_ts_ms = Some(event.ts_ms);
         },
         "book" => {}, _ => {}
     }
