@@ -434,6 +434,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
         owner_uid: &str,
         account_id: &str,
         broker_order_id: &str,
+        price: Option<Decimal>,
         stop_loss: Option<Decimal>,
         take_profit: Option<Decimal>,
         idempotency_key: &str,
@@ -442,16 +443,18 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             || !broker_order_id.bytes().all(|byte| byte.is_ascii_digit())
             || idempotency_key.len() < 12 || idempotency_key.len() > 128
             || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
-            || (stop_loss.is_none() && take_profit.is_none())
-            || stop_loss.is_some_and(|price| price <= Decimal::ZERO)
-            || take_profit.is_some_and(|price| price <= Decimal::ZERO)
+            || (price.is_none() && stop_loss.is_none() && take_profit.is_none())
+            || price.is_some_and(|value| value <= Decimal::ZERO)
+            || stop_loss.is_some_and(|value| value <= Decimal::ZERO)
+            || take_profit.is_some_and(|value| value <= Decimal::ZERO)
         {
-            return Err(ContractError::InvalidOrder("invalid MT5 order modification levels or idempotency key".into()));
+            return Err(ContractError::InvalidOrder("invalid MT5 order price/protection levels or idempotency key".into()));
         }
         let body = serde_json::json!({
             "idempotency_key": idempotency_key,
-            "stop_loss": stop_loss.map(|price| price.normalize().to_string()),
-            "take_profit": take_profit.map(|price| price.normalize().to_string()),
+            "price": price.map(|value| value.normalize().to_string()),
+            "stop_loss": stop_loss.map(|value| value.normalize().to_string()),
+            "take_profit": take_profit.map(|value| value.normalize().to_string()),
         });
         let suffix = format!("orders/{broker_order_id}/modify");
         self.request(owner_uid, account_id, reqwest::Method::POST, &suffix, Some(body), false).await?
