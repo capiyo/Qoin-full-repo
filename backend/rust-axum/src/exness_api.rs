@@ -1562,6 +1562,9 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "simulated_capital_currency":account_currency,
             "instrument_quote_currency":quote_currency,
             "broker_lot_step_and_margin":"lot minimum/step enforcement and margin are not modeled in this candle-proxy route",
+            "commission_schedule":"Exness commission_settings are not applied; the configured fee_bps assumption is used",
+            "price_tick_enforcement":"provider point_digits are recorded but simulated execution prices are not rounded to broker ticks",
+            "swap_and_sessions":"historical swap/rollover charges and broker session calendar are not modeled",
             "margin_model":"1x cash-equivalent long/short exposure; leverage and margin calls are not modeled",
             "live_orders_submitted":false
         }));
