@@ -2203,16 +2203,16 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     {
                         return Err("broker recovery receipt identity does not match owner-scoped order intent".into());
                     }
-                    // Query provider status for an existing broker order; never dispatch from recovery.
-                    if record.get_document("broker_receipt").is_ok() {
-                        receipt = adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id)
-                            .await.map_err(|error| format!("broker operation status unavailable: {error}"))?;
-                        receipt.client_order_id = client_order_id.clone();
-                        if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
-                            || receipt.account_id != account_id
-                        {
-                            return Err("broker status identity does not match the recorded account".into());
-                        }
+                    // Always refresh provider status after receipt lookup. Recovery never dispatches.
+                    let original_broker_order_id = receipt.broker_order_id.clone();
+                    receipt = adapter.order_status(&owner_uid, &account_id, &original_broker_order_id)
+                        .await.map_err(|error| format!("broker operation status unavailable: {error}"))?;
+                    receipt.client_order_id = client_order_id.clone();
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.broker_order_id != original_broker_order_id
+                    {
+                        return Err("broker status identity does not match the recorded account and order".into());
                     }
                     let now = chrono::Utc::now().timestamp_millis();
                     let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
