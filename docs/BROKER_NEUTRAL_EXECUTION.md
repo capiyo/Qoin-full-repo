@@ -121,6 +121,12 @@ Exness now has a native signed read-only API client and an opt-in tick ingestion
 The catalogue's static `execution_ready=false` values are conservative defaults and do not describe the runtime registry. A registered adapter still does not prove that a specific broker account, instrument, funding rail or order operation is production-ready. The live-order handler additionally requires a reconciled broker_funding_transfers record for the exact owner, broker and account. The M-Pesa wallet deposit/withdrawal routes do not implement Qoin-wallet-to-broker funding, and Exness internal transfers are only between eligible Exness accounts. This funding workflow remains an explicit implementation gap; never fabricate its confirmation record.
 
 
+## Provider-neutral position-close lifecycle extension
+
+The shared `BrokerAdapter::close_position` contract is the only engine-facing close boundary. The authenticated MT5 bridge implementation routes that operation for HFM, XM, FXPesa and FXTM through one normalized position-ticket/optional-volume request. The bridge verifies the allowlisted broker account and open position, validates the requested volume against the broker's live volume minimum/step and remaining position size, reserves the close idempotency key in the MongoDB journal before sending, and persists the broker receipt. Repeated completed requests return the stored receipt; ambiguous outcomes are held for reconciliation and are never blindly resubmitted.
+
+This does not imply that every provider supports position close. Adapters that have not implemented and tested the contract continue to return `Unsupported`. Exness remains explicitly unsupported for close through its adapter; no Exness-specific method is used by the shared execution engine. The MT5 bridge's close operation is not a substitute for the remaining common Rust-side position inventory, lifecycle reconciliation and provider conformance work.
+
 ## Full-money product direction
 
 Funspot's required product capability is automated real-money trading. Paper sessions and backtests are optional research tools, not the product's permanent mode. Live execution must be enabled per verified provider/account/instrument after explicit user authorization and release-readiness checks. Do not require manual approval for every signal or order where the user has already authorized automated live trading under the configured risk policy. Keep server-side ownership, funding, risk, idempotency and kill-switch enforcement mandatory.
