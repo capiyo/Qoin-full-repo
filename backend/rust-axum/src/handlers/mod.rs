@@ -443,6 +443,7 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
         let elapsed_ms = event.ts_ms.saturating_sub(previous_ts) as f64;
         let decay = (-std::f64::consts::LN_2 * elapsed_ms / 60_000.0).exp();
         state.signed_flow *= decay;
+        state.classified_trade_size *= decay;
         state.total_trade_size *= decay;
         state.total_trade_quote_volume *= decay;
         state.signed_quote_flow *= decay;
@@ -506,12 +507,32 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
         };
     }
     match event.event_type.as_str() {
-        "trade" => { let size=event.size.unwrap_or(0.0); let quote_volume=event.price.unwrap_or(0.0)*size;
-            match event.side.as_deref() {
-                Some("buy")=>{state.signed_flow+=size;state.signed_quote_flow+=quote_volume;},
-                Some("sell")=>{state.signed_flow-=size;state.signed_quote_flow-=quote_volume;}, _=>{} }
-            state.total_trade_size+=size; state.total_trade_quote_volume+=quote_volume;
-            state.trade_count=state.trade_count.saturating_add(1); state.event_intensity+=1.0; }
+        "trade" => {
+            let size = event.size.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(0.0);
+            let price = event.price.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(0.0);
+            let quote_volume = price * size;
+            if size > 0.0 {
+                match event.side.as_deref() {
+                    Some("buy") => {
+                        state.signed_flow += size;
+                        state.signed_quote_flow += quote_volume;
+                        state.classified_trade_size += size;
+                        state.last_signed_trade_ts_ms = Some(event.ts_ms);
+                    }
+                    Some("sell") => {
+                        state.signed_flow -= size;
+                        state.signed_quote_flow -= quote_volume;
+                        state.classified_trade_size += size;
+                        state.last_signed_trade_ts_ms = Some(event.ts_ms);
+                    }
+                    _ => {}
+                }
+            }
+            state.total_trade_size += size;
+            state.total_trade_quote_volume += quote_volume;
+            state.trade_count = state.trade_count.saturating_add(1);
+            state.event_intensity += 1.0;
+        }
         "liquidation" => {
             if matches!(event.liquidation_side.as_deref(), Some("long" | "short")) {
                 state.liquidation_events += 1;
@@ -544,9 +565,13 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
     state.last_event_ts_ms=Some(event.ts_ms);
     state.last_event_id=Some(event.event_id.clone());
     state.last_event_venue=Some(event.venue.clone());
-    if state.total_trade_size>0.0 && state.last_trade_ts_ms.is_some_and(|last_trade| event.ts_ms.saturating_sub(last_trade)<=60_000) {
-        state.order_flow_imbalance=(state.signed_flow/state.total_trade_size).clamp(-1.0,1.0);
-    } else { state.order_flow_imbalance=0.0; }
+    if state.classified_trade_size > 0.0
+        && state.last_signed_trade_ts_ms.is_some_and(|last_trade| event.ts_ms.saturating_sub(last_trade) <= 60_000)
+    {
+        state.order_flow_imbalance = (state.signed_flow / state.classified_trade_size).clamp(-1.0, 1.0);
+    } else {
+        state.order_flow_imbalance = 0.0;
+    }
     state.state_quality=((state.event_count as f64/100.0).sqrt()).min(1.0);
 }
 pub(crate) fn constant_time_token_match(expected: &[u8], supplied: &[u8]) -> bool {
