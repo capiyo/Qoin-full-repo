@@ -32,6 +32,26 @@ struct VerifiedSlippageEvidence {
     slippage_bps: Decimal,
 }
 
+fn validate_attached_stop(
+    side: crate::broker_contract::OrderSide,
+    stop: Decimal,
+    bid: Decimal,
+    ask: Decimal,
+) -> Result<(), ContractError> {
+    if stop <= Decimal::ZERO || bid <= Decimal::ZERO || ask < bid {
+        return Err(ContractError::InvalidOrder("attached stop or executable quote is invalid".into()));
+    }
+    match side {
+        crate::broker_contract::OrderSide::Buy if stop >= bid => Err(ContractError::InvalidOrder(
+            "buy-position stop-loss must be below the current bid".into(),
+        )),
+        crate::broker_contract::OrderSide::Sell if stop <= ask => Err(ContractError::InvalidOrder(
+            "sell-position stop-loss must be above the current ask".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn correlate_fill_to_quote(
     owner_uid: &str, account_id: &str, instrument_id: &str,
     side: crate::broker_contract::OrderSide, fill_timestamp_ms: i64,
@@ -663,14 +683,26 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             || (order.quantity - volume_min) % volume_step != Decimal::ZERO {
             return Err(ContractError::InvalidOrder("Exness order volume is outside current instrument limits".into()));
         }
+        // A live opening order must never leave this adapter without its native
+        // stop-loss. Validate both the provider's current tick precision and the
+        // stop's direction against a fresh, account-scoped executable quote.
+        let stop = protective_stop_price.ok_or_else(|| ContractError::InvalidOrder(
+            "Exness opening market positions require an attached native stop-loss".into(),
+        ))?;
+        let instrument = self.instrument_spec(owner_uid, &order.account_id, &order.instrument_id).await?;
+        instrument.validate_price(stop)?;
+        let quote = self.latest_quote(owner_uid, &order.account_id, &order.instrument_id).await?;
+        if quote.broker_id != "exness" || quote.account_id != order.account_id
+            || quote.instrument_id != order.instrument_id {
+            return Err(ContractError::Broker("Exness protective-stop quote identity mismatch".into()));
+        }
+        validate_attached_stop(order.side, stop, quote.bid, quote.ask)?;
         let mut body = serde_json::json!({
             "instrument": symbol,
             "side": match order.side { crate::broker_contract::OrderSide::Buy => "buy", crate::broker_contract::OrderSide::Sell => "sell" },
             "volume": order.quantity.normalize().to_string(),
+            "stop_loss_price": Value::String(stop.normalize().to_string()),
         });
-        if let Some(stop) = protective_stop_price {
-            body["stop_loss_price"] = Value::String(stop.normalize().to_string());
-        }
         // Establish the account transaction stream before crossing the broker boundary.
         // Without a live event channel, this adapter cannot safely reconcile an async ACK.
         client.ensure_transaction_stream().await.map_err(ContractError::Broker)?;
@@ -852,6 +884,19 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attached_stop_loss_is_required_to_be_valid_and_on_the_protective_side() {
+        use crate::broker_contract::OrderSide;
+        let bid = Decimal::from_str("1.1000").unwrap();
+        let ask = Decimal::from_str("1.1002").unwrap();
+        assert!(validate_attached_stop(OrderSide::Buy, Decimal::from_str("1.0990").unwrap(), bid, ask).is_ok());
+        assert!(validate_attached_stop(OrderSide::Sell, Decimal::from_str("1.1012").unwrap(), bid, ask).is_ok());
+        assert!(validate_attached_stop(OrderSide::Buy, Decimal::from_str("1.1000").unwrap(), bid, ask).is_err());
+        assert!(validate_attached_stop(OrderSide::Sell, Decimal::from_str("1.1002").unwrap(), bid, ask).is_err());
+        assert!(validate_attached_stop(OrderSide::Buy, Decimal::ZERO, bid, ask).is_err());
+        assert!(validate_attached_stop(OrderSide::Buy, Decimal::ONE, ask, bid).is_err());
+    }
 
     #[test]
     fn correlates_buy_and_sell_fills_against_executable_quote_sides() {
