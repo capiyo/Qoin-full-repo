@@ -534,9 +534,9 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
         "open_interest" => if let Some(current) = event.open_interest.filter(|value| value.is_finite() && *value > 0.0) {
             if let Some(previous) = state.open_interest.filter(|value| *value > 0.0) {
                 state.open_interest_change = ((current - previous) / previous).clamp(-3.0, 3.0);
+                state.last_open_interest_change_ts_ms = Some(event.ts_ms);
             }
             state.open_interest = Some(current);
-            state.last_open_interest_ts_ms = Some(event.ts_ms);
         },
         "book" => {}, _ => {}
     }
