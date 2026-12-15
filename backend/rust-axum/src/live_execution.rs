@@ -942,7 +942,7 @@ fn summarize_close_execution_reports(
     to_ms: i64,
 ) -> Result<Decimal, String> {
     let mut cumulative = Decimal::ZERO;
-    let mut previous_key: Option<(i64, String)> = None;
+    let mut previous_time_ms: Option<i64> = None;
     let mut execution_ids = HashSet::new();
     for report in reports {
         if !report.broker_id.eq_ignore_ascii_case(broker_id)
@@ -958,16 +958,15 @@ fn summarize_close_execution_reports(
         {
             return Err("broker execution report identity, time, fill or uniqueness validation failed".into());
         }
-        let key = (report.event_time_ms, report.execution_id.clone());
-        if previous_key.as_ref().is_some_and(|previous| key <= *previous) {
-            return Err("broker execution reports are not strictly ordered".into());
+        if previous_time_ms.is_some_and(|previous| report.event_time_ms < previous) {
+            return Err("broker execution reports are not ordered by event time".into());
         }
         cumulative = cumulative.checked_add(report.last_fill_quantity)
             .ok_or_else(|| "broker execution cumulative quantity overflowed".to_owned())?;
         if report.cumulative_quantity != cumulative {
             return Err("broker execution cumulative quantity does not match its fill sequence".into());
         }
-        previous_key = Some(key);
+        previous_time_ms = Some(report.event_time_ms);
     }
     Ok(cumulative)
 }
