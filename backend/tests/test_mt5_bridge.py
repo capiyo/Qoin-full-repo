@@ -160,7 +160,7 @@ class Mt5BridgeTests(unittest.TestCase):
     def test_pending_order_modification_is_durable_and_preserves_unspecified_levels(self):
         terminal = FakeTerminal()
         order = SimpleNamespace(
-            ticket=12345, symbol="EURUSD", state=0, price_open=1.1,
+            ticket=12345, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT, price_open=1.1,
             sl=1.09, tp=1.12, type_time=0, time_expiration=0,
         )
         terminal.orders = [order]
@@ -187,6 +187,24 @@ class Mt5BridgeTests(unittest.TestCase):
                     "idempotency_key":"modify-123456789", "take_profit":"1.13",
                 })
         self.assertEqual(terminal.send_count, 1)
+
+    def test_pending_order_modification_rejects_protective_level_on_wrong_side(self):
+        terminal = FakeTerminal()
+        terminal.orders = [SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
+            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            with self.assertRaisesRegex(ValueError, "correct side"):
+                BRIDGE.modify_order("hfm", "77", "12345", {
+                    "idempotency_key":"modify-123456789", "stop_loss":"1.11",
+                })
+        self.assertEqual(terminal.send_count, 0)
+        self.assertEqual(next(iter(journal.documents.values()))["status"], "rejected")
 
     def test_pending_order_modification_rejects_nonpositive_levels_before_dispatch(self):
         terminal = FakeTerminal()
