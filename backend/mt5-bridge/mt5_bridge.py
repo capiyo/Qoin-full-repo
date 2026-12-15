@@ -473,7 +473,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
                 or (take_profit and ((is_buy and take_profit <= target_entry_price) or (not is_buy and take_profit >= target_entry_price)
                     or abs(take_profit - target_entry_price) < minimum_distance))):
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
-            raise ValueError("entry and protective prices must be finite, tick-aligned, directionally valid and satisfy broker stop distance; existing stop-loss cannot be loosened")
+            raise ValueError("entry and protective prices must be finite, tick-aligned, on the correct side of the pending entry, satisfy broker stop distance, and never loosen an existing stop-loss")
         if "price" in requested:
             tick = terminal.symbol_info_tick(order.symbol)
             if tick is None or tick.bid <= 0 or tick.ask < tick.bid:
