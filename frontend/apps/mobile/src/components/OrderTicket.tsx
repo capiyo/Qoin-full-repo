@@ -2,14 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "./Typography";
 import {
-  getQoinBrokerAccounts, getQoinBrokerReadiness, getQoinForexRoutePreview, submitQoinOrder, reconcileQoinOrder,
-  type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness, type QoinForexRoutePreview,
+  getQoinBrokerAccounts, getQoinBrokerReadiness, getQoinForexRoutePreview, getQoinBrokerQuote, getQoinAlgorithmDecision, submitQoinOrder, reconcileQoinOrder,
+  type QoinBrokerAccount, type QoinBrokerOrderReceipt, type QoinBrokerReadiness, type QoinForexRoutePreview, type QoinVectorDecision,
 } from "@qoin/core";
 
 type Props = { symbol: string; quote?: unknown };
 
 function newClientOrderId() {
   return "qoin-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+function statePacedSymbolFor(symbol: string): string {
+  return symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
 }
 function forexPairFor(symbol: string): string | null {
   const leaf = symbol.trim().toUpperCase().split(":").pop()?.replace(/_EXNESS$/, "") ?? "";
@@ -22,7 +25,10 @@ export function OrderTicket({ symbol }: Props) {
   const [accounts,setAccounts]=useState<QoinBrokerAccount[]>([]);
   const [accountKey,setAccountKey]=useState("");
   const [readiness,setReadiness]=useState<QoinBrokerReadiness|null>(null);
-  const [side,setSide]=useState<"buy"|"sell">("buy");
+  const [liveDecision,setLiveDecision]=useState<QoinVectorDecision|null>(null);
+  const [quoteReady,setQuoteReady]=useState(false);
+  const [quoteStatus,setQuoteStatus]=useState("");
+  const [decisionLoading,setDecisionLoading]=useState(false);
   const [quantity,setQuantity]=useState("0.01");
   const [stop,setStop]=useState("");
   const [review,setReview]=useState(false);
@@ -70,6 +76,41 @@ export function OrderTicket({ symbol }: Props) {
     && item.account_id === selected?.account_id
     && item.instrument_id === orderInstrumentId
   )?.capabilities ?? null;
+
+  useEffect(()=>{
+    if(!open||!selected){
+      setQuoteReady(false);setLiveDecision(null);setDecisionLoading(false);setQuoteStatus("");
+      return;
+    }
+    let active=true,inFlight=false;
+    const refresh=async()=>{
+      if(inFlight)return;
+      inFlight=true;setDecisionLoading(true);
+      try{
+        const quote=await getQoinBrokerQuote(selected.broker_id,selected.account_id,orderInstrumentId);
+        if(!quote.quote_ready||!quote.quote||quote.state_paced_ingested!==true){
+          throw new Error("Selected broker has no fresh quote admitted to the state-paced engine.");
+        }
+        if(active){
+          setQuoteReady(true);
+          setQuoteStatus("Fresh "+selected.broker_id.toUpperCase()+" quote · "+quote.quote.bid+" / "+quote.quote.ask+" · state-paced feed connected");
+        }
+        const decision=await getQoinAlgorithmDecision(statePacedSymbolFor(symbol),selected.broker_id);
+        if(active)setLiveDecision(decision);
+      }catch(reason){
+        if(active){
+          setQuoteReady(false);setLiveDecision(null);
+          setQuoteStatus(reason instanceof Error?reason.message:"Live quote or authoritative decision is unavailable.");
+        }
+      }finally{
+        inFlight=false;
+        if(active)setDecisionLoading(false);
+      }
+    };
+    void refresh();
+    const interval=setInterval(()=>{void refresh();},5000);
+    return()=>{active=false;clearInterval(interval);};
+  },[open,selected?.broker_id,selected?.account_id,symbol,orderInstrumentId]);
   useEffect(()=>{
     if(!open||!selected){setReadiness(null);return;}
     let active=true;setReadiness(null);
@@ -79,8 +120,13 @@ export function OrderTicket({ symbol }: Props) {
   },[open,selected?.broker_id,selected?.account_id,orderInstrumentId]);
 
   const qty=Number(quantity),protectiveStop=Number(stop);
+  const side=liveDecision?.decision==="SELL"?"sell":"buy";
   const canReview=!!selected&&selected.account_type==="live"&&selected.status==="active"
     &&selected.trading_enabled&&!!readiness?.can_submit&&readiness.dispatch_enabled
+    &&quoteReady&&!decisionLoading&&!!liveDecision?.decision_id
+    &&liveDecision.state_paced_authoritative===true&&liveDecision.decision_authority==="state_paced_live"
+    &&(liveDecision.decision==="BUY"||liveDecision.decision==="SELL")
+    &&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true
     &&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true
     &&!!readiness?.items.some(item=>item.id===selected.broker_id&&item.execution_ready)
     &&(!fxPair||(!routeLoading&&!!routePreview?.routes.some(route=>route.broker_id===selected.broker_id&&route.account_id===selected.account_id)))
@@ -93,7 +139,7 @@ export function OrderTicket({ symbol }: Props) {
     try{
       const result=await submitQoinOrder({
         broker_id:selected.broker_id,
-        decision_id:`mobile:${orderId}`,
+        decision_id:liveDecision!.decision_id!,
         order:{client_order_id:orderId,account_id:selected.account_id,instrument_id:orderInstrumentId,
           side,order_type:"market",quantity:quantity.trim(),limit_price:null,stop_price:null,
           time_in_force:"GTC",reduce_only:false},
@@ -140,14 +186,15 @@ export function OrderTicket({ symbol }: Props) {
                   {routePreview.routes.map(route=><Text key={route.broker_id+":"+route.account_id} style={styles.blocker}>{route.broker_id.toUpperCase()} · {route.bid}/{route.ask} · {route.spread_bps} bps</Text>)}</>
                 :<Text style={styles.note}>No connected broker currently has a valid fresh quote for this pair. Live FX submission is disabled until a route is available.</Text>}
             </View>:null}
-            <View style={styles.sideRow}>
-              <Pressable style={[styles.side,side==="buy"&&styles.sideActive]} onPress={()=>{setSide("buy");setReview(false);}}><Text style={styles.sideText}>BUY</Text></Pressable>
-              <Pressable style={[styles.side,side==="sell"&&styles.sideActive]} onPress={()=>{setSide("sell");setReview(false);}}><Text style={styles.sideText}>SELL</Text></Pressable>
+            <View style={styles.readiness}>
+              <Text style={styles.readinessTitle}>Authoritative state-paced signal</Text>
+              <Text style={styles.note}>{decisionLoading?"Loading the latest seven-force decision…":liveDecision?.decision==="BUY"||liveDecision?.decision==="SELL"?liveDecision.decision+" · "+(liveDecision.model_version??"state-paced vector engine"):(liveDecision?.decision??"WAIT")+" · No executable BUY/SELL signal."}</Text>
+              <Text style={styles.blocker}>{quoteStatus}</Text>
             </View>
             <Text style={styles.label}>Quantity</Text><TextInput value={quantity} onChangeText={value=>{setQuantity(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input}/>
             <Text style={styles.label}>Protective stop price</Text><TextInput value={stop} onChangeText={value=>{setStop(value);setReview(false);}} keyboardType="decimal-pad" style={styles.input} placeholder="Required for a new position" placeholderTextColor="#848E9C"/>
             {readiness?<View style={styles.readiness}><Text style={styles.readinessTitle}>{readiness.can_submit&&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true?"Live account ready":"Live execution blocked"}</Text>{readiness.blockers.map(item=><Text key={item} style={styles.blocker}>{item}</Text>)}<Text style={styles.blocker}>{selectedCapabilities ? "Provider market orders: "+(selectedCapabilities.market_orders?"yes":"no")+" · native protection: "+(selectedCapabilities.native_protective_orders?"yes":"no")+" · account snapshot: "+(selectedCapabilities.account_snapshots?"yes":"no")+" · wallet funding: "+(selectedCapabilities.wallet_to_broker_funding?"yes":"no") : "Provider capabilities for this account/instrument are unavailable; live submission remains disabled."}</Text></View>:<Text style={styles.note}>Checking broker account and operator release gates…</Text>}
-            {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
+            {review?<View style={styles.review}><Text style={styles.readinessTitle}>Review before sending</Text><Text style={styles.note}>{side.toUpperCase()} {quantity} {symbol} · Market order · {liveDecision?.decision_id}</Text><Text style={styles.note}>Attached protective stop: {stop}</Text>
               <Text style={styles.note}>This sends a real-money order. Server-side quote, margin, instrument and risk checks run before dispatch.</Text>
               <Pressable disabled={!canReview||busy} style={[styles.primary,(!canReview||busy)&&styles.disabled]} onPress={()=>Alert.alert("Confirm real-money order",side.toUpperCase()+" "+quantity+" "+symbol+" will be sent to "+(selected?.account_name??"the selected account")+".",[ {text:"Cancel",style:"cancel"},{text:"Confirm & submit",style:"destructive",onPress:()=>void commit()} ])}>
                 {busy?<ActivityIndicator color="#0B0E11"/>:<Text style={styles.primaryText}>Confirm & submit live order</Text>}
