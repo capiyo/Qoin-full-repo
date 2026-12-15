@@ -402,7 +402,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
     if not client_id or len(client_id) < 12 or len(client_id) > 128 or not all(c.isalnum() or c in "._-~" for c in client_id):
         raise ValueError("stable order-modification idempotency key is required")
     requested = {}
-    for field in ("stop_loss", "take_profit"):
+    for field in ("price", "stop_loss", "take_profit"):
         raw = payload.get(field)
         if raw is not None:
             value = Decimal(str(raw))
@@ -410,7 +410,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
                 raise ValueError(f"{field} must be a finite positive price")
             requested[field] = decimal_text(value)
     if not requested:
-        raise ValueError("at least one protective level must be supplied")
+        raise ValueError("at least one pending entry price or protective level must be supplied")
     client_id_for_order = _client_id_for_ticket(broker_id, account_id, ticket)
     terminal, account = account_for(broker_id, account_id)
     if str(account.login) != str(account_id):
@@ -425,7 +425,8 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         journal.insert_one({
             "_id": reservation_id, "broker_id": broker_id, "account_id": str(account_id),
             "ticket": ticket, "client_order_id": client_id_for_order,
-            "fingerprint": fingerprint, "status": "dispatching", "created_at_ms": now_ms(),
+            "fingerprint": fingerprint, "requested": requested,
+            "status": "dispatching", "created_at_ms": now_ms(),
         })
     except Exception as error:
         if not _is_duplicate_key(error):
@@ -450,6 +451,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         stop_loss = Decimal(requested.get("stop_loss", str(order.sl or 0)))
         take_profit = Decimal(requested.get("take_profit", str(order.tp or 0)))
         entry_price = Decimal(str(order.price_open))
+        target_entry_price = Decimal(requested.get("price", str(order.price_open)))
         if order.type in (terminal.ORDER_TYPE_BUY_LIMIT, terminal.ORDER_TYPE_BUY_STOP):
             is_buy = True
         elif order.type in (terminal.ORDER_TYPE_SELL_LIMIT, terminal.ORDER_TYPE_SELL_STOP):
@@ -457,21 +459,43 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         else:
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
             raise ValueError("only active MT5 pending limit/stop orders can be amended")
-        minimum_distance = Decimal(str(info.point)) * Decimal(str(getattr(info, "trade_stops_level", 0)))
+        point = Decimal(str(info.point))
+        minimum_distance = point * Decimal(str(getattr(info, "trade_stops_level", 0)))
+        tick_size = Decimal(str(getattr(info, "trade_tick_size", 0) or info.point))
         if (not entry_price.is_finite() or entry_price <= 0
+                or not target_entry_price.is_finite() or target_entry_price <= 0
+                or tick_size <= 0 or target_entry_price % tick_size != 0
                 or any(value and (not value.is_finite() or value <= 0) for value in (stop_loss, take_profit))
-                or (stop_loss and ((is_buy and stop_loss >= entry_price) or (not is_buy and stop_loss <= entry_price)
-                    or abs(entry_price - stop_loss) < minimum_distance
+                or (stop_loss and ((is_buy and stop_loss >= target_entry_price) or (not is_buy and stop_loss <= target_entry_price)
+                    or abs(target_entry_price - stop_loss) < minimum_distance
                     or (current_stop_loss > 0 and ((is_buy and stop_loss < current_stop_loss)
                         or (not is_buy and stop_loss > current_stop_loss)))))
-                or (take_profit and ((is_buy and take_profit <= entry_price) or (not is_buy and take_profit >= entry_price)
-                    or abs(take_profit - entry_price) < minimum_distance))):
+                or (take_profit and ((is_buy and take_profit <= target_entry_price) or (not is_buy and take_profit >= target_entry_price)
+                    or abs(take_profit - target_entry_price) < minimum_distance))):
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
-            raise ValueError("protective levels must be on the correct side of the pending entry and satisfy broker stop distance")
+            raise ValueError("entry and protective prices must be finite, tick-aligned, directionally valid and satisfy broker stop distance; existing stop-loss cannot be loosened")
+        if "price" in requested:
+            tick = terminal.symbol_info_tick(order.symbol)
+            if tick is None or tick.bid <= 0 or tick.ask < tick.bid:
+                journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+                raise RuntimeError("MT5 returned no valid market quote for pending entry-price amendment")
+            bid = Decimal(str(tick.bid))
+            ask = Decimal(str(tick.ask))
+            if order.type == terminal.ORDER_TYPE_BUY_LIMIT:
+                valid_market_distance = target_entry_price < ask and ask - target_entry_price >= minimum_distance
+            elif order.type == terminal.ORDER_TYPE_BUY_STOP:
+                valid_market_distance = target_entry_price > ask and target_entry_price - ask >= minimum_distance
+            elif order.type == terminal.ORDER_TYPE_SELL_LIMIT:
+                valid_market_distance = target_entry_price > bid and target_entry_price - bid >= minimum_distance
+            else:
+                valid_market_distance = target_entry_price < bid and bid - target_entry_price >= minimum_distance
+            if not valid_market_distance:
+                journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
+                raise ValueError("new pending entry price is on the wrong side of the live market or inside broker stop distance")
         result = terminal.order_send({
             "action": terminal.TRADE_ACTION_MODIFY,
             "order": int(ticket),
-            "price": float(order.price_open),
+            "price": float(target_entry_price),
             "sl": float(stop_loss),
             "tp": float(take_profit),
             "type_time": order.type_time,
