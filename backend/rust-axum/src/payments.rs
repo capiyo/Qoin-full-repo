@@ -119,7 +119,7 @@ fn stk_password(shortcode: &str, passkey: &str, time: &str) -> String {
 }
 async fn ensure_wallet(s: &AppState, uid: &str) -> Result<(), StatusCode> {
     wallet_collection(s).update_one(doc!{"_id":uid},
-        doc!{"$setOnInsert":{"balance_kes":0_i64,"applied_transactions":Vec::<String>::new(),"reserved_transactions":Vec::<String>::new(),"refunded_transactions":Vec::<String>::new(),"created_at":DateTime::now()}},
+        doc!{"$setOnInsert":{"balance_kes":0_i64,"applied_transactions":Vec::<String>::new(),"reserved_transactions":Vec::<String>::new(),"refunded_transactions":Vec::<String>::new(),"reversed_transactions":Vec::<String>::new(),"created_at":DateTime::now()}},
         Some(UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
 }
@@ -160,6 +160,34 @@ async fn refund_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount
         doc!{"$set":{"wallet_refunded":true,"wallet_released":true}},None)
         .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(())
+}
+
+async fn reverse_withdrawal(s: &AppState, uid: &str, transaction_id: &str, amount: i64) -> Result<(), StatusCode> {
+    ensure_wallet(s, uid).await?;
+    let wallet = wallet_collection(s).find_one(doc!{"_id":uid},None).await
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let reserved = wallet.get_array("reserved_transactions").ok().is_some_and(|items|
+        items.iter().any(|value| value.as_str() == Some(transaction_id)));
+    if reserved {
+        refund_withdrawal(s, uid, transaction_id, amount).await?;
+    } else {
+        wallet_collection(s).update_one(
+            doc!{"_id":uid,"reversed_transactions":{"$ne":transaction_id}},
+            doc!{"$inc":{"balance_kes":amount},"$addToSet":{"reversed_transactions":transaction_id},
+                "$set":{"updated_at":DateTime::now()}},
+            None,
+        ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+    transaction_collection(s).update_one(
+        doc!{"_id":transaction_id},
+        doc!{"$set":{"status":"reversed","wallet_reversed":true,"wallet_released":true,"reversed_at":DateTime::now()}},
+        None,
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+
+fn is_b2c_reversal_status(status: &str) -> bool {
+    matches!(status.trim().to_ascii_lowercase().as_str(), "reversed" | "reversal")
 }
 
 async fn release_withdrawal_reservation(s: &AppState, uid: &str, transaction_id: &str) -> Result<(), StatusCode> {
@@ -755,6 +783,19 @@ async fn apply_b2c_status_query_result(s: &AppState, existing: Document, result:
     let transaction_status = mpesa_result_parameter(result, "TransactionStatus")
         .and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase();
     let current_status = existing.get_str("status").unwrap_or_default();
+    if is_b2c_reversal_status(&transaction_status) {
+        if matches!(current_status, "succeeded" | "pending" | "processing" | "unknown") {
+            if reverse_withdrawal(s, &uid, &id, amount).await.is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR;
+            }
+        } else {
+            tracing::error!(transaction_id=%id, current_status=%current_status,
+                "M-Pesa reported a withdrawal reversal after the wallet was already refunded or rejected; manual reconciliation required");
+            let _ = tx.update_one(doc!{"_id":&id},
+                doc!{"$set":{"status_query_conflict":"reversed","status_query_conflict_at":DateTime::now()}},None).await;
+        }
+        return StatusCode::OK;
+    }
     if matches!(current_status, "succeeded" | "failed" | "rejected") {
         let agrees = (current_status == "succeeded"
             && matches!(transaction_status.as_str(), "completed" | "successful" | "success"))
@@ -1022,6 +1063,14 @@ mod tests {
         for expected in ["initiating", "pending", "processing", "unknown"] {
             assert!(statuses.iter().any(|value| value.as_str() == Some(expected)));
         }
+    }
+
+    #[test]
+    fn recognizes_provider_confirmed_b2c_reversals() {
+        assert!(is_b2c_reversal_status("Reversed"));
+        assert!(is_b2c_reversal_status(" reversal "));
+        assert!(!is_b2c_reversal_status("Completed"));
+        assert!(!is_b2c_reversal_status("Pending"));
     }
 
     #[test]
