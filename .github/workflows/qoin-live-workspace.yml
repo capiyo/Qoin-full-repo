@@ -67,6 +67,7 @@ jobs:
     env:
       QOIN_WEB_URL: https://qoiny.netlify.app
       QOIN_API_URL: https://qoin-full-repo.onrender.com
+      QOIN_DIAGNOSTIC_API_URL: https://qoin-gateway.onrender.com
     steps:
       - uses: actions/checkout@v4
       - name: Verify production web, gateway, authentication and CORS
