@@ -413,7 +413,7 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
         let _=transaction_collection(s).update_one(
             doc!{"_id":&id,"status":{"$in":["pending","processing","unknown"]}},
             doc!{"$set":{"status_query_originator_id":query_originator,"status_query_conversation_id":query_conversation,"status_query_accepted_at":DateTime::now()},
-                 "$addToSet":{"status_query_originator_ids":query_originator}},
+                 "$push":{"status_query_originator_ids":{"$each":[query_originator],"$slice":-20}}},
             None,
         ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     }
@@ -428,6 +428,7 @@ pub(crate) async fn initialize(s: &AppState) -> Result<(), mongodb::error::Error
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"status_query_originator_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
+    tx.create_index(mongodb::IndexModel::builder().keys(doc!{"status_query_originator_ids":1}).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"originator_conversation_id":1})
         .options(IndexOptions::builder().unique(true).sparse(true).build()).build(),None).await?;
     tx.create_index(mongodb::IndexModel::builder().keys(doc!{"user_id":1,"created_at":-1}).build(),None).await?;
