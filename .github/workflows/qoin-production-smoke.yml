@@ -28,6 +28,7 @@ jobs:
     env:
       QOIN_WEB_URL: https://qoiny.netlify.app
       QOIN_API_URL: https://qoin-full-repo.onrender.com
+      QOIN_DIAGNOSTIC_API_URL: https://qoin-gateway.onrender.com
     steps:
       - name: Check out master
         uses: actions/checkout@v4
