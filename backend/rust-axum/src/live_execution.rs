@@ -648,7 +648,7 @@ pub(crate) async fn modify_live_order(
         || key.len()<12||key.len()>128
         || !key.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'~'))
         || request.stop_loss.is_none()&&request.take_profit.is_none()
-        || request.stop_loss.is_some_and(|v|!v.is_finite()||v<=rust_decimal::Decimal::ZERO)
+        || request.stop_loss.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
         || request.take_profit.is_some_and(|v|!v.is_finite()||v<=rust_decimal::Decimal::ZERO)
     {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, order, idempotency key and at least one positive protective level are required"}))).into_response();
