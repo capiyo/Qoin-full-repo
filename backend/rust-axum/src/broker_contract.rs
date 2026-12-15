@@ -1000,8 +1000,8 @@ pub trait BrokerAdapter: Send + Sync {
     }
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
     async fn cancel_order(&self, owner_uid: &str, account_id: &str, broker_order_id: &str) -> Result<BrokerOrderReceipt, ContractError>;
-    /// Amend protective levels on a provider-owned pending order. Adapters must
-    /// preserve all unspecified broker order fields and verify account ownership.
+    /// Amend a provider-owned pending order's entry price and/or protective
+    /// levels. Adapters preserve unspecified fields and verify account ownership.
     async fn modify_order(
         &self,
         _owner_uid: &str,
