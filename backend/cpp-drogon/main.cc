@@ -658,6 +658,17 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/orders", true);
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/orders/{1}/modify", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& brokerOrderId) {
+        if (brokerOrderId.empty() || brokerOrderId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid broker order ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyPostJson(req, std::move(cb),
+            "/internal/orders/" + drogon::utils::urlEncode(brokerOrderId) + "/modify", true);
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/orders/{1}/cancel", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& brokerOrderId) {
         if (brokerOrderId.empty() || brokerOrderId.size() > 128) {
