@@ -1063,7 +1063,7 @@ pub(crate) async fn get_position_operation(
                 }
                 if let Err(error)=operations.update_one(
                     doc!{"_id":operation.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null)},
-                    doc!{"$set":update},None
+                    doc!{"$set":update.clone()},None
                 ).await {
                     tracing::error!(error=%error,owner_uid=%owner_uid,"position operation reconciliation update failed");
                     reconciliation_error=Some("broker state was observed but reconciliation could not be persisted".into());
