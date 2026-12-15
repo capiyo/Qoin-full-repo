@@ -360,6 +360,10 @@ pub struct BrokerPositionSnapshot {
     pub entry_price: Decimal,
     pub mark_price: Decimal,
     pub unrealized_pnl: Decimal,
+    #[serde(default)]
+    pub stop_loss: Option<Decimal>,
+    #[serde(default)]
+    pub take_profit: Option<Decimal>,
     pub observed_at_ms: i64,
 }
 
@@ -368,7 +372,10 @@ impl BrokerPositionSnapshot {
         if !self.broker_id.eq_ignore_ascii_case(broker_id) || self.account_id != account_id
             || self.position_id.trim().is_empty() || self.instrument_id.trim().is_empty()
             || self.quantity <= Decimal::ZERO || self.entry_price <= Decimal::ZERO
-            || self.mark_price <= Decimal::ZERO || self.observed_at_ms <= 0
+            || self.mark_price <= Decimal::ZERO
+            || self.stop_loss.is_some_and(|price| price <= Decimal::ZERO)
+            || self.take_profit.is_some_and(|price| price <= Decimal::ZERO)
+            || self.observed_at_ms <= 0
         {
             return Err(ContractError::InvalidAccount("broker position identity, quantity, prices or observation time is invalid".into()));
         }
