@@ -159,11 +159,13 @@ the request before adapter dispatch and stores the acknowledgement; ambiguous
 outcomes are not automatically retried.
 
 The shared MT5 bridge implements this operation for bridge-owned active
-pending orders. It verifies the ticket against the bridge's owner/account order
-journal, preserves the existing entry price and any unspecified protective
-level, and uses a separate majority-write MongoDB idempotency journal. A
-repeated identical key returns the stored acknowledgement; reuse with changed
-parameters is rejected. This is an adapter acknowledgement, not proof that
-the broker's final order state has converged; callers must reconcile order
-status after an uncertain outcome. Other adapters remain unsupported until
-they implement equivalent ownership, idempotency, and provider-side checks.
+pending limit/stop orders. It verifies the ticket against the bridge's
+owner/account order journal, preserves the existing entry price and any
+unspecified protective level, validates level direction and broker stop
+distance, and refuses to loosen an existing stop-loss. It uses a separate
+majority-write MongoDB idempotency journal. A repeated identical key returns
+the stored acknowledgement; reuse with changed parameters is rejected. This
+is an adapter acknowledgement, not proof that the broker's final order state
+has converged; callers must reconcile order status after an uncertain outcome.
+Other adapters remain unsupported until they implement equivalent ownership,
+idempotency, and provider-side checks.
