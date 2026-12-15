@@ -971,6 +971,105 @@ fn exness_candle_limits(limits: &Value) -> Option<(u32, u64)> {
     Some((count, method_interval.max(global_interval)))
 }
 
+fn extract_text_value(value: &Value, keys: &[&str]) -> Option<String> {
+    fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
+        if depth == 0 {
+            return None;
+        }
+        if let Some(object) = value.as_object() {
+            for key in keys {
+                if let Some(raw) = object.get(*key).and_then(Value::as_str) {
+                    let value = raw.trim();
+                    if !value.is_empty() {
+                        return Some(value.to_owned());
+                    }
+                }
+            }
+            for child in object.values() {
+                if let Some(value) = visit(child, keys, depth - 1) {
+                    return Some(value);
+                }
+            }
+        } else if let Some(array) = value.as_array() {
+            for child in array {
+                if let Some(value) = visit(child, keys, depth - 1) {
+                    return Some(value);
+                }
+            }
+        }
+        None
+    }
+    visit(value, keys, 5)
+}
+
+fn extract_decimal_value(value: &Value, keys: &[&str]) -> Option<rust_decimal::Decimal> {
+    fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<rust_decimal::Decimal> {
+        if depth == 0 {
+            return None;
+        }
+        if let Some(object) = value.as_object() {
+            for key in keys {
+                let raw = object.get(*key)?;
+                let text = raw
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| raw.as_number().map(ToString::to_string));
+                if let Some(parsed) = text.and_then(|text| text.parse::<rust_decimal::Decimal>().ok())
+                    .filter(|number| *number > rust_decimal::Decimal::ZERO)
+                {
+                    return Some(parsed);
+                }
+            }
+            for child in object.values() {
+                if let Some(number) = visit(child, keys, depth - 1) {
+                    return Some(number);
+                }
+            }
+        } else if let Some(array) = value.as_array() {
+            for child in array {
+                if let Some(number) = visit(child, keys, depth - 1) {
+                    return Some(number);
+                }
+            }
+        }
+        None
+    }
+    visit(value, keys, 5)
+}
+
+fn extract_u32_value(value: &Value, keys: &[&str]) -> Option<u32> {
+    fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<u32> {
+        if depth == 0 {
+            return None;
+        }
+        if let Some(object) = value.as_object() {
+            for key in keys {
+                let raw = object.get(*key)?;
+                let parsed = raw
+                    .as_u64()
+                    .and_then(|number| u32::try_from(number).ok())
+                    .or_else(|| raw.as_str().and_then(|text| text.parse::<u32>().ok()));
+                if let Some(number) = parsed {
+                    return Some(number);
+                }
+            }
+            for child in object.values() {
+                if let Some(number) = visit(child, keys, depth - 1) {
+                    return Some(number);
+                }
+            }
+        } else if let Some(array) = value.as_array() {
+            for child in array {
+                if let Some(number) = visit(child, keys, depth - 1) {
+                    return Some(number);
+                }
+            }
+        }
+        None
+    }
+    visit(value, keys, 5)
+}
+
 fn extract_currency_code(value: &Value, keys: &[&str]) -> Option<String> {
     fn visit(value: &Value, keys: &[&str], depth: u8) -> Option<String> {
         if depth == 0 { return None; }
