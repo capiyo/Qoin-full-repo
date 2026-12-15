@@ -1302,6 +1302,53 @@ mod tests {
     use crate::state_paced::DEFAULT_MODEL_VERSION;
 
     #[test]
+    fn stale_funding_is_unavailable_even_when_newer_unrelated_trades_arrive() {
+        let event = MarketEvent {
+            event_id: "current-trade".into(),
+            venue: "binance_usdm".into(),
+            symbol: "BTCUSDT".into(),
+            event_type: "trade".into(),
+            ts_ms: 40_000_000,
+            price: Some(50_000.0),
+            size: Some(0.1),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        let state = SymbolState {
+            symbol: "BTCUSDT".into(),
+            last_event_ts_ms: Some(event.ts_ms),
+            last_trade_ts_ms: Some(event.ts_ms),
+            trade_count: 1,
+            order_flow_imbalance: 0.2,
+            funding_rate: Some(0.001),
+            last_funding_ts_ms: Some(event.ts_ms - 8 * 60 * 60 * 1_000 - 60_001),
+            state_quality: 1.0,
+            ..SymbolState::default()
+        };
+
+        let result = evaluate_market_profile_state(
+            &event,
+            &state,
+            qoin_vector_engine::MarketProfile::Derivatives,
+            "canonical:BTCUSDT",
+            "binance_usdm",
+        )
+        .unwrap();
+
+        assert!(result.unavailable_features.iter().any(|key| key == "funding_pressure"));
+        let funding_index = result.feature_names.iter()
+            .position(|key| key == "funding_pressure")
+            .unwrap();
+        assert_eq!(result.availability_statuses[funding_index], "unavailable");
+    }
+
+    #[test]
     fn shared_live_and_backtest_profile_builder_preserves_only_observed_derivative_inputs() {
         let event = MarketEvent {
             event_id: "event-1000".into(),
