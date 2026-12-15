@@ -604,7 +604,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
           const order = item.request?.order;
           const lifecycle = item.execution_lifecycle;
           const brokerOrderId = item.broker_receipt?.broker_order_id;
-          const pendingOrder = Boolean(order && ["limit", "stop"].includes(order.order_type) && brokerOrderId
+          const pendingOrder = Boolean(order && (order.order_type === "limit" || order.order_type === "stop") && brokerOrderId
             && !["filled", "rejected", "failed", "cancelled", "canceled", "expired"].includes(item.status.toLowerCase())
             && !["filled", "rejected", "failed", "cancelled", "canceled", "expired"].includes((item.broker_status ?? "").toLowerCase()));
           const draft = orderAmendDrafts[item.client_order_id] ?? {
