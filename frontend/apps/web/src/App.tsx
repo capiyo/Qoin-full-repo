@@ -736,7 +736,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
 }
 const BROKER_DIRECTORY_PREVIEW = [
   { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"decision_profile_pending", detail:"Historical aggregate-trade ingestion exists, but backtesting is disabled until the live CryptoSpot seven-variable decision profile is implemented.", selectable:false },
-  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand trades, funding, mark price and recent open interest; 1x long/short cash-equivalent simulation only, without exchange margin or liquidation.", selectable:true },
+  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand perpetual-swap trades, funding, mark price and recent open interest; unit-multiplier, quote-settled 1x cash-equivalent simulation only, without dated-future expiry or exchange margin/liquidation.", selectable:true },
   { id:"binance_coinm", name:"Binance COIN-M", category:"Crypto exchange", status:"inverse_execution_pending", detail:"Historical ingestion exists; inverse-contract settlement and verified contract metadata are still required before backtesting.", selectable:false },
   { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Funspot adapter pending.", selectable:true },
   { id:"kraken_spot", name:"Kraken Spot", category:"Crypto exchange", status:"adapter_pending", detail:"Spot REST/WebSocket; Funspot adapter pending.", selectable:true },
