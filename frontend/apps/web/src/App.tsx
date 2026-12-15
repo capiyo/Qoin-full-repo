@@ -1669,7 +1669,7 @@ export default function App() {
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
       } satisfies Instrument;
     });
-    return [...DEMO_ARCHIVE_INSTRUMENTS, ...validated];
+    return validated.length ? validated : DEMO_ARCHIVE_INSTRUMENTS;
   }, [instruments, validatedOpportunities]);
   const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
 
