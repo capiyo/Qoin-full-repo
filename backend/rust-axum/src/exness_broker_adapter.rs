@@ -846,57 +846,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         ))
     }
 
-    async fn close_position(
-        &self,
-        owner_uid: &str,
-        account_id: &str,
-        position_id: &str,
-        volume: Option<Decimal>,
-        idempotency_key: &str,
-    ) -> Result<BrokerOrderReceipt, ContractError> {
-        if owner_uid.trim().is_empty() || account_id.trim().is_empty()
-            || position_id.is_empty() || position_id.len() > 20
-            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
-            || idempotency_key.len() < 5 || idempotency_key.len() > 128
-            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
-            || volume.is_some_and(|value| value <= Decimal::ZERO)
-        {
-            return Err(ContractError::InvalidOrder("Exness position close identity, volume or idempotency key is invalid".into()));
-        }
-        let client = self.client(owner_uid, account_id).await?;
-        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
-        let payload = snapshot.get("payload").unwrap_or(&snapshot);
-        let positions = Self::snapshot_positions(payload)?;
-        let position = positions.iter().find(|position| {
-            position.get("position_id").and_then(Value::as_str) == Some(position_id)
-                || position.get("position_id").and_then(Value::as_u64).is_some_and(|id| id.to_string() == position_id)
-        }).ok_or_else(|| ContractError::InvalidOrder("position is not currently open in the authenticated Exness account".into()))?;
-        let open_volume = Self::decimal(position.get("volume"), "open position volume")?;
-        if open_volume <= Decimal::ZERO || volume.is_some_and(|requested| requested > open_volume) {
-            return Err(ContractError::InvalidOrder("requested close volume exceeds the currently open position volume".into()));
-        }
-        let ack = client.close_position(position_id, volume, idempotency_key)
-            .await.map_err(ContractError::Broker)?;
-        let operation_id = ack.get("operation_id")
-            .and_then(|value| value.as_str().map(str::to_owned)
-                .or_else(|| value.as_u64().map(|id| id.to_string())))
-            .filter(|value| !value.is_empty() && value.len() <= 20
-                && value.bytes().all(|byte| byte.is_ascii_digit()))
-            .ok_or_else(|| ContractError::Broker("Exness close ACK omitted a valid operation ID; reconcile before any retry".into()))?;
-        let echoed_key = ack.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
-        if !echoed_key.is_empty() && echoed_key != idempotency_key {
-            return Err(ContractError::Broker("Exness close ACK returned a mismatched idempotency key".into()));
-        }
-        Ok(BrokerOrderReceipt {
-            broker_id: "exness".into(),
-            account_id: account_id.into(),
-            client_order_id: idempotency_key.into(),
-            broker_order_id: operation_id,
-            status: ack.get("status").and_then(Value::as_str).unwrap_or("accepted").into(),
-            accepted_at_ms: Self::now_ms()?,
-            raw_status: ack.get("status").and_then(Value::as_str).map(str::to_owned),
-        })
-    }
+
 }
 
 #[cfg(test)]
