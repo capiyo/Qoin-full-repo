@@ -1009,7 +1009,7 @@ fn extract_decimal_value(value: &Value, keys: &[&str]) -> Option<rust_decimal::D
         }
         if let Some(object) = value.as_object() {
             for key in keys {
-                let raw = object.get(*key)?;
+                let Some(raw) = object.get(*key) else { continue; };
                 let text = raw
                     .as_str()
                     .map(str::to_owned)
@@ -1044,7 +1044,7 @@ fn extract_u32_value(value: &Value, keys: &[&str]) -> Option<u32> {
         }
         if let Some(object) = value.as_object() {
             for key in keys {
-                let raw = object.get(*key)?;
+                let Some(raw) = object.get(*key) else { continue; };
                 let parsed = raw
                     .as_u64()
                     .and_then(|number| u32::try_from(number).ok())
