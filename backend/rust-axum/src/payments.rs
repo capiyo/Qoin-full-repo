@@ -704,6 +704,14 @@ pub(crate) async fn b2c_result(State(s): State<AppState>, Query(auth): Query<Cal
     StatusCode::OK
 }
 
+fn b2c_timeout_filter(originator: &str) -> Document {
+    doc!{
+        "originator_conversation_id":originator,
+        "type":"withdrawal",
+        "status":{"$in":["initiating","pending","processing"]}
+    }
+}
+
 pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<CallbackAuth>, Json(body): Json<Value>) -> StatusCode {
     if !callback_authorized(&auth.token) { return StatusCode::UNAUTHORIZED; }
     let originator=body["Result"]["OriginatorConversationID"].as_str().unwrap_or_default();
@@ -714,11 +722,7 @@ pub(crate) async fn b2c_timeout(State(s): State<AppState>, Query(auth): Query<Ca
     // acknowledgement is persisted. Include "initiating" so that race does
     // not leave a later acknowledgement in "pending" with funds reserved.
     match transaction_collection(&s).update_one(
-        doc!{
-            "originator_conversation_id":originator,
-            "type":"withdrawal",
-            "status":{"$in":["initiating","pending","processing"]}
-        },
+        b2c_timeout_filter(originator),
         doc!{"$set":{"status":"processing","timeout_received_at":DateTime::now()}},
         None,
     ).await {
@@ -786,6 +790,18 @@ mod tests {
         assert_eq!(json_i64(&serde_json::json!(0)), Some(0));
         assert_eq!(json_i64(&serde_json::json!("1032")), Some(1032));
         assert_eq!(json_i64(&serde_json::json!("pending")), None);
+    }
+
+    #[test]
+    fn b2c_timeout_filter_recovers_timeout_before_synchronous_acknowledgement() {
+        let filter = b2c_timeout_filter("originator-123");
+        assert_eq!(filter.get_str("originator_conversation_id").ok(), Some("originator-123"));
+        assert_eq!(filter.get_str("type").ok(), Some("withdrawal"));
+        let statuses = filter.get_document("status").expect("status transition filter")
+            .get_array("$in").expect("allowed statuses");
+        for expected in ["initiating", "pending", "processing"] {
+            assert!(statuses.iter().any(|value| value.as_str() == Some(expected)));
+        }
     }
 
     #[test]
