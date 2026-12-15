@@ -1,4 +1,8 @@
 name: Qoin live workspace checks
+
+concurrency:
+  group: qoin-live-workspace-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [master]
