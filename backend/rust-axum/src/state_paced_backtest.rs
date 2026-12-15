@@ -1372,6 +1372,8 @@ mod tests {
             symbol: "BTCUSDT".into(),
             last_event_ts_ms: Some(950),
             last_trade_ts_ms: Some(950),
+            last_signed_trade_ts_ms: Some(950),
+            classified_trade_size: 0.25,
             last_book_ts_ms: Some(900),
             spread_bps: Some(2.0),
             liquidity_available: true,
@@ -1730,6 +1732,8 @@ mod tests {
         state.symbol = "EURUSD".to_owned();
         state.trade_count = 2;
         state.last_trade_ts_ms = Some(10_000);
+        state.last_signed_trade_ts_ms = Some(10_000);
+        state.classified_trade_size = 1.0;
         state.last_price_ts_ms = Some(10_000);
         state.recent_return_observations = VecDeque::from([(9_000, 0.01), (9_500, -0.01)]);
         state.order_flow_imbalance = 0.7;
