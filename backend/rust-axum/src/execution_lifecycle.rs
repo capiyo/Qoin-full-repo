@@ -5,7 +5,7 @@
 //! client_order_id and processed execution IDs transactionally before enabling
 //! live execution.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,7 @@ pub enum LifecycleError {
     MissingBrokerOrderId,
     MissingReason,
     InvalidFee,
+    ConflictingExecutionReplay,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +70,10 @@ pub struct OrderLifecycle {
     /// Persist with the order so replayed fills remain idempotent after restart.
     #[serde(default)]
     seen_execution_ids: HashSet<String>,
+    /// Canonical payloads make an execution-ID replay with altered economics a hard error.
+    /// Empty on legacy records; legacy IDs remain safely deduplicated without reinterpretation.
+    #[serde(default)]
+    execution_payloads: HashMap<String, String>,
 }
 
 impl OrderLifecycle {
@@ -90,6 +95,7 @@ impl OrderLifecycle {
             fee_currency: None,
             last_reason_code: None,
             seen_execution_ids: HashSet::new(),
+            execution_payloads: HashMap::new(),
         })
     }
 
@@ -215,8 +221,17 @@ impl OrderLifecycle {
         {
             return Err(LifecycleError::InvalidExecution);
         }
+        let payload_fingerprint = format!(
+            "{}|{}|{}",
+            quantity.normalize(),
+            price.normalize(),
+            final_fill,
+        );
         if self.seen_execution_ids.contains(&execution_id) {
-            return Ok(false);
+            return match self.execution_payloads.get(&execution_id) {
+                Some(previous) if previous != &payload_fingerprint => Err(LifecycleError::ConflictingExecutionReplay),
+                _ => Ok(false),
+            };
         }
         let next_filled = self.filled_quantity.checked_add(quantity).ok_or(LifecycleError::Arithmetic)?;
         if next_filled > self.requested_quantity {
@@ -233,7 +248,8 @@ impl OrderLifecycle {
         let total_notional = previous_notional.checked_add(fill_notional).ok_or(LifecycleError::Arithmetic)?;
         self.average_fill_price = Some(total_notional.checked_div(next_filled).ok_or(LifecycleError::Arithmetic)?);
         self.filled_quantity = next_filled;
-        self.seen_execution_ids.insert(execution_id);
+        self.seen_execution_ids.insert(execution_id.clone());
+        self.execution_payloads.insert(execution_id, payload_fingerprint);
         self.status = if next_filled == self.requested_quantity {
             OrderStatus::Filled
         } else if self.status == OrderStatus::CancelPending {
@@ -290,6 +306,42 @@ mod tests {
         assert!(!order.apply(event).unwrap());
         assert_eq!(order.filled_quantity, d("4"));
     }
+
+    #[test]
+    fn reused_execution_id_with_changed_economics_is_rejected() {
+        let mut order = accepted();
+        let original = BrokerEvent::PartialFill {
+            execution_id: "exec-conflict".into(),
+            quantity: d("4"),
+            price: d("100"),
+        };
+        assert!(order.apply(original).unwrap());
+        let replay = BrokerEvent::PartialFill {
+            execution_id: "exec-conflict".into(),
+            quantity: d("4"),
+            price: d("101"),
+        };
+        assert_eq!(order.apply(replay), Err(LifecycleError::ConflictingExecutionReplay));
+        assert_eq!(order.filled_quantity, d("4"));
+        assert_eq!(order.average_fill_price, Some(d("100")));
+    }
+
+    #[test]
+    fn legacy_execution_id_without_fingerprint_remains_idempotent() {
+        let mut order = accepted();
+        let event = BrokerEvent::PartialFill {
+            execution_id: "exec-legacy".into(),
+            quantity: d("2"),
+            price: d("100"),
+        };
+        assert!(order.apply(event.clone()).unwrap());
+        order.execution_payloads.remove("exec-legacy");
+        let encoded = serde_json::to_vec(&order).unwrap();
+        let mut restored: OrderLifecycle = serde_json::from_slice(&encoded).unwrap();
+        assert!(!restored.apply(event).unwrap());
+        assert_eq!(restored.filled_quantity, d("2"));
+    }
+
 
     #[test]
     fn duplicate_final_fill_is_a_noop_after_order_becomes_terminal() {
