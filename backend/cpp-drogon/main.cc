@@ -669,6 +669,11 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/orders/" + drogon::utils::urlEncode(clientOrderId) + "/reconcile", true);
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/positions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/positions", true);
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/positions/{1}/close", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& positionId) {
         if (positionId.empty() || positionId.size() > 128) {
