@@ -1507,13 +1507,16 @@ pub(crate) async fn run_exness_state_paced_backtest(
     for event in market_events {
         replay_events.push(crate::backtest::ReplayEvent {
             event_id:event.event_id, venue:event.venue, symbol:event.symbol,
-            event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
-            side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
-            ask_size:event.ask_size, funding_rate:event.funding_rate,
+            event_type:event.event_type, ts_ms:event.ts_ms,
+            price:event.price.map(|price| price * contract_multiplier_f64), size:event.size,
+            side:event.side,
+            bid:event.bid.map(|price| price * contract_multiplier_f64),
+            ask:event.ask.map(|price| price * contract_multiplier_f64),
+            bid_size:event.bid_size, ask_size:event.ask_size, funding_rate:event.funding_rate,
             open_interest:event.open_interest, liquidation_side:event.liquidation_side,
         });
     }
-    let execution = match crate::backtest::replay_with_state_paced_decisions(
+    let mut execution = match crate::backtest::replay_with_state_paced_decisions(
         replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
         request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
         request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
@@ -1522,6 +1525,15 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
+    for fill in &mut execution.fills {
+        fill.price /= contract_multiplier_f64;
+    }
+    for point in &mut execution.equity_curve {
+        point.mark_price /= contract_multiplier_f64;
+    }
+    execution.assumptions.push(format!(
+        "Exness contract size {contract_multiplier} is applied to notional and PnL; simulator quantities are broker lots."
+    ));
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
@@ -1542,10 +1554,16 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "max_participation_rate":request.max_participation_rate.unwrap_or(0.10),
             "market_impact_bps":request.market_impact_bps.unwrap_or(5.0),
             "quote_only_fill_assumption":"without displayed depth, each quote observation fills at most max_participation_rate of the original target order; no depth is fabricated",
-            "position_quantity_unit":"base_units",
+            "position_quantity_unit":"broker_lots",
+            "contract_size":contract_multiplier,
+            "minimum_volume":minimum_volume,
+            "volume_step":quantity_step,
+            "minimum_volume_and_step_enforcement":"reported from verified Exness conditions; order sizing is not yet rounded to broker lot increments",
+            "price_tick_size":rust_decimal::Decimal::new(1, point_digits),
+            "price_precision_digits":point_digits,
             "simulated_capital_currency":account_currency,
             "instrument_quote_currency":quote_currency,
-            "broker_lot_step_and_margin":"not modeled in this candle-proxy route",
+            "broker_lot_step_and_margin":"lot minimum/step enforcement and margin are not modeled in this candle-proxy route",
             "margin_model":"1x cash-equivalent long/short exposure; leverage and margin calls are not modeled",
             "live_orders_submitted":false
         }));
