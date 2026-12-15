@@ -189,6 +189,41 @@ class Mt5BridgeTests(unittest.TestCase):
                 })
         self.assertEqual(terminal.send_count, 1)
 
+    def test_ambiguous_pending_order_modification_is_never_dispatched_twice(self):
+        terminal = FakeTerminal(result=SimpleNamespace(retcode=10006))
+        terminal.orders = [SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
+            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        payload = {"idempotency_key":"modify-ambiguous-123", "stop_loss":"1.095"}
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            with self.assertRaisesRegex(RuntimeError, "outcome is unconfirmed"):
+                BRIDGE.modify_order("hfm", "77", "12345", payload)
+            with self.assertRaisesRegex(RuntimeError, "outcome is unresolved"):
+                BRIDGE.modify_order("hfm", "77", "12345", payload)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(next(iter(journal.documents.values()))["status"], "unknown")
+
+    def test_pending_order_modification_reservation_failure_prevents_broker_send(self):
+        terminal = FakeTerminal()
+        terminal.orders = [SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0, type=FakeTerminal.ORDER_TYPE_BUY_LIMIT,
+            price_open=1.1, sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", side_effect=RuntimeError("Mongo unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "Mongo unavailable"):
+                BRIDGE.modify_order("hfm", "77", "12345", {
+                    "idempotency_key":"modify-reserve-123", "stop_loss":"1.095",
+                })
+        self.assertEqual(terminal.send_count, 0)
+
     def test_pending_order_modification_rejects_protective_level_on_wrong_side(self):
         terminal = FakeTerminal()
         terminal.orders = [SimpleNamespace(
