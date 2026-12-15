@@ -906,6 +906,8 @@ def modify_position_protection(broker_id: str, account_id: str, ticket: str, pay
         "position_id": ticket, "levels": requested,
     })
     journal = order_modification_keys()
+    # Prefix position keys so order and position amendments cannot collide
+    # inside the shared majority-write idempotency collection.
     reservation_id = f"position:{broker_id}:{account_id}:{client_id}"
     try:
         journal.insert_one({
