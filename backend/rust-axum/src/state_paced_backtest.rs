@@ -861,6 +861,15 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     {
         return Err("backtest source requires a provider, symbol and venue".to_owned());
     }
+    if metadata.data_mode != BacktestDataMode::Synthetic
+        && (metadata.market_profile.is_none()
+            || metadata.instrument_id.as_deref().map(str::trim).unwrap_or_default().is_empty())
+    {
+        return Err(
+            "provider-backed backtests require the canonical live market profile and instrument identity"
+                .to_owned(),
+        );
+    }
 
     let scope = dataset_digest_scope(&metadata, config, engine, model_version);
     let mut dataset_digest = DatasetDigest::new(&scope);
