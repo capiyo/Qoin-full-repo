@@ -93,12 +93,20 @@ pub(crate) async fn register_or_resolve_canonical_market_instrument(
         .replace_one(
             filter,
             document,
-            Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
+            Some(
+                mongodb::options::ReplaceOptions::builder()
+                    .upsert(true)
+                    .build(),
+            ),
         )
         .await
         .map_err(|error| format!("canonical instrument registration failed: {error}"))?;
-    resolve_canonical_market_instrument(definitions, &definition.venue_id, &definition.native_symbol)
-        .await
+    resolve_canonical_market_instrument(
+        definitions,
+        &definition.venue_id,
+        &definition.native_symbol,
+    )
+    .await
 }
 
 pub(crate) fn market_profile_for_definition(
@@ -710,47 +718,60 @@ pub(crate) fn evaluate_market_profile_state(
             // Every feature carries its own source timestamp. A later unrelated
             // trade must never make an old funding/OI/liquidation value look fresh.
             let observed: Option<(f64, i64, i64)> = match variable.key {
-                "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => {
-                    state.last_signed_trade_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
-                        .filter(|_| state.classified_trade_size > 0.0)
-                        .map(|timestamp| (state.order_flow_imbalance, timestamp, timestamp))
-                }
-                "liquidity_spread" | "market_depth_liquidity" => {
-                    state.last_book_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 30_000)
-                        .filter(|_| state.liquidity_available)
-                        .map(|timestamp| (state.liquidity_imbalance, timestamp, timestamp))
-                }
-                "realized_volatility" => {
-                    state.last_price_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
-                        .filter(|_| state.recent_return_observations.len() > 1)
-                        .map(|timestamp| (state.ewma_abs_return, timestamp, timestamp))
-                }
-                "open_interest_change" => {
-                    state.last_open_interest_change_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 60 * 60 * 1_000)
-                        .zip(state.open_interest)
-                        .map(|(timestamp, _)| (state.open_interest_change, timestamp, timestamp))
-                }
-                "funding_pressure" => {
-                    state.last_funding_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 8 * 60 * 60 * 1_000 + 60_000)
-                        .zip(state.funding_rate)
-                        .map(|(timestamp, value)| (value, timestamp, timestamp))
-                }
-                "liquidation_pressure" => {
-                    state.last_liquidation_ts_ms
-                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
-                            && event.ts_ms.saturating_sub(*timestamp) <= 5 * 60 * 1_000)
-                        .map(|timestamp| (state.liquidation_pressure, timestamp, timestamp))
-                }
+                "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => state
+                    .last_signed_trade_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000
+                    })
+                    .filter(|_| state.classified_trade_size > 0.0)
+                    .map(|timestamp| (state.order_flow_imbalance, timestamp, timestamp)),
+                "liquidity_spread" | "market_depth_liquidity" => state
+                    .last_book_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 30_000
+                    })
+                    .filter(|_| state.liquidity_available)
+                    .map(|timestamp| (state.liquidity_imbalance, timestamp, timestamp)),
+                "realized_volatility" => state
+                    .last_price_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000
+                    })
+                    .filter(|_| state.recent_return_observations.len() > 1)
+                    .map(|timestamp| (state.ewma_abs_return, timestamp, timestamp)),
+                "open_interest_change" => state
+                    .last_open_interest_change_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60 * 60 * 1_000
+                    })
+                    .zip(state.open_interest)
+                    .map(|(timestamp, _)| (state.open_interest_change, timestamp, timestamp)),
+                "funding_pressure" => state
+                    .last_funding_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp)
+                                <= 8 * 60 * 60 * 1_000 + 60_000
+                    })
+                    .zip(state.funding_rate)
+                    .map(|(timestamp, value)| (value, timestamp, timestamp)),
+                "liquidation_pressure" => state
+                    .last_liquidation_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 5 * 60 * 1_000
+                    })
+                    .map(|timestamp| (state.liquidation_pressure, timestamp, timestamp)),
                 // state.basis_bps is mark-price versus last-trade premium, not
                 // spot-versus-futures basis. Never mislabel it as basis carry.
                 "futures_basis_carry" => None,
@@ -769,7 +790,8 @@ pub(crate) fn evaluate_market_profile_state(
                 } else {
                     0.0
                 },
-                source: available.then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
+                source: available
+                    .then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
             }
@@ -958,7 +980,12 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     }
     if metadata.data_mode != BacktestDataMode::Synthetic
         && (metadata.market_profile.is_none()
-            || metadata.instrument_id.as_deref().map(str::trim).unwrap_or_default().is_empty())
+            || metadata
+                .instrument_id
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty())
     {
         return Err(
             "provider-backed backtests require the canonical live market profile and instrument identity"
@@ -1342,8 +1369,13 @@ mod tests {
         )
         .unwrap();
 
-        assert!(result.unavailable_features.iter().any(|key| key == "funding_pressure"));
-        let funding_index = result.feature_names.iter()
+        assert!(result
+            .unavailable_features
+            .iter()
+            .any(|key| key == "funding_pressure"));
+        let funding_index = result
+            .feature_names
+            .iter()
             .position(|key| key == "funding_pressure")
             .unwrap();
         assert_eq!(result.availability_statuses[funding_index], "unavailable");
@@ -1404,15 +1436,30 @@ mod tests {
         .unwrap();
 
         assert_eq!(result.instrument_id, "canonical:BTCUSDT");
-        assert_eq!(result.profile, qoin_vector_engine::MarketProfile::Derivatives);
+        assert_eq!(
+            result.profile,
+            qoin_vector_engine::MarketProfile::Derivatives
+        );
         assert!((result.coverage - 4.0 / 7.0).abs() < 1e-12);
         assert_eq!(result.decision, "WAIT");
         assert_eq!(
-            result.unavailable_features.iter().map(String::as_str).collect::<Vec<_>>(),
-            vec!["options_implied_volatility", "put_call_pressure", "futures_basis_carry"]
+            result
+                .unavailable_features
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec![
+                "options_implied_volatility",
+                "put_call_pressure",
+                "futures_basis_carry"
+            ]
         );
         assert!(result.attention.iter().all(|row| row.len() == 7));
-        assert!(result.attention.iter().flatten().all(|weight| weight.is_finite()));
+        assert!(result
+            .attention
+            .iter()
+            .flatten()
+            .all(|weight| weight.is_finite()));
         assert_eq!(result.feature_names.len(), 7);
         assert_eq!(result.directional_contributions.len(), 7);
     }
@@ -1471,12 +1518,13 @@ mod tests {
                 qoin_vector_engine::MarketProfile::Derivatives,
             );
         }
-        assert!(market_profile_for_definition(
-            &test_instrument_definition(MarketClass::CryptoSpot)
-        ).is_err());
-        assert!(market_profile_for_definition(
-            &test_instrument_definition(MarketClass::Index)
-        ).is_err());
+        assert!(market_profile_for_definition(&test_instrument_definition(
+            MarketClass::CryptoSpot
+        ))
+        .is_err());
+        assert!(
+            market_profile_for_definition(&test_instrument_definition(MarketClass::Index)).is_err()
+        );
     }
 
     #[test]
