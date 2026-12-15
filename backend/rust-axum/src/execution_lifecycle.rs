@@ -101,7 +101,12 @@ impl OrderLifecycle {
 
     /// Apply one broker event. Duplicate execution IDs are harmless no-ops.
     pub fn apply(&mut self, event: BrokerEvent) -> Result<bool, LifecycleError> {
-        if self.status.is_terminal() {
+        // A terminal order may still receive a duplicate fill delivery. Let the
+        // fill handler verify its immutable execution fingerprint first; it
+        // rejects any genuinely new fill against the terminal state.
+        if self.status.is_terminal()
+            && !matches!(event, BrokerEvent::PartialFill { .. } | BrokerEvent::Filled { .. })
+        {
             return Err(LifecycleError::TerminalOrder);
         }
         match event {
