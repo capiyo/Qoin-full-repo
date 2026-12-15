@@ -1445,6 +1445,115 @@ mod broker_receipt_lifecycle_tests {
     }
 }
 
+#[cfg(test)]
+mod broker_execution_mongodb_integration_tests {
+    use super::*;
+
+    fn test_receipt(account_id: &str) -> broker_contract::BrokerOrderReceipt {
+        broker_contract::BrokerOrderReceipt {
+            broker_id: "mock".into(),
+            account_id: account_id.into(),
+            client_order_id: "integration-client-order".into(),
+            broker_order_id: "integration-broker-order".into(),
+            status: "filled".into(),
+            accepted_at_ms: 1_700_000_000_000,
+            raw_status: None,
+        }
+    }
+
+    fn test_report(
+        account_id: &str, execution_id: &str, cumulative: &str,
+        quantity: &str, price: &str, time_ms: i64,
+    ) -> broker_contract::BrokerExecutionReport {
+        broker_contract::BrokerExecutionReport {
+            broker_id: "mock".into(),
+            account_id: account_id.into(),
+            broker_order_id: "integration-broker-order".into(),
+            execution_id: execution_id.into(),
+            cumulative_quantity: cumulative.parse().unwrap(),
+            last_fill_quantity: quantity.parse().unwrap(),
+            last_fill_price: price.parse().unwrap(),
+            fee_amount: Some("-0.01".parse().unwrap()),
+            fee_currency: Some("USD".into()),
+            event_time_ms: time_ms,
+        }
+    }
+
+    #[tokio::test]
+    async fn mongodb_execution_ledger_is_concurrent_immutable_and_restart_recoverable() {
+        let Ok(uri) = std::env::var("QOIN_TEST_MONGODB_URI") else {
+            eprintln!("QOIN_TEST_MONGODB_URI is unset; skipping external MongoDB integration");
+            return;
+        };
+        let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB test client");
+        let database_name = format!("qoin_execution_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let receipt = test_receipt("account-1");
+        let partial = test_report("account-1", "deal-partial", "0.4", "0.4", "100", 1_700_000_000_100);
+        let final_fill = test_report("account-1", "deal-final", "1.0", "0.6", "110", 1_700_000_000_200);
+
+        // Concurrent delivery of one identical provider execution must converge
+        // on one immutable ledger record under the real MongoDB unique index.
+        let concurrent = (0..12).map(|_| {
+            let database = database.clone();
+            let receipt = receipt.clone();
+            let report = partial.clone();
+            async move {
+                persist_broker_execution_reports(
+                    &database, "owner-a", &receipt, &[report], "1.0".parse().unwrap()
+                ).await
+            }
+        });
+        for result in futures_util::future::join_all(concurrent).await {
+            result.expect("concurrent identical execution delivery is idempotent");
+        }
+
+        let mut conflicting = partial.clone();
+        conflicting.last_fill_price = "101".parse().unwrap();
+        assert!(persist_broker_execution_reports(
+            &database, "owner-a", &receipt, &[conflicting], "1.0".parse().unwrap()
+        ).await.is_err(), "same execution identity with changed economics must fail");
+
+        persist_broker_execution_reports(
+            &database, "owner-a", &receipt, &[final_fill.clone()], "1.0".parse().unwrap()
+        ).await.expect("persist final fill");
+
+        // The same provider execution ID in a different owner/account namespace
+        // is an independent record and cannot leak into owner-a's history.
+        let other_receipt = test_receipt("account-2");
+        let mut other_account_report = final_fill.clone();
+        other_account_report.account_id = "account-2".into();
+        persist_broker_execution_reports(
+            &database, "owner-b", &other_receipt, &[other_account_report], "1.0".parse().unwrap()
+        ).await.expect("isolated owner/account event");
+
+        let recovered = load_persisted_broker_execution_reports(&database, "owner-a", &receipt)
+            .await.expect("reload after simulated process restart");
+        assert_eq!(recovered.len(), 2);
+        let lifecycle = apply_broker_execution_reports(
+            None, &receipt, "1.0".parse().unwrap(), &recovered
+        ).expect("rebuild lifecycle from durable event history").unwrap();
+        assert_eq!(lifecycle.filled_quantity, "1.0".parse().unwrap());
+        assert_eq!(lifecycle.total_fees, "-0.02".parse().unwrap());
+
+        let events = database.collection::<Document>("broker_execution_events");
+        assert_eq!(events.count_documents(doc!{"owner_uid":"owner-a"}, None).await.unwrap(), 2);
+        assert_eq!(events.count_documents(doc!{"owner_uid":"owner-b"}, None).await.unwrap(), 1);
+
+        // A disconnected MongoDB endpoint must fail before any reconciliation
+        // can be acknowledged; this is a real driver/network failure path.
+        let unavailable = mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200")
+            .await.expect("Mongo client construction does not require a live server");
+        let failed = persist_broker_execution_reports(
+            &unavailable.database("qoin_execution_unavailable"),
+            "owner-a", &receipt, &[partial], "1.0".parse().unwrap()
+        ).await;
+        assert!(failed.is_err(), "MongoDB interruption must block reconciliation");
+
+        database.drop(None).await.expect("drop isolated integration database");
+    }
+}
+
 pub(crate) async fn get_live_orders(
     State(s): State<AppState>,
     headers: HeaderMap,
