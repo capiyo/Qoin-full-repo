@@ -133,7 +133,7 @@ The public gateway exposes `GET /api/v1/positions?broker_id=...&account_id=...`.
 
 The public Drogon gateway exposes `POST /api/v1/positions/{position_id}/close` and forwards the authenticated request to Axum. The caller supplies `broker_id` and `account_id`, may supply a decimal-string `volume` for a partial close, and must send a unique `Idempotency-Key` header. Axum verifies the signed-in owner, active live-account mapping and account credential authorization, persists a unique owner-scoped operation reservation in MongoDB before adapter dispatch, and validates the returned receipt against the requested broker/account/key before marking the operation accepted. Reusing the same key with different parameters conflicts; an unresolved operation is not automatically resubmitted.
 
-The close endpoint is a risk-reducing action and remains available for an active mapped account even when new trading is disabled by the account trading gate or kill switch; it does not bypass account ownership or provider capability checks. Providers without a close implementation return an explicit unsupported response. The endpoint's durable operation journal records ambiguous outcomes, but broker-side reconciliation for ambiguous position-close operations remains a release requirement; an unresolved record must not be treated as proof that the position is closed. The owner-scoped status resource is `GET /api/v1/position-operations/{idempotency_key}`; it reports the durable journal state and any stored receipt. It is an operation-ledger lookup, not an assertion of broker-side finality.
+The close endpoint is a risk-reducing action and remains available for an active mapped account even when new trading is disabled by the account trading gate or kill switch; it does not bypass account ownership or provider capability checks. Providers without a close implementation return an explicit unsupported response. The owner-scoped status resource is `GET /api/v1/position-operations/{idempotency_key}`. For adapters with authoritative complete position inventory, it reconciles an ambiguous full close by confirming that the position is absent. Partial closes remain unresolved while the position is still open because inventory alone cannot prove the exact reduced quantity; they require execution-level reconciliation. Unsupported inventory adapters remain unresolved, and no ambiguous operation is automatically resubmitted.
 
 ## Provider-neutral position-close lifecycle extension
 
@@ -153,7 +153,10 @@ stop-loss and take-profit levels on an existing position. The authenticated
 Axum route is `POST /internal/positions/{position_id}/protection`; the Drogon
 gateway exposes `POST /api/v1/positions/{position_id}/protection`. It uses the
 owner-scoped position-operation journal and the existing
-`GET /api/v1/position-operations/{idempotency_key}` status resource.
+`GET /api/v1/position-operations/{idempotency_key}` status resource. For
+adapters with authoritative inventory, that status resource compares the
+requested protective levels with the latest broker-confirmed position snapshot
+and only marks the operation reconciled when the observed levels match.
 
 The MT5 bridge verifies the active position and account, reserves the
 idempotency key in the majority-write modification journal, validates the
