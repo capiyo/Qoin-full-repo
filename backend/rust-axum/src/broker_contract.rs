@@ -1142,6 +1142,13 @@ mod tests {
         assert!(!capabilities.order_reconciliation);
         assert!(!capabilities.position_reconciliation);
         assert!(!capabilities.financing_costs);
+        assert!(!capabilities.account_discovery);
+        assert!(!capabilities.account_snapshots);
+        assert!(!capabilities.instrument_discovery);
+        assert!(!capabilities.instrument_specifications);
+        assert!(!capabilities.internal_account_transfers);
+        assert!(!capabilities.wallet_to_broker_funding);
+        assert!(!capabilities.broker_to_wallet_withdrawals);
     }
 
     fn instrument(asset_class: AssetClass, symbol: &str, multiplier: &str, rate: &str) -> InstrumentSpec {
