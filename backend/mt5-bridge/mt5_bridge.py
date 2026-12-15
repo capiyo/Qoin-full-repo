@@ -726,7 +726,7 @@ def open_positions(broker_id: str, account_id: str):
             "account_id": str(account_id),
             "position_id": str(position.ticket),
             "instrument_id": str(position.symbol),
-            "side": "buy" if int(position.type) == int(terminal.POSITION_TYPE_BUY) else "sell",
+            "side": "Buy" if int(position.type) == int(terminal.POSITION_TYPE_BUY) else "Sell",
             "quantity": decimal_text(quantity),
             "entry_price": decimal_text(entry_price),
             "mark_price": decimal_text(mark_price),
