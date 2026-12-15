@@ -2536,6 +2536,7 @@ pub(crate) async fn run(){
     tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
         "provider catalogues synchronized during backend startup");
     spawn_scanner_worker(state.clone());
+    handlers::spawn_broker_execution_recovery_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
