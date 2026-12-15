@@ -36,7 +36,7 @@ jobs:
         run: pnpm --filter @qoin/react-web build
       - name: Verify the web bundle embeds the production gateway
         env:
-          EXPECTED_QOIN_API_URL: https://qoin-gateway.onrender.com
+          EXPECTED_QOIN_API_URL: https://qoin-full-repo.onrender.com
         run: |
           if ! grep -R -Fq "$EXPECTED_QOIN_API_URL" frontend/apps/web/dist/assets; then
             echo "Production API URL was not embedded in the Vite bundle"
