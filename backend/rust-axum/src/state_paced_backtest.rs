@@ -707,24 +707,59 @@ pub(crate) fn evaluate_market_profile_state(
     let variables = qoin_vector_engine::profile_variables(profile)
         .iter()
         .map(|variable| {
-            let raw: Option<f64> = match variable.key {
+            // Every feature carries its own source timestamp. A later unrelated
+            // trade must never make an old funding/OI/liquidation value look fresh.
+            let observed: Option<(f64, i64, i64)> = match variable.key {
                 "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => {
-                    (state.trade_count > 0).then_some(state.order_flow_imbalance)
+                    state.last_trade_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
+                        .map(|timestamp| (state.order_flow_imbalance, timestamp, timestamp))
                 }
-                "liquidity_spread" | "market_depth_liquidity" => state
-                    .liquidity_available
-                    .then_some(state.liquidity_imbalance),
-                "realized_volatility" => (state.trade_count > 1).then_some(state.ewma_abs_return),
-                "open_interest_change" => state.open_interest.map(|_| state.open_interest_change),
-                "funding_pressure" => state.funding_rate,
+                "liquidity_spread" | "market_depth_liquidity" => {
+                    state.last_book_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 30_000)
+                        .filter(|_| state.liquidity_available)
+                        .map(|timestamp| (state.liquidity_imbalance, timestamp, timestamp))
+                }
+                "realized_volatility" => {
+                    state.last_price_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60_000)
+                        .filter(|_| state.trade_count > 1)
+                        .map(|timestamp| (state.ewma_abs_return, timestamp, timestamp))
+                }
+                "open_interest_change" => {
+                    state.last_open_interest_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 60 * 60 * 1_000)
+                        .zip(state.open_interest)
+                        .map(|(timestamp, _)| (state.open_interest_change, timestamp, timestamp))
+                }
+                "funding_pressure" => {
+                    state.last_funding_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 8 * 60 * 60 * 1_000 + 60_000)
+                        .zip(state.funding_rate)
+                        .map(|(timestamp, value)| (value, timestamp, timestamp))
+                }
                 "liquidation_pressure" => {
-                    (state.liquidation_events > 0).then_some(state.liquidation_pressure)
+                    state.last_liquidation_ts_ms
+                        .filter(|timestamp| *timestamp > 0 && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 5 * 60 * 1_000)
+                        .map(|timestamp| (state.liquidation_pressure, timestamp, timestamp))
                 }
-                "futures_basis_carry" => state.basis_bps,
+                // state.basis_bps is mark-price versus last-trade premium, not
+                // spot-versus-futures basis. Never mislabel it as basis carry.
+                "futures_basis_carry" => None,
                 _ => None,
             };
-            let value = raw.filter(|value| value.is_finite()).map(f64::tanh);
+            let observation = observed.filter(|(value, _, _)| value.is_finite());
+            let value = observation.map(|(raw, _, _)| raw.tanh());
             let available = value.is_some();
+            let observed_at_ms = observation.map(|(_, event_time, _)| event_time);
+            let available_at_ms = observation.map(|(_, _, available_at)| available_at);
             qoin_vector_engine::VariableObservation {
                 key: variable.key.to_owned(),
                 value,
@@ -734,8 +769,8 @@ pub(crate) fn evaluate_market_profile_state(
                     0.0
                 },
                 source: available.then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
-                event_time_ms: available.then(|| state.last_event_ts_ms.unwrap_or(event.ts_ms)),
-                available_at_ms: available.then_some(event.ts_ms),
+                event_time_ms: observed_at_ms,
+                available_at_ms,
             }
         })
         .collect::<Vec<_>>();
