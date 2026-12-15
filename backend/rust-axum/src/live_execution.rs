@@ -421,7 +421,7 @@ pub(crate) async fn close_live_position(
             _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"close volume must be a positive decimal string"}))).into_response(),
         }
     };
-    let account = match state.broker_accounts.find_one(doc! {
+    let _account = match state.broker_accounts.find_one(doc! {
         "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": account_id,
         "account_type": "live", "status": "active", "trading_enabled": true
     }, None).await {
