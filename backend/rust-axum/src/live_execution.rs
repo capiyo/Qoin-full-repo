@@ -539,6 +539,45 @@ pub(crate) async fn close_live_position(
     }
 }
 
+
+pub(crate) async fn get_position_operation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(idempotency_key): axum::extract::Path<String>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    if idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid position operation idempotency key"}))).into_response();
+    }
+    let operations = state.database.collection::<Document>("broker_position_operations");
+    match operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&idempotency_key}, None).await {
+        Ok(Some(operation)) => {
+            let receipt = operation.get_document("receipt").ok()
+                .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+            (StatusCode::OK, Json(serde_json::json!({
+                "operation": operation.get_str("operation").unwrap_or(""),
+                "broker_id": operation.get_str("broker_id").unwrap_or(""),
+                "account_id": operation.get_str("account_id").unwrap_or(""),
+                "position_id": operation.get_str("position_id").unwrap_or(""),
+                "status": operation.get_str("status").unwrap_or("unknown"),
+                "error": operation.get_str("error").ok(),
+                "receipt": receipt,
+                "reconciliation_required": matches!(operation.get_str("status").ok(), Some("dispatching" | "unknown"))
+            }))).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "position operation lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response()
+        }
+    }
+}
+
 pub(crate) async fn submit_state_paced_live_order(
     State(state): State<AppState>,
     headers: HeaderMap,
