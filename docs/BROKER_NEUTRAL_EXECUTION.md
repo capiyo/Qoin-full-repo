@@ -182,9 +182,10 @@ outcomes are not automatically retried.
 
 The shared MT5 bridge implements this operation for bridge-owned active
 pending limit/stop orders. It verifies the ticket against the bridge's
-owner/account order journal, preserves the existing entry price and any
-unspecified protective level, validates level direction and broker stop
-distance, and refuses to loosen an existing stop-loss. It uses a separate
+owner/account order journal, preserves the existing entry price unless a new tick-aligned price is
+explicitly supplied, preserves unspecified protective levels, validates the
+new entry price against the live market and broker stop distance, and validates
+protective level direction, and refuses to loosen an existing stop-loss. It uses a separate
 majority-write MongoDB idempotency journal. A repeated identical key returns
 the stored acknowledgement; reuse with changed parameters is rejected. This
 is an adapter acknowledgement, not proof that the broker's final order state
