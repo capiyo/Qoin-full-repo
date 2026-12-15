@@ -669,6 +669,18 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/orders/" + drogon::utils::urlEncode(clientOrderId) + "/reconcile", true);
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/positions/{1}/close", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& positionId) {
+        if (positionId.empty() || positionId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid position ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyPostJson(req, std::move(cb),
+            "/internal/positions/" + drogon::utils::urlEncode(positionId) + "/close", true);
+    }, {drogon::Post});
+
     // Live order submission and reconciliation remain private Axum operations.
     drogon::app().registerHandler("/api/v1/trading/readiness", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
