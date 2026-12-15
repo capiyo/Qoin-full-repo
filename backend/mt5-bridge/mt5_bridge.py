@@ -738,6 +738,7 @@ def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
         "client_order_id": "close:" + client_id,
         "broker_id": broker_id, "account_id": normalized_account,
         "operation_type": "position_close", "position_ticket": ticket,
+        "broker_comment": comment_for("close:" + client_id),
         "request_fingerprint": fingerprint, "state": "submitting",
         "created_at_ms": now_ms(), "updated_at_ms": now_ms(),
     }
