@@ -32,6 +32,7 @@ MAX_BODY = 1_000_000
 MAGIC_BASE = 26012026
 _MONGO_CLIENT = None
 _ORDER_KEYS = None
+_ORDER_MODIFICATION_KEYS = None
 
 
 def now_ms() -> int:
@@ -371,6 +372,105 @@ def _receipt(broker_id: str, account_id: str, client_order_id: str, ticket, stat
         "client_order_id": client_order_id, "broker_order_id": str(ticket),
         "status": status, "accepted_at_ms": now_ms(), "raw_status": str(raw) if raw is not None else None,
     }
+
+
+
+def order_modification_keys():
+    """Majority-write idempotency journal for pending-order amendments."""
+    global _ORDER_MODIFICATION_KEYS
+    if _ORDER_MODIFICATION_KEYS is not None:
+        return _ORDER_MODIFICATION_KEYS
+    order_keys()  # Initialize and validate the shared MongoDB connection first.
+    from pymongo import ASCENDING
+    from pymongo.write_concern import WriteConcern
+    database_name = os.getenv("QOIN_MONGODB_DATABASE", "qoin").strip() or "qoin"
+    collection_name = os.getenv("QOIN_MT5_MODIFICATION_COLLECTION", "mt5_order_modifications").strip()
+    if not collection_name or not collection_name.replace("_", "").isalnum():
+        raise RuntimeError("invalid QOIN_MT5_MODIFICATION_COLLECTION")
+    collection = _MONGO_CLIENT[database_name][collection_name].with_options(
+        write_concern=WriteConcern(w="majority", j=True)
+    )
+    collection.create_index([("_id", ASCENDING)], unique=True, name="uq_mt5_modification_key")
+    _ORDER_MODIFICATION_KEYS = collection
+    return collection
+
+
+def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
+    if not ticket.isdigit() or len(ticket) > 20:
+        raise ValueError("invalid MT5 pending-order ticket")
+    client_id = str(payload.get("idempotency_key", "")).strip()
+    if not client_id or len(client_id) < 12 or len(client_id) > 128 or not all(c.isalnum() or c in "._-~" for c in client_id):
+        raise ValueError("stable order-modification idempotency key is required")
+    requested = {}
+    for field in ("stop_loss", "take_profit"):
+        raw = payload.get(field)
+        if raw is not None:
+            value = Decimal(str(raw))
+            if not value.is_finite() or value <= 0:
+                raise ValueError(f"{field} must be a finite positive price")
+            requested[field] = decimal_text(value)
+    if not requested:
+        raise ValueError("at least one protective level must be supplied")
+    client_id_for_order = _client_id_for_ticket(broker_id, account_id, ticket)
+    terminal, account = account_for(broker_id, account_id)
+    if str(account.login) != str(account_id):
+        raise PermissionError("MT5 order account does not match the authenticated account")
+    fingerprint = request_fingerprint({
+        "broker_id": broker_id, "account_id": str(account_id),
+        "ticket": ticket, "levels": requested,
+    })
+    journal = order_modification_keys()
+    reservation_id = f"{broker_id}:{account_id}:{client_id}"
+    try:
+        journal.insert_one({
+            "_id": reservation_id, "broker_id": broker_id, "account_id": str(account_id),
+            "ticket": ticket, "client_order_id": client_id_for_order,
+            "fingerprint": fingerprint, "status": "dispatching", "created_at_ms": now_ms(),
+        })
+    except Exception as error:
+        if not _is_duplicate_key(error):
+            raise RuntimeError("could not durably reserve MT5 order modification") from error
+        existing = journal.find_one({"_id": reservation_id})
+        if not existing or existing.get("fingerprint") != fingerprint or existing.get("ticket") != ticket:
+            raise IdempotencyConflict("order modification key was reused with different parameters")
+        if existing.get("status") == "acknowledged" and existing.get("receipt"):
+            return existing["receipt"]
+        raise RuntimeError("order modification outcome is unresolved; reconcile before retrying")
+    with LOCK:
+        active = terminal.orders_get(ticket=int(ticket))
+        if not active or str(active[0].ticket) != ticket:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+            raise LookupError("pending order is no longer active; reconcile broker history")
+        order = active[0]
+        info = terminal.symbol_info(order.symbol)
+        if info is None:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 instrument metadata unavailable for order modification")
+        stop_loss = Decimal(requested.get("stop_loss", str(order.sl or 0)))
+        take_profit = Decimal(requested.get("take_profit", str(order.tp or 0)))
+        for value in (stop_loss, take_profit):
+            if value and (not value.is_finite() or value <= 0):
+                raise ValueError("existing or requested protective level is invalid")
+        result = terminal.order_send({
+            "action": terminal.TRADE_ACTION_MODIFY,
+            "order": int(ticket),
+            "price": float(order.price_open),
+            "sl": float(stop_loss),
+            "tp": float(take_profit),
+            "type_time": order.type_time,
+            "expiration": order.time_expiration,
+        })
+        if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+            raise RuntimeError("MT5 order modification outcome is unconfirmed; reconcile before retry")
+        receipt = _receipt(broker_id, account_id, client_id_for_order, ticket, "modification_acknowledged", result.retcode)
+        updated = journal.update_one(
+            {"_id": reservation_id, "status": "dispatching"},
+            {"$set": {"status": "acknowledged", "receipt": receipt, "updated_at_ms": now_ms()}},
+        )
+        if updated.matched_count != 1:
+            raise RuntimeError("MT5 modification acknowledged but durable journal update failed")
+        return receipt
 
 
 def submit_order(broker_id: str, account_id: str, payload: dict):
@@ -1078,6 +1178,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = order_status(broker_id, account_id, parts[4])
             elif len(parts) == 5 and parts[3] == "orders" and self.command == "DELETE":
                 result = cancel_order(broker_id, account_id, parts[4])
+            elif len(parts) == 6 and parts[3] == "orders" and parts[5] == "modify" and self.command == "POST":
+                result = modify_order(broker_id, account_id, parts[4], self.read_json())
             else:
                 self.send_json(404, {"error":"not_found"}); return
             self.send_json(200, result)
