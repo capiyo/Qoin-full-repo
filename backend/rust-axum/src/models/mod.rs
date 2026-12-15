@@ -54,7 +54,7 @@ pub(crate) struct SymbolState {
     pub(crate) funding_rate: Option<f64>,
     #[serde(default)] pub(crate) last_funding_ts_ms: Option<i64>,
     pub(crate) open_interest: Option<f64>,
-    #[serde(default)] pub(crate) last_open_interest_ts_ms: Option<i64>,
+    #[serde(default)] pub(crate) last_open_interest_change_ts_ms: Option<i64>,
     #[serde(default)] pub(crate) open_interest_change: f64,
     #[serde(default)] pub(crate) liquidation_pressure: f64,
     #[serde(default)] pub(crate) last_liquidation_ts_ms: Option<i64>,
