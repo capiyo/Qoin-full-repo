@@ -127,7 +127,6 @@ export function OrderTicket({ symbol }: Props) {
     &&liveDecision.state_paced_authoritative===true&&liveDecision.decision_authority==="state_paced_live"
     &&(liveDecision.decision==="BUY"||liveDecision.decision==="SELL")
     &&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true
-    &&selectedCapabilities?.market_orders===true&&selectedCapabilities?.native_protective_orders===true
     &&!!readiness?.items.some(item=>item.id===selected.broker_id&&item.execution_ready)
     &&(!fxPair||(!routeLoading&&!!routePreview?.routes.some(route=>route.broker_id===selected.broker_id&&route.account_id===selected.account_id)))
     &&Number.isFinite(qty)&&qty>0&&Number.isFinite(protectiveStop)&&protectiveStop>0&&!busy;
