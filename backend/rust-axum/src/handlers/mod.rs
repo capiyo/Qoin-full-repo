@@ -7132,6 +7132,21 @@ mod vector_ingestion_tests {
     }
 
     #[test]
+    fn trades_without_aggressor_side_do_not_fabricate_directional_order_flow() {
+        let mut state = SymbolState::default();
+        let mut trade = event("unclassified-trade", "trade", 1_000);
+        trade.price = Some(100.0);
+        trade.size = Some(5.0);
+        apply(&mut state, &trade);
+
+        assert_eq!(state.trade_count, 1);
+        assert_eq!(state.total_trade_size, 5.0);
+        assert_eq!(state.classified_trade_size, 0.0);
+        assert_eq!(state.last_signed_trade_ts_ms, None);
+        assert_eq!(state.order_flow_imbalance, 0.0);
+    }
+
+    #[test]
     fn book_depth_is_separate_from_decayed_trade_flow() {
         let mut state = SymbolState::default();
         let mut trade = event("trade-1", "trade", 1_000);
