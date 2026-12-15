@@ -246,9 +246,12 @@ impl OrderLifecycle {
             final_fill,
         );
         if self.seen_execution_ids.contains(&execution_id) {
-            return match self.execution_payloads.get(&execution_id) {
-                Some(previous) if previous != &payload_fingerprint => Err(LifecycleError::ConflictingExecutionReplay),
-                _ => Ok(false),
+            let matches_original_fill = self.execution_payloads.get(&execution_id)
+                .is_none_or(|previous| previous == &payload_fingerprint || previous.starts_with(&format!("{}|", payload_fingerprint)));
+            return if matches_original_fill {
+                Ok(false)
+            } else {
+                Err(LifecycleError::ConflictingExecutionReplay)
             };
         }
         let next_filled = self.filled_quantity.checked_add(quantity).ok_or(LifecycleError::Arithmetic)?;
