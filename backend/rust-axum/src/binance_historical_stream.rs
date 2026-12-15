@@ -428,10 +428,16 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         Ok(definition) => definition,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
-    if !canonical.market_class.is_derivative() {
+    if canonical.market_class != crate::market_instrument::MarketClass::PerpetualSwap
+        || canonical.contract_multiplier != rust_decimal::Decimal::ONE
+        || canonical.quote_currency != canonical.settlement_currency
+    {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"Binance USD-M backtesting requires a canonical derivative contract definition",
-            "canonical_market_class":canonical.market_class
+            "error":"Binance USD-M backtesting currently supports only unit-multiplier, quote-settled perpetual swaps; dated futures and non-unit contracts require expiry/settlement-aware execution",
+            "canonical_market_class":canonical.market_class,
+            "contract_multiplier":canonical.contract_multiplier,
+            "quote_currency":canonical.quote_currency,
+            "settlement_currency":canonical.settlement_currency
         })));
     }
     let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
