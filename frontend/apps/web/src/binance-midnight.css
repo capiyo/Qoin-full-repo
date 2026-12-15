@@ -102,7 +102,7 @@ body { margin: 0; color-scheme: dark; }
 #root .qoin-shell .floating-nav-item { color: var(--fs-muted) !important; }
 #root .qoin-shell .floating-nav-item.active {
   color: var(--fs-yellow) !important;
-  background: var(--fs-yellow-soft) !important;
+  background: transparent !important;
   box-shadow: none !important;
 }
 /* Remove the accumulated light-theme and green-theme overrides. */
@@ -403,13 +403,22 @@ button.primary,[data-variant="primary"]) {
   border-color: var(--fs-yellow) !important;
   color: var(--fs-yellow) !important;
 }
-#root .qoin-shell :where(.qoin-vector-field-stage,.qoin-vector-modal) {
-  background: radial-gradient(ellipse at 50% 42%, #1e2329 0%, #0e1116 58%, #0b0e11 100%) !important;
+#root .qoin-shell :where(.qoin-vector-field-stage) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }
-#root .qoin-shell :where(.qoin-vector-field-stage,.qoin-vector-terminal,.qoin-vector-modal,
+#root .qoin-shell :where(.qoin-vector-modal) {
+  background: var(--fs-surface) !important;
+}
+#root .qoin-shell :where(.qoin-vector-terminal,.qoin-vector-modal,
 .qoin-replay-timeline,.qoin-live-trading-body,.qoin-live-order-review,.qoin-live-receipt,
 .qoin-derivatives-result,.qoin-market-coverage-item) {
   border: 1px solid var(--fs-border) !important;
+}
+#root .qoin-shell :where(.qoin-vector-field-stage) {
+  border: 0 !important;
 }
 #root .qoin-shell :where(.qoin-vector-webgl-label.feeder,.qoin-vector-key.feeder) { color: var(--fs-yellow) !important; }
 #root .qoin-shell :where(.qoin-vector-key.main,.qoin-vector-key.center) { color: var(--fs-green) !important; }
@@ -485,7 +494,7 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell .avatar { background: var(--fs-surface-3) !important; color: var(--fs-yellow) !important; }
 #root .qoin-shell .floating-navigation { background: rgba(24,26,32,.96) !important; border: 1px solid var(--fs-border) !important; box-shadow: var(--fs-shadow) !important; }
 #root .qoin-shell .floating-nav-item { color: var(--fs-muted) !important; background: transparent !important; }
-#root .qoin-shell .floating-nav-item.active { background: var(--fs-yellow-soft) !important; color: var(--fs-yellow) !important; box-shadow: none !important; }
+#root .qoin-shell .floating-nav-item.active { background: transparent !important; color: var(--fs-yellow) !important; box-shadow: none !important; }
 #root .qoin-shell .instrument-card,
 #root .qoin-shell .qoin-instrument-card,
 #root .qoin-shell .archive-swipe-card,
