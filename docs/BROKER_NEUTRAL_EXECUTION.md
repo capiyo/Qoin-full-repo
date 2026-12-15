@@ -146,6 +146,24 @@ This does not imply that every provider supports position close. Adapters that h
 Funspot's required product capability is automated real-money trading. Paper sessions and backtests are optional research tools, not the product's permanent mode. Live execution must be enabled per verified provider/account/instrument after explicit user authorization and release-readiness checks. Do not require manual approval for every signal or order where the user has already authorized automated live trading under the configured risk policy. Keep server-side ownership, funding, risk, idempotency and kill-switch enforcement mandatory.
 
 
+## Open-position protection
+
+The shared `BrokerAdapter::modify_position_protection` contract changes native
+stop-loss and take-profit levels on an existing position. The authenticated
+Axum route is `POST /internal/positions/{position_id}/protection`; the Drogon
+gateway exposes `POST /api/v1/positions/{position_id}/protection`. It uses the
+owner-scoped position-operation journal and the existing
+`GET /api/v1/position-operations/{idempotency_key}` status resource.
+
+The MT5 bridge verifies the active position and account, reserves the
+idempotency key in the majority-write modification journal, validates the
+levels against current market price and broker stop distance, and refuses to
+loosen an existing stop-loss. Ambiguous provider outcomes are not retried
+automatically. This is an acknowledgement, not final-state proof; reconcile
+the open-position snapshot before treating the amendment as complete. Other
+adapters remain unsupported until they provide equivalent authoritative
+position ownership and protection semantics.
+
 ## Pending-order modification
 
 The shared `BrokerAdapter::modify_order` contract amends protective stop-loss
