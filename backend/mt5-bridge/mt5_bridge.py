@@ -462,9 +462,12 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         point = Decimal(str(info.point))
         minimum_distance = point * Decimal(str(getattr(info, "trade_stops_level", 0)))
         tick_size = Decimal(str(getattr(info, "trade_tick_size", 0) or info.point))
-        if (not entry_price.is_finite() or entry_price <= 0
+        if (not point.is_finite() or point <= 0
+                or not minimum_distance.is_finite() or minimum_distance < 0
+                or not tick_size.is_finite() or tick_size <= 0
+                or not entry_price.is_finite() or entry_price <= 0
                 or not target_entry_price.is_finite() or target_entry_price <= 0
-                or tick_size <= 0 or target_entry_price % tick_size != 0
+                or target_entry_price % tick_size != 0
                 or any(value and (not value.is_finite() or value <= 0) for value in (stop_loss, take_profit))
                 or (stop_loss and ((is_buy and stop_loss >= target_entry_price) or (not is_buy and stop_loss <= target_entry_price)
                     or abs(target_entry_price - stop_loss) < minimum_distance
@@ -481,6 +484,9 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
                 raise RuntimeError("MT5 returned no valid market quote for pending entry-price amendment")
             bid = Decimal(str(tick.bid))
             ask = Decimal(str(tick.ask))
+            if not bid.is_finite() or not ask.is_finite() or bid <= 0 or ask < bid:
+                journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
+                raise RuntimeError("MT5 returned non-finite or crossed market prices for pending entry-price amendment")
             if order.type == terminal.ORDER_TYPE_BUY_LIMIT:
                 valid_market_distance = target_entry_price < ask and ask - target_entry_price >= minimum_distance
             elif order.type == terminal.ORDER_TYPE_BUY_STOP:
