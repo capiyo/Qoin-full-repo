@@ -90,6 +90,8 @@ class FakeTerminal:
     ORDER_STATE_EXPIRED = 3
     ORDER_STATE_PARTIAL = 4
     ORDER_STATE_REJECTED = 5
+    POSITION_TYPE_BUY = 0
+    POSITION_TYPE_SELL = 1
 
     def __init__(self, result=_DEFAULT_ORDER_RESULT):
         self.result = (
@@ -100,6 +102,7 @@ class FakeTerminal:
         self.send_count = 0
         self.request = None
         self.on_send = None
+        self.positions = []
 
     DEAL_TYPE_BUY = 0
     DEAL_TYPE_SELL = 1
@@ -109,6 +112,9 @@ class FakeTerminal:
 
     def symbol_info_tick(self, _symbol):
         return SimpleNamespace(ask=100.2, bid=100.0)
+
+    def positions_get(self, ticket=None):
+        return [position for position in self.positions if ticket is None or position.ticket == ticket]
 
     def order_check(self, _request):
         return SimpleNamespace(retcode=0)
@@ -279,6 +285,49 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(receipt["broker_order_id"], "98765")
         self.assertEqual(terminal.send_count, 1)
         self.assertEqual(self.collection.documents[self.client_id]["state"], "accepted")
+
+    def _close(self, terminal, key="qoin-close-001", volume=None):
+        terminal.positions = [SimpleNamespace(
+            ticket=777, symbol="EURUSD", volume=0.10,
+            type=terminal.POSITION_TYPE_BUY,
+        )]
+        with patch.object(BRIDGE, "order_keys", return_value=self.collection), \
+             patch.object(
+                 BRIDGE, "account_for",
+                 return_value=(terminal, SimpleNamespace(login="123456", server="mock")),
+             ), \
+             patch.object(BRIDGE, "symbol_for", return_value=self.info):
+            return BRIDGE.close_position("hfm", "123456", "777", {
+                "idempotency_key": key, "volume": volume,
+            })
+
+    def test_position_close_reserves_before_send_and_is_idempotent(self):
+        terminal = FakeTerminal()
+        terminal.on_send = lambda _request: self.assertEqual(
+            self.collection.documents["close:qoin-close-001"]["state"], "submitting"
+        )
+        first = self._close(terminal)
+        second = self._close(terminal)
+        self.assertEqual(first, second)
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["position"], 777)
+        self.assertEqual(terminal.request["type"], terminal.ORDER_TYPE_SELL)
+        self.assertEqual(terminal.request["volume"], 0.10)
+        self.assertEqual(self.collection.documents["close:qoin-close-001"]["state"], "accepted")
+
+    def test_position_close_rejects_volume_above_open_position(self):
+        terminal = FakeTerminal()
+        with self.assertRaisesRegex(ValueError, "outside the open position"):
+            self._close(terminal, volume="0.20")
+        self.assertEqual(terminal.send_count, 0)
+
+    def test_ambiguous_position_close_is_never_submitted_twice(self):
+        terminal = FakeTerminal(result=None)
+        with self.assertRaisesRegex(RuntimeError, "ambiguous or rejected"):
+            self._close(terminal)
+        with self.assertRaisesRegex(RuntimeError, "never resubmit automatically"):
+            self._close(terminal)
+        self.assertEqual(terminal.send_count, 1)
 
     def test_client_order_id_is_globally_reserved_across_accounts(self):
         terminal = FakeTerminal()
