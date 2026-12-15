@@ -697,6 +697,17 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/positions", true);
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/positions/{1}/protection", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& positionId) {
+        if (positionId.empty() || positionId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid broker position ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyPostJson(req, std::move(cb),
+            "/internal/positions/" + drogon::utils::urlEncode(positionId) + "/protection", true);
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/positions/{1}/close", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& positionId) {
         if (positionId.empty() || positionId.size() > 128) {
