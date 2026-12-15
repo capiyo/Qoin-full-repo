@@ -374,6 +374,12 @@ async fn reconcile_pending_b2c(s: &AppState) -> Result<(), StatusCode> {
     let result_url = match callback_url("QOIN_MPESA_B2C_RESULT_URL") { Ok(value) => value, Err(_) => return Ok(()) };
     let timeout_url = match callback_url("QOIN_MPESA_B2C_TIMEOUT_URL") { Ok(value) => value, Err(_) => return Ok(()) };
     let base = match base_url() { Ok(value) => value, Err(_) => return Ok(()) };
+    transaction_collection(s).update_many(
+        doc!{"type":"withdrawal","status":{"$in":["pending","processing","unknown"]},
+            "status_query_attempts":{"$gte":MAX_B2C_STATUS_QUERY_ATTEMPTS}},
+        doc!{"$set":{"manual_reconciliation_required":true,"status_query_exhausted_at":DateTime::now()}},
+        None,
+    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let cutoff = DateTime::from_millis(chrono::Utc::now().timestamp_millis().saturating_sub(60_000));
     let filter = doc!{
         "type":"withdrawal",
