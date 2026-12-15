@@ -286,6 +286,24 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(terminal.send_count, 1)
         self.assertEqual(self.collection.documents[self.client_id]["state"], "accepted")
 
+    def test_open_position_inventory_returns_normalized_complete_account_rows(self):
+        terminal = FakeTerminal()
+        terminal.positions = [SimpleNamespace(
+            ticket=777, symbol="EURUSD", volume=0.25,
+            type=terminal.POSITION_TYPE_BUY, price_open=1.08,
+            price_current=1.081, profit=2.5, swap=-0.1,
+        )]
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=123456))):
+            rows = BRIDGE.open_positions("hfm", "123456")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["position_id"], "777")
+        self.assertEqual(rows[0]["instrument_id"], "EURUSD")
+        self.assertEqual(rows[0]["side"], "Buy")
+        self.assertEqual(rows[0]["quantity"], "0.25")
+        self.assertEqual(rows[0]["entry_price"], "1.08")
+        self.assertEqual(rows[0]["unrealized_pnl"], "2.4")
+        self.assertGreater(rows[0]["observed_at_ms"], 0)
+
     def _close(self, terminal, key="qoin-close-001", volume=None):
         terminal.positions = [SimpleNamespace(
             ticket=777, symbol="EURUSD", volume=0.10,
