@@ -422,13 +422,29 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     if !(1..=1_000_000).contains(&max_events) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
     }
+    let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, "binance_usdm", &symbol,
+    ).await {
+        Ok(definition) => definition,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if !canonical.market_class.is_derivative() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Binance USD-M backtesting requires a canonical derivative contract definition",
+            "canonical_market_class":canonical.market_class
+        })));
+    }
+    let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
+        Ok(profile) => profile,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
     let metadata = WindowSourceMetadata {
         provider: "binance_usdm_aggregate_trades".into(),
         dataset_id: None,
         symbol: symbol.clone(),
         venue: "binance_usdm".into(),
-        instrument_id: Some(format!("binance_usdm:{}", symbol)),
-        market_profile: Some(qoin_vector_engine::MarketProfile::Derivatives),
+        instrument_id: Some(canonical.instrument_id.clone()),
+        market_profile: Some(market_profile),
         data_mode: BacktestDataMode::TradeLevel,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
