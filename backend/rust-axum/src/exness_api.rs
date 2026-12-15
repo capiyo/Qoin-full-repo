@@ -1369,8 +1369,64 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "instrument_quote_currency":quote_currency
         })));
     }
-    let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
-        &state.market_instrument_definitions, "exness", &instrument,
+    let category = extract_text_value(&instrument_conditions, &["category"])
+        .unwrap_or_default();
+    let base_currency = match extract_currency_code(&instrument_conditions, &["base_currency", "baseCurrency"]) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness instrument base currency is unavailable; refusing to infer it from the symbol"
+        }))),
+    };
+    let contract_multiplier = match extract_decimal_value(&instrument_conditions, &["contract_size", "contractSize"]) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness instrument contract size is unavailable"
+        }))),
+    };
+    let minimum_volume = match extract_decimal_value(&instrument_conditions, &["volume_min", "volumeMin"]) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness instrument minimum volume is unavailable"
+        }))),
+    };
+    let quantity_step = match extract_decimal_value(&instrument_conditions, &["volume_step", "volumeStep"]) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness instrument volume step is unavailable"
+        }))),
+    };
+    let point_digits = match extract_u32_value(&instrument_conditions, &["point_digits", "pointDigits"])
+        .filter(|digits| *digits <= 12) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness instrument price precision is unavailable or invalid"
+        }))),
+    };
+    if !category.eq_ignore_ascii_case("Forex") {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness historical candle backtesting currently supports Forex instruments only",
+            "provider_category":category
+        })));
+    }
+    let proposed_definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("exness:{instrument}"),
+        market_class: crate::market_instrument::MarketClass::Forex,
+        venue_id: "exness".to_owned(),
+        native_symbol: instrument.clone(),
+        underlying_instrument_id: None,
+        base_currency: Some(base_currency),
+        quote_currency: quote_currency.clone(),
+        settlement_currency: quote_currency.clone(),
+        contract_multiplier,
+        tick_size: rust_decimal::Decimal::new(1, point_digits),
+        quantity_step,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: None,
+    };
+    let canonical = match crate::state_paced_backtest::register_or_resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, proposed_definition,
     ).await {
         Ok(definition) => definition,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
@@ -1386,6 +1442,15 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "provider_quote_currency":quote_currency
         })));
     }
+    let contract_multiplier_f64 = match contract_multiplier.to_string().parse::<f64>()
+        .ok().filter(|value| value.is_finite() && *value > 0.0) {
+        Some(value) => value,
+        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness contract size cannot be represented safely by the backtest simulator"
+        }))),
+    };
+    let minimum_volume_f64 = minimum_volume.to_string().parse::<f64>().unwrap_or(f64::NAN);
+    let quantity_step_f64 = quantity_step.to_string().parse::<f64>().unwrap_or(f64::NAN);
     let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
         Ok(profile) => profile,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
