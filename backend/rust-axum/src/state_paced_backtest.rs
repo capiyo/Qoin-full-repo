@@ -694,18 +694,19 @@ fn event_flow_side(event: &MarketEvent) -> FlowSide {
     }
 }
 
-fn market_profile_decision(
+/// Build the market-profile snapshot from the exact rolling state used by
+/// live ingestion. Both live and historical replay call this function so feature
+/// availability, normalization, provenance and spread freshness cannot drift.
+pub(crate) fn evaluate_market_profile_state(
     event: &MarketEvent,
     state: &SymbolState,
     profile: qoin_vector_engine::MarketProfile,
     instrument_id: &str,
-) -> Option<serde_json::Value> {
+    venue_id: &str,
+) -> Result<qoin_vector_engine::MarketMechanicsDecision, qoin_vector_engine::MarketMechanicsError> {
     let variables = qoin_vector_engine::profile_variables(profile)
         .iter()
         .map(|variable| {
-            // Match live ingestion: only measured rolling-state fields are mapped.
-            // Macro, earnings, valuation, options-IV and put/call inputs stay missing
-            // until an actual provider supplies them.
             let raw: Option<f64> = match variable.key {
                 "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => {
                     (state.trade_count > 0).then_some(state.order_flow_imbalance)
@@ -732,8 +733,7 @@ fn market_profile_decision(
                 } else {
                     0.0
                 },
-                source: available
-                    .then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
+                source: available.then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
                 event_time_ms: available.then(|| state.last_event_ts_ms.unwrap_or(event.ts_ms)),
                 available_at_ms: available.then_some(event.ts_ms),
             }
@@ -742,7 +742,7 @@ fn market_profile_decision(
     let snapshot = qoin_vector_engine::MarketMechanicsSnapshot {
         profile,
         instrument_id: instrument_id.to_owned(),
-        venue_id: event.venue.clone(),
+        venue_id: venue_id.to_owned(),
         event_time_cutoff_ms: event.ts_ms,
         variables,
         spread_bps: state.spread_bps,
@@ -755,8 +755,17 @@ fn market_profile_decision(
         &snapshot,
         &qoin_vector_engine::MarketMechanicsConfig::default(),
     )
-    .ok()
-    .and_then(|decision| serde_json::to_value(decision).ok())
+}
+
+fn market_profile_decision(
+    event: &MarketEvent,
+    state: &SymbolState,
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+) -> Option<serde_json::Value> {
+    evaluate_market_profile_state(event, state, profile, instrument_id, &event.venue)
+        .ok()
+        .and_then(|decision| serde_json::to_value(decision).ok())
 }
 
 fn decision_from_boundary(
