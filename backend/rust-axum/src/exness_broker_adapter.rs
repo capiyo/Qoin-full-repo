@@ -52,6 +52,24 @@ fn validate_attached_stop(
     }
 }
 
+fn validate_exness_close_volume(
+    requested: Option<Decimal>, current: Decimal, step: Decimal,
+) -> Result<(), ContractError> {
+    if current <= Decimal::ZERO || step <= Decimal::ZERO {
+        return Err(ContractError::Broker("Exness open position volume or instrument volume step is invalid".into()));
+    }
+    if let Some(quantity) = requested {
+        if quantity <= Decimal::ZERO || quantity > current
+            || quantity.checked_rem(step) != Some(Decimal::ZERO)
+        {
+            return Err(ContractError::InvalidOrder(
+                "Exness partial-close volume must be positive, no greater than the open position, and aligned to the instrument volume step".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn correlate_fill_to_quote(
     owner_uid: &str, account_id: &str, instrument_id: &str,
     side: crate::broker_contract::OrderSide, fill_timestamp_ms: i64,
@@ -870,6 +888,63 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         })
     }
 
+    async fn close_position(
+        &self, owner_uid: &str, account_id: &str, position_id: &str,
+        volume: Option<Decimal>, idempotency_key: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty()
+            || position_id.is_empty() || position_id.len() > 20
+            || !position_id.bytes().all(|byte| byte.is_ascii_digit())
+            || idempotency_key.len() < 12 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+        {
+            return Err(ContractError::InvalidOrder("invalid Exness position close identity or idempotency key".into()));
+        }
+        let client = self.client(owner_uid, account_id).await?;
+        // Subscribe before dispatch so the asynchronous final transaction event
+        // cannot be missed between the REST acknowledgement and stream setup.
+        client.ensure_transaction_stream().await.map_err(ContractError::Broker)?;
+        let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
+        let payload = snapshot.get("payload").unwrap_or(&snapshot);
+        let positions = Self::snapshot_positions(payload)?;
+        let position = positions.iter().find(|position| {
+            position.get("position_id").and_then(Value::as_str) == Some(position_id)
+        }).ok_or_else(|| ContractError::InvalidAccount(
+            "requested Exness position is not open in this authenticated account".into(),
+        ))?;
+        if position.get("state").and_then(Value::as_str) != Some("open") {
+            return Err(ContractError::InvalidAccount("requested Exness position is not in the open state".into()));
+        }
+        let instrument = position.get("instrument").and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| ContractError::Broker("Exness position snapshot omitted instrument identity".into()))?;
+        let current_volume = Self::decimal(position.get("volume"), "open position volume")?;
+        let (_, conditions) = Self::conditions(&client, instrument).await?;
+        let volume_step = Self::decimal(conditions.get("volume_step"), "instrument volume step")?;
+        validate_exness_close_volume(volume, current_volume, volume_step)?;
+        let ack = client.close_position(position_id, volume, idempotency_key).await
+            .map_err(ContractError::Broker)?;
+        let operation_id = ack.get("operation_id")
+            .and_then(|value| value.as_str().map(str::to_owned)
+                .or_else(|| value.as_u64().map(|id| id.to_string())))
+            .filter(|value| !value.is_empty() && value.len() <= 20
+                && value.bytes().all(|byte| byte.is_ascii_digit()))
+            .ok_or_else(|| ContractError::Broker(
+                "Exness accepted close without a valid operation ID; reconcile before retrying".into(),
+            ))?;
+        let client_request_id = ack.get("client_request_id").and_then(Value::as_str).unwrap_or_default();
+        if !client_request_id.is_empty() && client_request_id != idempotency_key {
+            return Err(ContractError::Broker("Exness close ACK returned a mismatched idempotency correlation key".into()));
+        }
+        Ok(BrokerOrderReceipt {
+            broker_id: "exness".into(), account_id: account_id.into(),
+            client_order_id: idempotency_key.into(), broker_order_id: operation_id,
+            status: ack.get("status").and_then(Value::as_str).unwrap_or("accepted").into(),
+            accepted_at_ms: Self::now_ms()?,
+            raw_status: ack.get("status").and_then(Value::as_str).map(str::to_owned),
+        })
+    }
+
     async fn cancel_order(
         &self, _owner_uid: &str, _account_id: &str, _broker_order_id: &str,
     ) -> Result<BrokerOrderReceipt, ContractError> {
@@ -896,6 +971,18 @@ mod tests {
         assert!(validate_attached_stop(OrderSide::Sell, Decimal::from_str("1.1002").unwrap(), bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ZERO, bid, ask).is_err());
         assert!(validate_attached_stop(OrderSide::Buy, Decimal::ONE, ask, bid).is_err());
+    }
+
+    #[test]
+    fn exness_close_volume_is_bounded_and_step_aligned() {
+        let current = Decimal::from_str("0.30").unwrap();
+        let step = Decimal::from_str("0.01").unwrap();
+        assert!(validate_exness_close_volume(None, current, step).is_ok());
+        assert!(validate_exness_close_volume(Some(Decimal::from_str("0.10").unwrap()), current, step).is_ok());
+        assert!(validate_exness_close_volume(Some(Decimal::from_str("0.31").unwrap()), current, step).is_err());
+        assert!(validate_exness_close_volume(Some(Decimal::from_str("0.105").unwrap()), current, step).is_err());
+        assert!(validate_exness_close_volume(Some(Decimal::ZERO), current, step).is_err());
+        assert!(validate_exness_close_volume(None, Decimal::ZERO, step).is_err());
     }
 
     #[test]
