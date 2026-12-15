@@ -1067,7 +1067,34 @@ pub(crate) async fn get_position_operation(
                         };
                         if authorized {
                             match state.broker_registry.resolve(&broker_id) {
-                                Ok(adapter)=>match adapter.open_positions(&owner_uid,&account_id).await {
+                                Ok(adapter)=>{
+                                    // Exness trading mutations are asynchronous. Do not infer
+                                    // success from a position disappearing or its SLTP changing
+                                    // until the provider reports the correlated operation confirmed.
+                                    let provider_status = if broker_id == "exness" {
+                                        let receipt = operation.get_document("receipt").ok()
+                                            .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+                                        if let Some(receipt) = receipt {
+                                            match adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id).await {
+                                                Ok(status) => Some(status.status),
+                                                Err(error) => {
+                                                    reconciliation_error = Some(error.to_string());
+                                                    None
+                                                }
+                                            }
+                                        } else {
+                                            reconciliation_error = Some("Exness operation receipt is unavailable; provider final status cannot be verified".into());
+                                            None
+                                        }
+                                    } else { None };
+                                    if broker_id == "exness" && provider_status.as_deref() != Some("confirmed") {
+                                        reconciliation_status = Some(match provider_status.as_deref() {
+                                            Some("pending") => "provider_pending",
+                                            Some("rejected" | "failed") => "provider_rejected",
+                                            _ => "provider_status_unavailable",
+                                        }.into());
+                                    } else {
+                                        match adapter.open_positions(&owner_uid,&account_id).await {
                                     Ok(positions)=>{
                                         let current=positions.iter().find(|position|position.position_id==position_id);
                                         if operation_kind=="position_close" {
@@ -1139,6 +1166,8 @@ pub(crate) async fn get_position_operation(
                                         }
                                     },
                                     Err(error)=>reconciliation_error=Some(error.to_string()),
+                                        }
+                                    }
                                 },
                                 Err(error)=>reconciliation_error=Some(error.to_string()),
                             }
@@ -1155,6 +1184,9 @@ pub(crate) async fn get_position_operation(
                     "reconciliation_status":result,
                     "last_reconciled_at_ms":chrono::Utc::now().timestamp_millis()
                 };
+                if result=="provider_rejected" {
+                    update.insert("status", "rejected");
+                }
                 if result=="confirmed_closed"||result=="protection_confirmed"||result=="partial_close_filled" {
                     update.insert("status",match result {
                         "confirmed_closed"=>"reconciled_closed",
@@ -1189,7 +1221,7 @@ pub(crate) async fn get_position_operation(
                 "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
                 "reconciliation_error": reconciliation_error,
                 "execution_reconciliation": operation.get_document("execution_reconciliation").ok(),
-                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume")
+                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "provider_pending" | "provider_status_unavailable")
             }))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
