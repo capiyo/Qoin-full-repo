@@ -1,5 +1,9 @@
 name: Qoin React web
 
+concurrency:
+  group: qoin-react-web-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [master, master]
