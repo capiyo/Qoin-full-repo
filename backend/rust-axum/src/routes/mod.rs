@@ -2268,6 +2268,12 @@ pub(crate) async fn run(){
     let positions:Collection<Document>=db.collection("positions");
     let strategies:Collection<Document>=db.collection("edge_strategy");
     let orders:Collection<Document>=db.collection("live_orders");
+    orders.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"status":1,"updated_at_ms":1,"recovery_lease_expires_at_ms":1})
+            .build(),
+        None,
+    ).await.expect("bounded broker execution recovery scan index");
     let trading_controls:Collection<Document>=db.collection("trading_controls");
     let users:Collection<Document>=db.collection("qoin_users");
     let notifications:Collection<Document>=db.collection("notifications");
