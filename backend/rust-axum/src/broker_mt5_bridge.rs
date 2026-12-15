@@ -935,7 +935,8 @@ pub(crate) async fn run_mt5_state_paced_backtest(
             liquidation_side: event.liquidation_side,
         });
     }
-    let mut execution = match crate::backtest::replay_with_state_paced_decisions(
+    let allow_short = actual_asset_class == "forex";
+    let mut execution = match crate::backtest::replay_with_state_paced_decisions_with_policy(
         replay_events,
         &result.decisions,
         crate::state_paced::DEFAULT_MODEL_VERSION,
@@ -945,6 +946,7 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         request.latency_ms.unwrap_or(0),
         request.max_participation_rate.unwrap_or(0.10),
         request.market_impact_bps.unwrap_or(5.0),
+        allow_short,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
@@ -963,6 +965,12 @@ pub(crate) async fn run_mt5_state_paced_backtest(
         "Broker quantity unit {:?}, minimum quantity {}, and quantity step {} are recorded but minimum/step rounding is not yet enforced.",
         instrument_spec.quantity_unit, instrument_spec.minimum_quantity, instrument_spec.quantity_step
     ));
+    if !allow_short {
+        execution.assumptions.push(
+            "Equity/ETF positions are long-only because broker short availability and borrow terms are not verified."
+                .to_owned(),
+        );
+    }
 
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
