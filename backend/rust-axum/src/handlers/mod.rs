@@ -1977,9 +1977,15 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
             let filter = doc! {
                 "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
                 "updated_at_ms": {"$lte": stale_before_ms},
-                "$or": [
-                    {"recovery_lease_expires_at_ms": {"$exists": false}},
-                    {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                "$and": [
+                    {"$or": [
+                        {"recovery_retry_at_ms": {"$exists": false}},
+                        {"recovery_retry_at_ms": {"$lte": now_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_lease_expires_at_ms": {"$exists": false}},
+                        {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                    ]}
                 ]
             };
             let mut options = mongodb::options::FindOptions::default();
@@ -2005,9 +2011,15 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "owner_uid": &owner_uid,
                         "client_order_id": &client_order_id,
                         "status": {"$in": ["dispatching", "unknown", "reconciliation_required"]},
-                        "$or": [
-                            {"recovery_lease_expires_at_ms": {"$exists": false}},
-                            {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                        "$and": [
+                            {"$or": [
+                                {"recovery_retry_at_ms": {"$exists": false}},
+                                {"recovery_retry_at_ms": {"$lte": now_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                                {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                            ]}
                         ]
                     },
                     doc! {"$set": {
