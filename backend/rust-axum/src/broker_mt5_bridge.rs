@@ -257,6 +257,8 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             owner_uid, account_id, reqwest::Method::GET, "snapshot", None, false
         ).await?.ok_or_else(|| ContractError::Broker("MT5 account snapshot missing".into()))?;
         let _ = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
+        let commission_schedule_available =
+            self.commission_schedule(owner_uid, account_id, instrument_id).await?.is_some();
         Ok(BrokerCapabilities {
             market_orders: true,
             limit_orders: true,
@@ -269,7 +271,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             fractional_quantity: true,
             streaming_execution_reports: false,
             position_inventory: true, close_positions: true, partial_close_positions: true,
-            position_protection: true, execution_history: true, commission_schedule: true,
+            position_protection: true, execution_history: true, commission_schedule: commission_schedule_available,
             order_reconciliation: true, position_reconciliation: true, financing_costs: false,
         })
     }

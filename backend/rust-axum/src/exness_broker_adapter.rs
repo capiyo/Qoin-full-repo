@@ -459,6 +459,8 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let execution_mode = conditions.get("exec_mode").and_then(Value::as_str).unwrap_or_default();
         let market_order_supported = conditions.get("order_types").and_then(Value::as_array)
             .is_some_and(|types|types.iter().any(|value|value.as_str()==Some("market")));
+        let commission_schedule_available =
+            Self::parse_commission_schedule(&conditions, Self::now_ms()?)?.is_some();
         if trade_mode != "enabled" || execution_mode != "market" || !market_order_supported {
             return Err(ContractError::Unsupported("Exness instrument is disabled or does not advertise market execution".into()));
         }
@@ -473,7 +475,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             fractional_quantity: true,
             streaming_execution_reports: false,
             position_inventory: true, close_positions: true, partial_close_positions: true,
-            position_protection: true, execution_history: true, commission_schedule: true,
+            position_protection: true, execution_history: true, commission_schedule: commission_schedule_available,
             order_reconciliation: true, position_reconciliation: true, financing_costs: false,
         })
     }
