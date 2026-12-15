@@ -1270,13 +1270,34 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "instrument_quote_currency":quote_currency
         })));
     }
+    let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, "exness", &instrument,
+    ).await {
+        Ok(definition) => definition,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if canonical.market_class != crate::market_instrument::MarketClass::Forex
+        || canonical.quote_currency != quote_currency
+        || canonical.settlement_currency != account_currency
+    {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"canonical Exness instrument must be Forex and match the verified quote and settlement currencies",
+            "canonical_market_class":canonical.market_class,
+            "account_currency":account_currency,
+            "provider_quote_currency":quote_currency
+        })));
+    }
+    let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
+        Ok(profile) => profile,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
     let metadata = crate::state_paced_backtest::WindowSourceMetadata {
         provider: "exness_account_historical_candles".into(),
         dataset_id: None,
         symbol: instrument.clone(),
         venue: "exness".into(),
-        instrument_id: Some(format!("exness:{}", instrument)),
-        market_profile: Some(qoin_vector_engine::MarketProfile::Forex),
+        instrument_id: Some(canonical.instrument_id.clone()),
+        market_profile: Some(market_profile),
         data_mode: crate::state_paced::BacktestDataMode::Proxy,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
