@@ -566,11 +566,28 @@ mod inverse_cashflow_tests {
     }
 
     #[test]
-    fn inverse_short_profit_and_negative_funding_are_credited() {
-        let result = inverse_futures_cashflows(cashflow(FuturesSide::Short, 40_000.0, -0.01)).unwrap();
-        assert!(result.realized_pnl_base > 0.0);
-        assert!(result.fees_base > 0.0);
-        assert!(result.funding_base > 0.0);
+    fn inverse_funding_cashflow_sign_tracks_position_and_rate() {
+        // Funding is transferred from longs to shorts for a positive rate,
+        // and from shorts to longs for a negative rate.
+        let long_negative = inverse_futures_cashflows(
+            cashflow(FuturesSide::Long, 40_000.0, -0.01)
+        ).unwrap();
+        let short_negative = inverse_futures_cashflows(
+            cashflow(FuturesSide::Short, 40_000.0, -0.01)
+        ).unwrap();
+        let long_positive = inverse_futures_cashflows(
+            cashflow(FuturesSide::Long, 40_000.0, 0.01)
+        ).unwrap();
+        let short_positive = inverse_futures_cashflows(
+            cashflow(FuturesSide::Short, 40_000.0, 0.01)
+        ).unwrap();
+
+        assert!(long_negative.funding_base > 0.0);
+        assert!(short_negative.funding_base < 0.0);
+        assert!(long_positive.funding_base < 0.0);
+        assert!(short_positive.funding_base > 0.0);
+        assert!(short_negative.realized_pnl_base > 0.0);
+        assert!(short_negative.fees_base > 0.0);
     }
 
     #[test]
