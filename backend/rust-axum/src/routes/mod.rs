@@ -1152,8 +1152,10 @@ fn spawn_scanner_worker(state: AppState) {
                     "scanner_worker": "leased",
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
+                    "live_scanner_enabled": true,
+                    "live_trading_enabled": true,
                     "execution_enabled": false,
-                    "execution_mode": "disabled"
+                    "execution_mode": "armed"
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
