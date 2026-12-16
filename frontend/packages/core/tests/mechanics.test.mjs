@@ -41,7 +41,7 @@ test("web and mobile renderers derive their geometry from the authoritative seve
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
   assert.match(web, /function makeScene/);
   assert.match(web, /decision\?\.attention/);
-  assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
+  assert.match(web, /for (let from = 0; from < domains.length; from++)/);
   assert.match(mobile, /buildMechanicsFrame\(visibleDecision(?:,|\))/);
   assert.match(mobile, /frame\.vectors/);
   assert.match(mobile, /pairWires\.map/);
@@ -73,6 +73,34 @@ test("additive adaptive variables extend V1 names without shifting V1 attention 
   assert.ok(frame.wires.some((wire) => wire.from === "extra_depth" && wire.to === "variable_1" && wire.weight === 0.72));
 });
 
+test("provider-backed adaptive backtest vectors override legacy seven-variable profile dimensions", () => {
+  const names = ["order_flow_imbalance", "liquidity_spread", "realized_volatility"];
+  const input = {
+    ...payload(7),
+    action: "buy",
+    feature_names: names,
+    feature_values: [0.8, 0.4, 0.1],
+    availability: [true, true, true],
+    attended_features: [1.2, 0.6, 0.15],
+    directional_contributions: [0.26, 0.08, 0],
+    attention: [[0.6, 0.3, 0.1], [0.2, 0.7, 0.1], [0.15, 0.15, 0.7]],
+    learned_relationships: [[1, 0.5, 0.1], [0.5, 1, -0.2], [0.1, -0.2, 1]],
+    market_mechanics: {
+      profile: "forex",
+      feature_names: ["legacy_a", "legacy_b", "legacy_c", "legacy_d", "legacy_e", "legacy_f", "legacy_g"],
+      attention: Array.from({ length: 7 }, () => Array(7).fill(1 / 7)),
+      attended_features: Array(7).fill(0),
+      directional_contributions: Array(7).fill(0),
+    },
+  };
+  const frame = buildMechanicsFrame(input, "forex");
+  assert.deepEqual(frame.vectors.map(vector => vector.name), names);
+  assert.equal(frame.vectors.length, 3);
+  assert.equal(frame.wires.length, 9);
+  assert.equal(frame.vectors[0].normalizedValue, 1.2);
+  assert.ok(frame.wires.some(wire => wire.from === names[0] && wire.to === names[1] && wire.weight === 0.3));
+});
+
 test("seven-force attention exposes all 49 directed links in canonical feature order", () => {
   const input = payload(7);
   input.feature_names = ["force_a", "force_b", "force_c", "force_d", "force_e", "force_f", "force_g"];
@@ -94,7 +122,7 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
 
   const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
-  assert.match(web, /for \(let from = 0; from < 7; from\+\+\)/);
+  assert.match(web, /for (let from = 0; from < domains.length; from++)/);
   assert.doesNotMatch(web, /pulses\.forEach|requestAnimationFrame\(tick\)/);
   assert.match(web, /Bidirectional flow highlights travel only on real, weighted peer edges/);
   assert.match(web, /edge\.strength/);
