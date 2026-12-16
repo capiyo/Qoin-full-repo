@@ -1365,6 +1365,9 @@ export type QoinBacktestSession = {
 export async function startQoinBacktestSession(provider:string, request:Record<string,unknown>):Promise<{session_id:string;status:string;duration_ms:number;checkpoint_interval_ms:number;checkpoint_count:number}> {
   return authenticatedQoinRequest("/api/v1/backtest/sessions",{method:"POST",body:JSON.stringify({provider,request})});
 }
+export async function getActiveQoinBacktestSession():Promise<QoinBacktestSession|null> {
+  return authenticatedQoinRequest("/api/v1/backtest/sessions/active");
+}
 export async function getQoinBacktestSession(sessionId:string):Promise<QoinBacktestSession> {
   return authenticatedQoinRequest("/api/v1/backtest/sessions/"+encodeURIComponent(sessionId));
 }

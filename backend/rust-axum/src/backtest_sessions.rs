@@ -83,6 +83,31 @@ pub(crate) async fn start(
     })))
 }
 
+
+pub(crate) async fn get_active(
+    State(state): State<AppState>, headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    match state.backtest_sessions.find_one(
+        doc!{"owner_uid":&owner_uid,"status":{"$in":["queued","running","recovering"]}},
+        Some(mongodb::options::FindOneOptions::builder().sort(doc!{"created_at_ms":-1}).build())
+    ).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document)
+                .unwrap_or_else(|_|serde_json::json!({"error":"stored backtest session is invalid"}))))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::Value::Null)),
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"active backtest session lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+        }
+    }
+}
+
 pub(crate) async fn get(
     State(state): State<AppState>, headers: HeaderMap, Path(session_id): Path<String>,
 ) -> impl IntoResponse {
@@ -295,7 +320,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,0,started).await;
                 });
             }
             Ok(_) => {}
