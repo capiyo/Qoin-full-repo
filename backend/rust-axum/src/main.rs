@@ -2258,9 +2258,16 @@ struct BacktestQuery {
     algorithm_version: Option<String>,
 }
 async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<BacktestQuery>) -> impl IntoResponse {
-    if !ledger_maintenance_token_authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
-    }
+    let owner_uid = match firebase_uid_from_headers(s.firebase_verifier.as_ref(), &headers).await {
+        Ok(uid) => {
+            if let Err(status) = ensure_user_record(&s.users, &uid).await {
+                return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+            }
+            uid
+        }
+        Err(status) if ledger_maintenance_token_authorized(&headers) => "system".to_string(),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in or maintenance authorization is required"}))),
+    };
     let symbol = q.symbol.unwrap_or_else(|| "BTCUSDT".to_string());
     if symbol.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol is required"})));
@@ -2392,7 +2399,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 }
             };
             let run_document = doc!{
-                "run_id":&run_id,"schema_version":1,"status":"completed",
+                "run_id":&run_id,"owner_uid":&owner_uid,"schema_version":1,"status":"completed",
                 "symbol":&result.symbol,"venue":&result.venue,
                 "from_ts_ms":result.from_ts_ms,"to_ts_ms":result.to_ts_ms,
                 "algorithm_id":algorithm_id,"algorithm_version":&result.algorithm_version,
@@ -2438,14 +2445,21 @@ async fn list_backtest_runs(
     headers: HeaderMap,
     Query(query): Query<BacktestRunHistoryQuery>,
 ) -> impl IntoResponse {
-    if !ledger_maintenance_token_authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
-    }
+    let owner_uid = match firebase_uid_from_headers(s.firebase_verifier.as_ref(), &headers).await {
+        Ok(uid) => {
+            if let Err(status) = ensure_user_record(&s.users, &uid).await {
+                return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+            }
+            uid
+        }
+        Err(_) if ledger_maintenance_token_authorized(&headers) => "system".to_string(),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in or maintenance authorization is required"}))),
+    };
     if query.symbol.as_deref().is_some_and(|value| value.trim().is_empty() || value.len() > 96) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid symbol filter"})));
     }
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
-    let mut filter = doc!{};
+    let mut filter = doc!{"owner_uid":&owner_uid};
     if let Some(symbol) = query.symbol.as_deref() { filter.insert("symbol", symbol); }
     let options = FindOptions::builder().sort(doc!{"created_at":-1,"run_id":1}).limit(limit).build();
     let mut cursor = match s.backtest_runs.find(filter, Some(options)).await {
@@ -2477,13 +2491,20 @@ async fn get_backtest_run(
     headers: HeaderMap,
     Path(run_id): Path<String>,
 ) -> impl IntoResponse {
-    if !ledger_maintenance_token_authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
-    }
+    let owner_uid = match firebase_uid_from_headers(s.firebase_verifier.as_ref(), &headers).await {
+        Ok(uid) => {
+            if let Err(status) = ensure_user_record(&s.users, &uid).await {
+                return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+            }
+            uid
+        }
+        Err(_) if ledger_maintenance_token_authorized(&headers) => "system".to_string(),
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in or maintenance authorization is required"}))),
+    };
     if run_id.len() != 24 || !run_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid run_id"})));
     }
-    match s.backtest_runs.find_one(doc!{"run_id":&run_id},None).await {
+    match s.backtest_runs.find_one(doc!{"run_id":&run_id,"owner_uid":&owner_uid},None).await {
         Ok(Some(mut document)) => {
             document.remove("_id");
             (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
@@ -3964,6 +3985,9 @@ async fn main(){
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/runs",get(list_backtest_runs))
         .route("/internal/backtest/runs/:run_id",get(get_backtest_run))
+        .route("/v1/backtest",get(run_backtest))
+        .route("/v1/backtest/runs",get(list_backtest_runs))
+        .route("/v1/backtest/runs/:run_id",get(get_backtest_run))
         .route("/internal/instruments",get(get_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
         .route("/internal/strategy",get(get_strategy).put(put_strategy))
