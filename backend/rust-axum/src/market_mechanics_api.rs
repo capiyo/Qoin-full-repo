@@ -38,6 +38,14 @@ pub(super) async fn profiles() -> Json<Value> {
         "engine": "funspot-general-market-mechanics-v1",
         "schema_version": 1,
         "profiles": profiles,
+        "adaptive_engine": {
+            "engine": "funspot-adaptive-mechanics-v1",
+            "schema_version": 2,
+            "dimension_policy": "provider_capability_instrument_intersection",
+            "fixed_dimension": false,
+            "schema_discovery_endpoint": "/internal/mechanics/adaptive/discover",
+            "status": "schema_discovery_available_live_and_backtest_integration_pending"
+        },
         "attention": {"rows": 7, "columns": 7, "fully_connected": true},
         "missing_data_policy": "abstain_wait_no_imputation",
         "execution_authorized": false
