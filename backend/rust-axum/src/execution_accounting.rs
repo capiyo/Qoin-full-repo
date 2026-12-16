@@ -62,6 +62,7 @@ pub struct FillJournal {
     pub account_id: String,
     pub instrument_id: String,
     pub signed_quantity: Decimal,
+    pub fill_price: Decimal,
     pub fill_notional_account: Decimal,
     pub contract_multiplier: Decimal,
     pub cash_delta_account: Decimal,
@@ -182,6 +183,7 @@ impl PositionBook {
             account_id: fill.account_id.clone(),
             instrument_id: fill.instrument_id.clone(),
             signed_quantity,
+            fill_price: fill.price,
             fill_notional_account: notional,
             contract_multiplier: fill.contract_multiplier,
             cash_delta_account: cash_delta,
@@ -423,6 +425,93 @@ pub fn settle_position_close(
         contract_multiplier,
         fills,
     })
+}
+
+
+/// Persist every close execution and its aggregate settlement as immutable,
+/// idempotent MongoDB records. The summary is written only after all fill rows
+/// are durable, so retries can safely finish a partially completed append.
+pub async fn persist_position_close_settlement(
+    fill_collection: &mongodb::Collection<mongodb::bson::Document>,
+    settlement_collection: &mongodb::Collection<mongodb::bson::Document>,
+    owner_uid: &str,
+    idempotency_key: &str,
+    settlement: &PositionCloseSettlement,
+) -> Result<(), AccountingError> {
+    use mongodb::bson::{doc, to_document};
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+    if owner_uid.trim().is_empty() || idempotency_key.trim().is_empty()
+        || settlement.account_id.trim().is_empty() || settlement.position_id.trim().is_empty()
+        || settlement.fills.is_empty()
+    { return Err(AccountingError::InvalidIdentity); }
+
+    let fill_index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "execution_id": 1 })
+        .options(IndexOptions::builder().unique(true).name(Some("uq_owner_broker_account_execution".to_string())).build())
+        .build();
+    fill_collection.create_index(fill_index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    let summary_index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "idempotency_key": 1 })
+        .options(IndexOptions::builder().unique(true).name(Some("uq_owner_position_settlement".to_string())).build())
+        .build();
+    settlement_collection.create_index(summary_index, None).await
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
+
+    for fill in &settlement.fills {
+        let mut row = to_document(fill).map_err(|error| AccountingError::Persistence(error.to_string()))?;
+        row.insert("_id", format!("{}|{}|{}|{}", owner_uid, settlement.broker_id, settlement.account_id, fill.execution_id));
+        row.insert("owner_uid", owner_uid);
+        row.insert("broker_id", &settlement.broker_id);
+        row.insert("position_id", &settlement.position_id);
+        row.insert("idempotency_key", idempotency_key);
+        row.insert("record_type", "position_close_execution");
+        match fill_collection.insert_one(row.clone(), None).await {
+            Ok(_) => {}
+            Err(error) => {
+                let existing = fill_collection.find_one(doc! {
+                    "owner_uid": owner_uid,
+                    "broker_id": &settlement.broker_id,
+                    "account_id": &settlement.account_id,
+                    "execution_id": &fill.execution_id,
+                }, None).await.map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?;
+                match existing {
+                    Some(mut existing) => {
+                        existing.remove("_id");
+                        row.remove("_id");
+                        if existing != row {
+                            return Err(AccountingError::DuplicateExecution);
+                        }
+                    }
+                    None => return Err(AccountingError::Persistence(error.to_string())),
+                }
+            }
+        }
+    }
+
+    let mut summary = to_document(settlement).map_err(|error| AccountingError::Persistence(error.to_string()))?;
+    summary.insert("_id", format!("{}|{}", owner_uid, idempotency_key));
+    summary.insert("owner_uid", owner_uid);
+    summary.insert("idempotency_key", idempotency_key);
+    summary.insert("record_type", "position_close_settlement");
+    match settlement_collection.insert_one(summary.clone(), None).await {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            let existing = settlement_collection.find_one(doc! {
+                "owner_uid": owner_uid,
+                "idempotency_key": idempotency_key,
+            }, None).await.map_err(|lookup| AccountingError::Persistence(lookup.to_string()))?;
+            match existing {
+                Some(mut existing) => {
+                    existing.remove("_id");
+                    summary.remove("_id");
+                    if existing == summary { Ok(()) } else { Err(AccountingError::DuplicateExecution) }
+                }
+                None => Err(AccountingError::Persistence(error.to_string())),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
