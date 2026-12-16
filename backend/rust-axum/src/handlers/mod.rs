@@ -630,6 +630,24 @@ pub(crate) async fn set_trading_enabled(
 }
 
 
+fn global_live_dispatch_enabled(release_approved: bool, operator_enabled: bool, configured_adapter_count: usize) -> bool {
+    release_approved && operator_enabled && configured_adapter_count > 0
+}
+
+#[cfg(test)]
+mod broker_readiness_gate_tests {
+    use super::global_live_dispatch_enabled;
+
+    #[test]
+    fn global_dispatch_requires_release_operator_and_registered_adapter() {
+        assert!(global_live_dispatch_enabled(true, true, 1));
+        assert!(!global_live_dispatch_enabled(false, true, 1));
+        assert!(!global_live_dispatch_enabled(true, false, 1));
+        assert!(!global_live_dispatch_enabled(true, true, 0));
+        assert!(!global_live_dispatch_enabled(false, false, 0));
+    }
+}
+
 pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query): Query<BrokerReadinessQuery>) -> impl IntoResponse {
     let catalogue = broker_catalogue::catalogue();
     let items = catalogue["items"].as_array().cloned().unwrap_or_default();
@@ -663,7 +681,7 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
             }))).into_response();
         }
     };
-    let dispatch_enabled = release_approved && order_entry_enabled && !configured.is_empty();
+    let dispatch_enabled = global_live_dispatch_enabled(release_approved, order_entry_enabled, configured.len());
     let mut blockers = Vec::new();
     if !release_approved {
         blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled.".to_string());
