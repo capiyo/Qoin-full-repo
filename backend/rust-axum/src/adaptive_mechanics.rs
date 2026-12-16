@@ -530,6 +530,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_learning_windows_do_not_advance_relationship_history() {
+        let (schema, mut snapshot) = fixture();
+        for observation in &mut snapshot.variables {
+            observation.value = None;
+            observation.quality = 0.0;
+        }
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert_eq!(
+            learner.observe_window(&schema, &snapshot),
+            Err(AdaptiveMechanicsError::InvalidSnapshot)
+        );
+        assert_eq!(learner.observations, 0);
+        assert_eq!(learner.last_window_end_ms, None);
+    }
+
+    #[test]
     fn future_timestamps_are_rejected() {
         let (schema, mut snapshot) = fixture();
         snapshot.variables[0].available_at_ms = snapshot.event_time_cutoff_ms + 1;
