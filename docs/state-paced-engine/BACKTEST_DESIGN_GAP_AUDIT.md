@@ -34,3 +34,10 @@ Audit target: `master` (inspected 2026-12-16). This note records the source stat
 
 - B-001 in `docs/state-paced-engine/BLOCKERS.md` requires authorization of a historical source before real historical downloads/imports. No real-source ingestion is performed by this audit.
 - The current V1 session/backtest path is still seven-dimensional. The agreed target is a provider- and instrument-discovered variable set with dynamic vector dimensions; no fixed variable count is required. The new adaptive module is foundational only and does not yet prove live/backtest integration.
+
+
+## Adaptive Mechanics implementation progress
+
+The backend now has a separate `adaptive_mechanics` module with provider-capability/instrument intersection schema discovery, deterministic schema fingerprints, variable-sized attention matrices, and pairwise online covariance/correlation learning that tolerates missing feature coordinates. Its authenticated preview endpoint is `POST /internal/mechanics/adaptive/discover`; the existing `GET /internal/mechanics/profiles` response advertises the adaptive schema contract while retaining the V1 seven-force profile data for compatibility.
+
+This is deliberately not described as complete live adaptation. Provider adapters do not yet populate authoritative capability manifests for every venue, the discovered schema and relationship state are not yet persisted as the active live session state, and the live Mechanics and backtest runners still call the legacy fixed-dimension V1 decision path. The next integration work is to replace that split with a versioned, persisted adaptive session contract shared by live ingestion and backtest replay. Do not silently convert existing V1 checkpoints or manufacture missing feature values.
