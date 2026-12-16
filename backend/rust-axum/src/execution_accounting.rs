@@ -334,6 +334,7 @@ pub fn settle_position_close(
         account_id: position.account_id.clone(),
         instrument_id: position.instrument_id.clone(),
         account_currency: account_currency.to_ascii_uppercase(),
+        contract_multiplier: Some(contract_multiplier),
         lots: VecDeque::from([OpenLot {
             signed_quantity: if position.side == OrderSide::Buy { position.quantity } else { -position.quantity },
             unit_cost: position.entry_price,
@@ -541,7 +542,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
-                &std::collections::HashMap::new(), 1_200,
+                &std::collections::HashMap::new(), Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
