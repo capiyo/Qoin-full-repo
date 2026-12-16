@@ -41,7 +41,7 @@ test("web and mobile renderers derive their geometry from the authoritative seve
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
   assert.match(web, /function makeScene/);
   assert.match(web, /decision\?\.attention/);
-  assert.match(web, /for \\(let from = 0; from < domains\\.length; from\\+\\+\\)/);
+  assert.match(web, /for \(let from = 0; from < domains\.length; from\+\+\)/);
   assert.match(mobile, /buildMechanicsFrame\(visibleDecision(?:,|\))/);
   assert.match(mobile, /frame\.vectors/);
   assert.match(mobile, /pairWires\.map/);
@@ -122,7 +122,7 @@ test("web and mobile Mechanics render the complete seven-variable peer network w
 
   const web = readFileSync(new URL("../../../apps/web/src/components/MechanicsScreen.tsx", import.meta.url), "utf8");
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
-  assert.match(web, /for \\(let from = 0; from < domains\\.length; from\\+\\+\\)/);
+  assert.match(web, /for \(let from = 0; from < domains\.length; from\+\+\)/);
   assert.doesNotMatch(web, /pulses\.forEach|requestAnimationFrame\(tick\)/);
   assert.match(web, /Bidirectional flow highlights travel only on real, weighted peer edges/);
   assert.match(web, /edge\.strength/);
