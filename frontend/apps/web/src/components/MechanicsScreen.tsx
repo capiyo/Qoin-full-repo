@@ -66,12 +66,16 @@ type AdaptiveReplayDecision = QoinVectorDecision & {
 
 function isAdaptiveReplayDecision(decision: QoinVectorDecision | null): decision is AdaptiveReplayDecision {
   const trace = decision as AdaptiveReplayDecision | null;
-  const count = trace?.feature_names?.length ?? 0;
-  return count > 0
-    && trace?.attention?.length === count
-    && trace.attention.every(row => row.length === count)
-    && trace.learned_relationships?.length === count
-    && trace.learned_relationships.every(row => row.length === count);
+  if (!trace) return false;
+  const names = trace.feature_names;
+  const attention = trace.attention;
+  const learned = trace.learned_relationships;
+  if (!names?.length || !attention || !learned) return false;
+  const count = names.length;
+  return attention.length === count
+    && attention.every(row => row.length === count)
+    && learned.length === count
+    && learned.every(row => row.length === count);
 }
 
 function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
