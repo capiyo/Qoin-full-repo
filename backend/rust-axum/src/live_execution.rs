@@ -54,11 +54,8 @@ fn canonical_symbol(value: &str) -> String {
     if let Some((_, tail)) = symbol.rsplit_once(':') {
         symbol = tail.to_owned();
     }
-    for suffix in ["_EXNESS", "_MT5"] {
-        if let Some(stripped) = symbol.strip_suffix(suffix) {
-            symbol = stripped.to_owned();
-        }
-    }
+    // Instrument identity is canonical and provider-neutral. Provider symbol
+    // aliases are translated by the selected adapter, never by shared execution.
     symbol.chars().filter(|character| character.is_ascii_alphanumeric()).collect()
 }
 
