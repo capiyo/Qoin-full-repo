@@ -48,6 +48,25 @@ pub struct BinanceAggregateTrade {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct BinanceFundingRate {
+    pub event_id: String,
+    pub symbol: String,
+    pub ts_ms: i64,
+    pub funding_rate: f64,
+    pub mark_price: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedFundingRatePage {
+    pub rates: Vec<BinanceFundingRate>,
+    pub rows_seen: usize,
+    pub first_ts_ms: Option<i64>,
+    pub last_ts_ms: Option<i64>,
+    pub next_from_ts_ms: Option<i64>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct ParsedAggregateTradePage {
     pub trades: Vec<BinanceAggregateTrade>,
     pub rows_seen: usize,
@@ -233,6 +252,65 @@ pub fn parse_aggregate_trade_page(
     })
 }
 
+/// Parse Binance USD-M historical funding-rate rows. Funding is represented
+/// as its own event type; the optional exchange mark price is retained as the
+/// event price so replay can settle cashflows without inventing a mark.
+pub fn parse_funding_rate_page(
+    symbol: &str,
+    rows: &[Value],
+    from_ts_ms: i64,
+    to_ts_ms: i64,
+    page_limit: u16,
+) -> Result<ParsedFundingRatePage, String> {
+    if symbol.trim().is_empty() || from_ts_ms <= 0 || to_ts_ms < from_ts_ms
+        || page_limit == 0 || page_limit > MAX_PAGE_LIMIT
+        || rows.len() > usize::from(page_limit) {
+        return Err("invalid funding-rate page context".into());
+    }
+    let mut rates = Vec::with_capacity(rows.len());
+    let mut previous_ts = None;
+    let mut first_ts_ms = None;
+    let mut last_ts_ms = None;
+    let mut beyond_range = false;
+    for (index, row) in rows.iter().enumerate() {
+        if row.get("symbol").and_then(Value::as_str).is_some_and(|value| value != symbol) {
+            return Err(format!("funding-rate row {index} has a mismatched symbol"));
+        }
+        let ts_ms = value_i64(row.get("fundingTime"))
+            .ok_or_else(|| format!("funding-rate row {index} has an invalid funding time"))?;
+        let funding_rate = value_f64(row.get("fundingRate"))
+            .ok_or_else(|| format!("funding-rate row {index} has an invalid funding rate"))?;
+        if ts_ms <= 0 || previous_ts.is_some_and(|previous| ts_ms <= previous) {
+            return Err("funding timestamps must be positive and strictly increasing".into());
+        }
+        previous_ts = Some(ts_ms);
+        first_ts_ms.get_or_insert(ts_ms);
+        last_ts_ms = Some(ts_ms);
+        if ts_ms > to_ts_ms {
+            beyond_range = true;
+            continue;
+        }
+        if ts_ms < from_ts_ms { continue; }
+        let mark_price = row.get("markPrice")
+            .and_then(|value| value_f64(Some(value)))
+            .filter(|price| *price > 0.0);
+        rates.push(BinanceFundingRate {
+            event_id: format!("funding_rate:{ts_ms}"),
+            symbol: symbol.to_ascii_uppercase(),
+            ts_ms,
+            funding_rate,
+            mark_price,
+        });
+    }
+    let has_more = !beyond_range && rows.len() == usize::from(page_limit)
+        && last_ts_ms.is_some_and(|timestamp| timestamp <= to_ts_ms);
+    let next_from_ts_ms = if has_more {
+        Some(last_ts_ms.ok_or_else(|| "full funding-rate page has no final timestamp".to_string())?
+            .checked_add(1).ok_or_else(|| "funding timestamp cursor overflow".to_string())?)
+    } else { None };
+    Ok(ParsedFundingRatePage { rates, rows_seen: rows.len(), first_ts_ms, last_ts_ms, next_from_ts_ms, has_more })
+}
+
 /// Validate continuity against the persisted cursor from the preceding page.
 /// Provider IDs must not move backwards and event time must remain monotonic
 /// across page boundaries; otherwise a repeated or reordered response could
@@ -348,6 +426,36 @@ mod tests {
         assert_eq!(page.next_from_id, None);
     }
 
+
+    #[test]
+    fn parses_funding_rate_rows_and_preserves_optional_mark_price() {
+        let page = parse_funding_rate_page(
+            "BTCUSDT",
+            &[
+                json!({"symbol":"BTCUSDT","fundingTime":1_700_000_000_000_i64,"fundingRate":"0.0001","markPrice":"100.5"}),
+                json!({"symbol":"BTCUSDT","fundingTime":1_700_000_028_800_000_i64,"fundingRate":"-0.0002","markPrice":""}),
+            ],
+            1_700_000_000_000,
+            1_700_000_028_800_000,
+            2,
+        ).unwrap();
+        assert_eq!(page.rates.len(), 2);
+        assert_eq!(page.rates[0].event_id, "funding_rate:1700000000000");
+        assert_eq!(page.rates[0].mark_price, Some(100.5));
+        assert_eq!(page.rates[1].mark_price, None);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn funding_page_rejects_non_monotonic_or_invalid_rates() {
+        let duplicate = vec![
+            json!({"symbol":"BTCUSDT","fundingTime":1000_i64,"fundingRate":"0.001"}),
+            json!({"symbol":"BTCUSDT","fundingTime":1000_i64,"fundingRate":"0.002"}),
+        ];
+        assert!(parse_funding_rate_page("BTCUSDT",&duplicate,1000,2000,2).is_err());
+        let invalid = vec![json!({"symbol":"BTCUSDT","fundingTime":1000_i64,"fundingRate":"NaN"})];
+        assert!(parse_funding_rate_page("BTCUSDT",&invalid,1000,2000,1).is_err());
+    }
 
     #[test]
     fn continuation_rejects_replayed_ids_and_backwards_timestamps() {
