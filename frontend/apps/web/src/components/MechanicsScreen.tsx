@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { getQoinBacktestSessions, type QoinBacktestSession, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -516,6 +516,39 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
+function PersistentBacktestsPane() {
+  const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await getQoinBacktestSessions();
+        if (active) { setSessions(response.items ?? []); setLoadError(""); }
+      } catch (error) {
+        if (active) setLoadError(error instanceof Error ? error.message : "Backtest history is unavailable.");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+  const formatTime = (value: number) => Number.isFinite(value) && value > 0 ? new Date(value).toLocaleString() : "—";
+  return <section className="qoin-persistent-backtests" aria-label="Persistent backtests">
+    <header><strong>Backtests</strong><span>Saved runs · updates automatically</span></header>
+    {loadError ? <p role="status">{loadError}</p> : null}
+    {sessions.length ? <ul>{sessions.map(session => {
+      const latest = session.checkpoints?.[session.checkpoints.length - 1];
+      return <li key={session.session_id} data-status={session.status}>
+        <div><strong>{session.provider.replaceAll("_", " ").toUpperCase()}</strong><span>{session.status.toUpperCase()}</span></div>
+        <small>{session.checkpoint_index}/{session.checkpoint_count} checkpoints · {latest?.simulated_fills ?? 0} simulated fills · started {formatTime(session.started_at_ms)}</small>
+        {session.error ? <small role="alert">{session.error}</small> : null}
+        {session.latest_result ? <small>Latest run {session.latest_result.run.run_id} · {session.latest_result.events_processed.toLocaleString()} events</small> : null}
+      </li>;
+    })}</ul> : !loadError ? <p>No backtests have been started yet.</p> : null}
+  </section>;
+}
+
 function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): "BUY" | "SELL" | null {
   if (isAdaptiveReplayDecision(decision)) {
     const action = String(decision.action ?? decision.decision ?? "").toUpperCase();
@@ -649,18 +682,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <section className="qoin-mechanics-decision-card" aria-label="Mainstream variables and measurements">
-      <div className="qoin-mainstream-table-wrap">
-        <table className="qoin-mainstream-table" aria-label="Mainstream variable measurements">
-          <thead><tr><th>Variable</th><th>Influence</th><th>Attention</th></tr></thead>
-          <tbody>{mainstreamMetrics.map((item) => <tr key={item.name}>
-            <td>{item.name}</td>
-            <td className={item.influence == null ? "is-unavailable" : item.influence > 0 ? "is-positive" : item.influence < 0 ? "is-negative" : ""}>{item.influence == null ? "—" : item.influence.toFixed(4)}</td>
-            <td>{item.attention == null ? "—" : item.attention.toFixed(4)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-    </section>
+    <PersistentBacktestsPane />
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
