@@ -87,12 +87,15 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 const unique = (values: string[]) => [...new Set(values.filter((value) => typeof value === "string" && value.length > 0))];
 
 function hasAdaptiveVector(decision: MechanicsDecision): boolean {
-  const count = decision.feature_names?.length ?? 0;
-  return count > 0
-    && decision.attention?.length === count
-    && decision.attention.every((row) => row.length === count)
-    && decision.learned_relationships?.length === count
-    && decision.learned_relationships.every((row) => row.length === count);
+  const names = decision.feature_names;
+  const attention = decision.attention;
+  const learned = decision.learned_relationships;
+  if (!names?.length || !attention || !learned) return false;
+  const count = names.length;
+  return attention.length === count
+    && attention.every((row) => row.length === count)
+    && learned.length === count
+    && learned.every((row) => row.length === count);
 }
 
 function payloadNames(decision: MechanicsDecision): string[] {
