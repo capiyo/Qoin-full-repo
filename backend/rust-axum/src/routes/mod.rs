@@ -2519,14 +2519,19 @@ pub(crate) async fn run(){
     // deployment configuration. A configured gateway must implement the Qoin
     // broker-bridge contract; credentials alone never mark a provider execution-ready.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    for broker_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
-        // These two providers have dedicated native implementations below.
-        if matches!(broker_id, "binance_spot" | "exness") { continue; }
+    for catalogue_provider_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
+        // The shared MT5 transport is valid only for providers whose verified
+        // catalogue/API contract is an MT5 terminal bridge. Never infer an
+        // adapter family from the presence of a generic token and URL: that
+        // would route REST exchanges and unrelated brokers to MT5 endpoints.
+        let Some(broker_id) = crate::broker_mt5_bridge::supported_mt5_id(catalogue_provider_id) else {
+            continue;
+        };
         if let Some(credentials) = broker_environment.credentials(broker_id) {
             if credentials.api_token().is_some() && credentials.base_url().is_some() {
                 broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(
                     broker_id, broker_environment.clone()
-                ))).expect("configured broker gateway registration must be unique");
+                ))).expect("configured MT5 bridge registration must be unique");
             }
         }
     }
