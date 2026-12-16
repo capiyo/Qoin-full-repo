@@ -123,44 +123,95 @@ pub struct PortfolioReport {
 }
 
 fn finite(v: f64) -> bool { v.is_finite() }
+fn valid_currency(value: &str) -> bool {
+    (3..=12).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
 fn validate(input: &PortfolioInput) -> Result<(), ResearchError> {
-    if input.base_currency.trim().is_empty() { return Err(ResearchError::Invalid("base currency is required".into())); }
-    if input.risk_limits.max_drawdown_pct <= 0.0 || input.risk_limits.max_drawdown_pct > 100.0
-        || input.risk_limits.max_gross_leverage <= 0.0 {
-        return Err(ResearchError::Invalid("risk limits must be positive and drawdown <= 100%".into()));
+    if !valid_currency(&input.base_currency) {
+        return Err(ResearchError::Invalid("base currency must be a 3-12 character alphanumeric currency code".into()));
     }
+    let limits = &input.risk_limits;
+    let percentage_limits = [
+        limits.max_instrument_exposure_pct,
+        limits.max_asset_class_exposure_pct,
+        limits.max_correlated_cluster_exposure_pct,
+        limits.max_drawdown_pct,
+        limits.max_single_trade_pct,
+    ];
+    if percentage_limits.iter().any(|value| !finite(*value) || *value <= 0.0 || *value > 100.0)
+        || !finite(limits.max_gross_leverage) || limits.max_gross_leverage <= 0.0 {
+        return Err(ResearchError::Invalid("all percentage risk limits must be finite and in (0, 100]; gross leverage must be finite and positive".into()));
+    }
+
     let mut ids = BTreeSet::new();
-    for i in &input.instruments {
-        if i.instrument_id.trim().is_empty() || i.quote_currency.trim().is_empty()
-            || !finite(i.contract_multiplier) || i.contract_multiplier <= 0.0 || !ids.insert(i.instrument_id.clone()) {
-            return Err(ResearchError::Invalid("instrument identity, multiplier or uniqueness is invalid".into()));
+    for instrument in &input.instruments {
+        if instrument.instrument_id.trim().is_empty()
+            || instrument.asset_class.trim().is_empty()
+            || !valid_currency(&instrument.quote_currency)
+            || !finite(instrument.contract_multiplier)
+            || instrument.contract_multiplier <= 0.0
+            || !ids.insert(instrument.instrument_id.clone()) {
+            return Err(ResearchError::Invalid("instrument identity, asset class, quote currency, multiplier or uniqueness is invalid".into()));
         }
     }
-    for e in &input.events {
-        let (ts, amount) = match e {
-            LedgerEvent::Deposit{ts_ms,amount,..}|LedgerEvent::Withdrawal{ts_ms,amount,..}
-            |LedgerEvent::Borrow{ts_ms,amount,..}|LedgerEvent::Interest{ts_ms,amount,..}
-            |LedgerEvent::Funding{ts_ms,amount,..} => (*ts_ms,*amount),
-            LedgerEvent::Trade{ts_ms,quantity_delta,price,fee,..} => {
-                if !finite(*price) || *price <= 0.0 || !finite(*quantity_delta) || !finite(*fee) || *fee < 0.0 {
-                    return Err(ResearchError::Invalid("trade price, quantity or fee is invalid".into()));
+
+    for event in &input.events {
+        let (ts, amount) = match event {
+            LedgerEvent::Deposit { ts_ms, currency, amount }
+            | LedgerEvent::Withdrawal { ts_ms, currency, amount }
+            | LedgerEvent::Borrow { ts_ms, currency, amount }
+            | LedgerEvent::Interest { ts_ms, currency, amount } => {
+                if !valid_currency(currency) {
+                    return Err(ResearchError::Invalid("ledger event currency is invalid".into()));
                 }
-                (*ts_ms,*quantity_delta)
+                (*ts_ms, *amount)
+            }
+            LedgerEvent::Funding { ts_ms, instrument_id, amount, currency } => {
+                if !valid_currency(currency) || !ids.contains(instrument_id) {
+                    return Err(ResearchError::Invalid("funding event must reference a known instrument and valid currency".into()));
+                }
+                (*ts_ms, *amount)
+            }
+            LedgerEvent::Trade { ts_ms, instrument_id, quantity_delta, price, fee, fee_currency } => {
+                if !ids.contains(instrument_id) || !valid_currency(fee_currency)
+                    || !finite(*price) || *price <= 0.0
+                    || !finite(*quantity_delta) || *quantity_delta == 0.0
+                    || !finite(*fee) || *fee < 0.0 {
+                    return Err(ResearchError::Invalid("trade must reference a known instrument and have valid currency, non-zero finite quantity, positive price and non-negative fee".into()));
+                }
+                (*ts_ms, *quantity_delta)
             }
         };
-        if ts <= 0 || !finite(amount) { return Err(ResearchError::Invalid("ledger timestamps and amounts must be finite and positive timestamps".into())); }
-    }
-    for fx in &input.fx_rates {
-        if fx.currency.trim().is_empty() || fx.ts_ms <= 0 || !finite(fx.base_per_unit) || fx.base_per_unit <= 0.0 {
-            return Err(ResearchError::Invalid("FX rates require positive finite values and timestamps".into()));
+        if ts <= 0 || !finite(amount) {
+            return Err(ResearchError::Invalid("ledger timestamps and amounts must be finite and timestamps positive".into()));
+        }
+        match event {
+            LedgerEvent::Deposit { amount, .. } | LedgerEvent::Withdrawal { amount, .. }
+            | LedgerEvent::Borrow { amount, .. } if *amount <= 0.0 => {
+                return Err(ResearchError::Invalid("deposit, withdrawal and borrow principal amounts must be positive; use signed interest or funding events for credits and charges".into()));
+            }
+            _ => {}
         }
     }
-    for m in &input.marks {
-        if m.ts_ms <= 0 || !finite(m.price) || m.price <= 0.0 { return Err(ResearchError::Invalid("marks must have positive finite prices and timestamps".into())); }
+
+    for fx in &input.fx_rates {
+        if !valid_currency(&fx.currency) || fx.ts_ms <= 0
+            || !finite(fx.base_per_unit) || fx.base_per_unit <= 0.0 {
+            return Err(ResearchError::Invalid("FX rates require valid currency codes, positive finite values and positive timestamps".into()));
+        }
     }
-    for c in &input.correlations {
-        if c.left == c.right || !finite(c.correlation) || !(-1.0..=1.0).contains(&c.correlation) {
-            return Err(ResearchError::Correlation("pairs must be distinct and correlations in [-1,1]".into()));
+    for mark in &input.marks {
+        if mark.instrument_id.trim().is_empty() || !ids.contains(&mark.instrument_id)
+            || mark.ts_ms <= 0 || !finite(mark.price) || mark.price <= 0.0 {
+            return Err(ResearchError::Invalid("marks must reference a known instrument and have positive finite prices and timestamps".into()));
+        }
+    }
+    for correlation in &input.correlations {
+        if correlation.left == correlation.right || !ids.contains(&correlation.left)
+            || !ids.contains(&correlation.right) || !finite(correlation.correlation)
+            || !(-1.0..=1.0).contains(&correlation.correlation) {
+            return Err(ResearchError::Correlation("pairs must reference two known, distinct instruments and correlations in [-1,1]".into()));
         }
     }
     Ok(())
@@ -444,4 +495,39 @@ mod tests {
  #[test] fn overlapping_out_of_sample_windows_are_rejected(){let d=86_400_000;assert!(walk_forward_windows(1_000,1_000+100*d,60,20,10).is_err());}
  #[test] fn half_open_boundaries_assign_each_event_to_one_window(){assert!(timestamp_in_half_open_window(99,0,100));assert!(!timestamp_in_half_open_window(100,0,100));assert!(timestamp_in_half_open_window(100,100,200));assert!(!timestamp_in_half_open_window(200,100,200));}
  #[test] fn identical_input_has_identical_fingerprint(){let x=sample();assert_eq!(evaluate_portfolio(&x).unwrap().run_fingerprint,evaluate_portfolio(&x).unwrap().run_fingerprint);}
+ #[test]
+ fn invalid_non_finite_or_out_of_range_risk_limits_are_rejected() {
+  let mut x=sample(); x.risk_limits.max_single_trade_pct=f64::NAN;
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+  let mut x=sample(); x.risk_limits.max_correlated_cluster_exposure_pct=101.0;
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+ }
+ #[test]
+ fn ledger_events_must_reference_known_instruments_and_valid_currencies() {
+  let mut x=sample();
+  x.events.push(LedgerEvent::Funding{ts_ms:5_000,instrument_id:"UNKNOWN".into(),amount:1.0,currency:"USD".into()});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+  let mut x=sample();
+  x.events.push(LedgerEvent::Deposit{ts_ms:5_000,currency:"US D".into(),amount:1.0});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+ }
+ #[test]
+ fn cash_movements_and_borrow_principal_must_be_positive() {
+  let mut x=sample();
+  x.events.push(LedgerEvent::Withdrawal{ts_ms:5_000,currency:"USD".into(),amount:-10.0});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+  let mut x=sample();
+  x.events.push(LedgerEvent::Borrow{ts_ms:5_000,currency:"USD".into(),amount:0.0});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+ }
+ #[test]
+ fn marks_and_correlations_must_reference_declared_instruments() {
+  let mut x=sample();
+  x.marks.push(Mark{ts_ms:5_000,instrument_id:"UNKNOWN".into(),price:1.0});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Invalid(_))));
+  let mut x=sample();
+  x.correlations.push(CorrelationPair{left:"BTC-PERP".into(),right:"UNKNOWN".into(),correlation:0.9});
+  assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Correlation(_))));
+ }
+
 }
