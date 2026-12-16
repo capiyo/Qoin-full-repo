@@ -1322,16 +1322,23 @@ pub(crate) async fn persist_backtest_fills_once(
             .map_err(|_| "backtest fill chunk index overflow".to_owned())?;
         let filter = doc! { "owner_uid": owner_uid, "run_id": run_id, "chunk_index": chunk_index };
         let insert = doc! { "owner_uid": owner_uid, "run_id": run_id, "chunk_index": chunk_index, "fills": fill_values.clone() };
-        collection.update_one(
-            filter.clone(),
-            doc! { "$setOnInsert": insert },
-            Some(UpdateOptions::builder().upsert(true).build()),
-        ).await.map_err(|error| format!("backtest fill chunk persistence failed: {error}"))?;
-        let stored = collection.find_one(filter, None).await
+        collection
+            .update_one(
+                filter.clone(),
+                doc! { "$setOnInsert": insert },
+                Some(UpdateOptions::builder().upsert(true).build()),
+            )
+            .await
+            .map_err(|error| format!("backtest fill chunk persistence failed: {error}"))?;
+        let stored = collection
+            .find_one(filter, None)
+            .await
             .map_err(|error| format!("backtest fill chunk verification failed: {error}"))?
             .ok_or_else(|| "backtest fill chunk disappeared after persistence".to_owned())?;
         if stored.get("fills") != Some(&fill_values) {
-            return Err(format!("backtest fill chunk {chunk_index} conflicts with an earlier persisted result"));
+            return Err(format!(
+                "backtest fill chunk {chunk_index} conflicts with an earlier persisted result"
+            ));
         }
         persisted = persisted.saturating_add(chunk.len());
     }
