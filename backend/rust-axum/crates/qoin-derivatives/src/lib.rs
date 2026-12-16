@@ -408,9 +408,17 @@ pub fn inverse_isolated_margin(input: InverseMarginInput) -> Result<InverseMargi
     let maintenance_margin_base = face_value * input.maintenance_margin_rate / input.mark_price;
     let estimated_close_fee_base = face_value * input.estimated_close_fee_rate / input.mark_price;
     let margin_equity_base = input.wallet_balance_base + unrealized_pnl_base;
-    let denominator = input.wallet_balance_base + direction * face_value / input.entry_price;
-    let numerator = face_value * (direction + input.estimated_close_fee_rate + input.maintenance_margin_rate);
-    if denominator == 0.0 || numerator / denominator <= 0.0 {
+    let (numerator, denominator) = match input.side {
+        FuturesSide::Long => (
+            face_value * (1.0 + input.estimated_close_fee_rate + input.maintenance_margin_rate),
+            input.wallet_balance_base + face_value / input.entry_price,
+        ),
+        FuturesSide::Short => (
+            face_value * (1.0 - input.estimated_close_fee_rate - input.maintenance_margin_rate),
+            face_value / input.entry_price - input.wallet_balance_base,
+        ),
+    };
+    if denominator <= 0.0 || numerator <= 0.0 {
         return Err(DerivativesError::InvalidParameter);
     }
     let liquidation_price = numerator / denominator;
@@ -447,7 +455,7 @@ mod inverse_margin_tests {
         InverseMarginInput {
             side, contracts: 100.0, contract_value_quote: 1.0,
             entry_price: 50_000.0, mark_price: 50_000.0,
-            wallet_balance_base: 0.0025, leverage: 10.0,
+            wallet_balance_base: 0.00025, leverage: 10.0,
             maintenance_margin_rate: 0.005, estimated_close_fee_rate: 0.0005,
         }
     }
