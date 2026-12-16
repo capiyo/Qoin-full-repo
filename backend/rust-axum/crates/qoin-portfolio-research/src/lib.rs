@@ -116,6 +116,7 @@ pub struct PortfolioReport {
     pub fees_base: f64,
     pub funding_base: f64,
     pub borrow_base: f64,
+    pub borrow_liability_base: f64,
     pub risk_violations: Vec<RiskViolation>,
     pub metrics: PortfolioMetrics,
     pub regime_metrics: BTreeMap<String, PortfolioMetrics>,
@@ -300,13 +301,13 @@ pub fn evaluate_portfolio(input: &PortfolioInput) -> Result<PortfolioReport, Res
     let mut avg:BTreeMap<String,f64>=BTreeMap::new();
     let mut realized_quote:BTreeMap<String,f64>=BTreeMap::new();
     let mut fees_quote:BTreeMap<String,f64>=BTreeMap::new();
-    let mut funding_base=0.0; let mut borrow_base=0.0; let mut fees_base=0.0; let mut turnover=0.0;
+    let mut funding_base=0.0; let mut borrow_base=0.0; let mut borrow_liabilities:BTreeMap<String,f64>=BTreeMap::new(); let mut fees_base=0.0; let mut turnover=0.0;
     let mut hold_starts:BTreeMap<String,i64>=BTreeMap::new(); let mut holding_ms=Vec::new();
     for e in &events {
         match e {
             LedgerEvent::Deposit{currency,amount,..}=>*cash.entry(currency.clone()).or_default()+=amount,
             LedgerEvent::Withdrawal{currency,amount,..}=>*cash.entry(currency.clone()).or_default()-=amount,
-            LedgerEvent::Borrow{currency,amount,..}=>{*cash.entry(currency.clone()).or_default()+=amount;borrow_base+=amount*fx_to_base(currency,&input.base_currency,&input.fx_rates,end_ts)?;},
+            LedgerEvent::Borrow{currency,amount,..}=>{*cash.entry(currency.clone()).or_default()+=amount;*borrow_liabilities.entry(currency.clone()).or_default()+=amount;borrow_base+=amount*fx_to_base(currency,&input.base_currency,&input.fx_rates,end_ts)?;},
             LedgerEvent::Interest{currency,amount,..}=>*cash.entry(currency.clone()).or_default()+=amount,
             LedgerEvent::Funding{instrument_id,amount,currency,..}=>{
                 *cash.entry(currency.clone()).or_default()+=amount;
@@ -360,7 +361,10 @@ pub fn evaluate_portfolio(input: &PortfolioInput) -> Result<PortfolioReport, Res
     }
     let mut cash_base=0.0;
     for (currency,amount) in &cash {cash_base+=amount*fx_to_base(currency,&input.base_currency,&input.fx_rates,end_ts)?;}
-    let equity=cash_base+net;
+    let borrow_liability_base=borrow_liabilities.iter().map(|(currency,amount)| {
+        fx_to_base(currency,&input.base_currency,&input.fx_rates,end_ts).map(|rate|amount*rate)
+    }).collect::<Result<Vec<_>,_>>()?.into_iter().sum::<f64>();
+    let equity=cash_base+net-borrow_liability_base;
     if !finite(equity) || equity<=0.0 {return Err(ResearchError::Invalid("portfolio equity must be positive and finite".into()));}
     let mut violations=Vec::new();
     let limits=&input.risk_limits;
@@ -391,8 +395,9 @@ pub fn evaluate_portfolio(input: &PortfolioInput) -> Result<PortfolioReport, Res
     let fingerprint=format!("{:x}",Sha256::digest(canonical));
     Ok(PortfolioReport{run_fingerprint:fingerprint,base_currency:input.base_currency.clone(),cash_balances:cash,
         cash_base_value:cash_base,positions,gross_exposure_base:gross,net_exposure_base:net,equity_base:equity,
-        realized_pnl_base:realized_base,fees_base,funding_base,borrow_base,risk_violations:violations,metrics,
+        realized_pnl_base:realized_base,fees_base,funding_base,borrow_base,borrow_liability_base,risk_violations:violations,metrics,
         regime_metrics,assumptions:vec!["All amounts are valued in the declared base currency using the latest supplied FX rate at or before the valuation timestamp.".into(),
+        "Borrowed principal is included in cash and offset by an outstanding liability; this ledger currently has no principal-repayment event.".into(),
         "Missing instrument marks fall back to weighted average entry price; this is not a live executable quote.".into(),
         "Correlation limits use supplied pairwise correlations and pair sums; they are not a full covariance or marginal VaR model.".into(),
         "Sharpe and Sortino annualization assumes equally spaced equity observations; supply a regular sampling interval.".into(),
@@ -573,6 +578,17 @@ mod tests {
   assert!(metrics.annualized_volatility_pct.is_none());
   assert!(metrics.sharpe_ratio.is_none());
   assert_eq!(metrics.total_return_pct,400.0);
+ }
+
+ #[test]
+ fn borrowed_cash_is_offset_by_an_outstanding_principal_liability() {
+  let mut x=sample();
+  x.events.push(LedgerEvent::Borrow{ts_ms:5_000,currency:"USD".into(),amount:5_000.0});
+  let report=evaluate_portfolio(&x).unwrap();
+  assert!((report.cash_balances["USD"]-9_999.0).abs()<1e-8);
+  assert!((report.borrow_base-5_000.0).abs()<1e-8);
+  assert!((report.borrow_liability_base-5_000.0).abs()<1e-8);
+  assert!((report.equity_base-10_099.0).abs()<1e-8);
  }
 
 }
