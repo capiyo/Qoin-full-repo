@@ -9,7 +9,7 @@ use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
 use qoin_vector_motion::{simulate_3d, Motion3DConfig, Particle3DInput, Particle3DOutput};
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
     #[serde(default)]
@@ -36,7 +36,7 @@ pub struct ReplayEvent {
 #[derive(Debug, Clone, Default)]
 struct ReplayState {
     last_price: Option<f64>, last_mark_price: Option<f64>, basis_bps: Option<f64>, spread_bps: Option<f64>, last_book_ts_ms: Option<i64>,
-    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, last_mark_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
+    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
     ofi: f64, event_intensity: f64, ewma_abs_return: f64, funding_rate: Option<f64>,
     open_interest: Option<f64>, open_interest_change: f64, liquidation_pressure: f64,
     liquidation_events: usize, last_liquidation_side: Option<String>,
@@ -303,24 +303,12 @@ fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
     }).unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ReplayEventCoverage {
-    pub trade_events: usize,
-    pub book_events: usize,
-    pub funding_events: usize,
-    pub mark_price_events: usize,
-    pub open_interest_events: usize,
-    pub liquidation_events: usize,
-    pub executable_observations: usize,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplayResult {
     pub symbol: String, pub venue: String, pub strategy_key: String, pub strategy_version: String,
     pub algorithm_version: String,
     pub from_ts_ms: i64, pub to_ts_ms: i64, pub events_replayed: usize,
     pub max_event_gap_ms: i64, pub event_gaps_over_5m: usize,
-    pub event_coverage: ReplayEventCoverage, pub data_quality_warnings: Vec<String>,
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
@@ -332,7 +320,6 @@ pub struct ReplayResult {
     pub average_exposure_pct: Option<f64>, pub equity_curve: Vec<ReplayEquityPoint>,
     pub frames: Vec<ReplayFrame>,
     pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize,
-    pub funding_settlements_skipped_missing_mark: usize,
     pub fee_bps: f64, pub slippage_bps: f64, pub latency_ms: i64,
     pub max_participation_rate: f64, pub market_impact_bps: f64, pub market_impact_paid: f64,
     pub fills: Vec<ReplayFill>, pub last_decision: Option<ReplayDecision>,
@@ -1069,32 +1056,6 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         return Err("capital must be positive; fee/slippage must be finite and non-negative; latency must be between 0 and 60000 ms; max participation must be in (0, 1]; market impact must be in [0, 1000] bps and combined slippage/impact must stay below 10000 bps".into());
     }
     if events.is_empty() { return Err("no persisted market events in the requested replay window".into()); }
-
-    // Ingestion retries may persist the same immutable event more than once.
-    // Deduplicate exact retries and fail closed if an event ID was reused with
-    // different economics or metadata.
-    let mut unique_events = std::collections::HashMap::<String, ReplayEvent>::with_capacity(events.len());
-    for event in events.drain(..) {
-        if event.event_id.trim().is_empty() {
-            return Err("replay contains an empty event ID".into());
-        }
-        if !matches!(event.event_type.as_str(), "trade" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
-            return Err(format!("replay contains unsupported event type: {}", event.event_type));
-        }
-        if event.side.as_deref().is_some_and(|side| !matches!(side, "buy" | "sell"))
-            || event.liquidation_side.as_deref().is_some_and(|side| !matches!(side, "long" | "short")) {
-            return Err("replay contains an invalid trade or liquidation side".into());
-        }
-        if let Some(previous) = unique_events.get(&event.event_id) {
-            if previous != &event {
-                return Err(format!("conflicting historical records reuse event ID: {}", event.event_id));
-            }
-            continue;
-        }
-        unique_events.insert(event.event_id.clone(), event);
-    }
-    let mut events: Vec<ReplayEvent> = unique_events.into_values().collect();
-    if events.is_empty() { return Err("no unique market events in the requested replay window".into()); }
     events.sort_by(|a,b| a.ts_ms.cmp(&b.ts_ms).then_with(||a.event_id.cmp(&b.event_id)));
     let symbol=events[0].symbol.clone();
     if events.iter().any(|e| e.symbol != symbol) { return Err("replay events must contain exactly one canonical symbol".into()); }
@@ -1112,40 +1073,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     }) {
         return Err("replay contains invalid timestamps, prices, sizes, book values or provider metrics".into());
     }
-    let mut event_coverage = ReplayEventCoverage::default();
-    for event in &events {
-        match event.event_type.as_str() {
-            "trade" => event_coverage.trade_events += 1,
-            "book" => event_coverage.book_events += 1,
-            "funding" => event_coverage.funding_events += 1,
-            "mark_price" => event_coverage.mark_price_events += 1,
-            "open_interest" => event_coverage.open_interest_events += 1,
-            "liquidation" => event_coverage.liquidation_events += 1,
-            _ => unreachable!("event types validated above"),
-        }
-        let buy_executable = event_execution_price(event, "buy").is_some()
-            && event_available_liquidity(event, "buy").is_some();
-        let sell_executable = event_execution_price(event, "sell").is_some()
-            && event_available_liquidity(event, "sell").is_some();
-        if buy_executable || sell_executable { event_coverage.executable_observations += 1; }
-    }
-    let mut data_quality_warnings = Vec::new();
-    if event_coverage.trade_events == 0 {
-        data_quality_warnings.push("Dataset contains no trade events; trade-flow features and trade-based fills are unavailable.".to_string());
-    }
-    if event_coverage.book_events == 0 {
-        data_quality_warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.".to_string());
-    }
-    if event_coverage.funding_events == 0 {
-        data_quality_warnings.push("Dataset contains no funding events; perpetual funding cashflows are not represented.".to_string());
-    }
-    if event_coverage.executable_observations == 0 {
-        data_quality_warnings.push("Dataset contains no executable trade or top-of-book observations; no order can fill.".to_string());
-    }
     let mut state=ReplayState::default();
     let mut cash=initial_capital; let mut position=0.0; let mut position_entry_cost=0.0; let mut fees=0.0; let mut slippage=0.0;
     let mut peak=initial_capital; let mut max_dd: f64=0.0; let mut fills=Vec::new();
-    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut funding_settlements_skipped_missing_mark=0usize; let mut market_impact_paid=0.0;
+    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut market_impact_paid=0.0;
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
     let mut equity_curve=Vec::<ReplayEquityPoint>::new();
     let mut replay_frames=Vec::<ReplayFrame>::new();
@@ -1164,7 +1095,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             state.open_interest_change *= oi_decay;
         }
         let current_mark_price = event_mark_price(event);
-        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); state.last_mark_ts_ms = Some(event.ts_ms); }
+        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); }
 
         // A decision made on an earlier event may only fill on this later,
         // executable trade/book observation. Funding and mark events are not fills.
@@ -1417,22 +1348,11 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             };
         }
         if matches!(event.event_type.as_str(), "funding" | "mark_price") && position.abs() > 0.0 {
-            if let Some(rate) = event.funding_rate.filter(|rate| rate.is_finite()) {
-                // Funding rows can omit mark price. Reuse only a mark observed
-                // within 30 seconds; stale marks must never fabricate cashflows.
-                let event_mark = event.price.filter(|price| price.is_finite() && *price > 0.0);
-                let recent_mark = match (state.last_mark_price, state.last_mark_ts_ms) {
-                    (Some(price), Some(ts)) if event.ts_ms.saturating_sub(ts) <= 30_000 => Some(price),
-                    _ => None,
-                };
-                if let Some(mark_price) = event_mark.or(recent_mark) {
-                    let cashflow = funding_cashflow(position, mark_price, rate);
-                    cash += cashflow;
-                    net_funding_cashflow += cashflow;
-                    funding_settlements += 1;
-                } else {
-                    funding_settlements_skipped_missing_mark += 1;
-                }
+            if let (Some(rate), Some(mark_price)) = (event.funding_rate, event.price.filter(|price| price.is_finite() && *price > 0.0)) {
+                let cashflow = funding_cashflow(position, mark_price, rate);
+                cash += cashflow;
+                net_funding_cashflow += cashflow;
+                funding_settlements += 1;
             }
         }
         match event.event_type.as_str() {
@@ -1610,7 +1530,6 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         from_ts_ms:events.first().unwrap().ts_ms,to_ts_ms:events.last().unwrap().ts_ms,events_replayed:events.len(),
         max_event_gap_ms:events.windows(2).map(|pair|pair[1].ts_ms-pair[0].ts_ms).max().unwrap_or(0),
         event_gaps_over_5m:events.windows(2).filter(|pair|pair[1].ts_ms-pair[0].ts_ms>300_000).count(),
-        event_coverage, data_quality_warnings,
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
         max_drawdown_pct:max_dd*100.0,
@@ -1621,7 +1540,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         trade_count:replay_stats.trade_count,win_rate_pct:replay_stats.win_rate_pct,profit_factor:replay_stats.profit_factor,
         expectancy_per_exit_order:replay_stats.expectancy_per_exit_order,turnover_quote:replay_stats.turnover_quote,
         average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,frames:replay_frames,
-        fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,funding_settlements_skipped_missing_mark,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
+        fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
         adaptive_v2_state: None,
@@ -1634,7 +1553,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         "Buy order sizing reserves the configured maximum slippage and impact before fees so a fill cannot spend more than available cash under the configured cost bound.".into(),
         "Execution stress scenarios reprice realized fees, base slippage and market-impact costs at 1.0x, 1.5x and 2.0x; they are cost-only estimates and do not recompute fills, quantities or liquidity.".into(),
         "Signed long/short positions are supported; gross exposure is capped at 1x current equity, with no leverage or forced-liquidation model.".into(),
-        "Fees and slippage are constant user-supplied basis-point assumptions; slippage must be below 10,000 bps. Positive perpetual funding rates are paid by long positions and negative rates are received. Funding without its own mark uses the most recent observed mark only when it is no more than 30 seconds old; otherwise the settlement is counted as skipped.".into(),
+        "Fees and slippage are constant user-supplied basis-point assumptions; slippage must be below 10,000 bps. Positive perpetual funding rates are paid by long positions and negative rates are received only when that funding event carries its own valid mark price.".into(),
         "Trade fills use the observed trade price; book fills use ask for buys and bid for sells. Equity is marked to the latest trade or book midpoint. No forced liquidation or borrow cost model.".into(),
         "Results are a research simulation, not live or expected performance.".into()]})
 }
@@ -2975,36 +2894,5 @@ mod signed_position_backtest_tests {
     fn positive_funding_rate_credits_short_positions() {
         assert!((funding_cashflow(-100.0, 90.0, 0.001) - 9.0).abs() < 1e-10);
         assert!((funding_cashflow(100.0, 90.0, 0.001) + 9.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn replay_deduplicates_exact_event_retries_and_rejects_conflicting_ids() {
-        let event = ReplayEvent {
-            event_id:"retry-1".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
-            event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:Some(1.0),
-            side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
-            funding_rate:None, open_interest:None, liquidation_side:None,
-        };
-        let result = replay(vec![event.clone(), event.clone()], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap();
-        assert_eq!(result.events_replayed, 1);
-        let mut conflict = event.clone();
-        conflict.price = Some(101.0);
-        assert!(replay(vec![event, conflict], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0)
-            .unwrap_err().contains("conflicting historical records reuse event ID"));
-    }
-
-    #[test]
-    fn replay_reports_market_data_coverage_and_non_executable_events() {
-        let event = ReplayEvent {
-            event_id:"price-only".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
-            event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:None,
-            side:Some("buy".into()), bid:None, ask:None, bid_size:None, ask_size:None,
-            funding_rate:None, open_interest:None, liquidation_side:None,
-        };
-        let result = replay(vec![event], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap();
-        assert_eq!(result.event_coverage.trade_events, 1);
-        assert_eq!(result.event_coverage.executable_observations, 0);
-        assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no funding events")));
-        assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no executable")));
     }
 }

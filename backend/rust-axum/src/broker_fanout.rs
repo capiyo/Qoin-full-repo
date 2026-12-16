@@ -103,6 +103,17 @@ pub struct FeeCharge {
     pub currency: String,
 }
 
+/// Immutable economics for one broker execution. Persisted with the child
+/// intent so at-least-once broker streams can distinguish an exact replay
+/// from an execution ID reused with altered quantity, price, or fees.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExecutionFillRecord {
+    pub execution_id: String,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    pub fee: Option<FeeCharge>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ParentOrderIntent {
     pub parent_order_id: String,
@@ -151,6 +162,9 @@ pub struct ChildOrderIntent {
     pub average_fill_price: Option<Decimal>,
     pub fees: Vec<FeeCharge>,
     pub execution_ids: Vec<String>,
+    /// Backward-compatible addition for previously persisted child records.
+    #[serde(default)]
+    pub execution_records: Vec<ExecutionFillRecord>,
     pub last_reason: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -185,6 +199,7 @@ pub enum FanoutError {
     InvalidTransition,
     InvalidAcknowledgement,
     InvalidExecution,
+    DuplicateExecutionConflict,
     Overfill,
     Arithmetic,
     MissingReason,
@@ -542,6 +557,7 @@ pub fn build_fanout_intents(
             average_fill_price: None,
             fees: Vec::new(),
             execution_ids: Vec::new(),
+            execution_records: Vec::new(),
             last_reason: None,
             created_at_ms: request.created_at_ms,
             updated_at_ms: request.created_at_ms,
@@ -1156,6 +1172,15 @@ impl FanoutLifecycle {
 
 impl ChildOrderIntent {
     fn apply(&mut self, event: ChildEvent, now_ms: i64) -> Result<bool, FanoutError> {
+        // Broker execution streams are at-least-once. Route fills through the
+        // immutable execution fingerprint before rejecting terminal states so
+        // exact replays are no-ops while altered replays fail closed.
+        if let ChildEvent::PartialFill { execution_id, quantity, price, fee } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, fee.clone(), false, now_ms);
+        }
+        if let ChildEvent::Filled { execution_id, quantity, price, fee } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, fee.clone(), true, now_ms);
+        }
         if self.status.is_terminal() {
             return Err(FanoutError::InvalidTransition);
         }
@@ -1198,12 +1223,7 @@ impl ChildOrderIntent {
                 self.last_reason = Some(reason);
                 self.status = ChildOrderStatus::Rejected;
             }
-            ChildEvent::PartialFill { execution_id, quantity, price, fee } => {
-                return self.apply_fill(execution_id, quantity, price, fee, false, now_ms);
-            }
-            ChildEvent::Filled { execution_id, quantity, price, fee } => {
-                return self.apply_fill(execution_id, quantity, price, fee, true, now_ms);
-            }
+            ChildEvent::PartialFill { .. } | ChildEvent::Filled { .. } => unreachable!("fill events handled before terminal-state validation"),
             ChildEvent::CancelRequested => {
                 if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled) {
                     return Err(FanoutError::InvalidTransition);
@@ -1237,16 +1257,23 @@ impl ChildOrderIntent {
         final_fill: bool,
         now_ms: i64,
     ) -> Result<bool, FanoutError> {
-        if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
-            return Err(FanoutError::InvalidTransition);
-        }
         if execution_id.trim().is_empty() || execution_id.len() > 128
             || quantity <= Decimal::ZERO || price <= Decimal::ZERO
         {
             return Err(FanoutError::InvalidExecution);
         }
         if self.execution_ids.iter().any(|seen| seen == &execution_id) {
-            return Ok(false);
+            // Old records retained only the ID; preserve their safe no-op
+            // semantics. New records compare the full immutable economics.
+            return match self.execution_records.iter().find(|record| record.execution_id == execution_id) {
+                Some(previous) if previous.quantity == quantity
+                    && previous.price == price && previous.fee == fee => Ok(false),
+                Some(_) => Err(FanoutError::DuplicateExecutionConflict),
+                None => Ok(false),
+            };
+        }
+        if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
+            return Err(FanoutError::InvalidTransition);
         }
         if let Some(charge) = &fee {
             if charge.execution_id != execution_id || charge.amount < Decimal::ZERO || charge.currency.trim().is_empty() {
@@ -1263,7 +1290,13 @@ impl ChildOrderIntent {
             .and_then(|value| value.checked_div(next_filled)).ok_or(FanoutError::Arithmetic)?;
         self.filled_quantity = next_filled;
         self.average_fill_price = Some(average);
-        self.execution_ids.push(execution_id);
+        self.execution_ids.push(execution_id.clone());
+        self.execution_records.push(ExecutionFillRecord {
+            execution_id,
+            quantity,
+            price,
+            fee: fee.clone(),
+        });
         if let Some(charge) = fee { self.fees.push(charge); }
         self.status = if next_filled == self.requested_quantity {
             ChildOrderStatus::Filled
@@ -1622,6 +1655,41 @@ mod tests {
             fanout.apply_child_event(&id, ChildEvent::PartialFill { execution_id: "fill-2".into(), quantity: d("40"), price: d("1.2"), fee: None }, 10_006),
             Err(FanoutError::Overfill)
         );
+    }
+
+    #[test]
+    fn duplicate_execution_id_with_changed_economics_is_rejected_even_after_terminal_fill() {
+        let mut fanout = build(&split_plan());
+        confirm_persisted(&mut fanout);
+        fanout.begin_dispatch(10_001).unwrap();
+        let id = fanout.children[0].child_order_id.clone();
+        fanout.begin_child_submission(&id, 10_002).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::Acknowledged { broker_order_id: "exchange-economics".into() }, 10_003).unwrap();
+        let final_event = ChildEvent::Filled {
+            execution_id: "fill-economics".into(), quantity: d("50"), price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert!(fanout.apply_child_event(&id, final_event.clone(), 10_004).unwrap());
+        assert!(!fanout.apply_child_event(&id, final_event, 10_005).unwrap());
+        let altered = ChildEvent::Filled {
+            execution_id: "fill-economics".into(), quantity: d("50"), price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.6"), currency: "USD".into() }),
+        };
+        assert_eq!(fanout.apply_child_event(&id, altered, 10_006), Err(FanoutError::DuplicateExecutionConflict));
+        assert_eq!(fanout.children[0].filled_quantity, d("50"));
+        assert_eq!(fanout.children[0].fees.len(), 1);
+        assert_eq!(fanout.children[0].execution_records.len(), 1);
+    }
+
+    #[test]
+    fn legacy_child_records_without_execution_fingerprints_remain_deserializable() {
+        let (parent, children) = build_fanout_intents(request(), &selected(), &split_plan(), risk()).unwrap();
+        let mut child = mongodb::bson::to_document(&children[0]).unwrap();
+        child.remove("execution_records");
+        let restored: ChildOrderIntent = mongodb::bson::from_document(child).unwrap();
+        assert!(restored.execution_records.is_empty());
+        assert_eq!(restored.child_order_id, children[0].child_order_id);
+        let _ = parent;
     }
 
     #[test]
