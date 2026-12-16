@@ -93,6 +93,7 @@ struct AppState {
     events: Collection<Document>,
     dataset_manifests: Collection<Document>,
     backtest_runs: Collection<Document>,
+    backtest_fills: Collection<Document>,
     market_backfill_jobs: Collection<Document>,
     set_ledger_records: Collection<Document>,
     states: Collection<Document>,
@@ -2382,13 +2383,28 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                     return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result serialization failed"})));
                 }
             };
-            let result_bson = match mongodb::bson::to_bson(&result_value) {
+            // Store fills separately in bounded chunks to avoid MongoDB's 16 MiB document limit.
+            let fills = result_value.get("fills").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+            let mut result_summary = result_value.clone();
+            if let Some(object) = result_summary.as_object_mut() { object.remove("fills"); }
+            let result_bson = match mongodb::bson::to_bson(&result_summary) {
                 Ok(value) => value,
                 Err(error) => {
                     tracing::error!(error=%error,"backtest result BSON conversion failed");
                     return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result persistence encoding failed"})));
                 }
             };
+            let fill_documents: Vec<Document> = fills.chunks(250).enumerate().map(|(index, chunk)| {
+                let values = chunk.iter().filter_map(|fill| mongodb::bson::to_bson(fill).ok()).collect::<Vec<_>>();
+                doc!{"run_id":&run_id,"owner_uid":&owner_uid,"chunk_index":i64::try_from(index).unwrap_or(i64::MAX),"fills":values}
+            }).collect();
+            if !fill_documents.is_empty() {
+                if let Err(error) = s.backtest_fills.insert_many(fill_documents, None).await {
+                    let _ = s.backtest_fills.delete_many(doc!{"run_id":&run_id,"owner_uid":&owner_uid},None).await;
+                    tracing::error!(error=%error,run_id=%run_id,"backtest fill chunks persistence failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest fills could not be saved; run was not published"})));
+                }
+            }
             // Persist the effective engine parameters, not only a human-managed
             // version label, so a later deployment can audit the exact replay.
             let signal_config_snapshot = match mongodb::bson::to_bson(&s.signal_config) {
@@ -2409,6 +2425,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 "dataset_version":dataset_version.clone(),
                 "source_dataset_digest":&source_dataset_digest,
                 "event_count":i64::try_from(result.events_replayed).unwrap_or(i64::MAX),
+                "fill_count":i64::try_from(fills.len()).unwrap_or(i64::MAX),
                 "request":doc!{
                     "initial_capital":q.initial_capital.unwrap_or(10_000.0),
                     "fee_bps":q.fee_bps.unwrap_or(10.0),
@@ -2422,6 +2439,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 "created_at":created_at.clone()
             };
             if let Err(error)=s.backtest_runs.insert_one(run_document,None).await {
+                let _ = s.backtest_fills.delete_many(doc!{"run_id":&run_id,"owner_uid":&owner_uid},None).await;
                 tracing::error!(error=%error,run_id=%run_id,"backtest run persistence failed");
                 return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest completed but durable result persistence failed; do not treat it as saved"})));
             }
@@ -2474,6 +2492,7 @@ async fn list_backtest_runs(
         match cursor.try_next().await {
             Ok(Some(mut document)) => {
                 document.remove("_id");
+                document.remove("result");
                 items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());
             }
             Ok(None) => break,
@@ -2507,7 +2526,46 @@ async fn get_backtest_run(
     match s.backtest_runs.find_one(doc!{"run_id":&run_id,"owner_uid":&owner_uid},None).await {
         Ok(Some(mut document)) => {
             document.remove("_id");
-            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
+            let mut response = mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default();
+            let mut fills = Vec::new();
+            let mut cursor = match s.backtest_fills.find(
+                doc!{"run_id":&run_id,"owner_uid":&owner_uid},
+                Some(FindOptions::builder().sort(doc!{"chunk_index":1}).build())
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,run_id=%run_id,"backtest fill chunks query failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest fills unavailable"})));
+                }
+            };
+            loop {
+                match cursor.try_next().await {
+                    Ok(Some(chunk)) => {
+                        if let Some(values) = chunk.get_array("fills").ok() {
+                            for value in values {
+                                match mongodb::bson::from_bson::<serde_json::Value>(value.clone()) {
+                                    Ok(fill) => fills.push(fill),
+                                    Err(error) => {
+                                        tracing::error!(error=%error,run_id=%run_id,"stored backtest fill decode failed");
+                                        return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored backtest fill schema is invalid"})));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::error!(error=%error,run_id=%run_id,"backtest fill cursor failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest fill read failed"})));
+                    }
+                }
+            }
+            if let Some(object) = response.as_object_mut() {
+                if let Some(result) = object.get_mut("result").and_then(serde_json::Value::as_object_mut) {
+                    result.insert("fills".into(),serde_json::Value::Array(fills));
+                }
+            }
+            (StatusCode::OK, Json(response))
         }
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest run not found"}))),
         Err(error) => {
@@ -3821,6 +3879,7 @@ async fn main(){
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
     let backtest_runs:Collection<Document>=db.collection("backtest_runs");
+    let backtest_fills:Collection<Document>=db.collection("backtest_fills");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let states:Collection<Document>=db.collection("market_states");
@@ -3875,6 +3934,8 @@ async fn main(){
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique backtest run index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"created_at":-1}).build(),None).await.expect("backtest run history index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at":-1}).build(),None).await.expect("owner-scoped backtest run history index");
+    backtest_fills.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1,"chunk_index":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique backtest fill chunk index");
+    backtest_fills.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"run_id":1}).build(),None).await.expect("owner-scoped backtest fill index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
@@ -3946,7 +4007,7 @@ async fn main(){
         .expect("configure a valid Firebase project ID for authenticated trading routes");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,backtest_runs,market_backfill_jobs,set_ledger_records,states,decisions,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,backtest_runs,backtest_fills,market_backfill_jobs,set_ledger_records,states,decisions,strategies,orders,trading_controls,
         users, algorithm_selections, broker_connections, broker_credentials, broker_accounts, credential_cipher,
         broker_registry: broker_contract::BrokerRegistry::default(),
         firebase_verifier,
