@@ -337,13 +337,13 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "API availability: verify"
+        "MetaTrader 5 terminal bridge"
       ],
       "supported_modes": [
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 80,
       "verification_required": [
@@ -352,7 +352,8 @@
         "API",
         "instrument list",
         "fees"
-      ]
+      ],
+      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "exness",
@@ -410,13 +411,13 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "API availability: verify"
+        "MetaTrader 5 terminal bridge"
       ],
       "supported_modes": [
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 100,
       "verification_required": [
@@ -425,7 +426,8 @@
         "API",
         "instrument list",
         "fees"
-      ]
+      ],
+      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "admirals",
@@ -443,13 +445,13 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "API availability: verify"
+        "MetaTrader 5 terminal bridge"
       ],
       "supported_modes": [
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 110,
       "verification_required": [
@@ -458,7 +460,8 @@
         "API",
         "instrument list",
         "fees"
-      ]
+      ],
+      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "fp_markets",
@@ -476,13 +479,13 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "API availability: verify"
+        "MetaTrader 5 terminal bridge"
       ],
       "supported_modes": [
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 120,
       "verification_required": [
@@ -491,7 +494,8 @@
         "API",
         "instrument list",
         "fees"
-      ]
+      ],
+      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "ic_markets_ke",
@@ -608,13 +612,13 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "API availability: verify"
+        "MetaTrader 5 terminal bridge"
       ],
       "supported_modes": [
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 160,
       "verification_required": [
@@ -623,7 +627,8 @@
         "API",
         "instrument list",
         "fees"
-      ]
+      ],
+      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "xm",
