@@ -6,7 +6,8 @@
 use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
 use mongodb::{
     bson::{doc, Document},
-    options::ReplaceOptions,
+    options::{IndexOptions, ReplaceOptions},
+    IndexModel,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -111,6 +112,18 @@ pub(super) async fn observe(
     }
 
     let collection = state.database.collection::<Document>("adaptive_mechanics_sessions");
+    let unique_key = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1_i32,
+            "instrument_id": 1_i32,
+            "venue_id": 1_i32,
+            "schema_fingerprint": 1_i32,
+        })
+        .options(IndexOptions::builder().unique(true).build())
+        .build();
+    collection.create_index(unique_key, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     let filter = doc! {
         "owner_uid": &owner_uid,
         "instrument_id": &schema.instrument_id,
@@ -120,7 +133,7 @@ pub(super) async fn observe(
     };
     let stored = collection.find_one(filter.clone(), None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut relationships = if let Some(document) = stored {
+    let (mut relationships, expected_revision, is_new) = if let Some(document) = stored {
         let state_document = document.get_document("relationship_state")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .clone();
@@ -129,10 +142,17 @@ pub(super) async fn observe(
         if restored.schema_fingerprint != schema.schema_fingerprint {
             return Err(StatusCode::CONFLICT);
         }
-        restored
+        let revision = document.get_i64("checkpoint_revision")
+            .or_else(|_| document.get_i32("checkpoint_revision").map(i64::from))
+            .map_err(|_| StatusCode::CONFLICT)?;
+        (restored, revision, false)
     } else {
-        AdaptiveRelationshipState::new(&schema)
-            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+        (
+            AdaptiveRelationshipState::new(&schema)
+                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+            0_i64,
+            true,
+        )
     };
 
     let config = request.config.unwrap_or_default();
@@ -159,13 +179,30 @@ pub(super) async fn observe(
         "schema": schema_document,
         "relationship_state": relationship_document,
         "last_window_end_ms": request.snapshot.event_time_cutoff_ms,
+        "checkpoint_revision": expected_revision.saturating_add(1),
         "updated_at_ms": chrono::Utc::now().timestamp_millis(),
     };
-    collection.replace_one(
-        filter,
+    let write_filter = if is_new {
+        filter
+    } else {
+        let mut optimistic_filter = filter;
+        optimistic_filter.insert("checkpoint_revision", expected_revision);
+        optimistic_filter
+    };
+    let write_result = collection.replace_one(
+        write_filter,
         checkpoint,
-        Some(ReplaceOptions::builder().upsert(true).build()),
-    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        Some(ReplaceOptions::builder().upsert(is_new).build()),
+    ).await.map_err(|error| {
+        if error.to_string().contains("E11000") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    })?;
+    if !is_new && write_result.matched_count != 1 {
+        return Err(StatusCode::CONFLICT);
+    }
 
     let decision_value = serde_json::to_value(decision)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
