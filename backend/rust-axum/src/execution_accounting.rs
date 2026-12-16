@@ -17,6 +17,8 @@ pub struct FillFee {
     pub to_account_rate: Decimal,
 }
 
+fn default_contract_multiplier() -> Decimal { Decimal::ONE }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VerifiedFill {
     pub execution_id: String,
@@ -25,6 +27,8 @@ pub struct VerifiedFill {
     pub side: FillSide,
     pub quantity: Decimal,
     pub price: Decimal,
+    #[serde(default = "default_contract_multiplier")]
+    pub contract_multiplier: Decimal,
     pub account_currency: String,
     pub fee: Option<FillFee>,
     pub observed_at_ms: i64,
@@ -47,6 +51,8 @@ pub struct PositionBook {
     pub account_id: String,
     pub instrument_id: String,
     pub account_currency: String,
+    #[serde(default)]
+    pub contract_multiplier: Option<Decimal>,
     pub lots: VecDeque<OpenLot>,
 }
 
@@ -57,6 +63,7 @@ pub struct FillJournal {
     pub instrument_id: String,
     pub signed_quantity: Decimal,
     pub fill_notional_account: Decimal,
+    pub contract_multiplier: Decimal,
     pub cash_delta_account: Decimal,
     pub gross_realized_pnl_account: Decimal,
     pub fee_account: Decimal,
@@ -96,9 +103,15 @@ impl PositionBook {
             || fill.account_id.trim().is_empty() || fill.instrument_id.trim().is_empty()
             || fill.account_currency.trim().is_empty() || fill.observed_at_ms <= 0
         { return Err(AccountingError::InvalidIdentity); }
-        if fill.quantity <= Decimal::ZERO || fill.price <= Decimal::ZERO {
+        if fill.quantity <= Decimal::ZERO || fill.price <= Decimal::ZERO
+            || fill.contract_multiplier <= Decimal::ZERO
+        {
             return Err(AccountingError::InvalidFill);
         }
+        if self.contract_multiplier.is_some_and(|value| value != fill.contract_multiplier) {
+            return Err(AccountingError::InvalidFill);
+        }
+        self.contract_multiplier = Some(fill.contract_multiplier);
         if self.lots.iter().any(|lot| lot.opened_by_execution_id == fill.execution_id) {
             return Err(AccountingError::DuplicateExecution);
         }
@@ -120,7 +133,9 @@ impl PositionBook {
             FillSide::Buy => fill.quantity,
             FillSide::Sell => -fill.quantity,
         };
-        let notional = fill.quantity.checked_mul(fill.price).ok_or(AccountingError::Arithmetic)?;
+        let notional = fill.quantity.checked_mul(fill.price)
+            .and_then(|value| value.checked_mul(fill.contract_multiplier))
+            .ok_or(AccountingError::Arithmetic)?;
         let cash_delta = match fill.side {
             FillSide::Buy => -notional,
             FillSide::Sell => notional,
@@ -137,7 +152,9 @@ impl PositionBook {
             } else {
                 lot.unit_cost.checked_sub(fill.price).ok_or(AccountingError::Arithmetic)?
             };
-            let realized = per_unit.checked_mul(close_quantity).ok_or(AccountingError::Arithmetic)?;
+            let realized = per_unit.checked_mul(close_quantity)
+                .and_then(|value| value.checked_mul(fill.contract_multiplier))
+                .ok_or(AccountingError::Arithmetic)?;
             gross_realized = gross_realized.checked_add(realized).ok_or(AccountingError::Arithmetic)?;
             if lot.signed_quantity.is_sign_positive() {
                 lot.signed_quantity = lot.signed_quantity.checked_sub(close_quantity).ok_or(AccountingError::Arithmetic)?;
@@ -166,6 +183,7 @@ impl PositionBook {
             instrument_id: fill.instrument_id.clone(),
             signed_quantity,
             fill_notional_account: notional,
+            contract_multiplier: fill.contract_multiplier,
             cash_delta_account: cash_delta,
             gross_realized_pnl_account: gross_realized,
             fee_account,
@@ -287,6 +305,7 @@ pub struct PositionCloseSettlement {
     pub gross_realized_pnl: Decimal,
     pub fees_paid: Decimal,
     pub net_realized_pnl: Decimal,
+    pub contract_multiplier: Decimal,
     pub fills: Vec<FillJournal>,
 }
 
@@ -299,6 +318,7 @@ pub fn settle_position_close(
     account_currency: &str,
     reports: &[crate::broker_contract::BrokerExecutionReport],
     fee_conversion_rates: &std::collections::HashMap<String, Decimal>,
+    contract_multiplier: Decimal,
     now_ms: i64,
 ) -> Result<PositionCloseSettlement, AccountingError> {
     use crate::broker_contract::OrderSide;
@@ -307,6 +327,7 @@ pub fn settle_position_close(
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms
+        || contract_multiplier <= Decimal::ZERO
     { return Err(AccountingError::InvalidIdentity); }
 
     let mut book = PositionBook {
@@ -368,6 +389,7 @@ pub fn settle_position_close(
             side: closing_side,
             quantity: report.last_fill_quantity,
             price: report.last_fill_price,
+            contract_multiplier,
             account_currency: account_currency.to_ascii_uppercase(),
             fee,
             observed_at_ms: report.event_time_ms,
@@ -394,6 +416,7 @@ pub fn settle_position_close(
         gross_realized_pnl,
         fees_paid,
         net_realized_pnl,
+        contract_multiplier,
         fills,
     })
 }
@@ -405,7 +428,7 @@ mod tests {
     fn fill(id: &str, side: FillSide, qty: &str, price: &str) -> VerifiedFill {
         VerifiedFill {
             execution_id:id.into(), account_id:"acct-1".into(), instrument_id:"EURUSD".into(),
-            side, quantity:d(qty), price:d(price), account_currency:"USD".into(),
+            side, quantity:d(qty), price:d(price), contract_multiplier:Decimal::ONE, account_currency:"USD".into(),
             fee:None, observed_at_ms:1_700_000_000_000,
         }
     }
@@ -484,7 +507,7 @@ mod tests {
         let reports = vec![close_report("deal-1", "0.5", "12", Some(d("0.1")), Some("USD"), "0.5")];
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &std::collections::HashMap::new(), 1_200,
+            &std::collections::HashMap::new(), Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1"));
         assert_eq!(settlement.fees_paid, d("0.1"));
@@ -498,13 +521,13 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-                &std::collections::HashMap::new(), 1_200,
+                &std::collections::HashMap::new(), Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFee),
         );
         let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
         let settlement = settle_position_close(
-            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_200,
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("2"));
         assert_eq!(settlement.fees_paid, d("0.22"));
