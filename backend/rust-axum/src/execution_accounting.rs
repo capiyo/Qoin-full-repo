@@ -47,7 +47,7 @@ pub struct PositionBook {
     pub account_id: String,
     pub instrument_id: String,
     pub account_currency: String,
-    pub lots: Vec<OpenLot>,
+    pub lots: VecDeque<OpenLot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -199,7 +199,7 @@ pub async fn persist_verified_fill(
 
     let index = IndexModel::builder()
         .keys(doc! { "account_id": 1, "execution_id": 1 })
-        .options(IndexOptions::builder().unique(true).name("uq_execution_account_id".into()).build())
+        .options(IndexOptions::builder().unique(true).name("uq_execution_account_id").build())
         .build();
     collection.create_index(index, None).await
         .map_err(|_| AccountingError::Arithmetic)?;
