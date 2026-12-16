@@ -484,7 +484,7 @@ mod tests {
         ];
         let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
         let snapshot = AdaptiveWindowSnapshot {
-            instrument_id: "EURUSD".into(), venue_id: "provider-a".into(), window_start_ms: 1, event_time_cutoff_ms: 300_000,
+            instrument_id: "EURUSD".into(), venue_id: "provider-a".into(), window_start_ms: 1, event_time_cutoff_ms: 300_001,
             variables: vec![
                 AdaptiveVariableObservation { key: "order_flow".into(), value: Some(0.8), quality: 1.0, source: "ticks".into(), event_time_ms: 290_000, available_at_ms: 295_000 },
                 AdaptiveVariableObservation { key: "rate_spread".into(), value: Some(0.3), quality: 0.8, source: "macro".into(), event_time_ms: 280_000, available_at_ms: 285_000 },
@@ -542,6 +542,45 @@ mod tests {
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         learner.observe_window(&schema, &snapshot).unwrap();
         assert_eq!(learner.observe_window(&schema, &snapshot), Err(AdaptiveMechanicsError::OutOfOrderWindow));
+    }
+
+    #[test]
+    fn directional_decisions_wait_for_the_full_sixty_minute_warmup() {
+        let (schema, mut snapshot) = fixture();
+        for observation in &mut snapshot.variables {
+            observation.value = Some(match observation.key.as_str() {
+                "order_flow" => 0.8,
+                "rate_spread" => 0.3,
+                _ => 0.2,
+            });
+            observation.quality = 1.0;
+        }
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        for window in 0..11_i64 {
+            let shift = window * 300_000;
+            let mut current = snapshot.clone();
+            current.window_start_ms = 1 + shift;
+            current.event_time_cutoff_ms = 300_001 + shift;
+            for observation in &mut current.variables {
+                observation.event_time_ms += shift;
+                observation.available_at_ms += shift;
+            }
+            learner.observe_window(&schema, &current).unwrap();
+        }
+        let mut twelfth = snapshot;
+        twelfth.window_start_ms = 3_300_001;
+        twelfth.event_time_cutoff_ms = 3_600_001;
+        for observation in &mut twelfth.variables {
+            observation.event_time_ms += 3_300_000;
+            observation.available_at_ms += 3_300_000;
+        }
+        let decision = evaluate_adaptive_snapshot(
+            &schema,
+            &learner,
+            &twelfth,
+            &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(decision.action, "buy");
     }
 
     #[test]
