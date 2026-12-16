@@ -647,7 +647,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         <div><span>Fees / slippage</span><strong>{(result.execution.fees_paid+result.execution.slippage_paid).toFixed(2)}</strong></div>
       </div>:null}
       <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · simulated only; no live orders. {result.execution?.assumptions?.[0]||""}</p>
-      <button type="button" className="secondary-button" onClick={()=>onOpenMechanics(result)}>Open Mechanics</button>
+      {onOpenMechanics && result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace))
+        ? <button type="button" className="secondary-button" onClick={()=>onOpenMechanics(result)}>Open Mechanics</button>
+        : <p className="disclaimer">Adaptive Mechanics replay is unavailable for this result; no live data will be substituted.</p>}
     </>:null}
   </section>;
 }
