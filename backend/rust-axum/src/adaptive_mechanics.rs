@@ -253,6 +253,7 @@ impl AdaptiveRelationshipState {
             let count_i = self.pair_counts[i * n + i].saturating_add(1);
             let delta_i = x - self.means[i];
             self.means[i] += delta_i / count_i as f64;
+            self.co_moment[i * n + i] += delta_i * (x - self.means[i]);
             self.pair_counts[i * n + i] = count_i;
             for j in (i + 1)..n {
                 let Some(y) = values[j] else { continue };
@@ -394,7 +395,8 @@ pub fn evaluate_adaptive_snapshot(
         let Some(row_value) = values[i] else { continue };
         let active = (0..n).filter(|j| values[*j].is_some()).collect::<Vec<_>>();
         let logits = active.iter().map(|j| {
-            row_value * values[*j].unwrap() + config.relationship_strength * learned[i][*j]
+            row_value * values[*j].unwrap()
+                + config.relationship_strength * config.relationship_learning_rate * learned[i][*j]
         }).collect::<Vec<_>>();
         let weights = softmax(&logits);
         for (offset, j) in active.iter().enumerate() {
