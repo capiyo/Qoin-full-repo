@@ -2830,6 +2830,7 @@ mod state_paced_decision_tests {
             entry_trace: None,
             vector_trace: None,
             market_mechanics: None,
+            adaptive_mechanics: None,
         }
     }
 
