@@ -69,8 +69,10 @@
     "normalization": "past_only_required"
   },
   "safety": {
-    "live_trading_enabled": false,
-    "signal_to_order_wiring": false,
-    "requires_human_approval_before_any_real_money": true
+    "research_signal_live_trading_enabled": false,
+    "research_signal_to_order_wiring": false,
+    "live_money_product_requirement": "mandatory_enableable_production_capability",
+    "live_execution_control_source": "server_side_user_authorization_provider_account_funding_risk_and_release_gates",
+    "manual_approval_per_order_required_after_explicit_live_authorization": false
   }
 }
