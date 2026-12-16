@@ -67,6 +67,25 @@ pub struct ParsedFundingRatePage {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct BinanceOpenInterestObservation {
+    pub event_id: String,
+    pub symbol: String,
+    pub ts_ms: i64,
+    pub open_interest: f64,
+    pub open_interest_value: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedOpenInterestPage {
+    pub observations: Vec<BinanceOpenInterestObservation>,
+    pub rows_seen: usize,
+    pub first_ts_ms: Option<i64>,
+    pub last_ts_ms: Option<i64>,
+    pub next_from_ts_ms: Option<i64>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct ParsedAggregateTradePage {
     pub trades: Vec<BinanceAggregateTrade>,
     pub rows_seen: usize,
@@ -313,6 +332,62 @@ pub fn parse_funding_rate_page(
     Ok(ParsedFundingRatePage { rates, rows_seen: rows.len(), first_ts_ms, last_ts_ms, next_from_ts_ms, has_more })
 }
 
+/// Parse Binance USD-M periodic open-interest history (5m/15m/30m/1h/2h/4h/6h/12h/1d).
+/// Values are snapshots, not executable liquidity and must never be treated as fills.
+pub fn parse_open_interest_history_page(
+    symbol: &str,
+    period: &str,
+    rows: &[Value],
+    from_ts_ms: i64,
+    to_ts_ms: i64,
+    page_limit: u16,
+) -> Result<ParsedOpenInterestPage, String> {
+    const PERIODS: &[&str] = &["5m","15m","30m","1h","2h","4h","6h","12h","1d"];
+    if symbol.trim().is_empty() || !PERIODS.contains(&period)
+        || from_ts_ms <= 0 || to_ts_ms < from_ts_ms
+        || page_limit == 0 || page_limit > 500
+        || rows.len() > usize::from(page_limit) {
+        return Err("invalid open-interest history page context".into());
+    }
+    let mut observations = Vec::with_capacity(rows.len());
+    let mut previous_ts = None;
+    let mut first_ts_ms = None;
+    let mut last_ts_ms = None;
+    let mut beyond_range = false;
+    for (index,row) in rows.iter().enumerate() {
+        if row.get("symbol").and_then(Value::as_str).is_some_and(|value| value != symbol) {
+            return Err(format!("open-interest row {index} has a mismatched symbol"));
+        }
+        let ts_ms = value_i64(row.get("timestamp"))
+            .ok_or_else(||format!("open-interest row {index} has an invalid timestamp"))?;
+        let open_interest = value_f64(row.get("sumOpenInterest"))
+            .ok_or_else(||format!("open-interest row {index} has an invalid value"))?;
+        if ts_ms <= 0 || open_interest <= 0.0
+            || previous_ts.is_some_and(|previous|ts_ms<=previous) {
+            return Err("open-interest timestamps must increase and values must be positive".into());
+        }
+        previous_ts=Some(ts_ms);
+        first_ts_ms.get_or_insert(ts_ms);
+        last_ts_ms=Some(ts_ms);
+        if ts_ms>to_ts_ms { beyond_range=true; continue; }
+        if ts_ms<from_ts_ms { continue; }
+        let open_interest_value=row.get("sumOpenInterestValue")
+            .and_then(|value|value_f64(Some(value)))
+            .filter(|value|*value>0.0);
+        observations.push(BinanceOpenInterestObservation {
+            event_id:format!("open_interest_hist:{period}:{ts_ms}"),
+            symbol:symbol.to_ascii_uppercase(),ts_ms,open_interest,open_interest_value
+        });
+    }
+    let has_more=!beyond_range && rows.len()==usize::from(page_limit)
+        && last_ts_ms.is_some_and(|timestamp|timestamp<to_ts_ms);
+    let next_from_ts_ms=if has_more {
+        Some(last_ts_ms.ok_or_else(||"full open-interest page has no final timestamp".to_string())?
+            .checked_add(1).ok_or_else(||"open-interest cursor overflow".to_string())?)
+    } else {None};
+    Ok(ParsedOpenInterestPage{observations,rows_seen:rows.len(),first_ts_ms,last_ts_ms,next_from_ts_ms,has_more})
+}
+
 /// Validate continuity against the persisted cursor from the preceding page.
 /// Provider IDs must not move backwards and event time must remain monotonic
 /// across page boundaries; otherwise a repeated or reordered response could
@@ -428,6 +503,30 @@ mod tests {
         assert_eq!(page.next_from_id, None);
     }
 
+
+    #[test]
+    fn parses_periodic_open_interest_history_as_non_executable_snapshots() {
+        let page=parse_open_interest_history_page("BTCUSDT","5m",&[
+            json!({"symbol":"BTCUSDT","timestamp":1_700_000_000_000_i64,"sumOpenInterest":"123.4","sumOpenInterestValue":"12340000"}),
+            json!({"symbol":"BTCUSDT","timestamp":1_700_000_300_000_i64,"sumOpenInterest":"124.5","sumOpenInterestValue":"12450000"})
+        ],1_700_000_000_000,1_700_000_300_000,2).unwrap();
+        assert_eq!(page.observations.len(),2);
+        assert_eq!(page.observations[0].event_id,"open_interest_hist:5m:1700000000000");
+        assert_eq!(page.observations[1].open_interest,124.5);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn open_interest_history_rejects_invalid_period_duplicate_timestamps_and_zero_values() {
+        let row=json!({"symbol":"BTCUSDT","timestamp":1000_i64,"sumOpenInterest":"0"});
+        assert!(parse_open_interest_history_page("BTCUSDT","3m",&[row.clone()],1000,2000,1).is_err());
+        assert!(parse_open_interest_history_page("BTCUSDT","5m",&[row.clone()],1000,2000,1).is_err());
+        let duplicate=vec![
+            json!({"symbol":"BTCUSDT","timestamp":1000_i64,"sumOpenInterest":"1"}),
+            json!({"symbol":"BTCUSDT","timestamp":1000_i64,"sumOpenInterest":"2"})
+        ];
+        assert!(parse_open_interest_history_page("BTCUSDT","5m",&duplicate,1000,2000,2).is_err());
+    }
 
     #[test]
     fn parses_funding_rate_rows_and_preserves_optional_mark_price() {
