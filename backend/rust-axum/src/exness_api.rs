@@ -1628,6 +1628,19 @@ pub(crate) async fn run_exness_state_paced_backtest(
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );
+    let persisted_fill_count = match crate::state_paced_backtest::persist_backtest_fills_once(
+        &state.backtest_fills, &owner_uid, &result.run.run_id, &execution.fills,
+    ).await {
+        Ok(count) => count,
+        Err(error) => {
+            tracing::error!(error=%error,run_id=%result.run.run_id,"Exness streaming backtest fill persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence failed; result was not published"})));
+        }
+    };
+    if persisted_fill_count != execution.fills.len() {
+        tracing::error!(run_id=%result.run.run_id,expected=execution.fills.len(),persisted=persisted_fill_count,"Exness backtest fill persistence count mismatch");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence verification failed"})));
+    }
     if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
         tracing::error!(error=%error,run_id=%result.run.run_id,"Exness streaming backtest metadata persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
