@@ -83,10 +83,18 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
     </View>)}
   </View>;
 }
+type AdaptiveReplayDecision = QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][];action?:string};
+function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
+  const trace=decision as AdaptiveReplayDecision|null;
+  if(!trace)return false;
+  const names=trace.feature_names,attention=trace.attention,learned=trace.learned_relationships;
+  if(!names?.length||!attention||!learned)return false;
+  const count=names.length;
+  return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
+}
 function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
   const touch=useRef<number|null>(null),candidateProfile=decision?.market_mechanics;
-  const adaptive=decision as (QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][]})|null;
-  const isAdaptive=Boolean(adaptive?.feature_names?.length&&adaptive.attention?.length===adaptive.feature_names.length&&adaptive.learned_relationships?.length===adaptive.feature_names.length);
+  const isAdaptive=isAdaptiveReplayDecision(decision);
   const profile=!isAdaptive&&(!marketProfile||candidateProfile?.profile===marketProfile)?candidateProfile:null;
   const profileIndex=profile?.feature_names?.indexOf(vector?.name??"")??-1;
   const trace=profile||marketProfile?undefined:decision?.feature_trace?.find(x=>x.name===vector?.name);
@@ -151,8 +159,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
   const candidateProfileDecision=visibleDecision?.market_mechanics;
-  const adaptiveReplay=visibleDecision as (QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][];action?:string})|null;
-  const isAdaptiveReplay=Boolean(historicalReplay&&adaptiveReplay?.feature_names?.length&&adaptiveReplay.attention?.length===adaptiveReplay.feature_names.length&&adaptiveReplay.learned_relationships?.length===adaptiveReplay.feature_names.length);
+  const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
+  const isAdaptiveReplay=historicalReplay&&isAdaptiveReplayDecision(visibleDecision);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
   const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
