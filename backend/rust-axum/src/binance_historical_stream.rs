@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use axum::{extract::{Path, Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
 use futures_util::TryStreamExt;
-use mongodb::options::FindOptions;
+use mongodb::{bson::doc, options::FindOptions};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
