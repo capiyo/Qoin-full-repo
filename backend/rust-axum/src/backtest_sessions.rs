@@ -67,6 +67,9 @@ pub(crate) async fn start(
         "worker_lease_expires_at_ms": now_ms + 90 * 1_000
     };
     if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
+        if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an autonomous backtest session is already active"})));
+        }
         tracing::error!(error=%error,session_id=%session_id,"backtest session insert failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
     }
