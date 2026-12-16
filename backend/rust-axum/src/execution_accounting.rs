@@ -454,6 +454,79 @@ mod tests {
         assert_eq!(book.apply_fill(&other),Err(AccountingError::CurrencyMismatch));
     }
 
+    fn close_position(side: crate::broker_contract::OrderSide) -> crate::broker_contract::BrokerPositionSnapshot {
+        crate::broker_contract::BrokerPositionSnapshot {
+            broker_id: "exness".into(), account_id: "acct-1".into(),
+            position_id: "position-1".into(), instrument_id: "EURUSD".into(),
+            side, quantity: d("1"), entry_price: d("10"), mark_price: d("12"),
+            unrealized_pnl: d("2"), stop_loss: None, take_profit: None,
+            observed_at_ms: 1_000,
+        }
+    }
+
+    fn close_report(id: &str, quantity: &str, price: &str, fee: Option<Decimal>, currency: Option<&str>, cumulative: &str) -> crate::broker_contract::BrokerExecutionReport {
+        crate::broker_contract::BrokerExecutionReport {
+            broker_id: "exness".into(), account_id: "acct-1".into(),
+            broker_order_id: "close-order".into(), execution_id: id.into(),
+            cumulative_quantity: d(cumulative), last_fill_quantity: d(quantity),
+            last_fill_price: d(price), fee_amount: fee, fee_currency: currency.map(str::to_owned),
+            event_time_ms: 1_100,
+        }
+    }
+
+    #[test]
+    fn close_settlement_calculates_partial_long_pnl_and_account_currency_fees() {
+        let reports = vec![close_report("deal-1", "0.5", "12", Some(d("0.1")), Some("USD"), "0.5")];
+        let settlement = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
+            &std::collections::HashMap::new(), 1_200,
+        ).unwrap();
+        assert_eq!(settlement.gross_realized_pnl, d("1"));
+        assert_eq!(settlement.fees_paid, d("0.1"));
+        assert_eq!(settlement.net_realized_pnl, d("0.9"));
+        assert_eq!(settlement.remaining_quantity, d("0.5"));
+    }
+
+    #[test]
+    fn close_settlement_calculates_short_profit_and_requires_fee_fx() {
+        let reports = vec![close_report("deal-1", "1", "8", Some(d("0.2")), Some("EUR"), "1")];
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
+                &std::collections::HashMap::new(), 1_200,
+            ),
+            Err(AccountingError::InvalidFee),
+        );
+        let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
+        let settlement = settle_position_close(
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, 1_200,
+        ).unwrap();
+        assert_eq!(settlement.gross_realized_pnl, d("2"));
+        assert_eq!(settlement.fees_paid, d("0.22"));
+        assert_eq!(settlement.net_realized_pnl, d("1.78"));
+        assert_eq!(settlement.remaining_quantity, Decimal::ZERO);
+    }
+
+    #[test]
+    fn close_settlement_rejects_overfills_and_cumulative_mismatch() {
+        let overfill = vec![close_report("deal-1", "1.1", "12", None, None, "1.1")];
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
+                &std::collections::HashMap::new(), 1_200,
+            ),
+            Err(AccountingError::InvalidFill),
+        );
+        let mismatch = vec![close_report("deal-1", "0.5", "12", None, None, "0.4")];
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Buy), "USD", &mismatch,
+                &std::collections::HashMap::new(), 1_200,
+            ),
+            Err(AccountingError::InvalidFill),
+        );
+    }
+
     #[test]
     fn invalid_fee_conversion_fails_closed() {
         let mut book=PositionBook::default();
