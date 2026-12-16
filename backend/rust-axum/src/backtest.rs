@@ -2931,4 +2931,37 @@ mod signed_position_backtest_tests {
         assert!((funding_cashflow(-100.0, 90.0, 0.001) - 9.0).abs() < 1e-10);
         assert!((funding_cashflow(100.0, 90.0, 0.001) + 9.0).abs() < 1e-10);
     }
+    #[test]
+    fn replay_deduplicates_exact_event_retries() {
+        let event = book_event("same-book", 1_000, 100.0);
+        let result = replay_with_decider(
+            vec![event.clone(), event],
+            "test".into(), "test-v1".into(),
+            |_symbol, _state, _event| Ok(ReplayDecision {
+                action: "wait".into(), reason: "test".into(), score: None,
+                alignment: None, angle_radians: None, feature_trace: None,
+                measure_trace: None, engine_mechanics: None, market_mechanics: None,
+            }),
+            10_000.0, 0.0, 0.0, 0, 1.0, 0.0, &mut |_, _| Ok(()),
+        ).unwrap();
+        assert_eq!(result.events_replayed, 1);
+    }
+
+    #[test]
+    fn replay_rejects_conflicting_reuse_of_event_id() {
+        let original = book_event("collision", 1_000, 100.0);
+        let conflicting = book_event("collision", 1_000, 101.0);
+        let result = replay_with_decider(
+            vec![original, conflicting],
+            "test".into(), "test-v1".into(),
+            |_symbol, _state, _event| Ok(ReplayDecision {
+                action: "wait".into(), reason: "test".into(), score: None,
+                alignment: None, angle_radians: None, feature_trace: None,
+                measure_trace: None, engine_mechanics: None, market_mechanics: None,
+            }),
+            10_000.0, 0.0, 0.0, 0, 1.0, 0.0, &mut |_, _| Ok(()),
+        ).unwrap_err();
+        assert!(result.contains("conflicting historical records reuse event ID"));
+    }
+
 }
