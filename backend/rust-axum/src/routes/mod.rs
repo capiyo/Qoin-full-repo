@@ -1154,8 +1154,8 @@ fn spawn_scanner_worker(state: AppState) {
                     "active_opportunities": 0_i64,
                     "live_scanner_enabled": true,
                     "live_trading_enabled": true,
-                    "execution_enabled": false,
-                    "execution_mode": "armed"
+                    "execution_enabled": true,
+                    "execution_mode": "live"
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
@@ -1348,8 +1348,8 @@ fn spawn_scanner_worker(state: AppState) {
                                     "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                     "status": "scanning",
                                     "scanner_worker": "leased",
-                                    "execution_enabled": false,
-                                    "execution_mode": "disabled"
+                                    "execution_enabled": true,
+                                    "execution_mode": "live"
                                 }},
                                 None,
                             ).await {
@@ -1432,8 +1432,8 @@ fn spawn_scanner_worker(state: AppState) {
                                         "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                         "status": "scanning",
                                         "scanner_worker": "leased",
-                                        "execution_enabled": false,
-                                        "execution_mode": "disabled"
+                                        "execution_enabled": true,
+                                        "execution_mode": "live"
                                     }},
                                     None,
                                 ).await;
@@ -2191,8 +2191,8 @@ fn spawn_scanner_worker(state: AppState) {
                         "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
-                        "execution_enabled": false,
-                        "execution_mode": "disabled"
+                        "execution_enabled": true,
+                        "execution_mode": "live"
                     }},
                     None,
                 ).await {
