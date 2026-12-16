@@ -5,7 +5,23 @@
 > **Core engine:** Qoin (the underlying vector, attention and decision technology)  
 > **Development branch policy:** `master` is the only authoritative branch. Do not create feature or integration branches. See [docs/BRANCH_POLICY.md](docs/BRANCH_POLICY.md).
 
-Funspot is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical, not the definition of the core. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions. The current complete application remains finance-focused research and paper trading; the baseline is not a validated or proven profitable edge.
+Funspot is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical. The platform's product requirement is full-money live automated trading across supported markets and providers; research, backtesting and paper trading are validation modes, not the product's permanent operating limit. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions.
+
+## Mandatory product rule: real-money live trading
+
+**Real-money live trading is a required, enableable production capability. Funspot must not be permanently disabled, paper-only, or architecturally limited to simulation.** All implementation, API, UI, deployment and provider work must preserve a real-money execution path.
+
+This requirement does not mean bypassing readiness controls or submitting real orders during development and tests. Production dispatch is fail-closed by default and can be enabled for a specific user, broker account, instrument and operation only after:
+- the user explicitly authenticates, connects the broker account and opts into live trading;
+- the exact provider adapter and requested operation are implemented, configured and verified;
+- Qoin wallet funding has cleared and the destination broker balance is independently confirmed and reconciled;
+- fresh broker account, instrument, quote, margin and capability data pass shared risk checks;
+- protective orders, durable idempotency, position management, reconciliation, audit logging and kill-switch controls are operational; and
+- the required operator release authorization is present.
+
+No catalogue entry, environment variable, mock adapter, generic bridge registration or scanner signal alone authorizes real-money dispatch. Never silently convert a paper session to live, route to a different broker, bypass account ownership or risk controls, or blindly retry an uncertain order. Tests and sandbox verification must never submit real-money orders. Do not require manual approval for every model decision/order after the user has explicitly authorized live automation under a configured policy.
+
+See [docs/RISK_POLICY.md](docs/RISK_POLICY.md) and [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md). These controls govern how live trading is enabled; they do not repeal the requirement to implement it.
 
 ## Financial-market scope: Qoin is not crypto-centered
 
@@ -22,7 +38,7 @@ The same Qoin decision engine can process instruments across these markets throu
 
 **Architecture-wide requirement:** adding or changing a market-data provider must not require making the core engine crypto-specific or exchange-specific. Provider adapters are replaceable; the market and instrument model remains multi-asset.
 
-This scope statement describes the platform's intended architecture, not a claim that every market, instrument, provider, historical dataset or execution route is already connected or production-ready. Actual coverage is documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md), including implemented adapters, limitations, entitlements and integrations still to be built. In particular, a listed provider or asset class does not imply live access, licensed historical data, options-chain coverage or enabled order execution.
+This scope statement describes the platform's intended architecture, not a claim that every market, instrument, provider, historical dataset or execution route is already connected or production-ready. Actual coverage is documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md), including implemented adapters, limitations, entitlements and integrations still to be built. A listed provider or asset class does not imply live access, licensed historical data, options-chain coverage or enabled order execution.
 
 ## Deployment
 
@@ -85,7 +101,7 @@ Qoin's finance application is multi-asset, not crypto-centered. Its instrument m
 - **Derivatives:** futures, forwards, options and swaps, with instrument-specific contract and settlement metadata.
 - **Digital assets:** crypto spot and derivatives as one supported market category, not the platform's defining market.
 
-Coverage is deliberately reported by instrument, venue, data type and entitlement. A theoretical pricing model is not a live market feed; an indicative quote is not an execution price; and a broker catalogue entry is not proof that an account can trade the instrument. Current provider coverage, missing history and execution limitations are documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md). Live-money trading is a required, user-enableable platform capability. It must not be permanently disabled or paper-trading-only. Production order dispatch remains fail-closed by default and may be enabled only after verified Qoin wallet funding, explicit user authorization, an execution-ready broker adapter/account, risk controls, reconciliation and operator release approval pass. See [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md).
+Coverage is deliberately reported by instrument, venue, data type and entitlement. A theoretical pricing model is not a live market feed; an indicative quote is not an execution price; and a broker catalogue entry is not proof that an account can trade the instrument. Current provider coverage, missing history and execution limitations are documented in [docs/MARKET_DATA_PROVIDERS.md](docs/MARKET_DATA_PROVIDERS.md). **Live-money trading is mandatory product scope and must be implemented as an enableable production capability, not left permanently disabled or paper-only.** Production order dispatch remains fail-closed until the exact account/provider path passes the authorization, funding, adapter, risk, protection, reconciliation and release gates in [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md).
 
 ## Domain expansion
 
@@ -147,4 +163,4 @@ bash scripts/smoke.sh
 
 The Compose build, Rust, Drogon, web, mobile, desktop and Axum–Drogon–MongoDB integration checks must all pass on the exact release commit.
 
-Funspot is currently research/paper-only. Live order submission is not wired into the API and must remain disabled until the controls in [docs/RISK_POLICY.md](docs/RISK_POLICY.md) are implemented and independently verified.
+**Release truth:** live-money trading is a required product capability. Do not describe Funspot as paper-only or permanently live-disabled. Do not claim a provider/account route is live-ready until its exact funding, authentication, execution, protection, risk and reconciliation gates have been independently verified. Never send real-money orders from tests or sandbox verification.
