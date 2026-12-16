@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-                &std::collections::HashMap::new(), Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFee),
         );
@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &mismatch,
-                &std::collections::HashMap::new(), 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
