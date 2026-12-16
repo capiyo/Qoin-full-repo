@@ -1015,7 +1015,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
 
     while let Some(event) = source.next_event().await? {
         validate_source_event(&event, &metadata)?;
-        *event_type_counts.entry(event.event_type.clone()).or_default() += 1;
+        *event_type_counts
+            .entry(event.event_type.clone())
+            .or_default() += 1;
         if is_executable_observation(&event) {
             executable_observations += 1;
         }
@@ -1212,14 +1214,24 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
 
 fn is_executable_observation(event: &MarketEvent) -> bool {
     match event.event_type.as_str() {
-        "trade" => event.price.is_some_and(|price| price.is_finite() && price > 0.0)
-            && event.size.is_some_and(|size| size.is_finite() && size > 0.0),
+        "trade" => {
+            event
+                .price
+                .is_some_and(|price| price.is_finite() && price > 0.0)
+                && event
+                    .size
+                    .is_some_and(|size| size.is_finite() && size > 0.0)
+        }
         "book" => {
             let bid = event.bid.filter(|price| price.is_finite() && *price > 0.0);
             let ask = event.ask.filter(|price| price.is_finite() && *price > 0.0);
             bid.zip(ask).is_some_and(|(bid, ask)| ask >= bid)
-                && event.bid_size.is_some_and(|size| size.is_finite() && size > 0.0)
-                && event.ask_size.is_some_and(|size| size.is_finite() && size > 0.0)
+                && event
+                    .bid_size
+                    .is_some_and(|size| size.is_finite() && size > 0.0)
+                && event
+                    .ask_size
+                    .is_some_and(|size| size.is_finite() && size > 0.0)
         }
         _ => false,
     }
