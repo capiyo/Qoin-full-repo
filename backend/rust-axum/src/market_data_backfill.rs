@@ -302,8 +302,10 @@ pub fn parse_funding_rate_page(
             mark_price,
         });
     }
+    // A funding timestamp is unique for a symbol, unlike aggregate trades
+    // where many executions can share the upper-bound millisecond.
     let has_more = !beyond_range && rows.len() == usize::from(page_limit)
-        && last_ts_ms.is_some_and(|timestamp| timestamp <= to_ts_ms);
+        && last_ts_ms.is_some_and(|timestamp| timestamp < to_ts_ms);
     let next_from_ts_ms = if has_more {
         Some(last_ts_ms.ok_or_else(|| "full funding-rate page has no final timestamp".to_string())?
             .checked_add(1).ok_or_else(|| "funding timestamp cursor overflow".to_string())?)
