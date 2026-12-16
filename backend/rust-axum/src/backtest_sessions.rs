@@ -270,7 +270,16 @@ async fn run_session(
         if checkpoint == CHECKPOINTS {
             checkpoint_headers.insert("x-qoin-backtest-persist-fills", axum::http::HeaderValue::from_static("true"));
         }
-        let attempt = run_provider(state.clone(),checkpoint_headers,&provider,checkpoint_request).await;
+        // Retry transient provider/network failures without advancing the durable
+        // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
+        let mut attempt = Err("provider replay was not attempted".to_owned());
+        for retry in 0..3 {
+            attempt = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone()).await;
+            if attempt.is_ok() { break; }
+            if retry < 2 {
+                tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))).await;
+            }
+        }
         let completed_at = chrono::Utc::now().timestamp_millis();
         match attempt {
             Ok(value) => {
@@ -290,8 +299,31 @@ async fn run_session(
             Err(error) => {
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
-                    "status":"no_valid_edge_or_data","error":error
+                    "status":"failed","attempts":3,"error":error
                 }));
+                let checkpoint_bson = mongodb::bson::to_bson(&checkpoints)
+                    .unwrap_or(mongodb::bson::Bson::Array(vec![]));
+                let result_bson = mongodb::bson::to_bson(&latest_result)
+                    .unwrap_or(mongodb::bson::Bson::Null);
+                if let Err(persist_error) = state.backtest_sessions.update_one(
+                    doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                           "worker_lease_token": &worker_lease_token,
+                           "status": { "$in": ["queued", "running", "recovering"] } },
+                    doc! { "$set": {
+                        "status":"failed",
+                        "error": &error,
+                        "checkpoint_index": checkpoint - 1,
+                        "checkpoints": checkpoint_bson,
+                        "latest_result": result_bson,
+                        "active_owner_uid": mongodb::bson::Bson::Null,
+                        "worker_lease_expires_at_ms": 0_i64,
+                        "updated_at_ms": completed_at
+                    } }, None
+                ).await {
+                    tracing::error!(error=%persist_error, session_id=%session_id, checkpoint,
+                        "failed backtest checkpoint could not be persisted");
+                }
+                return;
             }
         }
         let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
