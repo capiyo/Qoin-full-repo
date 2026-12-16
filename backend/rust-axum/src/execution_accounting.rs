@@ -560,6 +560,32 @@ mod tests {
     }
 
     #[test]
+    fn contract_multiplier_scales_realized_pnl_and_cashflows() {
+        let mut book = PositionBook::default();
+        let mut opening = fill("buy-multiplier", FillSide::Buy, "2", "10");
+        opening.contract_multiplier = d("100");
+        book.apply_fill(&opening).unwrap();
+        let mut closing = fill("sell-multiplier", FillSide::Sell, "1", "12");
+        closing.contract_multiplier = d("100");
+        let journal = book.apply_fill(&closing).unwrap();
+        assert_eq!(journal.gross_realized_pnl_account, d("200"));
+        assert_eq!(journal.fill_notional_account, d("1200"));
+        assert_eq!(journal.resulting_position_quantity, d("1"));
+    }
+
+    #[test]
+    fn close_settlement_rejects_unconverted_quote_currency() {
+        let reports = vec![close_report("deal-fx", "1", "12", None, None, "1")];
+        assert_eq!(
+            settle_position_close(
+                &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
+            ),
+            Err(AccountingError::CurrencyMismatch),
+        );
+    }
+
+    #[test]
     fn invalid_fee_conversion_fails_closed() {
         let mut book=PositionBook::default();
         let mut bad=fill("buy-1",FillSide::Buy,"1","10");
