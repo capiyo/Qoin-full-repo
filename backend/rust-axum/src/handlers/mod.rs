@@ -1639,7 +1639,7 @@ mod broker_execution_mongodb_integration_tests {
             doc! {
                 "_id":"position-operation-1",
                 "owner_uid":"owner-a",
-                "recovery_lease_owner": &first_worker,
+                "recovery_lease_owner": "worker-restarted",
                 "recovery_fencing_token": first_token
             },
             doc! {"$set":{"status":"reconciled"}},
