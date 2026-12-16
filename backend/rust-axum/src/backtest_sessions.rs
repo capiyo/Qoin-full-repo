@@ -55,7 +55,7 @@ pub(crate) async fn start(
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string()}))),
     };
     let document = doc! {
-        "session_id": &session_id, "owner_uid": &owner_uid, "provider": &provider,
+        "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
         "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_ms": SESSION_MS, "checkpoint_interval_ms": CHECKPOINT_MS,
         "checkpoint_index": 0_i64, "checkpoint_count": CHECKPOINTS,
@@ -256,6 +256,7 @@ async fn run_session(
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"},
+            "active_owner_uid":if checkpoint==CHECKPOINTS {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
         }},None).await;
         if let Err(error) = update {
@@ -266,6 +267,7 @@ async fn run_session(
     if latest_result.is_null() {
         let _ = state.backtest_sessions.update_one(filter,doc!{"$set":{
             "status":"failed","error":"no checkpoint produced a valid provider replay",
+            "active_owner_uid":mongodb::bson::Bson::Null,
             "updated_at_ms":chrono::Utc::now().timestamp_millis(),
             "worker_lease_expires_at_ms":0_i64
         }},None).await;

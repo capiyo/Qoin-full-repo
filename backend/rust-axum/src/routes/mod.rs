@@ -2257,6 +2257,11 @@ pub(crate) async fn run(){
     let backtest_sessions:Collection<Document>=db.collection("backtest_sessions");
     backtest_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"session_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("autonomous backtest session identity index");
     backtest_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"created_at_ms":-1}).build(),None).await.expect("owner-scoped autonomous backtest session index");
+    backtest_sessions.create_index(mongodb::IndexModel::builder()
+        .keys(doc!{"active_owner_uid":1})
+        .options(IndexOptions::builder().unique(true)
+            .partial_filter_expression(doc!{"active_owner_uid":{"$type":"string"}}).build())
+        .build(),None).await.expect("one active autonomous backtest session per owner index");
     let backtest_runs:Collection<Document>=db.collection("backtest_runs");
     let backtest_fills:Collection<Document>=db.collection("backtest_fills");
     backtest_fills.create_index(
