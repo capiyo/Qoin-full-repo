@@ -1577,6 +1577,7 @@ async fn backfill_binance_usdm_aggregate_trades(
         }
     };
     let same_request = job.get_str("provider").ok() == Some("binance_usdm")
+        && job.get_str("data_type").ok() == Some("aggregate_trades")
         && job.get_str("symbol").ok() == Some(request.symbol.as_str())
         && job.get_i64("from_ts_ms").ok() == Some(request.from_ts_ms)
         && job.get_i64("to_ts_ms").ok() == Some(request.to_ts_ms)
@@ -2315,6 +2316,22 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
             "truncated":true
         })));
     }
+    let dataset_identity = serde_json::json!({
+        "symbol":symbol,"venue":q.venue,"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms,
+        "event_count":events.len(),"sort_order":["ts_ms","event_id"]
+    });
+    let mut source_digest = market_data_quality::DatasetDigest::new(&dataset_identity);
+    for event in &events {
+        let encoded = match serde_json::to_vec(event) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error,"backtest source event fingerprint serialization failed");
+                return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest source dataset fingerprint failed"})));
+            }
+        };
+        source_digest.update(&encoded);
+    }
+    let source_dataset_digest = source_digest.finish();
     let algorithm_id=q.algorithm_id.as_deref().unwrap_or("qoin-vector-baseline");
     let registered=algorithm_catalogue::registered_algorithms();
     let manifest=registered.iter().find(|item|item.algorithm_id==algorithm_id&&item.status==algorithm_catalogue::AlgorithmStatus::Active);
@@ -2383,6 +2400,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 "signal_config_version":&s.signal_config_version,
                 "signal_config":signal_config_snapshot,
                 "dataset_version":dataset_version.clone(),
+                "source_dataset_digest":&source_dataset_digest,
                 "event_count":i64::try_from(result.events_replayed).unwrap_or(i64::MAX),
                 "request":doc!{
                     "initial_capital":q.initial_capital.unwrap_or(10_000.0),
@@ -2402,7 +2420,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
             }
             (StatusCode::CREATED,Json(serde_json::json!({
                 "run_id":run_id,"status":"completed","created_at":created_at,
-                "dataset_version":dataset_version,"result":result_value
+                "dataset_version":dataset_version,"source_dataset_digest":source_dataset_digest,"result":result_value
             })))
         },
         Err(message) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message}))),
