@@ -102,6 +102,7 @@ pub(crate) struct AppState {
     pub(crate) session_checkpoints: Collection<Document>,
     pub(crate) positions: Collection<Document>,
     pub(crate) backtest_runs: Collection<Document>,
+    pub(crate) backtest_fills: Collection<Document>,
     pub(crate) state_paced_sessions: Arc<RwLock<HashMap<String, state_paced::V1SessionState>>>,
     pub(crate) state_paced_config: state_paced::StatePacedConfig,
     pub(crate) strategies: Collection<Document>,
