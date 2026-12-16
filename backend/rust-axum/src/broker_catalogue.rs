@@ -70,7 +70,7 @@ pub fn catalogue() -> Value {
         "adapter_registered": false,
         "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
-        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm") {
+        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
         } else if *id == "exness" {
             "Native Exness adapter supports signed account/instrument reads, account-scoped live tick streaming, quote ingestion into the shared state-paced engine, and risk-checked market orders with native attached stops. Live dispatch remains locked behind operator release, wallet, account, risk and kill-switch gates."
@@ -167,10 +167,10 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
                     "exness" => "native_execution_adapter_registered",
-                    "hfm" | "xm" | "fxpesa" | "fxtm" => "mt5_bridge_adapter_registered",
+                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm") {
+            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
                 item["execution_status"] = json!("mt5_bridge_not_configured");
             }
         }
