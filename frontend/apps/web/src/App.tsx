@@ -520,6 +520,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       setStatus("A supported provider identifier is required for on-demand historical streaming.");return;
     }
     setBusy(true);setStatus("");setResult(null);
+    let sessionStarted=false;
     try{
       const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
       const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
@@ -551,6 +552,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       };
       const sessionRequest=adapter.sessionRequest(input);
       const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request);
+      sessionStarted=true;
       setSessionError("");setSession(null);setResult(null);
       setSession({
         session_id:startedSession.session_id,provider:sessionRequest.provider,status:"queued",
@@ -561,7 +563,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       });
       setStatus("Autonomous backtest started. Historical replay and portfolio evaluation run every 10 minutes.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
-    finally{setBusy(false);}
+    finally{if(!sessionStarted)setBusy(false);}
   };
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
