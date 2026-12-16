@@ -2132,7 +2132,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 "signal_config_version":&s.signal_config_version,
                 "signal_config":signal_config_snapshot,
                 "dataset_version":dataset_version.clone(),
-                "event_count":result.events_replayed,
+                "event_count":i64::try_from(result.events_replayed).unwrap_or(i64::MAX),
                 "request":doc!{
                     "initial_capital":q.initial_capital.unwrap_or(10_000.0),
                     "fee_bps":q.fee_bps.unwrap_or(10.0),

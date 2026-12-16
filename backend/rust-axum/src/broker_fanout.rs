@@ -183,6 +183,7 @@ pub enum ChildEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FanoutError {
+    DuplicateExecutionConflict,
     InvalidRequest,
     InvalidSelection,
     InvalidPlan(String),
