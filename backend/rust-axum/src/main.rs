@@ -22,6 +22,7 @@ use tower_http::trace::TraceLayer;
 mod asset_universe;
 mod adaptive_learning;
 pub mod adaptive_mechanics;
+mod adaptive_mechanics_api;
 pub mod state_paced;
 pub(crate) mod state_paced_backtest;
 mod legacy_write_guards;
