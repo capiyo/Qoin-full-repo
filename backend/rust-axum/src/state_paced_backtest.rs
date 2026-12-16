@@ -978,12 +978,15 @@ fn decision_from_boundary(
         }.to_owned();
         let score = adaptive.get("score").and_then(serde_json::Value::as_f64);
         let reason = adaptive.get("reason").and_then(serde_json::Value::as_str).map(str::to_owned);
+        let valid_windows = adaptive_relationships.as_ref()
+            .map(|relationships| relationships.observations as usize)
+            .unwrap_or_else(|| ring.valid_window_count());
         return Ok(StatePacedBacktestDecision {
             decision_at_ms: event.ts_ms,
             decision_event_id: event.event_id.clone(),
             window_start_ms,
             window_end_ms,
-            valid_windows: ring.valid_window_count(),
+            valid_windows,
             action,
             score,
             reason,
@@ -1308,7 +1311,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     }
     let first_event_ts_ms = started_at_ms.unwrap_or_default();
     let final_event_ts_ms = last_event_ts_ms.unwrap_or(first_event_ts_ms);
-    let valid_windows = ring.valid_window_count();
+    let valid_windows = adaptive_relationships.as_ref()
+        .map(|relationships| relationships.observations as usize)
+        .unwrap_or_else(|| ring.valid_window_count());
     let dataset_hash = dataset_digest.finish();
     let run_config = serde_json::json!({
         "state_paced": config,
