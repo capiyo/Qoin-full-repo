@@ -109,7 +109,7 @@ provider_adapter!(FpMarketsAdapter, "fp_markets");
 provider_adapter!(AvaTradeKenyaAdapter, "ava_trade_kenya");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
-pub const PROVIDER_ADAPTER_IDS: [&str; 27] = [
+pub const PROVIDER_ADAPTER_IDS: [&str; 32] = [
     "binance_coinm", "binance_spot", "binance_usdm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
     "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
@@ -122,10 +122,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skeleton_directory_covers_all_twenty_seven_catalogue_ids_without_claiming_readiness() {
+    fn skeleton_directory_covers_all_thirty_two_catalogue_ids_without_claiming_readiness() {
         assert_eq!(PROVIDER_ADAPTER_IDS.len(), 32);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
-        assert_eq!(unique.len(), 27);
+        assert_eq!(unique.len(), 32);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
     }
 
