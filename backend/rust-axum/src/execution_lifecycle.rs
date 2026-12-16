@@ -5,7 +5,7 @@
 //! client_order_id and processed execution IDs transactionally before enabling
 //! live execution.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,7 @@ pub enum LifecycleError {
     Arithmetic,
     MissingBrokerOrderId,
     MissingReason,
+    DuplicateExecutionConflict,
 }
 
 #[derive(Debug, Clone)]
@@ -58,7 +59,7 @@ pub struct OrderLifecycle {
     pub filled_quantity: Decimal,
     pub average_fill_price: Option<Decimal>,
     pub last_reason_code: Option<String>,
-    seen_execution_ids: HashSet<String>,
+    seen_execution_ids: HashMap<String, (Decimal, Decimal)>, 
 }
 
 impl OrderLifecycle {
@@ -77,12 +78,22 @@ impl OrderLifecycle {
             filled_quantity: Decimal::ZERO,
             average_fill_price: None,
             last_reason_code: None,
-            seen_execution_ids: HashSet::new(),
+            seen_execution_ids: HashMap::new(),
         })
     }
 
     /// Apply one broker event. Duplicate execution IDs are harmless no-ops.
     pub fn apply(&mut self, event: BrokerEvent) -> Result<bool, LifecycleError> {
+        // Broker streams are at-least-once: accept an exact replay of a fill even
+        // after the order became terminal, but reject reuse of an execution ID
+        // with different economics. This is in-memory protection only; adapters
+        // must still persist execution IDs transactionally.
+        if let BrokerEvent::PartialFill { execution_id, quantity, price } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, false);
+        }
+        if let BrokerEvent::Filled { execution_id, quantity, price } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, true);
+        }
         if self.status.is_terminal() {
             return Err(LifecycleError::TerminalOrder);
         }
@@ -97,12 +108,7 @@ impl OrderLifecycle {
                 self.broker_order_id = Some(broker_order_id);
                 self.status = OrderStatus::Accepted;
             }
-            BrokerEvent::PartialFill { execution_id, quantity, price } => {
-                return self.apply_fill(execution_id, quantity, price, false);
-            }
-            BrokerEvent::Filled { execution_id, quantity, price } => {
-                return self.apply_fill(execution_id, quantity, price, true);
-            }
+            BrokerEvent::PartialFill { .. } | BrokerEvent::Filled { .. } => unreachable!("fill events handled before terminal-state validation"),
             BrokerEvent::CancelRequested => {
                 if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled) {
                     return Err(LifecycleError::InvalidTransition);
@@ -143,13 +149,6 @@ impl OrderLifecycle {
         price: Decimal,
         final_fill: bool,
     ) -> Result<bool, LifecycleError> {
-        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending) {
-            return Err(if self.status == OrderStatus::PendingSubmit {
-                LifecycleError::MissingBrokerOrderId
-            } else {
-                LifecycleError::InvalidTransition
-            });
-        }
         if execution_id.trim().is_empty()
             || execution_id.len() > 128
             || quantity <= Decimal::ZERO
@@ -157,8 +156,19 @@ impl OrderLifecycle {
         {
             return Err(LifecycleError::InvalidExecution);
         }
-        if self.seen_execution_ids.contains(&execution_id) {
-            return Ok(false);
+        if let Some((seen_quantity, seen_price)) = self.seen_execution_ids.get(&execution_id) {
+            return if *seen_quantity == quantity && *seen_price == price {
+                Ok(false)
+            } else {
+                Err(LifecycleError::DuplicateExecutionConflict)
+            };
+        }
+        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending) {
+            return Err(if self.status == OrderStatus::PendingSubmit {
+                LifecycleError::MissingBrokerOrderId
+            } else {
+                LifecycleError::InvalidTransition
+            });
         }
         let next_filled = self.filled_quantity.checked_add(quantity).ok_or(LifecycleError::Arithmetic)?;
         if next_filled > self.requested_quantity {
@@ -175,7 +185,7 @@ impl OrderLifecycle {
         let total_notional = previous_notional.checked_add(fill_notional).ok_or(LifecycleError::Arithmetic)?;
         self.average_fill_price = Some(total_notional.checked_div(next_filled).ok_or(LifecycleError::Arithmetic)?);
         self.filled_quantity = next_filled;
-        self.seen_execution_ids.insert(execution_id);
+        self.seen_execution_ids.insert(execution_id, (quantity, price));
         self.status = if next_filled == self.requested_quantity {
             OrderStatus::Filled
         } else if self.status == OrderStatus::CancelPending {
@@ -216,6 +226,41 @@ mod tests {
         assert!(order.apply(event.clone()).unwrap());
         assert!(!order.apply(event).unwrap());
         assert_eq!(order.filled_quantity, d("4"));
+    }
+
+    #[test]
+    fn exact_final_fill_replay_is_idempotent_after_terminal_transition() {
+        let mut order = accepted();
+        let final_event = BrokerEvent::Filled {
+            execution_id: "exec-final".into(),
+            quantity: d("10"),
+            price: d("101"),
+        };
+        assert!(order.apply(final_event.clone()).unwrap());
+        assert_eq!(order.status, OrderStatus::Filled);
+        assert!(!order.apply(final_event).unwrap());
+        assert_eq!(order.filled_quantity, d("10"));
+        assert_eq!(order.average_fill_price, Some(d("101")));
+    }
+
+    #[test]
+    fn execution_id_reuse_with_different_economics_is_rejected() {
+        let mut order = accepted();
+        order.apply(BrokerEvent::PartialFill {
+            execution_id: "exec-duplicate".into(),
+            quantity: d("4"),
+            price: d("100"),
+        }).unwrap();
+        assert_eq!(
+            order.apply(BrokerEvent::PartialFill {
+                execution_id: "exec-duplicate".into(),
+                quantity: d("4"),
+                price: d("101"),
+            }),
+            Err(LifecycleError::DuplicateExecutionConflict)
+        );
+        assert_eq!(order.filled_quantity, d("4"));
+        assert_eq!(order.average_fill_price, Some(d("100")));
     }
 
     #[test]
