@@ -63,6 +63,7 @@ pub struct AdaptiveVariableObservation {
 pub struct AdaptiveWindowSnapshot {
     pub instrument_id: String,
     pub venue_id: String,
+    pub window_start_ms: i64,
     pub event_time_cutoff_ms: i64,
     pub variables: Vec<AdaptiveVariableObservation>,
     pub spread_bps: Option<f64>,
@@ -95,6 +96,8 @@ pub struct AdaptiveMechanicsConfig {
     pub maximum_spread_age_ms: i64,
     pub relationship_strength: f64,
     pub relationship_learning_rate: f64,
+    /// No directional decisions during the first configured learning interval.
+    pub learning_only_ms: i64,
 }
 
 impl Default for AdaptiveMechanicsConfig {
@@ -106,6 +109,7 @@ impl Default for AdaptiveMechanicsConfig {
             maximum_spread_age_ms: 30_000,
             relationship_strength: 0.25,
             relationship_learning_rate: 0.05,
+            learning_only_ms: 60 * 60 * 1_000,
         }
     }
 }
@@ -212,6 +216,7 @@ pub struct AdaptiveRelationshipState {
     /// Row-major pairwise co-moment matrix; only jointly observed pairs advance.
     pub co_moment: Vec<f64>,
     pub pair_counts: Vec<u64>,
+    pub first_window_start_ms: Option<i64>,
     pub last_window_end_ms: Option<i64>,
 }
 
@@ -228,6 +233,7 @@ impl AdaptiveRelationshipState {
             pair_means_right: vec![0.0; n * n],
             co_moment: vec![0.0; n * n],
             pair_counts: vec![0; n * n],
+            first_window_start_ms: None,
             last_window_end_ms: None,
         })
     }
@@ -277,6 +283,7 @@ impl AdaptiveRelationshipState {
             }
         }
         self.observations = self.observations.saturating_add(1);
+        self.first_window_start_ms.get_or_insert(snapshot.window_start_ms);
         self.last_window_end_ms = Some(snapshot.event_time_cutoff_ms);
         Ok(())
     }
@@ -311,7 +318,8 @@ fn validate_snapshot(
 ) -> Result<(), AdaptiveMechanicsError> {
     if snapshot.instrument_id != schema.instrument_id
         || snapshot.venue_id != schema.venue_id
-        || snapshot.event_time_cutoff_ms <= 0
+        || snapshot.window_start_ms <= 0
+        || snapshot.event_time_cutoff_ms <= snapshot.window_start_ms
         || snapshot.variables.iter().any(|item| {
             item.key.trim().is_empty()
                 || item.source.trim().is_empty()
@@ -388,6 +396,7 @@ pub fn evaluate_adaptive_snapshot(
         || config.relationship_strength.abs() > 1.0
         || !config.relationship_learning_rate.is_finite()
         || !(0.0..=1.0).contains(&config.relationship_learning_rate)
+        || config.learning_only_ms <= 0
     {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
@@ -420,7 +429,12 @@ pub fn evaluate_adaptive_snapshot(
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
         && snapshot.spread_age_ms.is_some_and(|age| age <= config.maximum_spread_age_ms);
-    let (action, reason) = if coverage < config.minimum_coverage {
+    let warmup_complete = relationships.first_window_start_ms.is_some_and(|start| {
+        snapshot.event_time_cutoff_ms.saturating_sub(start) >= config.learning_only_ms
+    });
+    let (action, reason) = if !warmup_complete {
+        ("neutral", "learning-only warm-up interval has not completed")
+    } else if coverage < config.minimum_coverage {
         ("neutral", "insufficient provider-supported variable coverage")
     } else if !spread_ok {
         ("neutral", "spread is missing, stale, or outside the configured limit")
@@ -470,7 +484,7 @@ mod tests {
         ];
         let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
         let snapshot = AdaptiveWindowSnapshot {
-            instrument_id: "EURUSD".into(), venue_id: "provider-a".into(), event_time_cutoff_ms: 300_000,
+            instrument_id: "EURUSD".into(), venue_id: "provider-a".into(), window_start_ms: 1, event_time_cutoff_ms: 300_000,
             variables: vec![
                 AdaptiveVariableObservation { key: "order_flow".into(), value: Some(0.8), quality: 1.0, source: "ticks".into(), event_time_ms: 290_000, available_at_ms: 295_000 },
                 AdaptiveVariableObservation { key: "rate_spread".into(), value: Some(0.3), quality: 0.8, source: "macro".into(), event_time_ms: 280_000, available_at_ms: 285_000 },
@@ -495,6 +509,7 @@ mod tests {
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         learner.observe_window(&schema, &snapshot).unwrap();
         let mut next = snapshot.clone();
+        next.window_start_ms += 300_000;
         next.event_time_cutoff_ms += 300_000;
         for observation in &mut next.variables {
             observation.event_time_ms += 300_000;
@@ -543,6 +558,7 @@ mod tests {
         );
         assert_eq!(learner.observations, 0);
         assert_eq!(learner.last_window_end_ms, None);
+        assert_eq!(learner.first_window_start_ms, None);
     }
 
     #[test]
