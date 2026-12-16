@@ -22,7 +22,7 @@ Audit target: `master` (inspected 2026-12-16). This note records the source stat
 
 ## Implementation sequence
 
-- Resolve the twenty-versus-seven engine schema and authorized historical data source before changing engine contracts.
+- Wire the adaptive schema discovery and relationship learner into provider adapters, live Mechanics, persisted session checkpoints, and the backtest runner. Keep legacy seven-dimensional V1 records readable through an explicit versioned migration path; never pad or fabricate missing coordinates. Historical source authorization remains a separate blocker.
 - Introduce a replay-clock-driven `next_window()` source whose returned window is an owned, immutable, single-window capability; the engine receives no source handle, cursor, raw-history collection, or future-window API.
 - Move live and backtest ingestion through the same window transition/decision function. Keep warm-up and 20/80 weights fixed by the agreed engine contract; add boundary and adversarial future/past-access tests.
 - Implement next-window fills and an instrument-aware accounting ledger behind the shared broker/instrument contracts. Keep the simulator isolated from broker submission and test costs, partial fills, leverage, margin and stop-outs deterministically.
@@ -33,4 +33,4 @@ Audit target: `master` (inspected 2026-12-16). This note records the source stat
 ## Blocking decisions
 
 - B-001 in `docs/state-paced-engine/BLOCKERS.md` requires authorization of a historical source before real historical downloads/imports. No real-source ingestion is performed by this audit.
-- The current engine is seven-dimensional while the requested contract specifies twenty variables. The intended authoritative schema must be confirmed before implementation.
+- The current V1 session/backtest path is still seven-dimensional. The agreed target is a provider- and instrument-discovered variable set with dynamic vector dimensions; no fixed variable count is required. The new adaptive module is foundational only and does not yet prove live/backtest integration.
