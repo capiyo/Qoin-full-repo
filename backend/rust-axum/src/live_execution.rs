@@ -1407,6 +1407,11 @@ pub(crate) async fn get_position_operation(
                 if result=="confirmed_closed"||result=="partial_close_filled" {
                     update.insert("reconciliation_status", "provider_position_change_observed_accounting_pending");
                 }
+                if result=="settled" {
+                    update.insert("accounting_status","settled");
+                } else if result=="accounting_pending" {
+                    update.insert("accounting_status","pending");
+                }
                 if let Some(details)=execution_reconciliation.take() {
                     update.insert("execution_reconciliation",details);
                 }
@@ -1433,6 +1438,7 @@ pub(crate) async fn get_position_operation(
                 "receipt": receipt,
                 "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
                 "reconciliation_error": reconciliation_error,
+                "accounting_status": operation.get_str("accounting_status").ok(),
                 "execution_reconciliation": operation.get_document("execution_reconciliation").ok(),
                 "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "incomplete" | "reconciliation_required" | "manual_reconciliation_required" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "position_closed_but_fill_quantity_mismatch" | "position_quantity_not_converged" | "accounting_pending" | "provider_pending" | "provider_status_unavailable")
             }))).into_response()
