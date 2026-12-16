@@ -1,0 +1,529 @@
+//! Market-adaptive Mechanics and Vector Engine primitives.
+//!
+//! The schema is discovered from the intersection of authoritative provider
+//! capabilities and instrument metadata. Vector dimensions are therefore data
+//! driven; this module deliberately has no fixed seven- or twenty-variable shape.
+//! Adapters must supply past-only, normalized observations with source/time
+//! provenance. This module never invents unavailable coordinates.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstrumentFeatureMetadata {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub market_type: String,
+    /// Feature keys the instrument/provider combination can actually supply.
+    pub supported_variable_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProviderVariableCapability {
+    pub key: String,
+    pub label: String,
+    pub source: String,
+    /// Research prior only; learned relationship state supplies adaptive influence.
+    pub prior_directional_weight: f64,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveVariableDefinition {
+    pub key: String,
+    pub label: String,
+    pub source: String,
+    pub prior_directional_weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveVariableSchema {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub market_type: String,
+    pub variables: Vec<AdaptiveVariableDefinition>,
+    pub schema_fingerprint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveVariableObservation {
+    pub key: String,
+    /// Past-only normalized signed value. None is unavailable, never neutral zero.
+    pub value: Option<f64>,
+    pub quality: f64,
+    pub source: String,
+    pub event_time_ms: i64,
+    pub available_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveWindowSnapshot {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub event_time_cutoff_ms: i64,
+    pub variables: Vec<AdaptiveVariableObservation>,
+    pub spread_bps: Option<f64>,
+    pub spread_age_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveMechanicsDecision {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub schema_fingerprint: String,
+    pub feature_names: Vec<String>,
+    pub feature_values: Vec<Option<f64>>,
+    pub availability: Vec<bool>,
+    pub coverage: f64,
+    pub attention: Vec<Vec<f64>>,
+    pub learned_relationships: Vec<Vec<f64>>,
+    pub attended_features: Vec<f64>,
+    pub directional_contributions: Vec<f64>,
+    pub score: f64,
+    pub action: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveMechanicsConfig {
+    pub minimum_coverage: f64,
+    pub signal_threshold: f64,
+    pub maximum_spread_bps: f64,
+    pub maximum_spread_age_ms: i64,
+    pub relationship_strength: f64,
+    pub relationship_learning_rate: f64,
+}
+
+impl Default for AdaptiveMechanicsConfig {
+    fn default() -> Self {
+        Self {
+            minimum_coverage: 0.5,
+            signal_threshold: 0.2,
+            maximum_spread_bps: 25.0,
+            maximum_spread_age_ms: 30_000,
+            relationship_strength: 0.25,
+            relationship_learning_rate: 0.05,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdaptiveMechanicsError {
+    InvalidInstrumentMetadata,
+    EmptySchema,
+    SchemaTooLarge,
+    InvalidCapability(String),
+    InvalidSnapshot,
+    DuplicateObservation(String),
+    UnknownObservation(String),
+    OutOfOrderWindow,
+}
+
+impl std::fmt::Display for AdaptiveMechanicsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidInstrumentMetadata => write!(f, "instrument metadata is incomplete"),
+            Self::EmptySchema => write!(f, "no provider-supported variables are available for this instrument"),
+            Self::SchemaTooLarge => write!(f, "adaptive variable schema exceeds the safety limit"),
+            Self::InvalidCapability(key) => write!(f, "invalid provider variable capability: {key}"),
+            Self::InvalidSnapshot => write!(f, "snapshot is invalid or violates event-time causality"),
+            Self::DuplicateObservation(key) => write!(f, "duplicate variable observation: {key}"),
+            Self::UnknownObservation(key) => write!(f, "observation is not in the discovered schema: {key}"),
+            Self::OutOfOrderWindow => write!(f, "adaptive learning windows must be strictly chronological"),
+        }
+    }
+}
+impl std::error::Error for AdaptiveMechanicsError {}
+
+/// Build a deterministic schema from the intersection of provider capabilities
+/// and instrument metadata. A feature is not included merely because a market
+/// profile says it is theoretically relevant.
+pub fn discover_adaptive_schema(
+    metadata: &InstrumentFeatureMetadata,
+    capabilities: &[ProviderVariableCapability],
+) -> Result<AdaptiveVariableSchema, AdaptiveMechanicsError> {
+    if metadata.instrument_id.trim().is_empty()
+        || metadata.venue_id.trim().is_empty()
+        || metadata.market_type.trim().is_empty()
+    {
+        return Err(AdaptiveMechanicsError::InvalidInstrumentMetadata);
+    }
+    let supported = metadata.supported_variable_keys.iter()
+        .map(|key| key.trim().to_owned())
+        .filter(|key| !key.is_empty())
+        .collect::<BTreeSet<_>>();
+    let mut selected = BTreeMap::new();
+    for capability in capabilities.iter().filter(|item| item.enabled) {
+        if capability.key.trim().is_empty()
+            || capability.label.trim().is_empty()
+            || capability.source.trim().is_empty()
+            || !capability.prior_directional_weight.is_finite()
+            || capability.prior_directional_weight.abs() > 1.0
+        {
+            return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
+        }
+        if supported.contains(capability.key.trim()) {
+            if selected.insert(capability.key.clone(), AdaptiveVariableDefinition {
+                key: capability.key.clone(),
+                label: capability.label.clone(),
+                source: capability.source.clone(),
+                prior_directional_weight: capability.prior_directional_weight,
+            }).is_some() {
+                return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
+            }
+        }
+    }
+    if selected.is_empty() {
+        return Err(AdaptiveMechanicsError::EmptySchema);
+    }
+    if selected.len() > MAX_ADAPTIVE_VARIABLES {
+        return Err(AdaptiveMechanicsError::SchemaTooLarge);
+    }
+    let variables = selected.into_values().collect::<Vec<_>>();
+    let identity = format!(
+        "{}|{}|{}|{}",
+        metadata.venue_id,
+        metadata.instrument_id,
+        metadata.market_type,
+        variables.iter().map(|item| format!("{}:{}:{}", item.key, item.source, item.prior_directional_weight))
+            .collect::<Vec<_>>().join("|")
+    );
+    let schema_fingerprint = hex::encode(sha2::Sha256::digest(identity.as_bytes()));
+    Ok(AdaptiveVariableSchema {
+        instrument_id: metadata.instrument_id.clone(),
+        venue_id: metadata.venue_id.clone(),
+        market_type: metadata.market_type.clone(),
+        variables,
+        schema_fingerprint,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveRelationshipState {
+    pub schema_fingerprint: String,
+    pub variable_keys: Vec<String>,
+    pub observations: u64,
+    pub means: Vec<f64>,
+    /// Row-major online co-moment matrix; only jointly observed pairs advance.
+    pub co_moment: Vec<f64>,
+    pub pair_counts: Vec<u64>,
+    pub last_window_end_ms: Option<i64>,
+}
+
+impl AdaptiveRelationshipState {
+    pub fn new(schema: &AdaptiveVariableSchema) -> Result<Self, AdaptiveMechanicsError> {
+        let n = schema.variables.len();
+        if n == 0 { return Err(AdaptiveMechanicsError::EmptySchema); }
+        if n > MAX_ADAPTIVE_VARIABLES { return Err(AdaptiveMechanicsError::SchemaTooLarge); }
+        Ok(Self {
+            schema_fingerprint: schema.schema_fingerprint.clone(),
+            variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
+            observations: 0,
+            means: vec![0.0; n],
+            co_moment: vec![0.0; n * n],
+            pair_counts: vec![0; n * n],
+            last_window_end_ms: None,
+        })
+    }
+
+    /// Update from exactly one completed window. No raw rows or history handle
+    /// are accepted, so the learner cannot inspect previous/future market data.
+    pub fn observe_window(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        snapshot: &AdaptiveWindowSnapshot,
+    ) -> Result<(), AdaptiveMechanicsError> {
+        validate_snapshot(schema, snapshot)?;
+        if self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+        {
+            return Err(AdaptiveMechanicsError::InvalidSnapshot);
+        }
+        if self.last_window_end_ms.is_some_and(|last| snapshot.event_time_cutoff_ms <= last) {
+            return Err(AdaptiveMechanicsError::OutOfOrderWindow);
+        }
+        let values = ordered_values(schema, snapshot);
+        let n = values.len();
+        // Pairwise online covariance; missing coordinates do not get imputed.
+        for i in 0..n {
+            let Some(x) = values[i] else { continue };
+            let count_i = self.pair_counts[i * n + i].saturating_add(1);
+            let delta_i = x - self.means[i];
+            self.means[i] += delta_i / count_i as f64;
+            self.pair_counts[i * n + i] = count_i;
+            for j in (i + 1)..n {
+                let Some(y) = values[j] else { continue };
+                let idx = i * n + j;
+                let reverse = j * n + i;
+                let count = self.pair_counts[idx].saturating_add(1);
+                let delta_j = y - self.means[j];
+                self.co_moment[idx] += delta_i * delta_j;
+                self.co_moment[reverse] = self.co_moment[idx];
+                self.pair_counts[idx] = count;
+                self.pair_counts[reverse] = count;
+            }
+        }
+        self.observations = self.observations.saturating_add(1);
+        self.last_window_end_ms = Some(snapshot.event_time_cutoff_ms);
+        Ok(())
+    }
+
+    pub fn correlation_matrix(&self) -> Vec<Vec<f64>> {
+        let n = self.variable_keys.len();
+        let mut matrix = vec![vec![0.0; n]; n];
+        for i in 0..n {
+            matrix[i][i] = if self.pair_counts[i * n + i] >= 2 { 1.0 } else { 0.0 };
+            for j in (i + 1)..n {
+                let idx = i * n + j;
+                let count = self.pair_counts[idx];
+                let left_count = self.pair_counts[i * n + i];
+                let right_count = self.pair_counts[j * n + j];
+                if count < 2 || left_count < 2 || right_count < 2 { continue; }
+                let cov = self.co_moment[idx] / (count - 1) as f64;
+                let left_var = self.co_moment[i * n + i] / (left_count - 1) as f64;
+                let right_var = self.co_moment[j * n + j] / (right_count - 1) as f64;
+                let denom = (left_var.max(0.0) * right_var.max(0.0)).sqrt();
+                if denom > f64::EPSILON {
+                    let corr = (cov / denom).clamp(-1.0, 1.0);
+                    matrix[i][j] = corr;
+                    matrix[j][i] = corr;
+                }
+            }
+        }
+        matrix
+    }
+}
+
+fn validate_snapshot(
+    schema: &AdaptiveVariableSchema,
+    snapshot: &AdaptiveWindowSnapshot,
+) -> Result<(), AdaptiveMechanicsError> {
+    if snapshot.instrument_id != schema.instrument_id
+        || snapshot.venue_id != schema.venue_id
+        || snapshot.event_time_cutoff_ms <= 0
+        || snapshot.variables.iter().any(|item| {
+            item.key.trim().is_empty()
+                || item.source.trim().is_empty()
+                || item.event_time_ms <= 0
+                || item.available_at_ms < item.event_time_ms
+                || item.event_time_ms > snapshot.event_time_cutoff_ms
+                || item.available_at_ms > snapshot.event_time_cutoff_ms
+                || !item.quality.is_finite()
+                || !(0.0..=1.0).contains(&item.quality)
+                || item.value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+        })
+        || snapshot.spread_bps.is_some_and(|value| !value.is_finite() || value < 0.0)
+        || snapshot.spread_age_ms.is_some_and(|value| value < 0)
+    {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    let known = schema.variables.iter().map(|item| item.key.as_str()).collect::<BTreeSet<_>>();
+    let mut seen = BTreeSet::new();
+    for observation in &snapshot.variables {
+        if !known.contains(observation.key.as_str()) {
+            return Err(AdaptiveMechanicsError::UnknownObservation(observation.key.clone()));
+        }
+        if !seen.insert(observation.key.as_str()) {
+            return Err(AdaptiveMechanicsError::DuplicateObservation(observation.key.clone()));
+        }
+        let definition = schema.variables.iter().find(|item| item.key == observation.key)
+            .ok_or_else(|| AdaptiveMechanicsError::UnknownObservation(observation.key.clone()))?;
+        if observation.source != definition.source {
+            return Err(AdaptiveMechanicsError::InvalidSnapshot);
+        }
+    }
+    Ok(())
+}
+
+fn ordered_values(
+    schema: &AdaptiveVariableSchema,
+    snapshot: &AdaptiveWindowSnapshot,
+) -> Vec<Option<f64>> {
+    schema.variables.iter().map(|definition| {
+        snapshot.variables.iter().find(|item| item.key == definition.key)
+            .filter(|item| item.quality > 0.0)
+            .and_then(|item| item.value)
+    }).collect()
+}
+
+fn softmax(values: &[f64]) -> Vec<f64> {
+    if values.is_empty() { return Vec::new(); }
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let exps = values.iter().map(|value| (value - max).exp()).collect::<Vec<_>>();
+    let sum = exps.iter().sum::<f64>();
+    if !sum.is_finite() || sum <= 0.0 { return vec![1.0 / values.len() as f64; values.len()]; }
+    exps.into_iter().map(|value| value / sum).collect()
+}
+
+/// Evaluate the current completed window using a market-sized NxN attention
+/// matrix and relationships learned only from earlier completed windows.
+pub fn evaluate_adaptive_snapshot(
+    schema: &AdaptiveVariableSchema,
+    relationships: &AdaptiveRelationshipState,
+    snapshot: &AdaptiveWindowSnapshot,
+    config: &AdaptiveMechanicsConfig,
+) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
+    validate_snapshot(schema, snapshot)?;
+    if relationships.schema_fingerprint != schema.schema_fingerprint
+        || relationships.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+        || !config.minimum_coverage.is_finite()
+        || !(0.0..=1.0).contains(&config.minimum_coverage)
+        || !config.signal_threshold.is_finite()
+        || config.signal_threshold <= 0.0
+        || !config.maximum_spread_bps.is_finite()
+        || config.maximum_spread_bps <= 0.0
+        || config.maximum_spread_age_ms <= 0
+        || !config.relationship_strength.is_finite()
+        || config.relationship_strength.abs() > 1.0
+        || !config.relationship_learning_rate.is_finite()
+        || !(0.0..=1.0).contains(&config.relationship_learning_rate)
+    {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    let values = ordered_values(schema, snapshot);
+    let n = values.len();
+    let available = values.iter().filter(|value| value.is_some()).count();
+    let coverage = available as f64 / n as f64;
+    let learned = relationships.correlation_matrix();
+    let mut attention = vec![vec![0.0; n]; n];
+    let mut attended = vec![0.0; n];
+    for i in 0..n {
+        let Some(row_value) = values[i] else { continue };
+        let active = (0..n).filter(|j| values[*j].is_some()).collect::<Vec<_>>();
+        let logits = active.iter().map(|j| {
+            row_value * values[*j].unwrap() + config.relationship_strength * learned[i][*j]
+        }).collect::<Vec<_>>();
+        let weights = softmax(&logits);
+        for (offset, j) in active.iter().enumerate() {
+            attention[i][*j] = weights[offset];
+            attended[i] += weights[offset] * values[*j].unwrap();
+        }
+        attended[i] += row_value;
+    }
+    let directional_contributions = schema.variables.iter().enumerate().map(|(i, definition)| {
+        let quality = snapshot.variables.iter().find(|item| item.key == definition.key)
+            .map(|item| item.quality).unwrap_or(0.0);
+        attended[i] * definition.prior_directional_weight * quality
+    }).collect::<Vec<_>>();
+    let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
+    let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
+        && snapshot.spread_age_ms.is_some_and(|age| age <= config.maximum_spread_age_ms);
+    let (action, reason) = if coverage < config.minimum_coverage {
+        ("neutral", "insufficient provider-supported variable coverage")
+    } else if !spread_ok {
+        ("neutral", "spread is missing, stale, or outside the configured limit")
+    } else if relationships.observations < 2 {
+        ("neutral", "relationship learner has insufficient prior completed windows")
+    } else if score >= config.signal_threshold {
+        ("buy", "adaptive vector score exceeds the positive decision threshold")
+    } else if score <= -config.signal_threshold {
+        ("sell", "adaptive vector score exceeds the negative decision threshold")
+    } else {
+        ("neutral", "adaptive vector score is inside the neutral band")
+    };
+    Ok(AdaptiveMechanicsDecision {
+        instrument_id: snapshot.instrument_id.clone(),
+        venue_id: snapshot.venue_id.clone(),
+        schema_fingerprint: schema.schema_fingerprint.clone(),
+        feature_names: schema.variables.iter().map(|item| item.key.clone()).collect(),
+        feature_values: values.clone(),
+        availability: values.iter().map(Option::is_some).collect(),
+        coverage,
+        attention,
+        learned_relationships: learned,
+        attended_features: attended,
+        directional_contributions,
+        score,
+        action: action.to_owned(),
+        reason: reason.to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> (AdaptiveVariableSchema, AdaptiveWindowSnapshot) {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "EURUSD".into(),
+            venue_id: "provider-a".into(),
+            market_type: "forex".into(),
+            supported_variable_keys: vec!["order_flow".into(), "rate_spread".into(), "session_momentum".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability { key: "order_flow".into(), label: "Order flow".into(), source: "ticks".into(), prior_directional_weight: 0.5, enabled: true },
+            ProviderVariableCapability { key: "rate_spread".into(), label: "Rate spread".into(), source: "macro".into(), prior_directional_weight: 0.2, enabled: true },
+            ProviderVariableCapability { key: "session_momentum".into(), label: "Session momentum".into(), source: "bars".into(), prior_directional_weight: 0.3, enabled: true },
+            ProviderVariableCapability { key: "options_greeks".into(), label: "Greeks".into(), source: "options-chain".into(), prior_directional_weight: 0.1, enabled: true },
+        ];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let snapshot = AdaptiveWindowSnapshot {
+            instrument_id: "EURUSD".into(), venue_id: "provider-a".into(), event_time_cutoff_ms: 300_000,
+            variables: vec![
+                AdaptiveVariableObservation { key: "order_flow".into(), value: Some(0.8), quality: 1.0, source: "ticks".into(), event_time_ms: 290_000, available_at_ms: 295_000 },
+                AdaptiveVariableObservation { key: "rate_spread".into(), value: Some(0.3), quality: 0.8, source: "macro".into(), event_time_ms: 280_000, available_at_ms: 285_000 },
+                AdaptiveVariableObservation { key: "session_momentum".into(), value: None, quality: 0.0, source: "bars".into(), event_time_ms: 290_000, available_at_ms: 295_000 },
+            ],
+            spread_bps: Some(1.2), spread_age_ms: Some(100),
+        };
+        (schema, snapshot)
+    }
+
+    #[test]
+    fn schema_dimensions_follow_provider_and_instrument_intersection() {
+        let (schema, _) = fixture();
+        assert_eq!(schema.variables.len(), 3);
+        assert_eq!(schema.variables[0].key, "order_flow");
+        assert!(!schema.variables.iter().any(|item| item.key == "options_greeks"));
+    }
+
+    #[test]
+    fn attention_dimensions_are_discovered_not_fixed() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &snapshot).unwrap();
+        let mut next = snapshot.clone();
+        next.event_time_cutoff_ms += 300_000;
+        for observation in &mut next.variables {
+            observation.event_time_ms += 300_000;
+            observation.available_at_ms += 300_000;
+            if observation.key == "session_momentum" {
+                observation.value = Some(-0.2);
+                observation.quality = 0.9;
+            }
+        }
+        learner.observe_window(&schema, &next).unwrap();
+        let decision = evaluate_adaptive_snapshot(&schema, &learner, &next, &AdaptiveMechanicsConfig::default()).unwrap();
+        assert_eq!(decision.attention.len(), 3);
+        assert!(decision.attention.iter().all(|row| row.len() == 3));
+        assert_eq!(decision.feature_names.len(), 3);
+        assert!(decision.learned_relationships.iter().all(|row| row.len() == 3));
+    }
+
+    #[test]
+    fn unavailable_features_are_not_zero_filled() {
+        let (schema, snapshot) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision = evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()).unwrap();
+        assert_eq!(decision.feature_values[2], None);
+        assert_eq!(decision.attention[2], vec![0.0; 3]);
+    }
+
+    #[test]
+    fn learner_rejects_non_chronological_windows() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &snapshot).unwrap();
+        assert_eq!(learner.observe_window(&schema, &snapshot), Err(AdaptiveMechanicsError::OutOfOrderWindow));
+    }
+
+    #[test]
+    fn future_timestamps_are_rejected() {
+        let (schema, mut snapshot) = fixture();
+        snapshot.variables[0].available_at_ms = snapshot.event_time_cutoff_ms + 1;
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert_eq!(evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()), Err(AdaptiveMechanicsError::InvalidSnapshot));
+    }
+}
