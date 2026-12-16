@@ -564,7 +564,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       : undefined;
     return { name: domain.name, influence, attention: peerAttention };
   });
-  const activeDomain = selectedDomain == null ? null : visibleDomains[selectedDomain];
+  const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
+  const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
     const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
