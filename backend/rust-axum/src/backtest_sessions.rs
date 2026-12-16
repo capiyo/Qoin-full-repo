@@ -220,15 +220,16 @@ async fn run_session(
     let filter = session_filter(&session_id, &owner_uid);
     let heartbeat_state = state.clone();
     let heartbeat_filter = filter.clone();
+    let heartbeat_lease_token = worker_lease_token.clone();
     let _lease_heartbeat = SessionLeaseHeartbeat(tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             let now = chrono::Utc::now().timestamp_millis();
-            if let Err(error) = heartbeat_state.backtest_sessions.update_one(
+            match heartbeat_state.backtest_sessions.update_one(
                 doc!{ "session_id": heartbeat_filter.get_str("session_id").unwrap_or_default(),
                       "owner_uid": heartbeat_filter.get_str("owner_uid").unwrap_or_default(),
                       "status":{"$in":["queued","running","recovering"]},
-                      "worker_lease_token": &worker_lease_token },
+                      "worker_lease_token": &heartbeat_lease_token },
                 doc!{"$set":{"worker_lease_expires_at_ms":now+90*1_000,"updated_at_ms":now}},None
             ).await {
                 Ok(result) if result.matched_count == 1 => {}
@@ -236,7 +237,7 @@ async fn run_session(
                     tracing::warn!("autonomous backtest worker lost its lease; stopping stale worker");
                     break;
                 }
-                Err(error) => tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed");
+                Err(error) => tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed"),
             }
         }
     }));
