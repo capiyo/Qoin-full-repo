@@ -2509,7 +2509,7 @@ pub(crate) async fn run(){
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
     // Synthetic broker adapters remain isolated to tests and are never registered by the live app.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    for broker_id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets"] {
+    for broker_id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
         if let Some(credentials) = broker_environment.credentials(broker_id) {
             if credentials.api_token().is_some() && credentials.base_url().is_some() {
                 broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, broker_environment.clone())))
