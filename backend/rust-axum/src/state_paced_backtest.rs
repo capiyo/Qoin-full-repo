@@ -958,13 +958,41 @@ fn decision_from_boundary(
             let decision = evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
                 .map_err(|error| format!("adaptive backtest vector evaluation failed: {error}"))?;
             // Decision first, observation second: a window can never train its own signal.
-            relationships.observe_window(schema, &snapshot)
-                .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
+            // Empty windows remain neutral but do not advance the learner's history.
+            if !snapshot.variables.is_empty() {
+                relationships.observe_window(schema, &snapshot)
+                    .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
+            }
             Some(serde_json::to_value(decision)
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?)
         }
         _ => None,
     };
+    if profile_required {
+        let adaptive = adaptive_mechanics.as_ref()
+            .ok_or_else(|| "adaptive provider-backed decision was not produced".to_owned())?;
+        let action = match adaptive.get("action").and_then(serde_json::Value::as_str) {
+            Some("buy") => "buy",
+            Some("sell") => "sell",
+            _ => "wait",
+        }.to_owned();
+        let score = adaptive.get("score").and_then(serde_json::Value::as_f64);
+        let reason = adaptive.get("reason").and_then(serde_json::Value::as_str).map(str::to_owned);
+        return Ok(StatePacedBacktestDecision {
+            decision_at_ms: event.ts_ms,
+            decision_event_id: event.event_id.clone(),
+            window_start_ms,
+            window_end_ms,
+            valid_windows: ring.valid_window_count(),
+            action,
+            score,
+            reason,
+            entry_trace: None,
+            vector_trace: Some(adaptive.clone()),
+            market_mechanics,
+            adaptive_mechanics,
+        });
+    }
     let valid_windows = ring.valid_window_count();
     let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
     let combined_state = ring
