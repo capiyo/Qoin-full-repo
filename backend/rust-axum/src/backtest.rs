@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::edge_strategy::EdgeStrategy;
 use qoin_vector_engine::{decide as decide_vector, EngineConfig, ForceObservation};
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
     pub price: Option<f64>, pub size: Option<f64>, pub side: Option<String>,
