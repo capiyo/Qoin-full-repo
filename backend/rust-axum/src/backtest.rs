@@ -9,7 +9,7 @@ use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
 use qoin_vector_motion::{simulate_3d, Motion3DConfig, Particle3DInput, Particle3DOutput};
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
     #[serde(default)]
@@ -36,7 +36,7 @@ pub struct ReplayEvent {
 #[derive(Debug, Clone, Default)]
 struct ReplayState {
     last_price: Option<f64>, last_mark_price: Option<f64>, basis_bps: Option<f64>, spread_bps: Option<f64>, last_book_ts_ms: Option<i64>,
-    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
+    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, last_mark_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
     ofi: f64, event_intensity: f64, ewma_abs_return: f64, funding_rate: Option<f64>,
     open_interest: Option<f64>, open_interest_change: f64, liquidation_pressure: f64,
     liquidation_events: usize, last_liquidation_side: Option<String>,
@@ -320,6 +320,7 @@ pub struct ReplayResult {
     pub average_exposure_pct: Option<f64>, pub equity_curve: Vec<ReplayEquityPoint>,
     pub frames: Vec<ReplayFrame>,
     pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize,
+    pub funding_settlements_skipped_missing_mark: usize,
     pub fee_bps: f64, pub slippage_bps: f64, pub latency_ms: i64,
     pub max_participation_rate: f64, pub market_impact_bps: f64, pub market_impact_paid: f64,
     pub fills: Vec<ReplayFill>, pub last_decision: Option<ReplayDecision>,
@@ -1056,6 +1057,30 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         return Err("capital must be positive; fee/slippage must be finite and non-negative; latency must be between 0 and 60000 ms; max participation must be in (0, 1]; market impact must be in [0, 1000] bps and combined slippage/impact must stay below 10000 bps".into());
     }
     if events.is_empty() { return Err("no persisted market events in the requested replay window".into()); }
+    // Historical ingestion can retry writes. Deduplicate exact event replays,
+    // but reject reused IDs with changed payloads before computing indicators.
+    let mut unique_events = std::collections::HashMap::<String, ReplayEvent>::with_capacity(events.len());
+    for event in events.drain(..) {
+        if event.event_id.trim().is_empty() {
+            return Err("replay contains an empty event ID".into());
+        }
+        if !matches!(event.event_type.as_str(), "trade" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
+            return Err(format!("replay contains unsupported event type: {}", event.event_type));
+        }
+        if event.side.as_deref().is_some_and(|side| !matches!(side, "buy" | "sell"))
+            || event.liquidation_side.as_deref().is_some_and(|side| !matches!(side, "long" | "short")) {
+            return Err("replay contains an invalid trade or liquidation side".into());
+        }
+        if let Some(previous) = unique_events.get(&event.event_id) {
+            if previous != &event {
+                return Err(format!("conflicting historical records reuse event ID: {}", event.event_id));
+            }
+            continue;
+        }
+        unique_events.insert(event.event_id.clone(), event);
+    }
+    let mut events: Vec<ReplayEvent> = unique_events.into_values().collect();
+    if events.is_empty() { return Err("no unique market events in the requested replay window".into()); }
     events.sort_by(|a,b| a.ts_ms.cmp(&b.ts_ms).then_with(||a.event_id.cmp(&b.event_id)));
     let symbol=events[0].symbol.clone();
     if events.iter().any(|e| e.symbol != symbol) { return Err("replay events must contain exactly one canonical symbol".into()); }
@@ -1076,7 +1101,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     let mut state=ReplayState::default();
     let mut cash=initial_capital; let mut position=0.0; let mut position_entry_cost=0.0; let mut fees=0.0; let mut slippage=0.0;
     let mut peak=initial_capital; let mut max_dd: f64=0.0; let mut fills=Vec::new();
-    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut market_impact_paid=0.0;
+    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut funding_settlements_skipped_missing_mark=0usize; let mut market_impact_paid=0.0;
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
     let mut equity_curve=Vec::<ReplayEquityPoint>::new();
     let mut replay_frames=Vec::<ReplayFrame>::new();
@@ -1095,7 +1120,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             state.open_interest_change *= oi_decay;
         }
         let current_mark_price = event_mark_price(event);
-        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); }
+        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); state.last_mark_ts_ms = Some(event.ts_ms); }
 
         // A decision made on an earlier event may only fill on this later,
         // executable trade/book observation. Funding and mark events are not fills.
@@ -1347,12 +1372,23 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                 (Some(bs),Some(as_)) if bs+as_>0.0 => (bs-as_)/(bs+as_), _ => 0.0,
             };
         }
-        if matches!(event.event_type.as_str(), "funding" | "mark_price") && position.abs() > 0.0 {
-            if let (Some(rate), Some(mark_price)) = (event.funding_rate, event.price.filter(|price| price.is_finite() && *price > 0.0)) {
-                let cashflow = funding_cashflow(position, mark_price, rate);
-                cash += cashflow;
-                net_funding_cashflow += cashflow;
-                funding_settlements += 1;
+        if event.event_type == "funding" && position.abs() > 0.0 {
+            if let Some(rate) = event.funding_rate.filter(|rate| rate.is_finite()) {
+                // Funding records may omit mark price because it is streamed
+                // separately. Reuse only a mark observed within the last 30s.
+                let event_mark = event.price.filter(|price| price.is_finite() && *price > 0.0);
+                let recent_mark = match (state.last_mark_price, state.last_mark_ts_ms) {
+                    (Some(price), Some(ts)) if event.ts_ms.saturating_sub(ts) <= 30_000 => Some(price),
+                    _ => None,
+                };
+                if let Some(mark_price) = event_mark.or(recent_mark) {
+                    let cashflow = funding_cashflow(position, mark_price, rate);
+                    cash += cashflow;
+                    net_funding_cashflow += cashflow;
+                    funding_settlements += 1;
+                } else {
+                    funding_settlements_skipped_missing_mark += 1;
+                }
             }
         }
         match event.event_type.as_str() {
@@ -1540,7 +1576,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         trade_count:replay_stats.trade_count,win_rate_pct:replay_stats.win_rate_pct,profit_factor:replay_stats.profit_factor,
         expectancy_per_exit_order:replay_stats.expectancy_per_exit_order,turnover_quote:replay_stats.turnover_quote,
         average_exposure_pct:replay_stats.average_exposure_pct,equity_curve:output_equity_curve,frames:replay_frames,
-        fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
+        fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,funding_settlements_skipped_missing_mark,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
         adaptive_v2_state: None,
