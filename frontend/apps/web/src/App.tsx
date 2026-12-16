@@ -1316,6 +1316,7 @@ export default function App() {
     rememberCardMode(item.symbol, mode);
   }
   function closeInstrument() {
+    setHistoricalMechanicsFrames(null);
     if (window.location.pathname.startsWith("/app/instrument/")) {
       window.history.replaceState({}, "", "/app");
       setRoutePath("/app");
@@ -1349,6 +1350,7 @@ export default function App() {
   }, [qoinUser?.uid, instruments, catalogue?.algorithms]);
 
   function openInstrument(item: Instrument) {
+    setHistoricalMechanicsFrames(null);
     setMechanicsTab("vector");
     // Clicking an Archive/Explore card opens the standard full-page live mechanics view.
     navigateToInstrument(item, "live");
