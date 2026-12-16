@@ -76,20 +76,30 @@ impl BinanceSpotBrokerAdapter {
     }
 
     async fn get_json(&self, path: &str, symbol: &str) -> Result<serde_json::Value, ContractError> {
-        let response = self.http.get(format!("{}{path}", self.base_url))
+        let mut response = self.http.get(format!("{}{path}", self.base_url))
             .query(&[("symbol", symbol)])
             .send().await
             .map_err(|_| ContractError::Broker("Binance Spot market-data request failed".into()))?;
         let status = response.status();
-        let body = response.bytes().await
-            .map_err(|_| ContractError::Broker("Binance Spot response could not be read".into()))?;
         if !status.is_success() {
             return Err(ContractError::Broker(format!(
                 "Binance Spot returned HTTP status {}", status.as_u16()
             )));
         }
-        if body.len() > 256 * 1024 {
+        const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+        if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
             return Err(ContractError::Broker("Binance Spot response exceeded the size limit".into()));
+        }
+        let mut body = Vec::with_capacity(
+            response.content_length().unwrap_or(0).min(MAX_RESPONSE_BYTES as u64) as usize
+        );
+        while let Some(chunk) = response.chunk().await
+            .map_err(|_| ContractError::Broker("Binance Spot response could not be read".into()))?
+        {
+            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+                return Err(ContractError::Broker("Binance Spot response exceeded the size limit".into()));
+            }
+            body.extend_from_slice(&chunk);
         }
         serde_json::from_slice(&body)
             .map_err(|_| ContractError::Broker("Binance Spot returned malformed market data".into()))
