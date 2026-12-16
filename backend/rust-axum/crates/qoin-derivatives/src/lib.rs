@@ -348,3 +348,159 @@ mod tests {
         assert_eq!(payer_swap_npv(SwapInput { accrual_fractions: [1.0, 1.0, 2.1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], ..input }).unwrap_err(), DerivativesError::InvalidParameter);
     }
 }
+
+
+/// Isolated-margin state for an inverse (coin-margined) perpetual position.
+/// Wallet balance and all outputs are denominated in the settlement coin.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct InverseMarginInput {
+    pub side: FuturesSide,
+    pub contracts: f64,
+    pub contract_value_quote: f64,
+    pub entry_price: f64,
+    pub mark_price: f64,
+    pub wallet_balance_base: f64,
+    pub leverage: f64,
+    pub maintenance_margin_rate: f64,
+    pub estimated_close_fee_rate: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct InverseMarginState {
+    pub position_notional_quote: f64,
+    pub initial_margin_base: f64,
+    pub unrealized_pnl_base: f64,
+    pub maintenance_margin_base: f64,
+    pub estimated_close_fee_base: f64,
+    pub margin_equity_base: f64,
+    pub liquidation_price: f64,
+    pub margin_ratio: f64,
+    pub liquidation_distance_pct: f64,
+}
+
+/// Evaluate inverse-contract isolated margin using the reciprocal-price P&L
+/// and settlement-coin collateral model. This is a deterministic research
+/// primitive, not an exchange liquidation guarantee: callers must supply the
+/// venue's actual maintenance tier and fee schedule for the instrument.
+pub fn inverse_isolated_margin(input: InverseMarginInput) -> Result<InverseMarginState, DerivativesError> {
+    let values = [
+        input.contracts, input.contract_value_quote, input.entry_price, input.mark_price,
+        input.wallet_balance_base, input.leverage, input.maintenance_margin_rate,
+        input.estimated_close_fee_rate,
+    ];
+    if !finite(&values) { return Err(DerivativesError::NonFinite); }
+    if input.contracts <= 0.0 || input.contract_value_quote <= 0.0
+        || input.entry_price <= 0.0 || input.mark_price <= 0.0
+        || input.wallet_balance_base <= 0.0 || input.leverage < 1.0 {
+        return Err(DerivativesError::NonPositiveInput);
+    }
+    if input.maintenance_margin_rate < 0.0 || input.maintenance_margin_rate >= 1.0
+        || input.estimated_close_fee_rate < 0.0 || input.estimated_close_fee_rate >= 1.0 {
+        return Err(DerivativesError::InvalidParameter);
+    }
+
+    let direction = match input.side { FuturesSide::Long => 1.0, FuturesSide::Short => -1.0 };
+    let face_value = input.contracts * input.contract_value_quote;
+    let position_notional_quote = face_value;
+    let initial_margin_base = face_value / (input.entry_price * input.leverage);
+    let unrealized_pnl_base = direction * face_value
+        * (1.0 / input.entry_price - 1.0 / input.mark_price);
+    let maintenance_margin_base = face_value * input.maintenance_margin_rate / input.mark_price;
+    let estimated_close_fee_base = face_value * input.estimated_close_fee_rate / input.mark_price;
+    let margin_equity_base = input.wallet_balance_base + unrealized_pnl_base;
+    let denominator = input.wallet_balance_base + direction * face_value / input.entry_price;
+    let numerator = face_value * (direction + input.estimated_close_fee_rate + input.maintenance_margin_rate);
+    if denominator == 0.0 || numerator / denominator <= 0.0 {
+        return Err(DerivativesError::InvalidParameter);
+    }
+    let liquidation_price = numerator / denominator;
+    let required = maintenance_margin_base + estimated_close_fee_base;
+    let margin_ratio = if margin_equity_base > 0.0 {
+        required / margin_equity_base
+    } else {
+        f64::INFINITY
+    };
+    let liquidation_distance_pct = match input.side {
+        FuturesSide::Long => (input.mark_price - liquidation_price) / input.mark_price * 100.0,
+        FuturesSide::Short => (liquidation_price - input.mark_price) / input.mark_price * 100.0,
+    };
+    if !finite(&[
+        position_notional_quote, initial_margin_base, unrealized_pnl_base,
+        maintenance_margin_base, estimated_close_fee_base, margin_equity_base,
+        liquidation_price, margin_ratio, liquidation_distance_pct,
+    ]) {
+        return Err(DerivativesError::NonFinite);
+    }
+    Ok(InverseMarginState {
+        position_notional_quote, initial_margin_base, unrealized_pnl_base,
+        maintenance_margin_base, estimated_close_fee_base, margin_equity_base,
+        liquidation_price, margin_ratio, liquidation_distance_pct,
+    })
+}
+
+
+#[cfg(test)]
+mod inverse_margin_tests {
+    use super::*;
+
+    fn input(side: FuturesSide) -> InverseMarginInput {
+        InverseMarginInput {
+            side, contracts: 100.0, contract_value_quote: 1.0,
+            entry_price: 50_000.0, mark_price: 50_000.0,
+            wallet_balance_base: 0.0025, leverage: 10.0,
+            maintenance_margin_rate: 0.005, estimated_close_fee_rate: 0.0005,
+        }
+    }
+
+    #[test]
+    fn inverse_isolated_margin_computes_coin_collateral_and_long_liquidation() {
+        let state = inverse_isolated_margin(input(FuturesSide::Long)).unwrap();
+        assert!((state.position_notional_quote - 100.0).abs() < 1e-12);
+        assert!((state.initial_margin_base - 0.0002).abs() < 1e-12);
+        assert!((state.unrealized_pnl_base).abs() < 1e-12);
+        assert!((state.maintenance_margin_base - 0.00001).abs() < 1e-12);
+        assert!(state.liquidation_price < 50_000.0);
+        assert!(state.liquidation_distance_pct > 0.0);
+    }
+
+    #[test]
+    fn inverse_isolated_margin_computes_short_liquidation_above_entry() {
+        let state = inverse_isolated_margin(input(FuturesSide::Short)).unwrap();
+        assert!(state.liquidation_price > 50_000.0);
+        assert!(state.liquidation_distance_pct > 0.0);
+    }
+
+    #[test]
+    fn inverse_margin_tracks_profit_loss_in_settlement_coin() {
+        let long_profit = inverse_isolated_margin(InverseMarginInput {
+            mark_price: 60_000.0, ..input(FuturesSide::Long)
+        }).unwrap();
+        let short_loss = inverse_isolated_margin(InverseMarginInput {
+            mark_price: 60_000.0, ..input(FuturesSide::Short)
+        }).unwrap();
+        assert!(long_profit.unrealized_pnl_base > 0.0);
+        assert!(short_loss.unrealized_pnl_base < 0.0);
+    }
+
+    #[test]
+    fn inverse_margin_rejects_invalid_inputs() {
+        assert_eq!(
+            inverse_isolated_margin(InverseMarginInput {
+                leverage: 0.0, ..input(FuturesSide::Long)
+            }).unwrap_err(),
+            DerivativesError::NonPositiveInput
+        );
+        assert_eq!(
+            inverse_isolated_margin(InverseMarginInput {
+                maintenance_margin_rate: 1.0, ..input(FuturesSide::Long)
+            }).unwrap_err(),
+            DerivativesError::InvalidParameter
+        );
+        assert_eq!(
+            inverse_isolated_margin(InverseMarginInput {
+                mark_price: f64::NAN, ..input(FuturesSide::Long)
+            }).unwrap_err(),
+            DerivativesError::NonFinite
+        );
+    }
+}
