@@ -375,7 +375,7 @@ pub fn parse_open_interest_history_page(
             .and_then(|value|value_f64(Some(value)))
             .filter(|value|*value>0.0);
         observations.push(BinanceOpenInterestObservation {
-            event_id:format!("open_interest_hist:{period}:{ts_ms}"),
+            event_id:format!("open_interest_hist:{ts_ms}"),
             symbol:symbol.to_ascii_uppercase(),ts_ms,open_interest,open_interest_value
         });
     }
@@ -511,7 +511,7 @@ mod tests {
             json!({"symbol":"BTCUSDT","timestamp":1_700_000_300_000_i64,"sumOpenInterest":"124.5","sumOpenInterestValue":"12450000"})
         ],1_700_000_000_000,1_700_000_300_000,2).unwrap();
         assert_eq!(page.observations.len(),2);
-        assert_eq!(page.observations[0].event_id,"open_interest_hist:5m:1700000000000");
+        assert_eq!(page.observations[0].event_id,"open_interest_hist:1700000000000");
         assert_eq!(page.observations[1].open_interest,124.5);
         assert!(!page.has_more);
     }
