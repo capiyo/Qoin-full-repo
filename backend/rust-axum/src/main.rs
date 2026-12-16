@@ -36,6 +36,7 @@ mod execution_lifecycle;
 mod execution_accounting;
 mod broker_contract;
 mod broker_adapter_skeleton;
+mod binance_spot_broker_adapter;
 mod broker_mock;
 mod broker_catalogue;
 mod qoin_identity;
