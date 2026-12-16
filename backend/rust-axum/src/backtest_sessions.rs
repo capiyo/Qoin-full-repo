@@ -64,7 +64,7 @@ pub(crate) async fn start(
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
         "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
         "live_orders_submitted": false, "real_account_mutations": false,
-        "worker_lease_expires_at_ms": now_ms + 20 * 60 * 1_000
+        "worker_lease_expires_at_ms": now_ms + 90 * 1_000
     };
     if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
         tracing::error!(error=%error,session_id=%session_id,"backtest session insert failed");
@@ -157,12 +157,33 @@ fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     result
 }
 
+struct SessionLeaseHeartbeat(tokio::task::JoinHandle<()>);
+impl Drop for SessionLeaseHeartbeat {
+    fn drop(&mut self) { self.0.abort(); }
+}
+
 async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
     completed_checkpoint: i64, started_at_ms: i64,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
+    let heartbeat_state = state.clone();
+    let heartbeat_filter = filter.clone();
+    let _lease_heartbeat = SessionLeaseHeartbeat(tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let now = chrono::Utc::now().timestamp_millis();
+            if let Err(error) = heartbeat_state.backtest_sessions.update_one(
+                doc!{ "session_id": heartbeat_filter.get_str("session_id").unwrap_or_default(),
+                      "owner_uid": heartbeat_filter.get_str("owner_uid").unwrap_or_default(),
+                      "status":{"$in":["queued","running","recovering"]} },
+                doc!{"$set":{"worker_lease_expires_at_ms":now+90*1_000,"updated_at_ms":now}},None
+            ).await {
+                tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed");
+            }
+        }
+    }));
     let started = started_at_ms;
     let _ = state.backtest_sessions.update_one(filter.clone(), doc!{"$set":{
         "status":"running","started_at_ms":started,"updated_at_ms":started,
@@ -211,7 +232,7 @@ async fn run_session(
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"},
-            "worker_lease_expires_at_ms":completed_at+20*60*1_000
+            "worker_lease_expires_at_ms":completed_at+90*1_000
         }},None).await;
         if let Err(error) = update {
             tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
@@ -263,7 +284,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
         }
-        let lease_until=now+20*60*1_000;
+        let lease_until=now+90*1_000;
         let claim=state.backtest_sessions.update_one(doc!{
             "session_id":&session_id,"owner_uid":&owner_uid,
             "status":{"$in":["queued","running","recovering"]},
