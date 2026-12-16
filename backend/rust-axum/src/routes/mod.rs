@@ -2616,7 +2616,7 @@ pub(crate) async fn run(){
         .route("/internal/brokers/exness/quote",get(exness_api::get_latest_quote))
         .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
-        .route("/internal/backtest/sessions",post(crate::backtest_sessions::start))
+        .route("/internal/backtest/sessions",post(crate::backtest_sessions::start).get(crate::backtest_sessions::list))
         .route("/internal/backtest/sessions/active",get(crate::backtest_sessions::get_active))
         .route("/internal/backtest/sessions/:session_id",get(crate::backtest_sessions::get))
         .route("/internal/backtest/state-paced/exness-stream",post(exness_api::run_exness_state_paced_backtest))
