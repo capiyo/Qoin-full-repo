@@ -199,14 +199,22 @@ async fn run_provider(
     let orders_submitted = execution
         .and_then(|execution| execution.get("orders_submitted"))
         .and_then(serde_json::Value::as_bool);
-    let net_pnl_is_finite = execution
-        .and_then(|execution| execution.get("net_pnl"))
+    let finite_metric = |name: &str| execution
+        .and_then(|execution| execution.get(name))
         .and_then(serde_json::Value::as_f64)
         .is_some_and(f64::is_finite);
+    let fills_total = execution
+        .and_then(|execution| execution.get("fills_total"))
+        .and_then(serde_json::Value::as_u64);
+    let trade_count = execution
+        .and_then(|execution| execution.get("trade_count"))
+        .and_then(serde_json::Value::as_u64);
 
     if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
-        || windows_processed.is_none() || !simulated_only
-        || orders_submitted != Some(false) || !net_pnl_is_finite
+        || windows_processed.is_none_or(|count| count == 0) || !simulated_only
+        || orders_submitted != Some(false) || fills_total.is_none() || trade_count.is_none()
+        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
+            .iter().all(|metric| finite_metric(metric))
     {
         return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
     }
