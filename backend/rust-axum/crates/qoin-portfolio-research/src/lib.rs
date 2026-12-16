@@ -558,7 +558,7 @@ mod tests {
   let metrics=metric(&curve,0.0,None);
   let drift=(121.0_f64/100.0).ln();
   let residual=(110.0_f64/100.0).ln()-drift*0.25;
-  let expected_volatility=residual.abs()*100.0;
+  let expected_volatility=(2.0*residual.powi(2)).sqrt()*100.0;
   assert!((metrics.total_return_pct-21.0).abs()<1e-8);
   assert!((metrics.annualized_volatility_pct.unwrap()-expected_volatility).abs()<1e-5);
   assert_eq!(metrics.observations,3);
