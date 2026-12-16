@@ -67,6 +67,7 @@ pub(crate) async fn start(
         Ok(None) => {}
     }
     let session_id = mongodb::bson::oid::ObjectId::new().to_hex();
+    let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
     let now_ms = chrono::Utc::now().timestamp_millis();
     let request_bson = match mongodb::bson::to_bson(&input.request) {
         Ok(value) => value,
@@ -82,7 +83,8 @@ pub(crate) async fn start(
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
         "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
         "live_orders_submitted": false, "real_account_mutations": false,
-        "worker_lease_expires_at_ms": now_ms + 90 * 1_000
+        "worker_lease_expires_at_ms": now_ms + 90 * 1_000,
+        "worker_lease_token": &worker_lease_token
     };
     if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
         if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") {
@@ -96,7 +98,7 @@ pub(crate) async fn start(
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
     tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms, Vec::new(), serde_json::Value::Null).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_ms":SESSION_MS,
@@ -213,6 +215,7 @@ async fn run_session(
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
     completed_checkpoint: i64, started_at_ms: i64,
     mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
+    worker_lease_token: String,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
     let heartbeat_state = state.clone();
@@ -224,18 +227,33 @@ async fn run_session(
             if let Err(error) = heartbeat_state.backtest_sessions.update_one(
                 doc!{ "session_id": heartbeat_filter.get_str("session_id").unwrap_or_default(),
                       "owner_uid": heartbeat_filter.get_str("owner_uid").unwrap_or_default(),
-                      "status":{"$in":["queued","running","recovering"]} },
+                      "status":{"$in":["queued","running","recovering"]},
+                      "worker_lease_token": &worker_lease_token },
                 doc!{"$set":{"worker_lease_expires_at_ms":now+90*1_000,"updated_at_ms":now}},None
             ).await {
-                tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed");
+                Ok(result) if result.matched_count == 1 => {}
+                Ok(_) => {
+                    tracing::warn!("autonomous backtest worker lost its lease; stopping stale worker");
+                    break;
+                }
+                Err(error) => tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed");
             }
         }
     }));
     let started = started_at_ms;
-    let _ = state.backtest_sessions.update_one(filter.clone(), doc!{"$set":{
-        "status":"running","started_at_ms":started,"updated_at_ms":started,
-        "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
-    }},None).await;
+    let claimed = state.backtest_sessions.update_one(
+        doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+               "worker_lease_token": &worker_lease_token,
+               "status": { "$in": ["queued", "running", "recovering"] } },
+        doc!{"$set":{
+            "status":"running","started_at_ms":started,"updated_at_ms":chrono::Utc::now().timestamp_millis(),
+            "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
+        }},None
+    ).await;
+    if !matches!(claimed, Ok(ref result) if result.matched_count == 1) {
+        tracing::warn!(session_id=%session_id, "autonomous backtest worker could not confirm its lease; exiting");
+        return;
+    }
     for checkpoint in (completed_checkpoint + 1)..=CHECKPOINTS {
         let due = started.saturating_add(checkpoint * CHECKPOINT_MS);
         let now = chrono::Utc::now().timestamp_millis();
@@ -277,20 +295,34 @@ async fn run_session(
         }
         let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
         let result_bson = mongodb::bson::to_bson(&latest_result).unwrap_or(mongodb::bson::Bson::Null);
-        let update = state.backtest_sessions.update_one(filter.clone(),doc!{"$set":{
+        let update = state.backtest_sessions.update_one(
+            doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                   "worker_lease_token": &worker_lease_token,
+                   "status": { "$in": ["queued", "running", "recovering"] } },
+            doc!{"$set":{
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"},
             "active_owner_uid":if checkpoint==CHECKPOINTS {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
         }},None).await;
-        if let Err(error) = update {
-            tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
-            return;
+        match update {
+            Ok(result) if result.matched_count == 1 => {}
+            Ok(_) => {
+                tracing::warn!(session_id=%session_id, checkpoint, "autonomous backtest worker lost its lease before checkpoint persistence");
+                return;
+            }
+            Err(error) => {
+                tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
+                return;
+            }
         }
     }
     if latest_result.is_null() {
-        let _ = state.backtest_sessions.update_one(filter,doc!{"$set":{
+        let _ = state.backtest_sessions.update_one(
+            doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                   "worker_lease_token": &worker_lease_token },
+            doc!{"$set":{
             "status":"failed","error":"no checkpoint produced a valid provider replay",
             "active_owner_uid":mongodb::bson::Bson::Null,
             "updated_at_ms":chrono::Utc::now().timestamp_millis(),
@@ -342,17 +374,21 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             continue;
         }
         let lease_until=now+90*1_000;
+        let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
         let claim=state.backtest_sessions.update_one(doc!{
             "session_id":&session_id,"owner_uid":&owner_uid,
             "status":{"$in":["queued","running","recovering"]},
             "worker_lease_expires_at_ms":{"$lte":now}
-        },doc!{"$set":{"status":"recovering","worker_lease_expires_at_ms":lease_until,"updated_at_ms":now}},None).await;
+        },doc!{"$set":{
+            "status":"recovering","worker_lease_expires_at_ms":lease_until,
+            "worker_lease_token": &worker_lease_token,"updated_at_ms":now
+        }},None).await;
         match claim {
             Ok(result) if result.modified_count==1 => {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started,checkpoints,latest_result).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
                 });
             }
             Ok(_) => {}
