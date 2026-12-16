@@ -75,7 +75,7 @@ pub(crate) async fn start(
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
     tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms, Vec::new(), serde_json::Value::Null).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_ms":SESSION_MS,
@@ -191,6 +191,7 @@ async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
     completed_checkpoint: i64, started_at_ms: i64,
+    mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
     let heartbeat_state = state.clone();
@@ -214,8 +215,6 @@ async fn run_session(
         "status":"running","started_at_ms":started,"updated_at_ms":started,
         "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
     }},None).await;
-    let mut checkpoints = Vec::new();
-    let mut latest_result = serde_json::Value::Null;
     for checkpoint in (completed_checkpoint + 1)..=CHECKPOINTS {
         let due = started.saturating_add(checkpoint * CHECKPOINT_MS);
         let now = chrono::Utc::now().timestamp_millis();
@@ -304,6 +303,12 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
             Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
         };
+        let checkpoints=document.remove("checkpoints")
+            .and_then(|value|mongodb::bson::from_bson::<Vec<serde_json::Value>>(value).ok())
+            .unwrap_or_default();
+        let latest_result=document.remove("latest_result")
+            .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
+            .unwrap_or(serde_json::Value::Null);
         if session_id.is_empty() || owner_uid.is_empty() || !(0..=CHECKPOINTS).contains(&completed)
             || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness"|"mt5") {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
@@ -320,7 +325,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started,checkpoints,latest_result).await;
                 });
             }
             Ok(_) => {}
