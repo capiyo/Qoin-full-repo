@@ -184,6 +184,32 @@ async fn run_provider(
     if !status.is_success() {
         return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
     }
+
+    // A 200 response is not sufficient evidence that a checkpoint completed.
+    // Reject malformed/partial payloads rather than persisting zero-valued
+    // metrics and presenting the checkpoint as an evaluated backtest.
+    let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty());
+    let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
+    let windows_processed = value.get("windows_processed").and_then(serde_json::Value::as_u64);
+    let execution = value.get("execution").and_then(serde_json::Value::as_object);
+    let simulated_only = execution
+        .and_then(|execution| execution.get("mode"))
+        .and_then(serde_json::Value::as_str) == Some("simulated_only");
+    let orders_submitted = execution
+        .and_then(|execution| execution.get("orders_submitted"))
+        .and_then(serde_json::Value::as_bool);
+    let net_pnl_is_finite = execution
+        .and_then(|execution| execution.get("net_pnl"))
+        .and_then(serde_json::Value::as_f64)
+        .is_some_and(f64::is_finite);
+
+    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
+        || windows_processed.is_none() || !simulated_only
+        || orders_submitted != Some(false) || !net_pnl_is_finite
+    {
+        return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
+    }
     Ok(value)
 }
 
