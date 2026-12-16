@@ -736,12 +736,13 @@ pub(crate) async fn close_live_position(
             }))).into_response();
         }
     };
+    let account_snapshot_checked_at_ms = chrono::Utc::now().timestamp_millis();
     if !account_snapshot.broker_id.eq_ignore_ascii_case(&broker_id)
         || account_snapshot.account_id != account_id
         || account_snapshot.account_currency.trim().is_empty()
         || account_snapshot.observed_at_ms <= 0
-        || pre_close_checked_at_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
-        || account_snapshot.observed_at_ms > pre_close_checked_at_ms
+        || account_snapshot_checked_at_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
+        || account_snapshot.observed_at_ms > account_snapshot_checked_at_ms
     {
         let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
             "status":"accounting_snapshot_unavailable","error":"account currency snapshot identity or freshness validation failed",
