@@ -2587,6 +2587,8 @@ pub(crate) async fn run(){
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
         .route("/internal/backtest/state-paced/exness-stream",post(exness_api::run_exness_state_paced_backtest))
         .route("/internal/backtest/state-paced/binance-usdm-stream",post(crate::binance_historical_stream::run_binance_usdm_state_paced_backtest))
+        .route("/internal/backtest/runs",get(crate::binance_historical_stream::list_backtest_runs))
+        .route("/internal/backtest/runs/:run_id",get(crate::binance_historical_stream::get_backtest_run))
         .route("/internal/backtest/state-paced/binance-coinm-stream",post(crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest))
         .route("/internal/backtest/state-paced/binance-spot-stream",post(crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest))
         .route("/internal/brokers/mt5/connection",get(broker_mt5_bridge::get_mt5_connection))

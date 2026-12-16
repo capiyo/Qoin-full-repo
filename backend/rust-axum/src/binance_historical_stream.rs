@@ -1,7 +1,9 @@
 //! On-demand Binance USD-M aggregate-trade history for derivatives backtests.
 //! Provider pages are bounded, event-time ordered, and never persisted to MongoDB.
 use async_trait::async_trait;
-use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use axum::{extract::{Path, Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
+use futures_util::TryStreamExt;
+use mongodb::options::FindOptions;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
@@ -593,6 +595,158 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         }));
     }
     (StatusCode::OK, Json(payload))
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct BacktestRunHistoryQuery {
+    pub(crate) symbol: Option<String>,
+    pub(crate) limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct BacktestFillHistoryQuery {
+    pub(crate) fill_limit: Option<usize>,
+}
+
+pub(crate) async fn list_backtest_runs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<BacktestRunHistoryQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"limit must be between 1 and 200"})));
+    }
+    let mut filter = doc! { "config.owner_uid": &owner_uid };
+    if let Some(symbol) = query.symbol.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        if symbol.len() > 64 || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte)) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid symbol filter"})));
+        }
+        filter.insert("symbol", symbol.to_ascii_uppercase());
+    }
+    let options = FindOptions::builder()
+        .sort(doc! { "created_at_ms": -1, "run_id": 1 })
+        .limit(limit)
+        .build();
+    let mut cursor = match state.backtest_runs.find(filter, options).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error,"owner-scoped backtest history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest history unavailable"})));
+        }
+    };
+    let mut runs = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                match mongodb::bson::from_document::<serde_json::Value>(document) {
+                    Ok(value) => runs.push(value),
+                    Err(error) => {
+                        tracing::error!(error=%error,"backtest history document decode failed");
+                        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored backtest history is invalid"})));
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,"backtest history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest history unavailable"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"runs":runs,"count":runs.len()})))
+}
+
+pub(crate) async fn get_backtest_run(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+    Query(query): Query<BacktestFillHistoryQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if run_id.trim().is_empty() || run_id.len() > 160
+        || !run_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid run_id"})));
+    }
+    let fill_limit = query.fill_limit.unwrap_or(1_000);
+    if !(1..=10_000).contains(&fill_limit) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"fill_limit must be between 1 and 10000"})));
+    }
+    let mut run = match state.backtest_runs.find_one(
+        doc! { "run_id": &run_id, "config.owner_uid": &owner_uid },
+        None,
+    ).await {
+        Ok(Some(document)) => document,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest run not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error,run_id=%run_id,"backtest run lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run unavailable"})));
+        }
+    };
+    run.remove("_id");
+    let chunk_limit = (fill_limit / 1_000 + 1) as i64;
+    let options = FindOptions::builder()
+        .sort(doc! { "chunk_index": 1 })
+        .limit(chunk_limit)
+        .build();
+    let mut cursor = match state.backtest_fills.find(
+        doc! { "owner_uid": &owner_uid, "run_id": &run_id },
+        options,
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error,run_id=%run_id,"backtest fill history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fills unavailable"})));
+        }
+    };
+    let mut fills = Vec::new();
+    let mut total_seen = 0usize;
+    let mut chunks_seen = 0usize;
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(chunk)) => {
+                chunks_seen += 1;
+                if let Ok(values) = chunk.get_array("fills") {
+                    for value in values {
+                        total_seen = total_seen.saturating_add(1);
+                        if fills.len() < fill_limit {
+                            match mongodb::bson::from_bson::<serde_json::Value>(value.clone()) {
+                                Ok(fill) => fills.push(fill),
+                                Err(error) => {
+                                    tracing::error!(error=%error,run_id=%run_id,"stored backtest fill decode failed");
+                                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored backtest fill is invalid"})));
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored backtest fill chunk is invalid"})));
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,run_id=%run_id,"backtest fill history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fills unavailable"})));
+            }
+        }
+    }
+    let truncated = total_seen > fill_limit || chunks_seen as i64 == chunk_limit;
+    let mut result = mongodb::bson::from_document::<serde_json::Value>(run).unwrap_or_default();
+    if let Some(object) = result.as_object_mut() {
+        object.insert("fills".into(), serde_json::json!(fills));
+        object.insert("fills_returned".into(), serde_json::json!(fills.len()));
+        object.insert("fills_truncated".into(), serde_json::json!(truncated));
+    }
+    (StatusCode::OK, Json(result))
 }
 
 #[cfg(test)]
