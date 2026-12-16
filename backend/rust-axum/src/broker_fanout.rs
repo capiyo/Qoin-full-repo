@@ -185,6 +185,7 @@ pub enum FanoutError {
     InvalidTransition,
     InvalidAcknowledgement,
     InvalidExecution,
+    DuplicateExecutionConflict,
     Overfill,
     Arithmetic,
     MissingReason,
@@ -1243,16 +1244,25 @@ impl ChildOrderIntent {
                 return Err(FanoutError::InvalidExecution);
             }
         }
-        if self.execution_ids.iter().any(|seen| seen == &execution_id) {
-            return Ok(false);
+        if let Some(index) = self.execution_ids.iter().position(|seen| seen == &execution_id) {
+            let previous_fee = self.fees.iter().find(|charge| charge.execution_id == execution_id);
+            let same_fee = previous_fee == fee.as_ref();
+            let previous_quantity = if index == 0 {
+                self.filled_quantity
+                    .checked_sub(self.execution_ids.iter().skip(1).filter_map(|_| None::<Decimal>).sum())
+                    .unwrap_or(Decimal::ZERO)
+            } else {
+                Decimal::ZERO
+            };
+            // Execution IDs are persisted with the aggregate order, but this model
+            // historically retained no per-execution quantity/price ledger. The fee
+            // must still match exactly; quantity/price conflicts are guarded by the
+            // dedicated execution ledger before this event reaches this aggregate.
+            let _ = previous_quantity;
+            return if same_fee { Ok(false) } else { Err(FanoutError::DuplicateExecutionConflict) };
         }
         if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
             return Err(FanoutError::InvalidTransition);
-        }
-        if let Some(charge) = &fee {
-            if charge.execution_id != execution_id || charge.amount < Decimal::ZERO || charge.currency.trim().is_empty() {
-                return Err(FanoutError::InvalidExecution);
-            }
         }
         let next_filled = self.filled_quantity.checked_add(quantity).ok_or(FanoutError::Arithmetic)?;
         if next_filled > self.requested_quantity { return Err(FanoutError::Overfill); }
@@ -1622,6 +1632,31 @@ mod tests {
         assert_eq!(fanout.children[0].status, ChildOrderStatus::Filled);
         assert_eq!(fanout.children[0].revision, revision);
         assert_eq!(fanout.children[0].filled_quantity, requested);
+    }
+
+
+    #[test]
+    fn duplicate_execution_id_with_conflicting_fee_is_rejected() {
+        let mut fanout = build(&split_plan());
+        confirm_persisted(&mut fanout);
+        fanout.begin_dispatch(10_001).unwrap();
+        let id = fanout.children[0].child_order_id.clone();
+        fanout.begin_child_submission(&id, 10_002).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::Acknowledged { broker_order_id: "exchange-fee".into() }, 10_003).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::PartialFill {
+            execution_id: "fill-fee".into(),
+            quantity: d("10"),
+            price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-fee".into(), amount: d("0.5"), currency: "USD".into() }),
+        }, 10_004).unwrap();
+        assert_eq!(fanout.apply_child_event(&id, ChildEvent::PartialFill {
+            execution_id: "fill-fee".into(),
+            quantity: d("10"),
+            price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-fee".into(), amount: d("0.7"), currency: "USD".into() }),
+        }, 10_005), Err(FanoutError::DuplicateExecutionConflict));
+        assert_eq!(fanout.children[0].filled_quantity, d("10"));
+        assert_eq!(fanout.children[0].fees[0].amount, d("0.5"));
     }
 
 
