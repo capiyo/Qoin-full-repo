@@ -1671,6 +1671,10 @@ mod tests {
         let result=replay(events,&EdgeStrategy::baseline(),1000.0,10.0,5.0).unwrap();
         assert_eq!(result.from_ts_ms,1); assert_eq!(result.to_ts_ms,2);
         assert_eq!(result.events_replayed,2); assert_eq!(result.max_event_gap_ms,1); assert_eq!(result.event_gaps_over_5m,0); assert!(result.fees_paid>=0.0);
+        assert_eq!(result.event_coverage.trade_events, 1);
+        assert_eq!(result.event_coverage.book_events, 1);
+        assert_eq!(result.event_coverage.executable_observations, 2);
+        assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no funding events")));
         assert_eq!(result.strategy_version,EdgeStrategy::baseline().version);
     }
     #[test]
