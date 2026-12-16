@@ -811,7 +811,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="funspot-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
         <div className="funspot-history-sheet-content">
-          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics} />
+          <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics ? (result)=>{onOpenMechanics(result);setHistoryOpen(false);} : undefined} />
         </div>
       </section>
     </div>, document.body) : null}
