@@ -502,6 +502,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     void poll();const timer=window.setInterval(()=>void poll(),5000);
     return()=>{active=false;window.clearInterval(timer);};
   },[session?.session_id,session?.status]);
+  const sessionElapsedMs=session?Math.max(0,Math.min(session.duration_ms,Date.now()-session.started_at_ms)):0;
+  const sessionRemainingMs=session?Math.max(0,session.duration_ms-sessionElapsedMs):0;
+  const formatSessionTime=(value:number)=>{const seconds=Math.floor(value/1000);return `${Math.floor(seconds/60)}m ${String(seconds%60).padStart(2,"0")}s`;};
   const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
   const exnessMinimumWindow=exnessIntervalMinutes*30;
   const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
@@ -587,11 +590,25 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
     <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start 1-hour autonomous backtest"}</button>
-    {session?<div className="backtest-metrics" aria-live="polite">
-      <div><span>Session</span><strong>{session.status}</strong></div>
-      <div><span>Checkpoint</span><strong>{session.checkpoint_index}/{session.checkpoint_count}</strong></div>
-      <div><span>Next review</span><strong>{session.status==="completed"?"Complete":new Date(session.next_checkpoint_at_ms).toLocaleTimeString()}</strong></div>
-      <div><span>Latest simulated fills</span><strong>{session.checkpoints.at(-1)?.simulated_fills??0}</strong></div>
+    {session?<div className="backtest-session-progress" aria-live="polite">
+      <div className="backtest-metrics">
+        <div><span>Session</span><strong>{session.status}</strong></div>
+        <div><span>Checkpoint</span><strong>{session.checkpoint_index}/{session.checkpoint_count}</strong></div>
+        <div><span>Elapsed</span><strong>{formatSessionTime(sessionElapsedMs)}</strong></div>
+        <div><span>Remaining</span><strong>{formatSessionTime(sessionRemainingMs)}</strong></div>
+        <div><span>Next review</span><strong>{session.status==="completed"?"Complete":new Date(session.next_checkpoint_at_ms).toLocaleTimeString()}</strong></div>
+        <div><span>Latest simulated fills</span><strong>{session.checkpoints.at(-1)?.simulated_fills??0}</strong></div>
+      </div>
+      <progress aria-label="Backtest session progress" value={session.checkpoint_index} max={session.checkpoint_count}/>
+      <ol className="backtest-checkpoint-list">{Array.from({length:session.checkpoint_count},(_,index)=>{
+        const item=session.checkpoints.find(checkpoint=>checkpoint.index===index+1);
+        return <li key={index} data-state={item?.status|| (session.checkpoint_index>index?"evaluated":"pending")}>
+          <span>{(index+1)*10} min</span>
+          <strong>{item?.status==="evaluated"?"Evaluated":item?.status||"Pending"}</strong>
+          {item?<small>{item.events_processed??0} events · {item.simulated_fills??0} simulated fills{item.net_pnl===undefined?"":` · P/L ${item.net_pnl.toFixed(2)}`}</small>:null}
+          {item?.error?<small>{item.error}</small>:null}
+        </li>;
+      })}</ol>
     </div>:null}
     {sessionError?<p className="disclaimer" role="alert">{sessionError}</p>:null}
     {status?<p className="disclaimer" role="status">{status}</p>:null}
