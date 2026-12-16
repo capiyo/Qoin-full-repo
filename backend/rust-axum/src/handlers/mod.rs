@@ -1480,11 +1480,10 @@ mod broker_execution_mongodb_integration_tests {
     }
 
     #[tokio::test]
-    async fn mongodb_execution_ledger_is_concurrent_immutable_and_restart_recoverable() {
-        let Ok(uri) = std::env::var("QOIN_TEST_MONGODB_URI") else {
-            eprintln!("QOIN_TEST_MONGODB_URI is unset; skipping external MongoDB integration");
-            return;
-        };
+    #[ignore = "requires the disposable MongoDB 7 service provided by qoin-integration.yml"]
+    async fn broker_execution_mongodb_ledger_is_concurrent_immutable_and_restart_recoverable() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("MongoDB integration must run against a disposable MongoDB 7 service");
         let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB test client");
         let database_name = format!("qoin_execution_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
         let database = client.database(&database_name);
@@ -1550,7 +1549,124 @@ mod broker_execution_mongodb_integration_tests {
         ).await;
         assert!(failed.is_err(), "MongoDB interruption must block reconciliation");
 
+
         database.drop(None).await.expect("drop isolated integration database");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the disposable MongoDB 7 service provided by qoin-integration.yml"]
+    async fn broker_position_recovery_claims_are_atomic_and_fenced() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("MongoDB integration must run against a disposable MongoDB 7 service");
+        let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB test client");
+        let database_name = format!("qoin_recovery_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let operations = database.collection::<Document>("broker_position_operations");
+        let now = chrono::Utc::now().timestamp_millis();
+        operations.insert_one(doc! {
+            "_id": "position-operation-1",
+            "owner_uid": "owner-a",
+            "broker_id": "mock",
+            "account_id": "account-1",
+            "idempotency_key": "position-close-key-001",
+            "operation": "position_close",
+            "status": "accepted",
+            "created_at_ms": now - 120_000,
+            "updated_at_ms": now - 120_000
+        }, None).await.expect("insert disposable recovery operation");
+
+        let claim_filter = || doc! {
+            "_id": "position-operation-1",
+            "owner_uid": "owner-a",
+            "status": {"$in": ["accepted"]},
+            "updated_at_ms": {"$lte": now - 60_000},
+            "$or": [
+                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                {"recovery_lease_expires_at_ms": {"$lte": now}}
+            ]
+        };
+        let claim = |worker: String| doc! {
+            "$set": {
+                "recovery_lease_owner": worker,
+                "recovery_lease_expires_at_ms": now + 120_000
+            },
+            "$inc": {
+                "recovery_fencing_token": 1_i64,
+                "recovery_attempts": 1_i64
+            }
+        };
+        let options = || Some(mongodb::options::FindOneAndUpdateOptions::builder()
+            .return_document(mongodb::options::ReturnDocument::After).build());
+
+        // Concurrent workers race on the same stale operation. MongoDB's
+        // atomic find-and-update must grant exactly one active lease.
+        let contenders = (0..12).map(|index| {
+            let operations = operations.clone();
+            let filter = claim_filter();
+            let update = claim(format!("worker-{index}"));
+            async move { operations.find_one_and_update(filter, update, options()).await }
+        });
+        let results = futures_util::future::join_all(contenders).await;
+        let mut winners = Vec::new();
+        for result in results {
+            if let Some(document) = result.expect("atomic recovery claim must succeed") {
+                winners.push(document);
+            }
+        }
+        assert_eq!(winners.len(), 1, "only one concurrent recovery worker may own the lease");
+        let first = &winners[0];
+        let first_worker = first.get_str("recovery_lease_owner").unwrap().to_owned();
+        let first_token = first.get_i64("recovery_fencing_token").unwrap();
+
+        // Simulate process death by expiring the lease, then reclaim from a
+        // restarted worker. The monotonic fencing token must advance.
+        operations.update_one(
+            doc! {"_id":"position-operation-1", "recovery_lease_owner": &first_worker},
+            doc! {"$set":{"recovery_lease_expires_at_ms":now - 1}},
+            None
+        ).await.expect("expire crashed worker lease");
+        let second = operations.find_one_and_update(
+            claim_filter(),
+            claim("worker-restarted".into()),
+            options()
+        ).await.expect("restarted worker claim").expect("expired lease must be reclaimable");
+        let second_token = second.get_i64("recovery_fencing_token").unwrap();
+        assert!(second_token > first_token, "reclaim must advance the fencing token");
+
+        // A late result from the crashed worker must not overwrite the new
+        // worker's state, even though it still knows the operation ID.
+        let stale = operations.update_one(
+            doc! {
+                "_id":"position-operation-1",
+                "owner_uid":"owner-a",
+                "recovery_lease_owner": &first_worker,
+                "recovery_fencing_token": first_token
+            },
+            doc! {"$set":{"status":"reconciled"}},
+            None
+        ).await.expect("stale fenced update");
+        assert_eq!(stale.matched_count, 0, "stale fencing token must be rejected");
+
+        let current = operations.update_one(
+            doc! {
+                "_id":"position-operation-1",
+                "owner_uid":"owner-a",
+                "recovery_lease_owner":"worker-restarted",
+                "recovery_fencing_token": second_token
+            },
+            doc! {"$set":{"status":"incomplete"}},
+            None
+        ).await.expect("current fenced update");
+        assert_eq!(current.matched_count, 1);
+
+        let cross_owner = operations.find_one_and_update(
+            doc! {"_id":"position-operation-1", "owner_uid":"owner-b"},
+            claim("wrong-owner".into()),
+            options()
+        ).await.expect("owner-isolation claim");
+        assert!(cross_owner.is_none(), "a different owner cannot claim this operation");
+
+        database.drop(None).await.expect("drop isolated recovery database");
     }
 }
 
