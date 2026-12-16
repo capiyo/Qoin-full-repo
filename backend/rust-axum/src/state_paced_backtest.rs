@@ -668,6 +668,9 @@ pub(crate) struct StatePacedBacktestDecision {
     /// Canonical market-specific seven-variable gate, identical to live ingestion.
     #[serde(default)]
     pub market_mechanics: Option<serde_json::Value>,
+    /// Adaptive market-sized Mechanics/Vector output used as the authoritative provider-backed signal.
+    #[serde(default)]
+    pub adaptive_mechanics: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -912,11 +915,33 @@ fn decision_from_boundary(
     rolling_state: &SymbolState,
     market_profile: Option<qoin_vector_engine::MarketProfile>,
     instrument_id: Option<&str>,
+    adaptive_schema: Option<&crate::adaptive_mechanics::AdaptiveVariableSchema>,
+    mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
+    adaptive_config: &AdaptiveMechanicsConfig,
 ) -> Result<StatePacedBacktestDecision, String> {
     let profile_required = market_profile.is_some();
     let market_mechanics = match (market_profile, instrument_id) {
         (Some(profile), Some(instrument_id)) => {
             market_profile_decision(event, rolling_state, profile, instrument_id)
+        }
+        _ => None,
+    };
+    let adaptive_mechanics = match (market_profile, instrument_id, adaptive_schema, adaptive_relationships.as_deref_mut()) {
+        (Some(profile), Some(instrument_id), Some(schema), Some(relationships)) => {
+            let market_snapshot = build_market_profile_snapshot(
+                event, rolling_state, profile, instrument_id, &event.venue,
+            ).map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
+            let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            let decision = evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
+                .map_err(|error| format!("adaptive backtest vector evaluation failed: {error}"))?;
+            // Decision first, observation second: a window can never train its own signal.
+            relationships.observe_window(schema, &snapshot)
+                .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
+            Some(serde_json::to_value(decision)
+                .map_err(|error| format!("adaptive decision serialization failed: {error}"))?)
+        }
+        (Some(_), _, _, _) => {
+            return Err("provider-backed adaptive backtest is missing its schema or learner state".to_owned());
         }
         _ => None,
     };
@@ -945,6 +970,7 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
+            adaptive_mechanics,
         });
     }
 
@@ -969,25 +995,27 @@ fn decision_from_boundary(
         .map_err(|error| format!("backtest vector trace serialization failed: {error}"))?;
     crate::state_paced::normalize_bson_json_numbers(&mut vector_trace)
         .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
-    let generic_action = weighted.action.to_ascii_uppercase();
-    let market_gate_action = market_mechanics
-        .as_ref()
-        .and_then(|value| value.get("decision").and_then(serde_json::Value::as_str));
-    let profile_gate_passed = !profile_required
-        || matches!(
-            (generic_action.as_str(), market_gate_action),
-            ("BUY", Some("BUY")) | ("SELL", Some("SELL"))
-        );
-    let action = if profile_gate_passed {
+    let adaptive_action = adaptive_mechanics.as_ref()
+        .and_then(|value| value.get("action").and_then(serde_json::Value::as_str));
+    let action = if profile_required {
+        match adaptive_action {
+            Some("buy") => "buy".to_owned(),
+            Some("sell") => "sell".to_owned(),
+            _ => "wait".to_owned(),
+        }
+    } else {
         weighted.action.clone()
-    } else {
-        "wait".to_owned()
     };
-    let reason = if profile_gate_passed {
+    let reason = if profile_required {
+        adaptive_mechanics.as_ref()
+            .and_then(|value| value.get("reason").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+    } else {
         weighted.reject_reason.map(|reason| format!("{reason:?}"))
-    } else {
-        Some("market_specific_mechanics_gate_wait_or_mismatch".to_owned())
     };
+    let score = adaptive_mechanics.as_ref()
+        .and_then(|value| value.get("score").and_then(serde_json::Value::as_f64))
+        .unwrap_or(weighted.score);
     Ok(StatePacedBacktestDecision {
         decision_at_ms: event.ts_ms,
         decision_event_id: event.event_id.clone(),
@@ -995,11 +1023,12 @@ fn decision_from_boundary(
         window_end_ms,
         valid_windows,
         action,
-        score: Some(weighted.score),
+        score: Some(score),
         reason,
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
+        adaptive_mechanics,
     })
 }
 
