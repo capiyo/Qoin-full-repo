@@ -537,6 +537,9 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   const [replaySpeed, setReplaySpeed] = useState(1);
   const replayFrame = historicalReplay && replayFrames.length ? replayFrames[Math.min(replayIndex, replayFrames.length - 1)] : null;
   const visibleDecision = useMemo(() => {
+    // Historical mode must never fall through to the live stream. If a selected
+    // backtest has no recorded replay frame, show an empty historical state.
+    if (historicalReplay && !replayFrame) return null;
     if (!replayFrame) return decision;
     const source = replayFrame.decision;
     return {
@@ -611,7 +614,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket} · {visibleDomains.length} market variables</span></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{historicalReplay ? "BACKTEST MECHANICS" : "LIVE MECHANICS"} · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       {onSwitchMode ? <button type="button" className="qoin-vector-backtest-trigger" onClick={() => onSwitchMode("backtest")}>Backtest</button> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
@@ -619,6 +622,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       </button>
     </header>
 
+    {historicalReplay && !replayFrames.length ? <section className="qoin-replay-timeline empty" role="status">This backtest has no recorded Mechanics replay frames. Live market data is intentionally not substituted.</section> : null}
     {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
       <div className="qoin-replay-timeline-meta">
         <strong>Event-time replay</strong>
