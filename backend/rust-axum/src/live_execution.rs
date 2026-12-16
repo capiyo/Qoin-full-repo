@@ -1320,16 +1320,28 @@ pub(crate) async fn get_position_operation(
                                                                             instrument_spec.contract_multiplier,to_ms
                                                                         ) {
                                                                             Ok(settlement)=>{
-                                                                                match mongodb::bson::to_document(&settlement) {
-                                                                                    Ok(settlement_doc)=>{
-                                                                                        if let Some(details)=execution_reconciliation.as_mut() {
-                                                                                            details.insert("settlement",settlement_doc);
-                                                                                            details.insert("accounting_status","settled");
+                                                                                let fill_ledger=state.database.collection::<Document>("broker_execution_ledger");
+                                                                                let settlement_ledger=state.database.collection::<Document>("broker_position_settlements");
+                                                                                match crate::execution_accounting::persist_position_close_settlement(
+                                                                                    &fill_ledger,&settlement_ledger,&owner_uid,&idempotency_key,&settlement
+                                                                                ).await {
+                                                                                    Ok(())=>{
+                                                                                        match mongodb::bson::to_document(&settlement) {
+                                                                                            Ok(settlement_doc)=>{
+                                                                                                if let Some(details)=execution_reconciliation.as_mut() {
+                                                                                                    details.insert("settlement",settlement_doc);
+                                                                                                    details.insert("accounting_status","settled");
+                                                                                                }
+                                                                                                reconciliation_status=Some("settled".into());
+                                                                                            }
+                                                                                            Err(error)=>{
+                                                                                                reconciliation_error=Some(format!("settlement ledger is durable but response serialization failed: {error}"));
+                                                                                                reconciliation_status=Some("accounting_pending".into());
+                                                                                            }
                                                                                         }
-                                                                                        reconciliation_status=Some("settled".into());
                                                                                     }
                                                                                     Err(error)=>{
-                                                                                        reconciliation_error=Some(format!("fills and position were reconciled, but settlement serialization failed: {error}"));
+                                                                                        reconciliation_error=Some(format!("broker fills were reconciled but durable settlement ledger append failed: {error}"));
                                                                                         reconciliation_status=Some("accounting_pending".into());
                                                                                     }
                                                                                 }
