@@ -2515,19 +2515,24 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
-    // Synthetic broker adapters remain isolated to tests and are never registered by the live app.
+    // Live broker integrations are registered from the provider catalogue and
+    // deployment configuration. A configured gateway must implement the Qoin
+    // broker-bridge contract; credentials alone never mark a provider execution-ready.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    for broker_id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
+    for broker_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
+        // These two providers have dedicated native implementations below.
+        if matches!(broker_id, "binance_spot" | "exness") { continue; }
         if let Some(credentials) = broker_environment.credentials(broker_id) {
             if credentials.api_token().is_some() && credentials.base_url().is_some() {
-                broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, broker_environment.clone())))
-                    .expect("MT5 bridge adapter registration must be unique");
+                broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(
+                    broker_id, broker_environment.clone()
+                ))).expect("configured broker gateway registration must be unique");
             }
         }
     }
-    // Binance Spot is registered only when at least one explicitly allowlisted
-    // account is configured. The adapter currently serves verified public quotes;
-    // all account, margin and order-execution methods remain fail-closed.
+    // Binance Spot currently exposes its verified native market-data adapter.
+    // Account trading methods remain fail-closed until the complete native
+    // order/protection/reconciliation lifecycle is implemented.
     if broker_environment.credentials("binance_spot")
         .is_some_and(|credentials| !credentials.account_ids().is_empty())
     {
@@ -2536,8 +2541,7 @@ pub(crate) async fn run(){
                 .expect("Binance Spot adapter registration must be unique");
         }
     }
-    // Register the Exness adapter independently of deployment-wide secrets.
-    // Each request resolves and decrypts only the signed-in owner's credential record.
+    // Exness uses owner-scoped encrypted credentials and its native Trader API.
     broker_registry.register(Arc::new(crate::exness_broker_adapter::ExnessBrokerAdapter::new(
         db.clone()
     ))).expect("Exness broker adapter registration must be unique");
