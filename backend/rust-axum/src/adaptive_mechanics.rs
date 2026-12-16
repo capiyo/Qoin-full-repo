@@ -11,6 +11,7 @@ use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
+pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InstrumentFeatureMetadata {
@@ -319,7 +320,7 @@ fn validate_snapshot(
     if snapshot.instrument_id != schema.instrument_id
         || snapshot.venue_id != schema.venue_id
         || snapshot.window_start_ms <= 0
-        || snapshot.event_time_cutoff_ms <= snapshot.window_start_ms
+        || snapshot.event_time_cutoff_ms.saturating_sub(snapshot.window_start_ms) != ADAPTIVE_WINDOW_DURATION_MS
         || snapshot.variables.iter().any(|item| {
             item.key.trim().is_empty()
                 || item.source.trim().is_empty()
