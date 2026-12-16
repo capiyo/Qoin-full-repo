@@ -707,8 +707,10 @@ pub(crate) async fn close_live_position(
             "dispatch_started":false
         }))).into_response();
     };
+    let pre_close_checked_at_ms = chrono::Utc::now().timestamp_millis();
     if pre_close_position.validate(&broker_id, account_id).is_err()
-        || now_ms.saturating_sub(pre_close_position.observed_at_ms) > 5_000
+        || pre_close_position.observed_at_ms > pre_close_checked_at_ms
+        || pre_close_checked_at_ms.saturating_sub(pre_close_position.observed_at_ms) > 5_000
         || volume.is_some_and(|requested| requested > pre_close_position.quantity)
     {
         let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
@@ -738,8 +740,8 @@ pub(crate) async fn close_live_position(
         || account_snapshot.account_id != account_id
         || account_snapshot.account_currency.trim().is_empty()
         || account_snapshot.observed_at_ms <= 0
-        || now_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
-        || account_snapshot.observed_at_ms > now_ms
+        || pre_close_checked_at_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
+        || account_snapshot.observed_at_ms > pre_close_checked_at_ms
     {
         let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
             "status":"accounting_snapshot_unavailable","error":"account currency snapshot identity or freshness validation failed",
@@ -754,6 +756,10 @@ pub(crate) async fn close_live_position(
         Ok(document) => document,
         Err(error) => {
             tracing::error!(error=%error,"pre-close position snapshot serialization failed");
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable","error":"pre-close position snapshot serialization failed",
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":"pre-close position snapshot could not be serialized; no broker request was sent",
                 "dispatch_started":false
@@ -772,6 +778,10 @@ pub(crate) async fn close_live_position(
         None,
     ).await {
         tracing::error!(error=%error,"pre-close settlement inputs could not be persisted");
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"pre-close settlement inputs could not be persisted",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
             "error":"pre-close settlement inputs could not be persisted; no broker request was sent",
             "dispatch_started":false
