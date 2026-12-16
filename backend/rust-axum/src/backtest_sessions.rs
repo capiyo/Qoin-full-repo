@@ -38,6 +38,24 @@ pub(crate) async fn start(
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
     }
+    // Enforce one active autonomous backtest per owner at the database level.
+    // The read below is useful for a friendly response, but alone is racy when
+    // two start requests arrive concurrently on different Axum workers.
+    let active_owner_index = mongodb::IndexModel::builder()
+        .keys(doc! { "active_owner_uid": 1 })
+        .options(mongodb::options::IndexOptions::builder()
+            .unique(true)
+            .partial_filter_expression(doc! { "active_owner_uid": { "$type": "string" } })
+            .name("uq_backtest_active_owner".to_owned())
+            .build())
+        .build();
+    if let Err(error) = state.backtest_sessions.create_index(active_owner_index, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid,
+            "active backtest owner uniqueness constraint unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"backtest session concurrency control is unavailable; no session was started"
+        })));
+    }
     match state.backtest_sessions.find_one(doc!{
         "owner_uid": &owner_uid, "status": {"$in":["queued","running","recovering"]}
     }, None).await {
