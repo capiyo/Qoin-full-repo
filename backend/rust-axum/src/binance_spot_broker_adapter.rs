@@ -182,6 +182,24 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
             "Binance Spot order submission is disabled until native protective-order and reconciliation guarantees are implemented".into(),
         ))
     }
+
+    async fn order_status(
+        &self, _owner_uid: &str, account_id: &str, _broker_order_id: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        self.authorize_account(account_id)?;
+        Err(ContractError::Unsupported(
+            "Binance Spot order reconciliation is disabled until authenticated account and order-history conformance is complete".into(),
+        ))
+    }
+
+    async fn cancel_order(
+        &self, _owner_uid: &str, account_id: &str, _broker_order_id: &str,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        self.authorize_account(account_id)?;
+        Err(ContractError::Unsupported(
+            "Binance Spot order cancellation is disabled until authenticated order-state and cancellation conformance is complete".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
