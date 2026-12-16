@@ -19,6 +19,7 @@ type Props = {
   onBack: () => void;
   onSwitchMode?: (mode: "live" | "backtest") => void;
   onOpenBacktestMechanics?: (result: QoinStatePacedBacktestResult) => void;
+  showBacktestsPane?: boolean;
 };
 type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
@@ -564,7 +565,7 @@ function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: str
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const domains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -686,7 +687,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <PersistentBacktestsPane onOpenMechanics={onOpenBacktestMechanics} />
+    {showBacktestsPane ? <PersistentBacktestsPane onOpenMechanics={onOpenBacktestMechanics} /> : null}
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
