@@ -8941,8 +8941,10 @@ pub(crate) async fn start_scanner(
         "active_opportunities":0,
         "instruments_observed":0,
         "directional_signals_observed":0,
+        "live_scanner_enabled":true,
+        "live_trading_enabled":true,
         "execution_enabled":false,
-        "execution_mode":"disabled",
+        "execution_mode":"armed",
         "scanner_version":"multi-asset-v1"
     },"$setOnInsert":{
         "created_at_ms":now_ms,
