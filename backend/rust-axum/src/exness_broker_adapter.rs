@@ -450,6 +450,35 @@ impl ExnessBrokerAdapter {
 impl BrokerAdapter for ExnessBrokerAdapter {
     fn broker_id(&self) -> &'static str { "exness" }
 
+    /// Exness uses per-user encrypted credential envelopes. Keep that
+    /// provider-specific lookup inside this adapter rather than branching in
+    /// shared execution code.
+    async fn authorize_account(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        _environment: &crate::broker_env::BrokerEnvironment,
+    ) -> Result<(), ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner and broker account are required".into()));
+        }
+        let connections = self.database.collection::<mongodb::bson::Document>("broker_connections");
+        match connections.find_one(doc! {
+            "owner_uid": owner_uid,
+            "broker_id": self.broker_id(),
+            "account_id": account_id,
+            "status": "active"
+        }, None).await {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(ContractError::InvalidAccount(
+                "this account has no active credential connection for the signed-in owner".into()
+            )),
+            Err(_) => Err(ContractError::Broker(
+                "broker credential ownership lookup failed".into()
+            )),
+        }
+    }
+
     fn supports_idempotency_key(&self) -> bool { true }
 
     async fn capabilities(
