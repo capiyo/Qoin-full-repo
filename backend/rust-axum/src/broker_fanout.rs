@@ -1708,6 +1708,17 @@ mod tests {
 
 
     #[test]
+    fn legacy_child_intents_without_execution_details_deserialize_safely() {
+        let fanout = build(&split_plan());
+        let mut legacy = serde_json::to_value(&fanout.children[0]).unwrap();
+        legacy.as_object_mut().unwrap().remove("execution_records");
+        let restored: ChildOrderIntent = serde_json::from_value(legacy).unwrap();
+        assert!(restored.execution_records.is_empty());
+        assert!(restored.execution_ids.is_empty());
+    }
+
+
+    #[test]
     fn partial_success_and_rejection_remain_visible_on_parent() {
         let mut fanout = build(&split_plan());
         confirm_persisted(&mut fanout);
