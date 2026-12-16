@@ -104,6 +104,14 @@ pub struct FeeCharge {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExecutionFillRecord {
+    pub execution_id: String,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    pub fee: Option<FeeCharge>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ParentOrderIntent {
     pub parent_order_id: String,
     pub owner_scope: String,
@@ -151,6 +159,8 @@ pub struct ChildOrderIntent {
     pub average_fill_price: Option<Decimal>,
     pub fees: Vec<FeeCharge>,
     pub execution_ids: Vec<String>,
+    #[serde(default)]
+    pub execution_records: Vec<ExecutionFillRecord>,
     pub last_reason: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -538,6 +548,7 @@ pub fn build_fanout_intents(
             average_fill_price: None,
             fees: Vec::new(),
             execution_ids: Vec::new(),
+            execution_records: Vec::new(),
             last_reason: None,
             created_at_ms: request.created_at_ms,
             updated_at_ms: request.created_at_ms,
@@ -1244,22 +1255,17 @@ impl ChildOrderIntent {
                 return Err(FanoutError::InvalidExecution);
             }
         }
-        if let Some(index) = self.execution_ids.iter().position(|seen| seen == &execution_id) {
-            let previous_fee = self.fees.iter().find(|charge| charge.execution_id == execution_id);
-            let same_fee = previous_fee == fee.as_ref();
-            let previous_quantity = if index == 0 {
-                self.filled_quantity
-                    .checked_sub(self.execution_ids.iter().skip(1).filter_map(|_| None::<Decimal>).sum())
-                    .unwrap_or(Decimal::ZERO)
+        if let Some(previous) = self.execution_records.iter().find(|record| record.execution_id == execution_id) {
+            return if previous.quantity == quantity && previous.price == price && previous.fee == fee {
+                Ok(false)
             } else {
-                Decimal::ZERO
+                Err(FanoutError::DuplicateExecutionConflict)
             };
-            // Execution IDs are persisted with the aggregate order, but this model
-            // historically retained no per-execution quantity/price ledger. The fee
-            // must still match exactly; quantity/price conflicts are guarded by the
-            // dedicated execution ledger before this event reaches this aggregate.
-            let _ = previous_quantity;
-            return if same_fee { Ok(false) } else { Err(FanoutError::DuplicateExecutionConflict) };
+        }
+        // Legacy persisted child intents may have execution IDs but no detailed
+        // records. Do not apply a potentially duplicated fill again.
+        if self.execution_ids.iter().any(|seen| seen == &execution_id) {
+            return Err(FanoutError::DuplicateExecutionConflict);
         }
         if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
             return Err(FanoutError::InvalidTransition);
@@ -1274,7 +1280,13 @@ impl ChildOrderIntent {
             .and_then(|value| value.checked_div(next_filled)).ok_or(FanoutError::Arithmetic)?;
         self.filled_quantity = next_filled;
         self.average_fill_price = Some(average);
-        self.execution_ids.push(execution_id);
+        self.execution_ids.push(execution_id.clone());
+        self.execution_records.push(ExecutionFillRecord {
+            execution_id,
+            quantity,
+            price,
+            fee: fee.clone(),
+        });
         if let Some(charge) = fee { self.fees.push(charge); }
         self.status = if next_filled == self.requested_quantity {
             ChildOrderStatus::Filled
