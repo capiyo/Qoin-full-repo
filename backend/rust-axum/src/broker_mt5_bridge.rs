@@ -615,7 +615,7 @@ async fn authorize_mt5_account(
     broker_id: &'static str,
     account_id: &str,
 ) -> Result<String, (StatusCode, &'static str)> {
-    let owner_uid = qoin_uid_from_headers(state.identity_verifier.as_ref(), headers).await
+    let owner_uid = crate::handlers::authenticated_owner_uid_or_backtest_worker(state, headers).await
         .map_err(|_| (StatusCode::UNAUTHORIZED, "valid Qoin sign-in is required"))?;
     ensure_user_record(&state.users, &owner_uid).await
         .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "Qoin account is unavailable"))?;

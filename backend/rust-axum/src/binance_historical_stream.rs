@@ -403,7 +403,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     headers: HeaderMap,
     Json(request): Json<BinanceUsdMStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
-    let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
+    let owner_uid = match crate::handlers::authenticated_owner_uid_or_backtest_worker(&state, &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };

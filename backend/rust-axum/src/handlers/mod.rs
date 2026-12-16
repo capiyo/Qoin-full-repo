@@ -65,6 +65,18 @@ pub(crate) async fn authenticated_owner_uid(s: &AppState, headers: &HeaderMap) -
     ensure_user_record(&s.users, &owner_uid).await?;
     Ok(owner_uid)
 }
+
+pub(crate) async fn authenticated_owner_uid_or_backtest_worker(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let worker_secret = headers.get("x-qoin-backtest-worker").and_then(|value|value.to_str().ok());
+    let worker_owner = headers.get("x-qoin-backtest-owner").and_then(|value|value.to_str().ok());
+    if worker_secret == Some(s.auth_secret.as_str()) && worker_owner.is_some_and(|value| !value.trim().is_empty() && value.len() <= 128) {
+        let owner_uid = worker_owner.unwrap().to_owned();
+        ensure_user_record(&s.users, &owner_uid).await?;
+        return Ok(owner_uid);
+    }
+    authenticated_owner_uid(s, headers).await
+}
+
 pub(crate) async fn authenticated_cycle_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
     let owner_uid = authenticated_owner_uid(s, headers).await?;
     ensure_paper_state_loaded(s, &owner_uid).await?;

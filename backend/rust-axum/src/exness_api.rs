@@ -1372,7 +1372,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "error":"Exness streaming supports Forex instruments with a positive bounded range and max_events 1..=1000000"
         })));
     }
-    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+    let owner_uid = match authenticated_owner_uid_or_backtest_worker(&state, &headers).await {
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
@@ -1736,7 +1736,7 @@ mod tests {
 
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
 use mongodb::bson::doc;
-use crate::handlers::{ensure_user_record, qoin_uid_from_headers};
+use crate::handlers::{authenticated_owner_uid_or_backtest_worker, ensure_user_record};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ExnessAccountQuery {
@@ -1760,7 +1760,7 @@ fn default_price_type() -> String { "both".into() }
 async fn authorized_client(
     state: &crate::models::AppState, headers: &HeaderMap, account_id: &str,
 ) -> Result<ExnessApiClient, (StatusCode, &'static str)> {
-    let owner_uid=qoin_uid_from_headers(state.identity_verifier.as_ref(),headers).await
+    let owner_uid=authenticated_owner_uid_or_backtest_worker(state,headers).await
         .map_err(|_|(StatusCode::UNAUTHORIZED,"valid Funspot sign-in is required"))?;
     ensure_user_record(&state.users,&owner_uid).await
         .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Funspot account is unavailable"))?;

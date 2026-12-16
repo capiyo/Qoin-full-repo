@@ -63,18 +63,19 @@ pub(crate) async fn start(
         "created_at_ms": now_ms, "updated_at_ms": now_ms,
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
         "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
-        "live_orders_submitted": false, "real_account_mutations": false
+        "live_orders_submitted": false, "real_account_mutations": false,
+        "worker_lease_expires_at_ms": now_ms + 20 * 60 * 1_000
     };
     if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
         tracing::error!(error=%error,session_id=%session_id,"backtest session insert failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
     }
     let worker_state = state.clone();
-    let worker_headers = headers.clone();
+    let worker_headers = backtest_worker_headers(&state, &owner_uid);
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
     tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_ms":SESSION_MS,
@@ -135,7 +136,6 @@ async fn run_provider(
     if !status.is_success() {
         return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
     }
-    request.as_object_mut().map(|object|object.remove("to_ms"));
     Ok(value)
 }
 
@@ -160,16 +160,17 @@ fn compact_result(value: &serde_json::Value) -> serde_json::Value {
 async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
+    completed_checkpoint: i64, started_at_ms: i64,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
-    let started = chrono::Utc::now().timestamp_millis();
+    let started = started_at_ms;
     let _ = state.backtest_sessions.update_one(filter.clone(), doc!{"$set":{
         "status":"running","started_at_ms":started,"updated_at_ms":started,
         "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
     }},None).await;
     let mut checkpoints = Vec::new();
     let mut latest_result = serde_json::Value::Null;
-    for checkpoint in 1..=CHECKPOINTS {
+    for checkpoint in (completed_checkpoint + 1)..=CHECKPOINTS {
         let due = started.saturating_add(checkpoint * CHECKPOINT_MS);
         let now = chrono::Utc::now().timestamp_millis();
         if due > now {
@@ -209,7 +210,8 @@ async fn run_session(
         let update = state.backtest_sessions.update_one(filter.clone(),doc!{"$set":{
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
-            "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"}
+            "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"},
+            "worker_lease_expires_at_ms":completed_at+20*60*1_000
         }},None).await;
         if let Err(error) = update {
             tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
@@ -219,7 +221,64 @@ async fn run_session(
     if latest_result.is_null() {
         let _ = state.backtest_sessions.update_one(filter,doc!{"$set":{
             "status":"failed","error":"no checkpoint produced a valid provider replay",
-            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            "updated_at_ms":chrono::Utc::now().timestamp_millis(),
+            "worker_lease_expires_at_ms":0_i64
         }},None).await;
+    }
+}
+
+
+fn backtest_worker_headers(state: &AppState, owner_uid: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Ok(value) = state.auth_secret.parse() { headers.insert("x-qoin-backtest-worker", value); }
+    if let Ok(value) = owner_uid.parse() { headers.insert("x-qoin-backtest-owner", value); }
+    headers
+}
+
+pub(crate) async fn resume_active_sessions(state: AppState) {
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut cursor = match state.backtest_sessions.find(doc!{
+        "status":{"$in":["queued","running","recovering"]},
+        "worker_lease_expires_at_ms":{"$lte":now}
+    },None).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error,"autonomous backtest session recovery query failed"); return; }
+    };
+    while let Some(mut document) = match cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => { tracing::error!(error=%error,"autonomous backtest session recovery cursor failed"); return; }
+    } {
+        let session_id=document.get_str("session_id").unwrap_or_default().to_owned();
+        let owner_uid=document.get_str("owner_uid").unwrap_or_default().to_owned();
+        let provider=document.get_str("provider").unwrap_or_default().to_owned();
+        let from_ms=document.get_i64("from_ms").unwrap_or_default();
+        let to_ms=document.get_i64("to_ms").unwrap_or_default();
+        let completed=document.get_i64("checkpoint_index").unwrap_or_default();
+        let started=document.get_i64("started_at_ms").unwrap_or(now);
+        let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
+            Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
+        };
+        if session_id.is_empty() || owner_uid.is_empty() || !(0..=CHECKPOINTS).contains(&completed)
+            || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness"|"mt5") {
+            tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
+            continue;
+        }
+        let lease_until=now+20*60*1_000;
+        let claim=state.backtest_sessions.update_one(doc!{
+            "session_id":&session_id,"owner_uid":&owner_uid,
+            "status":{"$in":["queued","running","recovering"]},
+            "worker_lease_expires_at_ms":{"$lte":now}
+        },doc!{"$set":{"status":"recovering","worker_lease_expires_at_ms":lease_until,"updated_at_ms":now}},None).await;
+        match claim {
+            Ok(result) if result.modified_count==1 => {
+                let worker_state=state.clone();
+                let worker_headers=backtest_worker_headers(&state,&owner_uid);
+                tokio::spawn(async move {
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started).await;
+                });
+            }
+            Ok(_) => {}
+            Err(error) => tracing::error!(error=%error,session_id,"autonomous backtest recovery lease claim failed"),
+        }
     }
 }
