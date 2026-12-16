@@ -331,8 +331,10 @@ pub fn settle_position_close(
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
         || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
-        || !price_currency.eq_ignore_ascii_case(account_currency.trim())
     { return Err(AccountingError::InvalidIdentity); }
+    if !price_currency.eq_ignore_ascii_case(account_currency.trim()) {
+        return Err(AccountingError::CurrencyMismatch);
+    }
 
     let mut book = PositionBook {
         account_id: position.account_id.clone(),
@@ -634,7 +636,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
-                &std::collections::HashMap::new(), Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
