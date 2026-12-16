@@ -73,12 +73,24 @@ pub struct ReplayDecision {
     pub feature_trace: Option<Vec<qoin_vector_engine::FeatureTrace>>,
     pub measure_trace: Option<serde_json::Value>,
 }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ReplayEventCoverage {
+    pub trade_events: usize,
+    pub book_events: usize,
+    pub funding_events: usize,
+    pub mark_price_events: usize,
+    pub open_interest_events: usize,
+    pub liquidation_events: usize,
+    pub executable_observations: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplayResult {
     pub symbol: String, pub venue: String, pub strategy_key: String, pub strategy_version: String,
     pub algorithm_version: String,
     pub from_ts_ms: i64, pub to_ts_ms: i64, pub events_replayed: usize,
     pub max_event_gap_ms: i64, pub event_gaps_over_5m: usize,
+    pub event_coverage: ReplayEventCoverage, pub data_quality_warnings: Vec<String>,
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
@@ -313,6 +325,34 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             || matches!((e.bid, e.ask), (Some(bid), Some(ask)) if bid <= 0.0 || ask < bid)
     }) {
         return Err("replay contains invalid timestamps, prices, sizes, book values or provider metrics".into());
+    }
+    let mut event_coverage = ReplayEventCoverage::default();
+    for event in &events {
+        match event.event_type.as_str() {
+            "trade" => event_coverage.trade_events += 1,
+            "book" => event_coverage.book_events += 1,
+            "funding" => event_coverage.funding_events += 1,
+            "mark_price" => event_coverage.mark_price_events += 1,
+            "open_interest" => event_coverage.open_interest_events += 1,
+            "liquidation" => event_coverage.liquidation_events += 1,
+            _ => unreachable!("event types validated above"),
+        }
+        if event_execution_price(event, "buy").is_some() || event_execution_price(event, "sell").is_some() {
+            event_coverage.executable_observations += 1;
+        }
+    }
+    let mut data_quality_warnings = Vec::new();
+    if event_coverage.trade_events == 0 {
+        data_quality_warnings.push("Dataset contains no trade events; trade-flow features and trade-based fills are unavailable.".to_string());
+    }
+    if event_coverage.book_events == 0 {
+        data_quality_warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.".to_string());
+    }
+    if event_coverage.funding_events == 0 {
+        data_quality_warnings.push("Dataset contains no funding events; perpetual funding cashflows are not represented.".to_string());
+    }
+    if event_coverage.executable_observations == 0 {
+        data_quality_warnings.push("Dataset contains no executable trade or top-of-book observations; no order can fill.".to_string());
     }
     let mut state=ReplayState::default();
     let mut cash=initial_capital; let mut position=0.0; let mut position_entry_cost=0.0; let mut fees=0.0; let mut slippage=0.0;
@@ -576,6 +616,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         from_ts_ms:events.first().unwrap().ts_ms,to_ts_ms:events.last().unwrap().ts_ms,events_replayed:events.len(),
         max_event_gap_ms:events.windows(2).map(|pair|pair[1].ts_ms-pair[0].ts_ms).max().unwrap_or(0),
         event_gaps_over_5m:events.windows(2).filter(|pair|pair[1].ts_ms-pair[0].ts_ms>300_000).count(),
+        event_coverage, data_quality_warnings,
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
         max_drawdown_pct:max_dd*100.0,fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,funding_settlements_skipped_missing_mark,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
@@ -649,6 +690,25 @@ mod tests {
         let error = replay(vec![event.clone()], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap_err();
         assert!(error.contains("unsupported event type"));
         event.event_type = "trade".into();
+    }
+
+    #[test]
+    fn replay_reports_event_type_coverage_and_missing_market_data() {
+        let events = vec![
+            ReplayEvent { event_id:"trade-coverage".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"trade".into(), ts_ms:1, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"book-coverage".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"book".into(), ts_ms:2, price:None, size:None, side:None,
+                bid:Some(99.0), ask:Some(101.0), bid_size:Some(2.0), ask_size:Some(3.0),
+                funding_rate:None, open_interest:None, liquidation_side:None },
+        ];
+        let result = replay(events, &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap();
+        assert_eq!(result.event_coverage.trade_events, 1);
+        assert_eq!(result.event_coverage.book_events, 1);
+        assert_eq!(result.event_coverage.executable_observations, 2);
+        assert_eq!(result.event_coverage.funding_events, 0);
+        assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no funding events")));
     }
 
     #[test]
