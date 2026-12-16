@@ -1380,6 +1380,9 @@ export async function startQoinBacktestSession(provider:string, request:Record<s
 export async function getActiveQoinBacktestSession():Promise<QoinBacktestSession|null> {
   return authenticatedQoinRequest("/api/v1/backtest/sessions/active");
 }
+export async function getQoinBacktestSessions():Promise<{items:QoinBacktestSession[];count:number}> {
+  return authenticatedQoinRequest("/api/v1/backtest/sessions");
+}
 export async function getQoinBacktestSession(sessionId:string):Promise<QoinBacktestSession> {
   return authenticatedQoinRequest("/api/v1/backtest/sessions/"+encodeURIComponent(sessionId));
 }
