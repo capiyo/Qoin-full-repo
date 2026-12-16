@@ -1240,6 +1240,17 @@ export type QoinReplayDecision = {
     attention?: number[][];
     attend?: number[][];
     attended_features?: number[];
+    feature_values?: Array<number | null>;
+    availability?: boolean[];
+    learned_relationships?: number[][];
+    directional_contributions?: number[];
+    action?: string;
+    reason?: string;
+    score?: number;
+    coverage?: number;
+    schema_fingerprint?: string;
+    instrument_id?: string;
+    venue_id?: string;
     decision_vector?: [number, number];
     magnitude?: number;
     interaction_contribution?: number;
@@ -1270,8 +1281,9 @@ export type QoinStatePacedBacktestDecision = {
     angular_trigger_radians: number; angular_trigger_threshold_radians: number;
     angular_trigger_passed: boolean; angular_trigger_source: string;
   } | null;
-  /** Exact backend seven-force signal used by this historical decision. */
+  /** Exact adaptive Mechanics/Vector trace used by this historical decision. */
   vector_trace?: Record<string, unknown> | null;
+  adaptive_mechanics?: Record<string, unknown> | null;
   market_mechanics?: QoinMarketMechanicsDecision | null;
 };
 export type QoinStatePacedBacktestResult = {
