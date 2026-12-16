@@ -185,43 +185,7 @@ async fn run_provider(
         return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
     }
 
-    // A 200 response is not sufficient evidence that a checkpoint completed.
-    // Reject malformed/partial payloads rather than persisting zero-valued
-    // metrics and presenting the checkpoint as an evaluated backtest.
-    let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str)
-        .filter(|id| !id.trim().is_empty());
-    let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
-    let windows_processed = value.get("windows_processed").and_then(serde_json::Value::as_u64);
-    let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64);
-    let execution = value.get("execution").and_then(serde_json::Value::as_object);
-    let simulated_only = execution
-        .and_then(|execution| execution.get("mode"))
-        .and_then(serde_json::Value::as_str) == Some("simulated_only");
-    let orders_submitted = execution
-        .and_then(|execution| execution.get("orders_submitted"))
-        .and_then(serde_json::Value::as_bool);
-    let finite_metric = |name: &str| execution
-        .and_then(|execution| execution.get(name))
-        .and_then(serde_json::Value::as_f64)
-        .is_some_and(f64::is_finite);
-    let fills_total = execution
-        .and_then(|execution| execution.get("fills_total"))
-        .and_then(serde_json::Value::as_u64);
-    let trade_count = execution
-        .and_then(|execution| execution.get("trade_count"))
-        .and_then(serde_json::Value::as_u64);
-
-    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
-        || windows_processed.is_none_or(|count| count == 0)
-        || valid_windows.is_none_or(|count| count == 0)
-        || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
-        || !simulated_only || orders_submitted != Some(false)
-        || fills_total.is_none() || trade_count.is_none()
-        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
-            .iter().all(|metric| finite_metric(metric))
-    {
-        return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
-    }
+    validate_checkpoint_result(&value)?;
     Ok(value)
 }
 
@@ -477,4 +441,94 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
     });
+}
+
+
+/// Validate the provider contract before a checkpoint can become durable success.
+/// A successful HTTP response with no usable evaluation windows is not a backtest.
+fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
+    let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty());
+    let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
+    let windows_processed = value.get("windows_processed").and_then(serde_json::Value::as_u64);
+    let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64);
+    let execution = value.get("execution").and_then(serde_json::Value::as_object);
+    let simulated_only = execution.and_then(|item| item.get("mode"))
+        .and_then(serde_json::Value::as_str) == Some("simulated_only");
+    let orders_submitted = execution.and_then(|item| item.get("orders_submitted"))
+        .and_then(serde_json::Value::as_bool);
+    let finite_metric = |name: &str| execution.and_then(|item| item.get(name))
+        .and_then(serde_json::Value::as_f64).is_some_and(f64::is_finite);
+    let fills_total = execution.and_then(|item| item.get("fills_total"))
+        .and_then(serde_json::Value::as_u64);
+    let trade_count = execution.and_then(|item| item.get("trade_count"))
+        .and_then(serde_json::Value::as_u64);
+
+    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
+        || windows_processed.is_none_or(|count| count == 0)
+        || valid_windows.is_none_or(|count| count == 0)
+        || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
+        || !simulated_only || orders_submitted != Some(false)
+        || fills_total.is_none() || trade_count.is_none()
+        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
+            .iter().all(|metric| finite_metric(metric))
+    {
+        return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod checkpoint_result_tests {
+    use super::validate_checkpoint_result;
+    use serde_json::json;
+
+    fn valid_result() -> serde_json::Value {
+        json!({
+            "run":{"run_id":"replay-1"},
+            "events_processed":100,
+            "windows_processed":10,
+            "valid_windows":8,
+            "execution":{
+                "mode":"simulated_only",
+                "orders_submitted":false,
+                "fills_total":3,
+                "trade_count":2,
+                "net_pnl":12.5,
+                "final_equity":1012.5,
+                "net_return_pct":1.25,
+                "max_drawdown_pct":0.5
+            }
+        })
+    }
+
+    #[test]
+    fn accepts_complete_simulated_result() {
+        assert!(validate_checkpoint_result(&valid_result()).is_ok());
+    }
+
+    #[test]
+    fn rejects_result_without_valid_evaluation_windows() {
+        let mut result = valid_result();
+        result["valid_windows"] = json!(0);
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
+
+    #[test]
+    fn rejects_more_valid_windows_than_total_windows() {
+        let mut result = valid_result();
+        result["valid_windows"] = json!(11);
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
+
+    #[test]
+    fn rejects_live_order_or_incomplete_metrics() {
+        let mut result = valid_result();
+        result["execution"]["orders_submitted"] = json!(true);
+        assert!(validate_checkpoint_result(&result).is_err());
+
+        let mut result = valid_result();
+        result["execution"].as_object_mut().unwrap().remove("final_equity");
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
 }
