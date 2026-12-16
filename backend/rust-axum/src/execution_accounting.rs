@@ -176,6 +176,101 @@ impl PositionBook {
     }
 }
 
+
+/// Outcome of an immutable execution-journal append.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalAppendOutcome { Inserted, ExactReplay }
+
+/// Append one verified broker execution to MongoDB. The execution identity is
+/// unique per account. Replays with identical economics are harmless; reuse of
+/// an execution ID with changed economics is rejected. The journal is the
+/// durable source of truth; positions are rebuilt from its ordered events.
+pub async fn persist_verified_fill(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    fill: &VerifiedFill,
+) -> Result<JournalAppendOutcome, AccountingError> {
+    use mongodb::bson::{doc, to_document};
+    use mongodb::options::IndexOptions;
+    use mongodb::IndexModel;
+
+    // Validate the complete event before it can enter the durable journal.
+    let mut validation = PositionBook::default();
+    validation.apply_fill(fill)?;
+
+    let index = IndexModel::builder()
+        .keys(doc! { "account_id": 1, "execution_id": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_execution_account_id".into()).build())
+        .build();
+    collection.create_index(index, None).await
+        .map_err(|_| AccountingError::Arithmetic)?;
+
+    let existing = collection.find_one(doc! {
+        "account_id": &fill.account_id,
+        "execution_id": &fill.execution_id,
+    }, None).await.map_err(|_| AccountingError::Arithmetic)?;
+    let document = to_document(fill).map_err(|_| AccountingError::InvalidFill)?;
+    if let Some(existing) = existing {
+        return if existing == document {
+            Ok(JournalAppendOutcome::ExactReplay)
+        } else {
+            Err(AccountingError::DuplicateExecution)
+        };
+    }
+
+    let mut document = document;
+    document.insert("_id", format!("{}|{}", fill.account_id, fill.execution_id));
+    match collection.insert_one(document.clone(), None).await {
+        Ok(_) => Ok(JournalAppendOutcome::Inserted),
+        Err(_) => {
+            // Resolve a concurrent duplicate-key race by comparing the
+            // persisted economics, never by assuming the first write matched.
+            let existing = collection.find_one(doc! {
+                "account_id": &fill.account_id,
+                "execution_id": &fill.execution_id,
+            }, None).await.map_err(|_| AccountingError::Arithmetic)?;
+            match existing {
+                Some(existing) if existing.get_document("fee").ok() == document.get_document("fee").ok()
+                    && existing.get_str("instrument_id").ok() == document.get_str("instrument_id").ok()
+                    && existing.get_str("side").ok() == document.get_str("side").ok()
+                    && existing.get_str("quantity").ok() == document.get_str("quantity").ok()
+                    && existing.get_str("price").ok() == document.get_str("price").ok()
+                    && existing.get_str("account_currency").ok() == document.get_str("account_currency").ok()
+                    && existing.get_i64("observed_at_ms").ok() == document.get_i64("observed_at_ms").ok() =>
+                        Ok(JournalAppendOutcome::ExactReplay),
+                Some(_) => Err(AccountingError::DuplicateExecution),
+                None => Err(AccountingError::Arithmetic),
+            }
+        }
+    }
+}
+
+/// Rebuild an account/instrument FIFO position from the immutable execution
+/// journal. Stable ordering makes recovery deterministic across restarts.
+pub async fn rebuild_position_from_journal(
+    collection: &mongodb::Collection<mongodb::bson::Document>,
+    account_id: &str,
+    instrument_id: &str,
+) -> Result<PositionBook, AccountingError> {
+    use futures_util::TryStreamExt;
+    use mongodb::bson::doc;
+    if account_id.trim().is_empty() || instrument_id.trim().is_empty() {
+        return Err(AccountingError::InvalidIdentity);
+    }
+    let mut cursor = collection.find(doc! {
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+    }, mongodb::options::FindOptions::builder()
+        .sort(doc! { "observed_at_ms": 1, "execution_id": 1 })
+        .build()).await.map_err(|_| AccountingError::Arithmetic)?;
+    let mut fills: Vec<VerifiedFill> = Vec::new();
+    while let Some(document) = cursor.try_next().await.map_err(|_| AccountingError::Arithmetic)? {
+        fills.push(mongodb::bson::from_document(document).map_err(|_| AccountingError::InvalidFill)?);
+    }
+    let mut book = PositionBook::default();
+    for fill in fills { book.apply_fill(&fill)?; }
+    Ok(book)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
