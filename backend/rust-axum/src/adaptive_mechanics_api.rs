@@ -18,8 +18,39 @@ use crate::{
         ProviderVariableCapability,
     },
     handlers::authenticated_owner_uid,
+    market_instrument::{InstrumentDefinition, MarketClass},
     models::AppState,
 };
+
+async fn require_canonical_instrument(
+    state: &AppState,
+    metadata: &InstrumentFeatureMetadata,
+) -> Result<(), StatusCode> {
+    let document = state.market_instrument_definitions
+        .find_one(doc! {
+            "instrument_id": &metadata.instrument_id,
+            "venue_id": &metadata.venue_id,
+        }, None)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let definition: InstrumentDefinition = mongodb::bson::from_document(document)
+        .map_err(|_| StatusCode::CONFLICT)?;
+    definition.validate().map_err(|_| StatusCode::CONFLICT)?;
+    let expected_market_type = match definition.market_class {
+        MarketClass::Forex => "forex",
+        MarketClass::Equity | MarketClass::Etf => "stocks",
+        MarketClass::Future | MarketClass::Option | MarketClass::Forward | MarketClass::PerpetualSwap => "derivatives",
+        MarketClass::CryptoSpot => "crypto",
+        MarketClass::Index => "index",
+        MarketClass::Commodity => "commodity",
+        MarketClass::FixedIncome => "fixed_income",
+    };
+    if metadata.market_type != expected_market_type {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 pub(super) struct DiscoverAdaptiveSchemaRequest {
@@ -68,6 +99,7 @@ pub(super) async fn observe(
     Json(request): Json<ObserveAdaptiveWindowRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    require_canonical_instrument(&state, &request.instrument).await?;
     let schema = discover_adaptive_schema(
         &request.instrument,
         &request.provider_capabilities,
