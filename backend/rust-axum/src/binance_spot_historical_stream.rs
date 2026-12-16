@@ -202,15 +202,9 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
     };
-    // Live ingestion has no CryptoSpot seven-variable market profile yet.
-    // Do not allow a generic seven-force backtest to bypass the live market gate.
-    if request.from_ms > 0 && request.to_ms > request.from_ms {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"Binance Spot backtesting is disabled until the live CryptoSpot market-mechanics profile is implemented",
-            "provider":"binance_spot",
-            "live_orders_submitted":false
-        })));
-    }
+    // Spot is fully funded and long-only. Its aggregate-trade feed is denominated
+    // in base-asset units; the shared replay's quote-cash accounting is valid only
+    // for this cash-spot policy. Never permit borrowed inventory or short exposure.
     let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
     let first_stream = match BinanceSpotHistoricalStream::new(symbol.clone(), request.from_ms, request.to_ms, open_interest_available_from_ms) {
         Ok(stream) => stream,
