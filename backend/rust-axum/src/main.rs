@@ -92,6 +92,7 @@ struct AppState {
     database: mongodb::Database,
     events: Collection<Document>,
     dataset_manifests: Collection<Document>,
+    backtest_runs: Collection<Document>,
     market_backfill_jobs: Collection<Document>,
     set_ledger_records: Collection<Document>,
     states: Collection<Document>,
@@ -2004,7 +2005,10 @@ struct BacktestQuery {
     algorithm_id: Option<String>,
     algorithm_version: Option<String>,
 }
-async fn run_backtest(State(s): State<AppState>, Query(q): Query<BacktestQuery>) -> impl IntoResponse {
+async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<BacktestQuery>) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
     let symbol = q.symbol.unwrap_or_else(|| "BTCUSDT".to_string());
     if symbol.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol is required"})));
@@ -2081,8 +2085,135 @@ async fn run_backtest(State(s): State<AppState>, Query(q): Query<BacktestQuery>)
         q.max_participation_rate.unwrap_or(0.10),
         q.market_impact_bps.unwrap_or(5.0),
     ) {
-        Ok(result) => (StatusCode::OK, Json(serde_json::to_value(result).unwrap_or_default())),
+        Ok(result) => {
+            let run_id = mongodb::bson::oid::ObjectId::new().to_hex();
+            let created_at = mongodb::bson::DateTime::now();
+            let dataset_version = if let Some(venue) = q.venue.as_deref() {
+                match s.dataset_manifests.find_one(doc!{
+                    "symbol":&symbol,"venue":venue,"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms
+                },None).await {
+                    Ok(Some(manifest)) => manifest.get_str("dataset_version").ok().map(str::to_owned),
+                    Ok(None) => None,
+                    Err(error) => {
+                        tracing::error!(error=%error,"backtest dataset manifest lookup failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset manifest lookup failed; replay result was not saved"})));
+                    }
+                }
+            } else { None };
+            let result_value = match serde_json::to_value(&result) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,"backtest result serialization failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result serialization failed"})));
+                }
+            };
+            let result_bson = match mongodb::bson::to_bson(&result_value) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,"backtest result BSON conversion failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result persistence encoding failed"})));
+                }
+            };
+            let run_document = doc!{
+                "run_id":&run_id,"schema_version":1,"status":"completed",
+                "symbol":&result.symbol,"venue":&result.venue,
+                "from_ts_ms":result.from_ts_ms,"to_ts_ms":result.to_ts_ms,
+                "algorithm_id":algorithm_id,"algorithm_version":&result.algorithm_version,
+                "strategy_key":&result.strategy_key,"strategy_version":&result.strategy_version,
+                "signal_config_version":&s.signal_config_version,
+                "dataset_version":dataset_version.clone(),
+                "event_count":result.events_replayed,
+                "request":doc!{
+                    "initial_capital":q.initial_capital.unwrap_or(10_000.0),
+                    "fee_bps":q.fee_bps.unwrap_or(10.0),
+                    "slippage_bps":q.slippage_bps.unwrap_or(5.0),
+                    "latency_ms":q.latency_ms.unwrap_or(0),
+                    "max_participation_rate":q.max_participation_rate.unwrap_or(0.10),
+                    "market_impact_bps":q.market_impact_bps.unwrap_or(5.0),
+                    "limit":limit
+                },
+                "result":result_bson,
+                "created_at":created_at.clone()
+            };
+            if let Err(error)=s.backtest_runs.insert_one(run_document,None).await {
+                tracing::error!(error=%error,run_id=%run_id,"backtest run persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest completed but durable result persistence failed; do not treat it as saved"})));
+            }
+            (StatusCode::CREATED,Json(serde_json::json!({
+                "run_id":run_id,"status":"completed","created_at":created_at,
+                "dataset_version":dataset_version,"result":result_value
+            })))
+        },
         Err(message) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":message}))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct BacktestRunHistoryQuery {
+    symbol: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn list_backtest_runs(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<BacktestRunHistoryQuery>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if query.symbol.as_deref().is_some_and(|value| value.trim().is_empty() || value.len() > 96) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid symbol filter"})));
+    }
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let mut filter = doc!{};
+    if let Some(symbol) = query.symbol.as_deref() { filter.insert("symbol", symbol); }
+    let options = FindOptions::builder().sort(doc!{"created_at":-1,"run_id":1}).limit(limit).build();
+    let mut cursor = match s.backtest_runs.find(filter, Some(options)).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,"backtest run history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest history unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,"backtest run history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest history read failed"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":items.len(),"limit":limit})))
+}
+
+async fn get_backtest_run(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if run_id.len() != 24 || !run_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid run_id"})));
+    }
+    match s.backtest_runs.find_one(doc!{"run_id":&run_id},None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest run not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error,run_id=%run_id,"backtest run lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run store unavailable"})))
+        }
     }
 }
 
@@ -3389,6 +3520,7 @@ async fn main(){
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
+    let backtest_runs:Collection<Document>=db.collection("backtest_runs");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let states:Collection<Document>=db.collection("market_states");
@@ -3440,6 +3572,8 @@ async fn main(){
         .keys(doc!{"owner_uid":1,"updated_at":-1}).build(),None).await
         .expect("owner-scoped order history index");
     dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"dataset_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("immutable dataset version index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique backtest run index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"created_at":-1}).build(),None).await.expect("backtest run history index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
@@ -3511,7 +3645,7 @@ async fn main(){
         .expect("configure a valid Firebase project ID for authenticated trading routes");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,set_ledger_records,states,decisions,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,backtest_runs,market_backfill_jobs,set_ledger_records,states,decisions,strategies,orders,trading_controls,
         users, algorithm_selections, broker_connections, broker_credentials, broker_accounts, credential_cipher,
         broker_registry: broker_contract::BrokerRegistry::default(),
         firebase_verifier,
@@ -3547,7 +3681,10 @@ async fn main(){
         .route("/internal/market-data/providers/health",get(get_market_provider_health))
         .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
-        .route("/internal/backtest",get(run_backtest)).route("/internal/instruments",get(get_instruments))
+        .route("/internal/backtest",get(run_backtest))
+        .route("/internal/backtest/runs",get(list_backtest_runs))
+        .route("/internal/backtest/runs/:run_id",get(get_backtest_run))
+        .route("/internal/instruments",get(get_instruments))
         .route("/internal/news",get(get_news)).route("/internal/calendar",get(get_calendar))
         .route("/internal/strategy",get(get_strategy).put(put_strategy))
         .route("/internal/algorithms",get(algorithm_catalogue::get_algorithms))

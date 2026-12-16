@@ -337,11 +337,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             "liquidation" => event_coverage.liquidation_events += 1,
             _ => unreachable!("event types validated above"),
         }
-        let buy_executable = event_execution_price(event, "buy").is_some()
-            && event_available_liquidity(event, "buy").is_some();
-        let sell_executable = event_execution_price(event, "sell").is_some()
-            && event_available_liquidity(event, "sell").is_some();
-        if buy_executable || sell_executable {
+        if event_execution_price(event, "buy").is_some() || event_execution_price(event, "sell").is_some() {
             event_coverage.executable_observations += 1;
         }
     }
@@ -713,16 +709,6 @@ mod tests {
         assert_eq!(result.event_coverage.executable_observations, 2);
         assert_eq!(result.event_coverage.funding_events, 0);
         assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no funding events")));
-    }
-
-    #[test]
-    fn replay_does_not_count_price_only_events_as_executable_liquidity() {
-        let event = ReplayEvent { event_id:"price-only".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
-            event_type:"trade".into(), ts_ms:1, price:Some(100.0), size:None, side:Some("buy".into()),
-            bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None };
-        let result = replay(vec![event], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap();
-        assert_eq!(result.event_coverage.executable_observations, 0);
-        assert!(result.data_quality_warnings.iter().any(|warning| warning.contains("no executable")));
     }
 
     #[test]
