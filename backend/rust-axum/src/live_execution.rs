@@ -752,6 +752,47 @@ pub(crate) async fn close_live_position(
             "dispatch_started":false
         }))).into_response();
     }
+    let instrument_spec = match adapter.instrument_spec(&owner_uid, account_id, &pre_close_position.instrument_id).await {
+        Ok(spec) => spec,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("instrument contract specification unavailable before close; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"verified instrument contract multiplier is required before close settlement; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if instrument_spec.validate().is_err()
+        || !instrument_spec.broker_id.eq_ignore_ascii_case(&broker_id)
+        || instrument_spec.instrument_id != pre_close_position.instrument_id
+        || instrument_spec.contract_multiplier <= Decimal::ZERO
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"instrument contract specification identity or multiplier is invalid",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"verified instrument contract specification is required before close; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let instrument_spec_doc = match mongodb::bson::to_document(&instrument_spec) {
+        Ok(document) => document,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable","error":format!("instrument specification serialization failed: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"instrument contract specification could not be persisted; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
     let position_snapshot_doc = match mongodb::bson::to_document(&pre_close_position) {
         Ok(document) => document,
         Err(error) => {
@@ -770,6 +811,7 @@ pub(crate) async fn close_live_position(
         doc! {"_id":&inserted,"status":"dispatching"},
         doc! {"$set":{
             "pre_close_position":position_snapshot_doc,
+            "instrument_spec":instrument_spec_doc,
             "account_currency":account_snapshot.account_currency.to_ascii_uppercase(),
             "account_snapshot_observed_at_ms":account_snapshot.observed_at_ms,
             "accounting_status":"awaiting_execution_reports",
@@ -1225,7 +1267,9 @@ pub(crate) async fn get_position_operation(
                                             let pre_close_position=operation.get_document("pre_close_position").ok()
                                                 .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerPositionSnapshot>(value.clone()).ok());
                                             let account_currency=operation.get_str("account_currency").ok().map(str::to_owned);
-                                            if let (Some(receipt),Some(pre_close_position),Some(account_currency))=(receipt,pre_close_position,account_currency) {
+                                            let instrument_spec=operation.get_document("instrument_spec").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::InstrumentSpec>(value.clone()).ok());
+                                            if let (Some(receipt),Some(pre_close_position),Some(account_currency),Some(instrument_spec))=(receipt,pre_close_position,account_currency,instrument_spec) {
                                                 match adapter.execution_reports(
                                                     &owner_uid,&account_id,&receipt.broker_order_id,from_ms,to_ms
                                                 ).await {
@@ -1271,7 +1315,8 @@ pub(crate) async fn get_position_operation(
                                                                     } else {
                                                                         match crate::execution_accounting::settle_position_close(
                                                                             &pre_close_position,&account_currency,&reports,
-                                                                            &std::collections::HashMap::new(),to_ms
+                                                                            &std::collections::HashMap::new(),&instrument_spec.quote_currency,
+                                                                            instrument_spec.contract_multiplier,to_ms
                                                                         ) {
                                                                             Ok(settlement)=>{
                                                                                 match mongodb::bson::to_document(&settlement) {
@@ -1305,7 +1350,7 @@ pub(crate) async fn get_position_operation(
                                                     Err(error)=>reconciliation_error=Some(error.to_string()),
                                                 }
                                             } else {
-                                                reconciliation_error=Some("pre-close position, account currency or broker receipt is missing; settlement cannot be reconstructed".into());
+                                                reconciliation_error=Some("pre-close position, account currency, instrument specification or broker receipt is missing; settlement cannot be reconstructed".into());
                                                 reconciliation_status=Some("accounting_pending".into());
                                             }
                                         } else if let Some(position)=current {
