@@ -770,6 +770,7 @@ pub(crate) async fn close_live_position(
         || !instrument_spec.broker_id.eq_ignore_ascii_case(&broker_id)
         || instrument_spec.instrument_id != pre_close_position.instrument_id
         || instrument_spec.contract_multiplier <= Decimal::ZERO
+        || instrument_spec.price_currency_to_account_rate != Decimal::ONE
     {
         let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
             "status":"accounting_snapshot_unavailable","error":"instrument contract specification identity or multiplier is invalid",
