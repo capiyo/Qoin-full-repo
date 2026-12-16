@@ -2394,10 +2394,19 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                     return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result persistence encoding failed"})));
                 }
             };
-            let fill_documents: Vec<Document> = fills.chunks(250).enumerate().map(|(index, chunk)| {
-                let values = chunk.iter().filter_map(|fill| mongodb::bson::to_bson(fill).ok()).collect::<Vec<_>>();
-                doc!{"run_id":&run_id,"owner_uid":&owner_uid,"chunk_index":i64::try_from(index).unwrap_or(i64::MAX),"fills":values}
-            }).collect();
+            let fill_documents: Vec<Document> = match fills.chunks(250).enumerate().map(|(index, chunk)| {
+                let values = chunk.iter().map(mongodb::bson::to_bson).collect::<Result<Vec<_>,_>>()?;
+                Ok::<Document,mongodb::bson::ser::Error>(doc!{
+                    "run_id":&run_id,"owner_uid":&owner_uid,
+                    "chunk_index":i64::try_from(index).unwrap_or(i64::MAX),"fills":values
+                })
+            }).collect::<Result<Vec<_>,_>>() {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,"backtest fill BSON encoding failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest fill persistence encoding failed"})));
+                }
+            };
             if !fill_documents.is_empty() {
                 if let Err(error) = s.backtest_fills.insert_many(fill_documents, None).await {
                     let _ = s.backtest_fills.delete_many(doc!{"run_id":&run_id,"owner_uid":&owner_uid},None).await;
@@ -2559,6 +2568,11 @@ async fn get_backtest_run(
                         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest fill read failed"})));
                     }
                 }
+            }
+            let expected_fills = response.get("fill_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
+            if expected_fills != fills.len() as u64 {
+                tracing::error!(run_id=%run_id,expected_fills,actual_fills=fills.len(),"backtest fill chunk count does not match run manifest");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest result is incomplete because fill chunks are missing"})));
             }
             if let Some(object) = response.as_object_mut() {
                 if let Some(result) = object.get_mut("result").and_then(serde_json::Value::as_object_mut) {
