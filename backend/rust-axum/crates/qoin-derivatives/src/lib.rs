@@ -484,7 +484,9 @@ mod inverse_margin_tests {
             mark_price: 60_000.0, ..input(FuturesSide::Long)
         }).unwrap();
         let short_loss = inverse_isolated_margin(InverseMarginInput {
-            mark_price: 60_000.0, ..input(FuturesSide::Short)
+            mark_price: 60_000.0,
+            wallet_balance_base: 0.001,
+            ..input(FuturesSide::Short)
         }).unwrap();
         assert!(long_profit.unrealized_pnl_base > 0.0);
         assert!(short_loss.unrealized_pnl_base < 0.0);
