@@ -62,7 +62,8 @@ impl BinanceSpotBrokerAdapter {
         let candidate = raw.strip_prefix("BINANCE_SPOT:")
             .or_else(|| raw.strip_prefix("binance_spot:"))
             .unwrap_or(raw)
-            .replace(['/', '-', '_'], "")
+            .chars().filter(|character| !matches!(character, '/' | '-' | '_'))
+            .collect::<String>()
             .to_ascii_uppercase();
         if candidate.is_empty() || candidate.len() > 30
             || !candidate.bytes().all(|byte| byte.is_ascii_alphanumeric())
