@@ -292,7 +292,7 @@ pub struct PositionCloseSettlement {
 
 /// Calculate a close settlement from an authenticated pre-close position
 /// snapshot and the broker's complete, ordered execution reports. Non-account
-/// currency fees require an explicit, fresh conversion rate; no rate is guessed.
+/// currency fees require an explicit conversion rate; the caller is responsible for freshness.
 /// This helper is for linear quantity/price instruments (contract multiplier 1).
 pub fn settle_position_close(
     position: &crate::broker_contract::BrokerPositionSnapshot,
@@ -320,8 +320,11 @@ pub fn settle_position_close(
         }]),
     };
     let closing_side = if position.side == OrderSide::Buy { FillSide::Sell } else { FillSide::Buy };
+    position.validate(&position.broker_id, &position.account_id)
+        .map_err(|_| AccountingError::InvalidIdentity)?;
     let mut cumulative = Decimal::ZERO;
     let mut previous_time = 0_i64;
+    let mut expected_broker_order_id: Option<&str> = None;
     let mut execution_ids = std::collections::HashSet::new();
     let mut fills = Vec::with_capacity(reports.len());
     let mut fees_paid = Decimal::ZERO;
@@ -331,6 +334,7 @@ pub fn settle_position_close(
             || report.account_id != position.account_id
             || report.execution_id.trim().is_empty()
             || report.broker_order_id.trim().is_empty()
+            || expected_broker_order_id.is_some_and(|expected| expected != report.broker_order_id)
             || report.event_time_ms < position.observed_at_ms
             || report.event_time_ms > now_ms
             || report.event_time_ms < previous_time
@@ -338,6 +342,7 @@ pub fn settle_position_close(
             || report.last_fill_price <= Decimal::ZERO
             || !execution_ids.insert(report.execution_id.clone())
         { return Err(AccountingError::InvalidFill); }
+        expected_broker_order_id.get_or_insert(report.broker_order_id.as_str());
         cumulative = cumulative.checked_add(report.last_fill_quantity).ok_or(AccountingError::Arithmetic)?;
         if cumulative > position.quantity || report.cumulative_quantity != cumulative {
             return Err(AccountingError::InvalidFill);
