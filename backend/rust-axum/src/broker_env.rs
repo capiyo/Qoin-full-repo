@@ -5,7 +5,7 @@ use serde::Serialize;
 use zeroize::Zeroize;
 
 const PROVIDERS: &[&str] = &[
-    "binance_usdm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
+    "binance_spot", "binance_usdm", "binance_coinm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
     "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
     "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
@@ -269,6 +269,14 @@ mod tests {
         assert!(env.account_authorized("oanda", "sub-200"));
         assert!(!env.account_authorized("oanda", "sub-300"));
         assert!(!env.account_authorized("binance_usdm", "sub-100"));
+    }
+
+    #[test]
+    fn environment_provider_allowlist_covers_every_catalogue_adapter_id() {
+        let configured: std::collections::HashSet<&str> = PROVIDERS.iter().copied().collect();
+        for broker_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
+            assert!(configured.contains(broker_id), "missing environment credential support for {broker_id}");
+        }
     }
 
     #[test]
