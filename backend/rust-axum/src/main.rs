@@ -2303,6 +2303,24 @@ async fn backfill_binance_usdm_open_interest(
                 release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
                 return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"normalized open-interest event failed validation","job_id":job_id,"resumable":true})));
             }
+            match s.events.find_one(doc!{"venue":"binance_usdm","symbol":&event.symbol,"event_id":&event.event_id},None).await {
+                Ok(Some(existing)) => {
+                    let stored=existing.get_f64("open_interest").ok();
+                    if stored.is_none_or(|value|(value-observation.open_interest).abs()>1e-12) {
+                        release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("conflicting open-interest interval already stored at this timestamp")).await;
+                        return (StatusCode::CONFLICT,Json(serde_json::json!({
+                            "error":"conflicting open-interest history already exists for this symbol and timestamp; choose one interval or reconcile the source data",
+                            "job_id":job_id,"event_id":event.event_id,"timestamp_ms":event.ts_ms
+                        })));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("existing event lookup failed")).await;
+                    tracing::error!(error=%error,event_id=%event.event_id,"open-interest deduplication lookup failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest deduplication lookup failed","job_id":job_id,"resumable":true})));
+                }
+            }
             let mut document=match mongodb::bson::to_document(&event) {
                 Ok(value)=>value,
                 Err(error)=>{
