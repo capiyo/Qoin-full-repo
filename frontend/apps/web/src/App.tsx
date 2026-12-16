@@ -1928,7 +1928,7 @@ export default function App() {
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
           {selected && historicalMechanicsFrames ? (
-            <MechanicsScreen decision={null} streamStatus="historical replay" symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} historicalReplay replayFrames={historicalMechanicsFrames} onBack={()=>setHistoricalMechanicsFrames(null)} onSwitchMode={(mode)=>{if(mode==="live"){setHistoricalMechanicsFrames(null);switchInstrumentMode(selected,"live");}else setHistoricalMechanicsFrames(null);}} onOpenBacktestMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} />
+            <MechanicsScreen decision={null} streamStatus="historical replay" symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} historicalReplay replayFrames={historicalMechanicsFrames} onBack={()=>setHistoricalMechanicsFrames(null)} onSwitchMode={(mode)=>{if(mode==="live"){setHistoricalMechanicsFrames(null);switchInstrumentMode(selected,"live");}else setHistoricalMechanicsFrames(null);}} onOpenBacktestMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} showBacktestsPane={false} />
           ) : selected && selectedMode === "live" ? (
             <MechanicsScreen
               decision={vector}
@@ -1942,6 +1942,7 @@ export default function App() {
               demoPrice={selected.demoPrice}
               onBack={closeInstrument}
               onSwitchMode={(mode) => switchInstrumentMode(selected, mode)}
+              showBacktestsPane={false}
             />
           ) : selected ? (
             <div className="desktop-mechanics-backtest-state">
