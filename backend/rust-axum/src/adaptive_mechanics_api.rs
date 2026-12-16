@@ -1,16 +1,21 @@
-//! Authenticated adaptive Mechanics schema discovery endpoint.
+//! Authenticated adaptive Mechanics schema discovery and window learning API.
 //!
-//! This endpoint previews the exact variable intersection for an instrument and
-//! provider capability set. It does not accept a trading decision or authorize
-//! execution; the live provider adapters remain the source of production
-//! capabilities and must call the same discovery function server-side.
+//! Provider adapters are expected to call these contracts with server-derived
+//! instrument metadata and provider capabilities. The persisted learner stores
+//! only schema/relationship statistics, never raw market rows.
 use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use mongodb::{
+    bson::{doc, Document},
+    options::ReplaceOptions,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
     adaptive_mechanics::{
-        discover_adaptive_schema, InstrumentFeatureMetadata, ProviderVariableCapability,
+        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
+        AdaptiveRelationshipState, AdaptiveWindowSnapshot, InstrumentFeatureMetadata,
+        ProviderVariableCapability,
     },
     handlers::authenticated_owner_uid,
     models::AppState,
@@ -42,5 +47,108 @@ pub(super) async fn discover(
         "preview_only": true,
         "execution_authorized": false,
         "schema": schema_value
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ObserveAdaptiveWindowRequest {
+    pub instrument: InstrumentFeatureMetadata,
+    pub provider_capabilities: Vec<ProviderVariableCapability>,
+    pub snapshot: AdaptiveWindowSnapshot,
+    #[serde(default)]
+    pub config: Option<AdaptiveMechanicsConfig>,
+}
+
+/// Evaluate using relationships from earlier windows, then learn from the
+/// current completed window and persist only compact sufficient statistics.
+/// The order is intentional: today's window cannot train its own decision.
+pub(super) async fn observe(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ObserveAdaptiveWindowRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    let schema = discover_adaptive_schema(
+        &request.instrument,
+        &request.provider_capabilities,
+    ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    if request.snapshot.instrument_id != schema.instrument_id
+        || request.snapshot.venue_id != schema.venue_id
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let collection = state.database.collection::<Document>("adaptive_mechanics_sessions");
+    let filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "schema_version": 2_i32,
+    };
+    let stored = collection.find_one(filter.clone(), None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut relationships = if let Some(document) = stored {
+        let state_document = document.get_document("relationship_state")
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .clone();
+        let restored: AdaptiveRelationshipState = mongodb::bson::from_document(state_document)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if restored.schema_fingerprint != schema.schema_fingerprint {
+            return Err(StatusCode::CONFLICT);
+        }
+        restored
+    } else {
+        AdaptiveRelationshipState::new(&schema)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+    };
+
+    let config = request.config.unwrap_or_default();
+    let decision = evaluate_adaptive_snapshot(
+        &schema,
+        &relationships,
+        &request.snapshot,
+        &config,
+    ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+
+    relationships.observe_window(&schema, &request.snapshot)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+
+    let schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let relationship_document = mongodb::bson::to_document(&relationships)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let checkpoint = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "schema_version": 2_i32,
+        "schema": schema_document,
+        "relationship_state": relationship_document,
+        "last_window_end_ms": request.snapshot.event_time_cutoff_ms,
+        "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+    };
+    collection.replace_one(
+        filter,
+        checkpoint,
+        Some(ReplaceOptions::builder().upsert(true).build()),
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let decision_value = serde_json::to_value(decision)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(json!({
+        "owner_uid": owner_uid,
+        "engine": "funspot-adaptive-mechanics-v1",
+        "schema_version": 2,
+        "decision": decision_value,
+        "learner": {
+            "observations_after_update": relationships.observations,
+            "variable_count": schema.variables.len(),
+            "schema_fingerprint": schema.schema_fingerprint,
+            "last_window_end_ms": relationships.last_window_end_ms
+        },
+        "raw_market_data_persisted": false,
+        "execution_authorized": false
     })))
 }
