@@ -1,0 +1,225 @@
+use crate::*;
+use axum::{body::to_bytes, response::Response};
+
+const SESSION_MS: i64 = 60 * 60 * 1_000;
+const CHECKPOINTS: i64 = 6;
+const CHECKPOINT_MS: i64 = SESSION_MS / CHECKPOINTS;
+const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct StartBacktestSession {
+    provider: String,
+    request: serde_json::Value,
+}
+
+fn session_filter(session_id: &str, owner_uid: &str) -> Document {
+    doc! { "session_id": session_id, "owner_uid": owner_uid }
+}
+
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<StartBacktestSession>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let provider = input.provider.trim().to_ascii_lowercase();
+    if !matches!(provider.as_str(), "binance_usdm" | "binance_spot" | "exness" | "mt5") {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"unsupported historical stream provider"})));
+    }
+    let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
+    };
+    let Some(to_ms) = input.request.get("to_ms").and_then(serde_json::Value::as_i64) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.to_ms is required"})));
+    };
+    if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
+    }
+    match state.backtest_sessions.find_one(doc!{
+        "owner_uid": &owner_uid, "status": {"$in":["queued","running","recovering"]}
+    }, None).await {
+        Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an autonomous backtest session is already active"}))),
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"active backtest session lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+        }
+        Ok(None) => {}
+    }
+    let session_id = mongodb::bson::oid::ObjectId::new().to_hex();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let request_bson = match mongodb::bson::to_bson(&input.request) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string()}))),
+    };
+    let document = doc! {
+        "session_id": &session_id, "owner_uid": &owner_uid, "provider": &provider,
+        "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
+        "status": "queued", "duration_ms": SESSION_MS, "checkpoint_interval_ms": CHECKPOINT_MS,
+        "checkpoint_index": 0_i64, "checkpoint_count": CHECKPOINTS,
+        "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + CHECKPOINT_MS,
+        "created_at_ms": now_ms, "updated_at_ms": now_ms,
+        "checkpoints": mongodb::bson::Bson::Array(vec![]),
+        "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
+        "live_orders_submitted": false, "real_account_mutations": false
+    };
+    if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
+        tracing::error!(error=%error,session_id=%session_id,"backtest session insert failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+    }
+    let worker_state = state.clone();
+    let worker_headers = headers.clone();
+    let worker_owner = owner_uid.clone();
+    let worker_session = session_id.clone();
+    tokio::spawn(async move {
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms).await;
+    });
+    (StatusCode::ACCEPTED, Json(serde_json::json!({
+        "session_id": session_id, "status":"queued", "duration_ms":SESSION_MS,
+        "checkpoint_interval_ms":CHECKPOINT_MS, "checkpoint_count":CHECKPOINTS
+    })))
+}
+
+pub(crate) async fn get(
+    State(state): State<AppState>, headers: HeaderMap, Path(session_id): Path<String>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    match state.backtest_sessions.find_one(session_filter(&session_id, &owner_uid), None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document)
+                .unwrap_or_else(|_|serde_json::json!({"error":"stored backtest session is invalid"}))))
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest session not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error,session_id=%session_id,"backtest session read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+        }
+    }
+}
+
+async fn run_provider(
+    state: AppState, headers: HeaderMap, provider: &str, mut request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let response: Response = match provider {
+        "binance_usdm" => {
+            let input: crate::binance_historical_stream::BinanceUsdMStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::binance_historical_stream::run_binance_usdm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "binance_spot" => {
+            let input: crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "exness" => {
+            let input: crate::exness_api::ExnessStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::exness_api::run_exness_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "mt5" => {
+            let input: crate::broker_mt5_bridge::Mt5StatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::broker_mt5_bridge::run_mt5_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        _ => return Err("unsupported historical stream provider".into()),
+    };
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await.map_err(|error|error.to_string())?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error|format!("provider returned invalid JSON ({status}): {error}"))?;
+    if !status.is_success() {
+        return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
+    }
+    request.as_object_mut().map(|object|object.remove("to_ms"));
+    Ok(value)
+}
+
+fn compact_result(value: &serde_json::Value) -> serde_json::Value {
+    let mut result = value.clone();
+    if let Some(object) = result.as_object_mut() {
+        if let Some(decisions) = object.get_mut("decisions").and_then(serde_json::Value::as_array_mut) {
+            if decisions.len() > 100 { *decisions = decisions.split_off(decisions.len()-100); }
+        }
+        if let Some(execution) = object.get_mut("execution").and_then(serde_json::Value::as_object_mut) {
+            if let Some(fills) = execution.get_mut("fills").and_then(serde_json::Value::as_array_mut) {
+                if fills.len() > 500 { *fills = fills.split_off(fills.len()-500); }
+            }
+            if let Some(curve) = execution.get_mut("equity_curve").and_then(serde_json::Value::as_array_mut) {
+                if curve.len() > 500 { *curve = curve.split_off(curve.len()-500); }
+            }
+        }
+    }
+    result
+}
+
+async fn run_session(
+    state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
+    provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
+) {
+    let filter = session_filter(&session_id, &owner_uid);
+    let started = chrono::Utc::now().timestamp_millis();
+    let _ = state.backtest_sessions.update_one(filter.clone(), doc!{"$set":{
+        "status":"running","started_at_ms":started,"updated_at_ms":started,
+        "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
+    }},None).await;
+    let mut checkpoints = Vec::new();
+    let mut latest_result = serde_json::Value::Null;
+    for checkpoint in 1..=CHECKPOINTS {
+        let due = started.saturating_add(checkpoint * CHECKPOINT_MS);
+        let now = chrono::Utc::now().timestamp_millis();
+        if due > now {
+            tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)).await;
+        }
+        let cutoff = if checkpoint == CHECKPOINTS { to_ms } else {
+            from_ms.saturating_add(((to_ms-from_ms) as i128 * checkpoint as i128 / CHECKPOINTS as i128) as i64)
+        };
+        let mut checkpoint_request = request.clone();
+        if let Some(object) = checkpoint_request.as_object_mut() { object.insert("to_ms".into(),serde_json::json!(cutoff)); }
+        let attempt = run_provider(state.clone(),headers.clone(),&provider,checkpoint_request).await;
+        let completed_at = chrono::Utc::now().timestamp_millis();
+        match attempt {
+            Ok(value) => {
+                let result = compact_result(&value);
+                let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let events = value.get("events_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let windows = value.get("windows_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                checkpoints.push(serde_json::json!({
+                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "status":"evaluated","run_id":run_id,"events_processed":events,
+                    "windows_processed":windows,"simulated_fills":fills,"net_pnl":pnl
+                }));
+                latest_result = result;
+            }
+            Err(error) => {
+                checkpoints.push(serde_json::json!({
+                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "status":"no_valid_edge_or_data","error":error
+                }));
+            }
+        }
+        let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
+        let result_bson = mongodb::bson::to_bson(&latest_result).unwrap_or(mongodb::bson::Bson::Null);
+        let update = state.backtest_sessions.update_one(filter.clone(),doc!{"$set":{
+            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
+            "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
+            "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"}
+        }},None).await;
+        if let Err(error) = update {
+            tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
+            return;
+        }
+    }
+    if latest_result.is_null() {
+        let _ = state.backtest_sessions.update_one(filter,doc!{"$set":{
+            "status":"failed","error":"no checkpoint produced a valid provider replay",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }},None).await;
+    }
+}

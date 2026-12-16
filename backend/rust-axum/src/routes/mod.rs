@@ -2254,6 +2254,9 @@ pub(crate) async fn run(){
     let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
+    let backtest_sessions:Collection<Document>=db.collection("backtest_sessions");
+    backtest_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"session_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("autonomous backtest session identity index");
+    backtest_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"created_at_ms":-1}).build(),None).await.expect("owner-scoped autonomous backtest session index");
     let backtest_runs:Collection<Document>=db.collection("backtest_runs");
     let backtest_fills:Collection<Document>=db.collection("backtest_fills");
     backtest_fills.create_index(
@@ -2535,7 +2538,7 @@ pub(crate) async fn run(){
     ))).expect("Exness broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_runs,backtest_fills,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_sessions,backtest_runs,backtest_fills,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, instrument_weight_states, market_instrument_definitions,
         weight_book: crate::asset_universe::ConcurrentWeightBook::default(),
         algorithm_selections, broker_accounts,
@@ -2596,6 +2599,8 @@ pub(crate) async fn run(){
         .route("/internal/brokers/exness/quote",get(exness_api::get_latest_quote))
         .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
+        .route("/internal/backtest/sessions",post(crate::backtest_sessions::start))
+        .route("/internal/backtest/sessions/:session_id",get(crate::backtest_sessions::get))
         .route("/internal/backtest/state-paced/exness-stream",post(exness_api::run_exness_state_paced_backtest))
         .route("/internal/backtest/state-paced/binance-usdm-stream",post(crate::binance_historical_stream::run_binance_usdm_state_paced_backtest))
         .route("/internal/backtest/runs",get(crate::binance_historical_stream::list_backtest_runs))

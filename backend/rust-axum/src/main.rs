@@ -29,6 +29,7 @@ mod algorithm_entitlements;
 mod edge_strategy;
 mod backtest;
 mod backtest_jobs;
+mod backtest_sessions;
 mod research_statistics;
 mod set_ledger;
 mod order_safety;
