@@ -487,7 +487,8 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     canvas.addEventListener("pointerup", pointerUp); canvas.addEventListener("pointercancel", pointerUp);
     canvas.addEventListener("wheel", wheel, { passive: false });
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
-    if (mode === "main" && (decision?.attention?.length ?? 0) === 7) {
+    const attentionCount = decision?.attention?.length ?? decision?.market_mechanics?.attention?.length ?? 0;
+    if (mode === "main" && domains.length > 0 && attentionCount === domains.length) {
       const animate = (time: number) => { draw(time); raf = window.requestAnimationFrame(animate); };
       raf = window.requestAnimationFrame(animate);
     }
@@ -501,7 +502,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
       gl.deleteBuffer(sphereVertexBuffer); gl.deleteBuffer(sphereIndexBuffer); gl.deleteBuffer(lineBuffer);
       gl.deleteProgram(sphereProgram); gl.deleteProgram(lineProgram);
     };
-  }, [mode, decision?.attention?.length]);
+  }, [mode, decision?.attention?.length, decision?.market_mechanics?.attention?.length, domains.length]);
   useEffect(() => {
     drawRef.current?.();
   }, [renderScene]);
