@@ -1126,6 +1126,7 @@ pub(crate) async fn get_order_operation(
 fn position_operation_status_after_reconciliation(result: &str) -> &'static str {
     match result {
         "provider_rejected" => "rejected",
+        "settled" => "settled",
         "protection_confirmed" => "reconciled",
         "confirmed_closed" | "partial_close_filled" => "incomplete",
         _ => "incomplete",
@@ -1207,56 +1208,95 @@ pub(crate) async fn get_position_operation(
                                     Ok(positions)=>{
                                         let current=positions.iter().find(|position|position.position_id==position_id);
                                         if operation_kind=="position_close" {
-                                            if current.is_none() {
-                                                reconciliation_status=Some("confirmed_closed".into());
-                                            } else if operation.get_str("volume").ok()==Some("all") {
-                                                reconciliation_status=Some("still_open".into());
-                                            } else {
-                                                let receipt=operation.get_document("receipt").ok()
-                                                    .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
-                                                let from_ms=operation.get_i64("created_at_ms").unwrap_or(0);
-                                                let to_ms=chrono::Utc::now().timestamp_millis();
-                                                if let Some(receipt)=receipt {
-                                                    match adapter.execution_reports(
-                                                        &owner_uid,&account_id,&receipt.broker_order_id,from_ms,to_ms
-                                                    ).await {
-                                                        Ok(reports)=>{
-                                                            match summarize_close_execution_reports(
-                                                                &reports,&broker_id,&account_id,&receipt.broker_order_id,from_ms,to_ms
-                                                            ) {
-                                                                Ok(filled)=>{
-                                                                    let requested=operation.get_str("volume").ok()
-                                                                        .and_then(|value|value.parse::<Decimal>().ok());
-                                                                    if let Some(requested)=requested {
-                                                                        if filled==requested {
-                                                                            reconciliation_status=Some("partial_close_filled".into());
-                                                                        } else if filled<requested {
-                                                                            reconciliation_status=Some("partial_close_incomplete".into());
-                                                                        } else {
-                                                                            reconciliation_status=Some("close_fill_exceeds_requested_volume".into());
-                                                                        }
-                                                                        execution_reconciliation=Some(doc!{
-                                                                            "broker_order_id":&receipt.broker_order_id,
-                                                                            "fill_count":reports.len() as i64,
-                                                                            "filled_quantity":filled.normalize().to_string(),
-                                                                            "requested_quantity":requested.normalize().to_string(),
-                                                                            "execution_ids":reports.iter().map(|report|report.execution_id.clone()).collect::<Vec<_>>()
-                                                                        });
+                                            let receipt=operation.get_document("receipt").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+                                            let from_ms=operation.get_i64("created_at_ms").unwrap_or(0);
+                                            let to_ms=chrono::Utc::now().timestamp_millis();
+                                            let pre_close_position=operation.get_document("pre_close_position").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerPositionSnapshot>(value.clone()).ok());
+                                            let account_currency=operation.get_str("account_currency").ok().map(str::to_owned);
+                                            if let (Some(receipt),Some(pre_close_position),Some(account_currency))=(receipt,pre_close_position,account_currency) {
+                                                match adapter.execution_reports(
+                                                    &owner_uid,&account_id,&receipt.broker_order_id,from_ms,to_ms
+                                                ).await {
+                                                    Ok(reports)=>{
+                                                        match summarize_close_execution_reports(
+                                                            &reports,&broker_id,&account_id,&receipt.broker_order_id,from_ms,to_ms
+                                                        ) {
+                                                            Ok(filled)=>{
+                                                                let requested=if operation.get_str("volume").ok()==Some("all") {
+                                                                    Some(pre_close_position.quantity)
+                                                                } else {
+                                                                    operation.get_str("volume").ok().and_then(|value|value.parse::<Decimal>().ok())
+                                                                };
+                                                                if let Some(requested)=requested {
+                                                                    let expected_remaining=pre_close_position.quantity.checked_sub(filled);
+                                                                    let position_converged=if requested==pre_close_position.quantity {
+                                                                        current.is_none()
                                                                     } else {
-                                                                        reconciliation_error=Some("partial-close request volume is missing or invalid in the durable operation record".into());
+                                                                        current.is_some_and(|position| expected_remaining==Some(position.quantity))
+                                                                    };
+                                                                    let fill_complete=filled==requested;
+                                                                    execution_reconciliation=Some(doc!{
+                                                                        "broker_order_id":&receipt.broker_order_id,
+                                                                        "fill_count":reports.len() as i64,
+                                                                        "filled_quantity":filled.normalize().to_string(),
+                                                                        "requested_quantity":requested.normalize().to_string(),
+                                                                        "execution_ids":reports.iter().map(|report|report.execution_id.clone()).collect::<Vec<_>>(),
+                                                                        "position_converged":position_converged,
+                                                                        "accounting_status":"pending"
+                                                                    });
+                                                                    if !fill_complete {
+                                                                        reconciliation_status=Some(if filled<requested {
+                                                                            "partial_close_incomplete"
+                                                                        } else {
+                                                                            "close_fill_exceeds_requested_volume"
+                                                                        }.into());
+                                                                    } else if !position_converged {
+                                                                        reconciliation_status=Some(if current.is_none() {
+                                                                            "position_closed_but_fill_quantity_mismatch"
+                                                                        } else {
+                                                                            "position_quantity_not_converged"
+                                                                        }.into());
+                                                                    } else {
+                                                                        match crate::execution_accounting::settle_position_close(
+                                                                            &pre_close_position,&account_currency,&reports,
+                                                                            &std::collections::HashMap::new(),to_ms
+                                                                        ) {
+                                                                            Ok(settlement)=>{
+                                                                                match mongodb::bson::to_document(&settlement) {
+                                                                                    Ok(settlement_doc)=>{
+                                                                                        if let Some(details)=execution_reconciliation.as_mut() {
+                                                                                            details.insert("settlement",settlement_doc);
+                                                                                            details.insert("accounting_status","settled");
+                                                                                        }
+                                                                                        reconciliation_status=Some("settled".into());
+                                                                                    }
+                                                                                    Err(error)=>{
+                                                                                        reconciliation_error=Some(format!("fills and position were reconciled, but settlement serialization failed: {error}"));
+                                                                                        reconciliation_status=Some("accounting_pending".into());
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            Err(error)=>{
+                                                                                reconciliation_error=Some(format!("fills and position were reconciled, but accounting requires additional verified inputs: {error}"));
+                                                                                reconciliation_status=Some("accounting_pending".into());
+                                                                            }
+                                                                        }
                                                                     }
+                                                                } else {
+                                                                    reconciliation_error=Some("requested close quantity is missing or invalid in the durable operation record".into());
+                                                                    reconciliation_status=Some("accounting_pending".into());
                                                                 }
-                                                                Err(error)=>reconciliation_error=Some(error),
                                                             }
+                                                            Err(error)=>reconciliation_error=Some(error),
                                                         }
-                                                        Err(error)=>reconciliation_error=Some(error.to_string()),
                                                     }
-                                                } else {
-                                                    reconciliation_error=Some("broker close receipt is unavailable; execution history cannot be correlated".into());
+                                                    Err(error)=>reconciliation_error=Some(error.to_string()),
                                                 }
-                                                if reconciliation_status.is_none() {
-                                                    reconciliation_status=Some("partial_close_requires_fill_reconciliation".into());
-                                                }
+                                            } else {
+                                                reconciliation_error=Some("pre-close position, account currency or broker receipt is missing; settlement cannot be reconstructed".into());
+                                                reconciliation_status=Some("accounting_pending".into());
                                             }
                                         } else if let Some(position)=current {
                                             let expected_sl=operation.get_str("requested_stop_loss").unwrap_or("");
@@ -1293,7 +1333,7 @@ pub(crate) async fn get_position_operation(
                     "reconciliation_status":result,
                     "last_reconciled_at_ms":chrono::Utc::now().timestamp_millis()
                 };
-                if matches!(result, "provider_rejected" | "confirmed_closed" | "protection_confirmed" | "partial_close_filled") {
+                if matches!(result, "provider_rejected" | "confirmed_closed" | "protection_confirmed" | "partial_close_filled" | "settled") {
                     update.insert("status", position_operation_status_after_reconciliation(result));
                 }
                 if result=="confirmed_closed"||result=="partial_close_filled" {
@@ -1326,7 +1366,7 @@ pub(crate) async fn get_position_operation(
                 "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
                 "reconciliation_error": reconciliation_error,
                 "execution_reconciliation": operation.get_document("execution_reconciliation").ok(),
-                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "incomplete" | "reconciliation_required" | "manual_reconciliation_required" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "provider_pending" | "provider_status_unavailable")
+                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "incomplete" | "reconciliation_required" | "manual_reconciliation_required" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "position_closed_but_fill_quantity_mismatch" | "position_quantity_not_converged" | "accounting_pending" | "provider_pending" | "provider_status_unavailable")
             }))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
