@@ -104,7 +104,12 @@ impl OrderLifecycle {
         // A terminal order may still receive a duplicate fill delivery. Let the
         // fill handler verify its immutable execution fingerprint first; it
         // rejects any genuinely new fill against the terminal state.
+        // Broker cancel acknowledgements can race with executions already
+        // completed at the venue. Accept a previously unseen execution after
+        // cancellation so the durable ledger can reconcile the true final fill.
         if self.status.is_terminal()
+            && !(self.status == OrderStatus::Cancelled
+                && matches!(event, BrokerEvent::PartialFill { .. } | BrokerEvent::Filled { .. }))
             && !matches!(event, BrokerEvent::PartialFill { .. } | BrokerEvent::Filled { .. })
         {
             return Err(LifecycleError::TerminalOrder);
@@ -242,7 +247,7 @@ impl OrderLifecycle {
                 Err(LifecycleError::ConflictingExecutionReplay)
             };
         }
-        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending) {
+        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending | OrderStatus::Cancelled) {
             return Err(if self.status == OrderStatus::PendingSubmit {
                 LifecycleError::MissingBrokerOrderId
             } else {
@@ -268,6 +273,10 @@ impl OrderLifecycle {
         self.execution_payloads.insert(execution_id, payload_fingerprint);
         self.status = if next_filled == self.requested_quantity {
             OrderStatus::Filled
+        } else if self.status == OrderStatus::Cancelled {
+            // Preserve the broker-confirmed cancellation of the unfilled
+            // remainder while recording the late-arriving executed quantity.
+            OrderStatus::Cancelled
         } else if self.status == OrderStatus::CancelPending {
             OrderStatus::CancelPending
         } else {
@@ -452,6 +461,32 @@ mod tests {
         assert_eq!(order.status, OrderStatus::CancelPending);
         order.apply(BrokerEvent::Filled { execution_id: "exec-2".into(), quantity: d("7"), price: d("101") }).unwrap();
         assert_eq!(order.status, OrderStatus::Filled);
+    }
+
+    #[test]
+    fn execution_report_arriving_after_cancel_ack_is_still_accounted_once() {
+        let mut order = accepted();
+        order.apply(BrokerEvent::CancelRequested).unwrap();
+        order.apply(BrokerEvent::Cancelled).unwrap();
+
+        let late_fill = BrokerEvent::PartialFill {
+            execution_id: "venue-race-fill".into(),
+            quantity: d("2"),
+            price: d("100"),
+        };
+        assert!(order.apply(late_fill.clone()).unwrap());
+        assert_eq!(order.status, OrderStatus::Cancelled);
+        assert_eq!(order.filled_quantity, d("2"));
+        assert!(!order.apply(late_fill).unwrap());
+        assert_eq!(order.filled_quantity, d("2"));
+
+        order.apply(BrokerEvent::Filled {
+            execution_id: "venue-final-fill".into(),
+            quantity: d("8"),
+            price: d("101"),
+        }).unwrap();
+        assert_eq!(order.status, OrderStatus::Filled);
+        assert_eq!(order.filled_quantity, d("10"));
     }
 
     #[test]
