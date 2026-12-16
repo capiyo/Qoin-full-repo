@@ -206,8 +206,10 @@ pub struct AdaptiveRelationshipState {
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
     pub observations: u64,
-    pub means: Vec<f64>,
-    /// Row-major online co-moment matrix; only jointly observed pairs advance.
+    /// Pair-specific online means, required when coordinates are intermittently missing.
+    pub pair_means_left: Vec<f64>,
+    pub pair_means_right: Vec<f64>,
+    /// Row-major pairwise co-moment matrix; only jointly observed pairs advance.
     pub co_moment: Vec<f64>,
     pub pair_counts: Vec<u64>,
     pub last_window_end_ms: Option<i64>,
@@ -222,7 +224,8 @@ impl AdaptiveRelationshipState {
             schema_fingerprint: schema.schema_fingerprint.clone(),
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
             observations: 0,
-            means: vec![0.0; n],
+            pair_means_left: vec![0.0; n * n],
+            pair_means_right: vec![0.0; n * n],
             co_moment: vec![0.0; n * n],
             pair_counts: vec![0; n * n],
             last_window_end_ms: None,
@@ -247,24 +250,27 @@ impl AdaptiveRelationshipState {
         }
         let values = ordered_values(schema, snapshot);
         let n = values.len();
-        // Pairwise online covariance; missing coordinates do not get imputed.
+        // Pair-specific bivariate Welford updates. This remains statistically
+        // correct when each provider feature has a different missing-data pattern.
         for i in 0..n {
             let Some(x) = values[i] else { continue };
-            let count_i = self.pair_counts[i * n + i].saturating_add(1);
-            let delta_i = x - self.means[i];
-            self.means[i] += delta_i / count_i as f64;
-            self.co_moment[i * n + i] += delta_i * (x - self.means[i]);
-            self.pair_counts[i * n + i] = count_i;
-            for j in (i + 1)..n {
+            for j in i..n {
                 let Some(y) = values[j] else { continue };
                 let idx = i * n + j;
                 let reverse = j * n + i;
                 let count = self.pair_counts[idx].saturating_add(1);
-                let delta_j = y - self.means[j];
-                self.co_moment[idx] += delta_i * delta_j;
-                self.co_moment[reverse] = self.co_moment[idx];
+                let delta_left = x - self.pair_means_left[idx];
+                let delta_right = y - self.pair_means_right[idx];
+                self.pair_means_left[idx] += delta_left / count as f64;
+                self.pair_means_right[idx] += delta_right / count as f64;
+                self.co_moment[idx] += delta_left * (y - self.pair_means_right[idx]);
                 self.pair_counts[idx] = count;
-                self.pair_counts[reverse] = count;
+                if i != j {
+                    self.pair_means_left[reverse] = self.pair_means_right[idx];
+                    self.pair_means_right[reverse] = self.pair_means_left[idx];
+                    self.co_moment[reverse] = self.co_moment[idx];
+                    self.pair_counts[reverse] = count;
+                }
             }
         }
         self.observations = self.observations.saturating_add(1);
@@ -280,12 +286,10 @@ impl AdaptiveRelationshipState {
             for j in (i + 1)..n {
                 let idx = i * n + j;
                 let count = self.pair_counts[idx];
-                let left_count = self.pair_counts[i * n + i];
-                let right_count = self.pair_counts[j * n + j];
-                if count < 2 || left_count < 2 || right_count < 2 { continue; }
+                if count < 2 { continue; }
                 let cov = self.co_moment[idx] / (count - 1) as f64;
-                let left_var = self.co_moment[i * n + i] / (left_count - 1) as f64;
-                let right_var = self.co_moment[j * n + j] / (right_count - 1) as f64;
+                let left_var = self.co_moment[i * n + i] / (self.pair_counts[i * n + i] - 1) as f64;
+                let right_var = self.co_moment[j * n + j] / (self.pair_counts[j * n + j] - 1) as f64;
                 let denom = (left_var.max(0.0) * right_var.max(0.0)).sqrt();
                 if denom > f64::EPSILON {
                     let corr = (cov / denom).clamp(-1.0, 1.0);
