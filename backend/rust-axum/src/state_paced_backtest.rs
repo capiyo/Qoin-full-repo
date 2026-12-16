@@ -1096,6 +1096,27 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         );
     }
 
+    if metadata.data_mode != BacktestDataMode::Synthetic
+        && config.window_ms != ADAPTIVE_WINDOW_DURATION_MS
+    {
+        return Err("adaptive provider-backed backtests require exact five-minute windows".to_owned());
+    }
+    let adaptive_schema = match (metadata.market_profile, metadata.instrument_id.as_deref()) {
+        (Some(profile), Some(instrument_id)) if metadata.data_mode != BacktestDataMode::Synthetic => {
+            Some(adaptive_schema_for_profile(profile, instrument_id, &metadata.venue, &metadata.symbol)?)
+        }
+        _ => None,
+    };
+    let mut adaptive_relationships = adaptive_schema.as_ref()
+        .map(AdaptiveRelationshipState::new)
+        .transpose()
+        .map_err(|error| format!("adaptive learner initialization failed: {error}"))?;
+    let adaptive_config = AdaptiveMechanicsConfig {
+        learning_only_ms: config.learning_only_ms,
+        learned_weight: config.learned_weight,
+        live_weight: config.live_weight,
+        ..AdaptiveMechanicsConfig::default()
+    };
     let scope = dataset_digest_scope(&metadata, config, engine, model_version);
     let mut dataset_digest = DatasetDigest::new(&scope);
     let mut state = SymbolState::default();
@@ -1216,6 +1237,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 &state,
                 metadata.market_profile,
                 metadata.instrument_id.as_deref(),
+                adaptive_schema.as_ref(),
+                adaptive_relationships.as_mut(),
+                &adaptive_config,
             )?;
             decisions.push(decision);
         }
@@ -1241,6 +1265,13 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     let run_config = serde_json::json!({
         "state_paced": config,
         "engine": engine,
+        "adaptive_engine": adaptive_schema.as_ref().map(|schema| serde_json::json!({
+            "engine": "funspot-adaptive-mechanics-v1",
+            "schema_version": 2,
+            "schema_fingerprint": schema.schema_fingerprint,
+            "variable_keys": schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
+            "config": adaptive_config,
+        })),
         "source": &metadata,
     });
     let run_id = deterministic_backtest_run_id(&dataset_hash, model_version, &run_config);
@@ -1293,6 +1324,17 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "wait_count": wait_count,
         "no_lookahead": true,
         "execution_mode": "decisions_only",
+        "adaptive_engine": adaptive_schema.as_ref().map(|schema| serde_json::json!({
+            "engine": "funspot-adaptive-mechanics-v1",
+            "schema_version": 2,
+            "schema_fingerprint": schema.schema_fingerprint,
+            "variable_count": schema.variables.len(),
+            "variable_keys": schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
+            "learning_observations": adaptive_relationships.as_ref().map(|state| state.observations).unwrap_or_default(),
+            "learned_weight": adaptive_config.learned_weight,
+            "live_weight": adaptive_config.live_weight,
+            "learning_only_ms": adaptive_config.learning_only_ms,
+        })),
     });
     let run = BacktestRun {
         run_id,
