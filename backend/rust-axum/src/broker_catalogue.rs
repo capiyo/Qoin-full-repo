@@ -249,7 +249,9 @@ mod tests {
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
         for id in ["pepperstone", "ic_markets"] {
             let provider = items.iter().find(|item| item["id"] == id).unwrap();
-            assert_eq!(provider["execution_status"], "adapter_scaffolded");
+            // The MT5 bridge transport exists, but broker-specific account
+            // connectivity and trading authorization remain unverified.
+            assert_eq!(provider["execution_status"], "mt5_bridge_available");
             assert_eq!(provider["execution_ready"], false);
         }
         let hfm = items.iter().find(|item| item["id"] == "hfm").unwrap();
