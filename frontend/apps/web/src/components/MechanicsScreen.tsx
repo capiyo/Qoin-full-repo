@@ -54,6 +54,26 @@ const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
   ],
 };
 
+type AdaptiveReplayDecision = QoinVectorDecision & {
+  feature_names?: string[];
+  feature_values?: Array<number | null>;
+  attention?: number[][];
+  learned_relationships?: number[][];
+  attended_features?: number[];
+  directional_contributions?: number[];
+  action?: string;
+};
+
+function isAdaptiveReplayDecision(decision: QoinVectorDecision | null): decision is AdaptiveReplayDecision {
+  const trace = decision as AdaptiveReplayDecision | null;
+  const count = trace?.feature_names?.length ?? 0;
+  return count > 0
+    && trace?.attention?.length === count
+    && trace.attention.every(row => row.length === count)
+    && trace.learned_relationships?.length === count
+    && trace.learned_relationships.every(row => row.length === count);
+}
+
 function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   const value = market.toLowerCase().replace(/[^a-z]/g, "");
   if (/(forex|fx|currency|currencies|foreignexchange)/.test(value)) return "forex";
@@ -61,17 +81,22 @@ function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   return "derivatives";
 }
 function featureIndex(decision: QoinVectorDecision | null, key: string, expectedProfile: string): number {
+  if (isAdaptiveReplayDecision(decision)) return decision.feature_names!.indexOf(key);
   const profile = decision?.market_mechanics;
   return profile?.profile === expectedProfile && Array.isArray(profile.feature_names) ? profile.feature_names.indexOf(key) : -1;
 }
 function featureValue(decision: QoinVectorDecision | null, key: string, expectedProfile: string): number | undefined {
   const index = featureIndex(decision, key, expectedProfile);
-  const value = index >= 0 ? decision?.market_mechanics?.attended_features?.[index] : undefined;
+  const value = index >= 0
+    ? isAdaptiveReplayDecision(decision) ? decision.attended_features?.[index] : decision?.market_mechanics?.attended_features?.[index]
+    : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 function featureAttention(decision: QoinVectorDecision | null, fromKey: string, toKey: string, expectedProfile: string): number | undefined {
   const from = featureIndex(decision, fromKey, expectedProfile), to = featureIndex(decision, toKey, expectedProfile);
-  const value = from >= 0 && to >= 0 ? decision?.market_mechanics?.attention?.[from]?.[to] : undefined;
+  const value = from >= 0 && to >= 0
+    ? isAdaptiveReplayDecision(decision) ? decision.attention?.[from]?.[to] : decision?.market_mechanics?.attention?.[from]?.[to]
+    : undefined;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
@@ -101,7 +126,7 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     return value == null ? undefined : Math.max(0, Math.min(1, value));
   };
   if (mode === "main") {
-    const positions = fibonacciSphere(7, 2.45, 0.42);
+    const positions = fibonacciSphere(domains.length, 2.45, 0.42);
     const nodes = domains.map((domain, i): SceneNode => {
       const value = influence(domain.key);
       const base = positions[i];
@@ -112,16 +137,18 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       };
     });
     const profileDecision = decision?.market_mechanics;
-    const action = String(profileDecision?.profile === marketProfile ? profileDecision.decision : "").toUpperCase();
+    const action = isAdaptiveReplayDecision(decision)
+      ? String(decision.action ?? decision.decision ?? "").toUpperCase()
+      : String(profileDecision?.profile === marketProfile ? profileDecision.decision : "").toUpperCase();
     const outcome = action === "BUY" || action === "SELL" ? action : "NEUTRAL";
     const forceIndex = nodes.length;
     nodes.push({ id: "force", label: outcome, point: [0, 0.18, 0], kind: "center", radius: 22 });
     const edges: SceneEdge[] = [];
 
-    // Fully connect the seven main variables: 7 choose 2 = 21 peer links.
+    // Fully connect every discovered market variable, regardless of schema size.
     // Use the mean of both directed attention weights where available.
-    for (let from = 0; from < 7; from++) {
-      for (let to = from + 1; to < 7; to++) {
+    for (let from = 0; from < domains.length; from++) {
+      for (let to = from + 1; to < domains.length; to++) {
         const forward = attention(domains[from].key, domains[to].key);
         const reverse = attention(domains[to].key, domains[from].key);
         const strength = forward != null && reverse != null
@@ -131,8 +158,8 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
       }
     }
 
-    // All seven variables then converge on the shared BUY / SELL / NEUTRAL force.
-    for (let index = 0; index < 7; index++) {
+    // All discovered variables converge on the shared BUY / SELL / NEUTRAL force.
+    for (let index = 0; index < domains.length; index++) {
       edges.push({ from: index, to: forceIndex, strength: attention(domains[index].key, domains[index].key) ?? Math.abs(influence(domains[index].key)), terminal: true });
     }
     return { nodes, edges };
@@ -475,16 +502,20 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
     drawRef.current?.();
   }, [renderScene]);
 
-  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? "Seven market vectors converging on one force node that displays BUY or SELL when the engine decides. Select a vector to inspect its feeders." : "WebGL three-dimensional feeder field."}>
+  return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? `${domains.length} adaptive market vectors converging on one force node. Select a vector to inspect its feeders.` : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
     <div className="qoin-vector-webgl-labels" aria-label="Select a market variable">
       {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")} role={node.kind === "main" && mode === "main" ? "button" : undefined} tabIndex={node.kind === "main" && mode === "main" ? 0 : undefined} aria-label={node.kind === "main" ? "Open feeders for " + node.label : undefined} onClick={node.kind === "main" && mode === "main" ? () => selectRef.current?.(index) : undefined} onKeyDown={node.kind === "main" && mode === "main" ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectRef.current?.(index); } } : undefined} style={{ pointerEvents: node.kind === "main" && mode === "main" ? "auto" : "none", cursor: node.kind === "main" && mode === "main" ? "pointer" : "default" }}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
     </div>
-    <span className="qoin-vector-webgl-mode">{mode === "main" ? "WEBGL 3D VECTOR FIELD · 7 DOMAINS" : "WEBGL 3D FEEDER FIELD · COMPLETE K7"}</span>
+    <span className="qoin-vector-webgl-mode">{mode === "main" ? `WEBGL 3D VECTOR FIELD · ${domains.length} DOMAINS` : "WEBGL 3D FEEDER FIELD"}</span>
   </div>;
 }
 
 function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): "BUY" | "SELL" | null {
+  if (isAdaptiveReplayDecision(decision)) {
+    const action = String(decision.action ?? decision.decision ?? "").toUpperCase();
+    return action === "BUY" || action === "SELL" ? action : null;
+  }
   const profileDecision = decision?.market_mechanics;
   if (!profileDecision || profileDecision.profile !== marketProfile) return null;
   const action = String(profileDecision.decision ?? "").toUpperCase();
@@ -515,10 +546,16 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       market_mechanics: source.market_mechanics ?? null,
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
+  const adaptiveNames = historicalReplay && isAdaptiveReplayDecision(visibleDecision)
+    ? visibleDecision.feature_names
+    : null;
+  const visibleDomains = adaptiveNames
+    ? domains.filter(domain => adaptiveNames.includes(domain.key))
+    : domains;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
-  const mainstreamMetrics = domains.map((domain) => {
+  const mainstreamMetrics = visibleDomains.map((domain) => {
     const influence = featureValue(visibleDecision, domain.key, mechanicsMarket);
-    const peerAttentionValues = domains
+    const peerAttentionValues = visibleDomains
       .filter((peer) => peer.key !== domain.key)
       .map((peer) => featureAttention(visibleDecision, domain.key, peer.key, mechanicsMarket))
       .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
@@ -527,7 +564,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       : undefined;
     return { name: domain.name, influence, attention: peerAttention };
   });
-  const activeDomain = selectedDomain == null ? null : domains[selectedDomain];
+  const activeDomain = selectedDomain == null ? null : visibleDomains[selectedDomain];
   useEffect(() => {
     if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
     const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
@@ -568,7 +605,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket} · 7 market variables</span></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>{mechanicsMarket} · {visibleDomains.length} market variables</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       {onSwitchMode ? <button type="button" className="qoin-vector-backtest-trigger" onClick={() => onSwitchMode("backtest")}>Backtest</button> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
@@ -599,7 +636,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
     <section className="qoin-mechanics-decision-card" aria-label="Mainstream variables and measurements">
