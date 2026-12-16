@@ -423,10 +423,12 @@ pub fn inverse_isolated_margin(input: InverseMarginInput) -> Result<InverseMargi
     }
     let liquidation_price = numerator / denominator;
     let required = maintenance_margin_base + estimated_close_fee_base;
+    // Keep serialized reports finite even after equity is exhausted. MAX is an
+    // explicit sentinel for an insolvent position, not a valid margin ratio.
     let margin_ratio = if margin_equity_base > 0.0 {
         required / margin_equity_base
     } else {
-        f64::INFINITY
+        f64::MAX
     };
     let liquidation_distance_pct = match input.side {
         FuturesSide::Long => (input.mark_price - liquidation_price) / input.mark_price * 100.0,
@@ -490,6 +492,18 @@ mod inverse_margin_tests {
         }).unwrap();
         assert!(long_profit.unrealized_pnl_base > 0.0);
         assert!(short_loss.unrealized_pnl_base < 0.0);
+    }
+
+    #[test]
+    fn inverse_margin_reports_finite_insolvency_ratio() {
+        let state = inverse_isolated_margin(InverseMarginInput {
+            mark_price: 100_000.0,
+            wallet_balance_base: 0.00001,
+            ..input(FuturesSide::Short)
+        }).unwrap();
+        assert!(state.margin_equity_base < 0.0);
+        assert_eq!(state.margin_ratio, f64::MAX);
+        assert!(state.margin_ratio.is_finite());
     }
 
     #[test]
