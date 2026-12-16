@@ -645,31 +645,54 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
         }).collect();
     let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
     let configured = s.broker_registry.configured_brokers().unwrap_or_default();
-    let configured_set: HashSet<String> = configured.iter().cloned().collect();
-    let configured_count = selected.iter().filter(|item| item["id"].as_str().is_some_and(|id| configured_set.contains(id))).count();
-    let mut blockers = vec![
-        "No authenticated broker-account connection registry is configured.".to_string(),
-        "Provider-specific credentials and account permissions have not been verified.".to_string(),
-        "Live dispatch remains disabled until account authorization and provider conformance tests pass.".to_string(),
-    ];
-    if s.identity_verifier.is_none() {
-        blockers.push("QOIN_AUTH_SECRET is not configured; Qoin session verification is unavailable.".into());
+    let configured_set: HashSet<String> = configured.iter().map(|id| id.to_ascii_lowercase()).collect();
+    let configured_count = selected.iter().filter(|item| item["id"].as_str()
+        .is_some_and(|id| configured_set.contains(&id.to_ascii_lowercase()))).count();
+    let release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let order_entry_enabled = match s.trading_controls.find_one(doc! { "_id": "execution" }, None).await {
+        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
+        Ok(None) => false,
+        Err(error) => {
+            tracing::error!(error=%error, "trading control lookup failed in broker readiness");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"trading control store unavailable; readiness cannot be established",
+                "can_submit":false,
+                "dispatch_enabled":false
+            }))).into_response();
+        }
+    };
+    let dispatch_enabled = release_approved && order_entry_enabled && !configured.is_empty();
+    let mut blockers = Vec::new();
+    if !release_approved {
+        blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled.".to_string());
+    }
+    if !order_entry_enabled {
+        blockers.push("The operator trading kill switch is engaged or has not been enabled.".to_string());
     }
     if configured.is_empty() {
-        blockers.push("No provider adapters are registered in this runtime.".into());
+        blockers.push("No provider execution adapters are registered in this runtime.".to_string());
     }
+    if s.identity_verifier.is_none() {
+        blockers.push("QOIN_AUTH_SECRET is not configured; authenticated account preflight is unavailable.".into());
+    }
+    blockers.push("Per-user broker ownership, live-account permission, broker funding confirmation, risk approval and provider conformance are checked during order preflight; this public readiness response does not authorize an order.".into());
     Json(serde_json::json!({
         "selected_count": selected.len(),
         "execution_ready_count": ready_count,
-        "connected_account_count": 0,
+        "connected_account_count": null,
+        "account_preflight_required": true,
         "configured_adapter_count": configured_count,
         "configured_adapters": configured,
+        "release_approved": release_approved,
+        "operator_order_entry_enabled": order_entry_enabled,
         "can_submit": false,
-        "dispatch_enabled": false,
+        "dispatch_enabled": dispatch_enabled,
         "items": selected,
         "blockers": blockers,
-        "message": "Selection preferences are passed to the execution-readiness API, but no selected provider is currently eligible for order submission."
-    }))
+        "message": "Global dispatch gates are reported separately from per-user broker account and funding eligibility. A true dispatch_enabled value does not authorize an order."
+    })).into_response()
 }
 
 
