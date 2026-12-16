@@ -466,7 +466,7 @@ function historicalProviderId(provider: string, venue: string): string {
   if(id.includes("exness")) return "exness";
   if(id.includes("binance") && id.includes("spot")) return "binance_spot";
   if(id.includes("binance")) return "binance_usdm";
-  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
+  if((SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(venueId)) return "mt5_"+venueId;
   return id;
 }
 
