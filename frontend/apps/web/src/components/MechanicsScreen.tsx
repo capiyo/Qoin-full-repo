@@ -85,7 +85,7 @@ function resolveMechanicsMarket(market: string): keyof typeof MARKET_DOMAINS {
   return "derivatives";
 }
 function featureIndex(decision: QoinVectorDecision | null, key: string, expectedProfile: string): number {
-  if (isAdaptiveReplayDecision(decision)) return decision.feature_names!.indexOf(key);
+  if (isAdaptiveReplayDecision(decision)) return decision.feature_names?.indexOf(key) ?? -1;
   const profile = decision?.market_mechanics;
   return profile?.profile === expectedProfile && Array.isArray(profile.feature_names) ? profile.feature_names.indexOf(key) : -1;
 }
