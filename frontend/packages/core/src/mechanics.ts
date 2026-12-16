@@ -71,6 +71,13 @@ type AdaptivePayload = {
 };
 type MechanicsDecision = QoinVectorDecision & {
   feature_names?: string[];
+  feature_values?: Array<number | null>;
+  availability?: boolean[];
+  attention?: number[][];
+  learned_relationships?: number[][];
+  attended_features?: number[];
+  directional_contributions?: number[];
+  action?: string;
   variable_positions?: Record<string, MechanicsPoint>;
   adaptive_v2?: AdaptivePayload;
   market_mechanics?: QoinMarketMechanicsDecision | null;
@@ -79,9 +86,19 @@ type MechanicsDecision = QoinVectorDecision & {
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const unique = (values: string[]) => [...new Set(values.filter((value) => typeof value === "string" && value.length > 0))];
 
+function hasAdaptiveVector(decision: MechanicsDecision): boolean {
+  const count = decision.feature_names?.length ?? 0;
+  return count > 0
+    && decision.attention?.length === count
+    && decision.attention.every((row) => row.length === count)
+    && decision.learned_relationships?.length === count
+    && decision.learned_relationships.every((row) => row.length === count);
+}
+
 function payloadNames(decision: MechanicsDecision): string[] {
-  // A canonical market profile owns the Mechanics variable order. Never merge
-  // the generic seven-force names into Forex, Stocks or Derivatives.
+  // A provider-backed adaptive replay owns its discovered, variable-sized order.
+  if (hasAdaptiveVector(decision)) return unique(decision.feature_names ?? []);
+  // A canonical V1 market profile owns the Mechanics variable order.
   if (decision.market_mechanics?.feature_names?.length === 7) {
     return unique(decision.market_mechanics.feature_names);
   }
@@ -124,24 +141,27 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
 export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProfile?: QoinMarketProfile): MechanicsFrame {
   if (!input && !marketProfile) return { vectors: [], wires: [] };
   const decision = (input ?? {}) as MechanicsDecision;
-  const profile = decision.market_mechanics?.feature_names?.length === 7
+  const adaptive = hasAdaptiveVector(decision);
+  const profile = !adaptive && decision.market_mechanics?.feature_names?.length === 7
     && (!marketProfile || decision.market_mechanics.profile === marketProfile)
     ? decision.market_mechanics : null;
-  const names = profile ? unique(profile.feature_names)
+  const names = adaptive ? unique(decision.feature_names ?? [])
+    : profile ? unique(profile.feature_names)
     : marketProfile ? MARKET_PROFILE_FEATURE_NAMES[marketProfile]
     : payloadNames(decision);
   const fallbackPositions = deterministicPositions(names);
-  const featureTrace = profile || marketProfile ? [] : decision.feature_trace ?? [];
+  const featureTrace = profile || adaptive || marketProfile ? [] : decision.feature_trace ?? [];
   const traces = new Map(featureTrace.map((item) => [item.name, item]));
   const vectors = names.map((name): MechanicsVector => {
     const trace = traces.get(name);
     const traceRaw = trace?.raw_value;
-    const featureRaw = profile || marketProfile ? undefined : decision.features?.[name];
-    const inputRaw = profile || marketProfile ? undefined : decision.raw_inputs?.[name];
+    const featureRaw = profile || adaptive || marketProfile ? undefined : decision.features?.[name];
+    const inputRaw = profile || adaptive || marketProfile ? undefined : decision.raw_inputs?.[name];
     const traceNormalized = trace?.normalized_value;
     const traceClamped = trace?.clamped_value;
     const canonicalIndex = profile
       ? profile.feature_names.indexOf(name)
+      : adaptive ? (decision.feature_names ?? []).indexOf(name)
       : marketProfile ? -1
       : Array.isArray(decision.feature_names) ? decision.feature_names.indexOf(name) : -1;
     const attendedValue = canonicalIndex >= 0
@@ -149,12 +169,14 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
       : undefined;
     const traceContribution = profile
       ? profile.directional_contributions?.[canonicalIndex]
+      : adaptive ? decision.directional_contributions?.[canonicalIndex]
       : marketProfile ? undefined : trace?.directional_contribution;
-    const raw = profile ? null : finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
+    const adaptiveRaw = adaptive && canonicalIndex >= 0 ? decision.feature_values?.[canonicalIndex] : undefined;
+    const raw = profile ? null : finite(adaptiveRaw) ? adaptiveRaw : finite(traceRaw) ? traceRaw : finite(featureRaw) ? featureRaw : finite(inputRaw) ? inputRaw : null;
     const normalized = finite(attendedValue) ? attendedValue
       : finite(traceNormalized) ? traceNormalized
       : finite(traceClamped) ? traceClamped : null;
-    const clamped = profile ? null : finite(traceClamped) ? traceClamped : null;
+    const clamped = profile || adaptive ? null : finite(traceClamped) ? traceClamped : null;
     const contribution = finite(traceContribution) ? traceContribution : null;
     const magnitude = normalized == null ? (contribution == null ? null : Math.abs(contribution)) : Math.abs(normalized);
     // Mechanics presentation is a vertical flow: all feature vectors start
@@ -167,8 +189,8 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
     const direction = signedValue == null ? null : (signedValue < 0 ? baseDirection + Math.PI : baseDirection);
     const length = magnitude == null ? 0 : magnitude * 0.18;
     const end = direction == null ? origin : { x: origin.x + Math.cos(direction) * length, y: origin.y + Math.sin(direction) * length };
-    const adaptiveWeight = profile || marketProfile ? undefined : decision.adaptive_v2?.variable_weights?.[name];
-    const traceWeight = profile || marketProfile ? undefined : trace?.directional_weight;
+    const adaptiveWeight = profile || adaptive || marketProfile ? undefined : decision.adaptive_v2?.variable_weights?.[name];
+    const traceWeight = profile || adaptive || marketProfile ? undefined : trace?.directional_weight;
     const weight = finite(adaptiveWeight) ? adaptiveWeight : finite(traceWeight) ? traceWeight : null;
     const traceScale = trace?.scale;
     const traceSpacing = trace?.spacing;
@@ -187,6 +209,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
   const traceNames = featureTrace.map((item) => item.name);
   const matrixNames: string[] = profile
     ? profile.feature_names
+    : adaptive ? (decision.feature_names ?? [])
     : marketProfile ? []
     : decision.feature_names && decision.feature_names.length === matrix?.length
       ? decision.feature_names
@@ -209,7 +232,7 @@ export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProf
     }
     wires.push({ from, to, weight });
   };
-  for (const relation of (profile || marketProfile ? [] : (decision.adaptive_v2?.matrix ?? []))) {
+  for (const relation of (profile || adaptive || marketProfile ? [] : (decision.adaptive_v2?.matrix ?? []))) {
     const aggregate = finite(relation.weight) ? relation.weight
       : finite(relation.contemporaneous_association_mean) ? relation.contemporaneous_association_mean : null;
     if (aggregate != null) {
