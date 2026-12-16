@@ -230,13 +230,18 @@ mod tests {
         assert_eq!(value["max_selected"], 20);
         assert_eq!(value["live_execution_capability"], true);
         assert_eq!(value["execution_enabled"], false);
-        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm"] {
+        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm", "pepperstone", "ic_markets"] {
             assert!(items.iter().any(|item| item["id"] == id));
         }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
         assert_eq!(exness["execution_status"], "native_execution_adapter_available");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
+        for id in ["pepperstone", "ic_markets"] {
+            let provider = items.iter().find(|item| item["id"] == id).unwrap();
+            assert_eq!(provider["execution_status"], "adapter_scaffolded");
+            assert_eq!(provider["execution_ready"], false);
+        }
         let hfm = items.iter().find(|item| item["id"] == "hfm").unwrap();
         assert_eq!(hfm["execution_status"], "mt5_bridge_available");
         assert_eq!(hfm["kes_200_funding_status"], "payment_minimum_unconfirmed");
