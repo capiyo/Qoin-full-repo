@@ -303,12 +303,25 @@ fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
     }).unwrap_or_default()
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ReplayEventCoverage {
+    pub trade_events: usize,
+    pub book_events: usize,
+    pub funding_events: usize,
+    pub mark_price_events: usize,
+    pub open_interest_events: usize,
+    pub liquidation_events: usize,
+    pub executable_observations: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplayResult {
     pub symbol: String, pub venue: String, pub strategy_key: String, pub strategy_version: String,
     pub algorithm_version: String,
     pub from_ts_ms: i64, pub to_ts_ms: i64, pub events_replayed: usize,
     pub max_event_gap_ms: i64, pub event_gaps_over_5m: usize,
+    pub event_coverage: ReplayEventCoverage,
+    pub data_quality_warnings: Vec<String>,
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
@@ -355,6 +368,51 @@ fn event_mark_price(event: &ReplayEvent) -> Option<f64> {
         _ => None,
     }
 }
+fn replay_event_coverage(events: &[ReplayEvent]) -> (ReplayEventCoverage, Vec<String>) {
+    let mut coverage = ReplayEventCoverage::default();
+    for event in events {
+        match event.event_type.as_str() {
+            "trade" => coverage.trade_events += 1,
+            "book" => coverage.book_events += 1,
+            "funding" => coverage.funding_events += 1,
+            "mark_price" => coverage.mark_price_events += 1,
+            "open_interest" => coverage.open_interest_events += 1,
+            "liquidation" => coverage.liquidation_events += 1,
+            _ => {}
+        }
+        let buy_executable = event_execution_price(event, "buy").is_some()
+            && event_available_liquidity(event, "buy").is_some();
+        let sell_executable = event_execution_price(event, "sell").is_some()
+            && event_available_liquidity(event, "sell").is_some();
+        if buy_executable || sell_executable {
+            coverage.executable_observations += 1;
+        }
+    }
+    let mut warnings = Vec::new();
+    if coverage.trade_events == 0 {
+        warnings.push("Dataset contains no trade events; trade-flow features and trade-based fills are unavailable.".to_owned());
+    }
+    if coverage.book_events == 0 {
+        warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.".to_owned());
+    }
+    if coverage.funding_events == 0 {
+        warnings.push("Dataset contains no funding events; perpetual funding cashflows are not represented.".to_owned());
+    }
+    if coverage.mark_price_events == 0 {
+        warnings.push("Dataset contains no explicit mark-price events; mark-based valuation uses available trade/book observations.".to_owned());
+    }
+    if coverage.open_interest_events == 0 {
+        warnings.push("Dataset contains no open-interest snapshots; open-interest features are unavailable.".to_owned());
+    }
+    if coverage.liquidation_events == 0 {
+        warnings.push("Dataset contains no liquidation events; liquidation-pressure features are unavailable.".to_owned());
+    }
+    if coverage.executable_observations == 0 {
+        warnings.push("Dataset contains no executable trade or top-of-book observations; no order can fill.".to_owned());
+    }
+    (coverage, warnings)
+}
+
 fn event_execution_price(event: &ReplayEvent, action: &str) -> Option<f64> {
     let price = match (event.event_type.as_str(), action) {
         ("trade", "buy" | "sell") => event.price,
@@ -1098,6 +1156,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     }) {
         return Err("replay contains invalid timestamps, prices, sizes, book values or provider metrics".into());
     }
+    let (event_coverage, data_quality_warnings) = replay_event_coverage(&events);
     let mut state=ReplayState::default();
     let mut cash=initial_capital; let mut position=0.0; let mut position_entry_cost=0.0; let mut fees=0.0; let mut slippage=0.0;
     let mut peak=initial_capital; let mut max_dd: f64=0.0; let mut fills=Vec::new();
@@ -1566,6 +1625,8 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         from_ts_ms:events.first().unwrap().ts_ms,to_ts_ms:events.last().unwrap().ts_ms,events_replayed:events.len(),
         max_event_gap_ms:events.windows(2).map(|pair|pair[1].ts_ms-pair[0].ts_ms).max().unwrap_or(0),
         event_gaps_over_5m:events.windows(2).filter(|pair|pair[1].ts_ms-pair[0].ts_ms>300_000).count(),
+        event_coverage,
+        data_quality_warnings,
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
         max_drawdown_pct:max_dd*100.0,
