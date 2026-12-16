@@ -7,6 +7,7 @@
 //! provenance. This module never invents unavailable coordinates.
 
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
