@@ -902,3 +902,54 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
     border-radius: 20px 20px 0 0 !important;
   }
 }
+
+
+/* Persistent Mongo-backed backtest history directly beneath the 3D mechanics field. */
+.qoin-persistent-backtests {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px 18px;
+  color: var(--text-primary, #eaecef);
+  background: transparent;
+  border: 0;
+}
+.qoin-persistent-backtests > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.qoin-persistent-backtests > header strong { font-size: 14px; font-weight: 650; }
+.qoin-persistent-backtests > header span,
+.qoin-persistent-backtests li small,
+.qoin-persistent-backtests > p {
+  color: var(--text-secondary, #848e9c);
+  font-size: 11px;
+}
+.qoin-persistent-backtests ul {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qoin-persistent-backtests li {
+  display: grid;
+  gap: 5px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(132, 142, 156, .14);
+}
+.qoin-persistent-backtests li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.qoin-persistent-backtests li > div strong { font-size: 12px; font-weight: 600; }
+.qoin-persistent-backtests li > div span { color: var(--text-secondary, #848e9c); font-size: 10px; letter-spacing: .04em; }
+.qoin-persistent-backtests li[data-status="running"] > div span,
+.qoin-persistent-backtests li[data-status="queued"] > div span,
+.qoin-persistent-backtests li[data-status="recovering"] > div span { color: #f0b90b; }
+.qoin-persistent-backtests li[data-status="completed"] > div span { color: #0ecb81; }
+.qoin-persistent-backtests li[data-status="failed"] > div span { color: #f6465d; }
