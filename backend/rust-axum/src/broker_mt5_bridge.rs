@@ -598,6 +598,8 @@ fn supported_mt5_id(value: &str) -> Option<&'static str> {
         "xm" => Some("xm"),
         "fxpesa" => Some("fxpesa"),
         "fxtm" => Some("fxtm"),
+        "pepperstone" => Some("pepperstone"),
+        "ic_markets" => Some("ic_markets"),
         _ => None,
     }
 }
@@ -1210,6 +1212,16 @@ mod route_tests {
         assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("EURUSD.a").unwrap(), "EURUSD.a");
         assert!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EUR/USD").is_err());
         assert!(Mt5BridgeAdapter::symbol_from_instrument_id("").is_err());
+    }
+
+    #[test]
+    fn supported_mt5_provider_ids_include_all_registered_bridge_brokers() {
+        for id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets"] {
+            assert_eq!(supported_mt5_id(id), Some(id));
+            assert_eq!(supported_mt5_id(&id.to_ascii_uppercase()), Some(id));
+        }
+        assert_eq!(supported_mt5_id("binance_usdm"), None);
+        assert_eq!(supported_mt5_id("oanda"), None);
     }
 
     #[test]
