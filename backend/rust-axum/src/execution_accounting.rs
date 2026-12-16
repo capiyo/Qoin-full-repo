@@ -619,13 +619,13 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFee),
         );
         let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
         let settlement = settle_position_close(
-            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, "USD", Decimal::ONE, 1_200,
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, "USD", Decimal::ONE, Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("2"));
         assert_eq!(settlement.fees_paid, d("0.22"));
@@ -639,7 +639,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &overfill,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "USD", &mismatch,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::InvalidFill),
         );
@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(
             settle_position_close(
                 &close_position(crate::broker_contract::OrderSide::Buy), "EUR", &reports,
-                &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
+                &std::collections::HashMap::new(), "USD", Decimal::ONE, Decimal::ONE, 1_200,
             ),
             Err(AccountingError::CurrencyMismatch),
         );
