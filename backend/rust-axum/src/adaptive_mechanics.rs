@@ -97,6 +97,10 @@ pub struct AdaptiveMechanicsConfig {
     pub maximum_spread_age_ms: i64,
     pub relationship_strength: f64,
     pub relationship_learning_rate: f64,
+    /// Weight assigned to prior learned variable means after warm-up.
+    pub learned_weight: f64,
+    /// Weight assigned to the current live window.
+    pub live_weight: f64,
     /// No directional decisions during the first configured learning interval.
     pub learning_only_ms: i64,
 }
@@ -110,6 +114,8 @@ impl Default for AdaptiveMechanicsConfig {
             maximum_spread_age_ms: 30_000,
             relationship_strength: 0.25,
             relationship_learning_rate: 0.05,
+            learned_weight: 0.20,
+            live_weight: 0.80,
             learning_only_ms: 60 * 60 * 1_000,
         }
     }
@@ -397,14 +403,30 @@ pub fn evaluate_adaptive_snapshot(
         || config.relationship_strength.abs() > 1.0
         || !config.relationship_learning_rate.is_finite()
         || !(0.0..=1.0).contains(&config.relationship_learning_rate)
+        || !config.learned_weight.is_finite()
+        || !config.live_weight.is_finite()
+        || config.learned_weight < 0.0
+        || config.live_weight < 0.0
+        || (config.learned_weight + config.live_weight - 1.0).abs() > 1e-9
         || config.learning_only_ms <= 0
     {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
-    let values = ordered_values(schema, snapshot);
-    let n = values.len();
-    let available = values.iter().filter(|value| value.is_some()).count();
+    let live_values = ordered_values(schema, snapshot);
+    let n = live_values.len();
+    let available = live_values.iter().filter(|value| value.is_some()).count();
     let coverage = available as f64 / n as f64;
+    let values = live_values.iter().enumerate().map(|(index, live)| {
+        live.map(|current| {
+            let diagonal = index * n + index;
+            let learned_mean = if relationships.pair_counts[diagonal] > 0 {
+                relationships.pair_means_left[diagonal]
+            } else {
+                current
+            };
+            (config.learned_weight * learned_mean + config.live_weight * current).clamp(-1.0, 1.0)
+        })
+    }).collect::<Vec<_>>();
     let learned = relationships.correlation_matrix();
     let mut attention = vec![vec![0.0; n]; n];
     let mut attended = vec![0.0; n];
@@ -453,8 +475,8 @@ pub fn evaluate_adaptive_snapshot(
         venue_id: snapshot.venue_id.clone(),
         schema_fingerprint: schema.schema_fingerprint.clone(),
         feature_names: schema.variables.iter().map(|item| item.key.clone()).collect(),
-        feature_values: values.clone(),
-        availability: values.iter().map(Option::is_some).collect(),
+        feature_values: live_values,
+        availability: live_values.iter().map(Option::is_some).collect(),
         coverage,
         attention,
         learned_relationships: learned,
