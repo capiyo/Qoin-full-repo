@@ -24,7 +24,8 @@ Repository setting note: the GitHub repository metadata still reports `main` as 
 - Web, mobile, and desktop clients consume shared contracts and do not implement authoritative decisions.
 - The state-paced engine is the only active live-event decision orchestrator. It owns bounded in-memory rolling state, 5-minute summaries, a 12-window ring, checkpoint recovery and decision persistence. The deterministic seven-force engine supplies its signal calculations. Adaptive set-theoretic learning is checkpointed shadow state only; relationship-ledger writes and legacy V2 replay are retired.
 - JEPA is retired and must not be reintroduced.
-- Qoin remains research/paper-only. Live order dispatch must remain disabled unless separately authorized and protected by the repository's safety policy.
+- **Full-money live automated trading is a mandatory product capability. It must be implemented as an enableable production path and must not be permanently disabled or paper-only.** Production dispatch remains fail-closed by default and requires explicit user authorization plus verified provider/account, funding, risk, protective-order and reconciliation gates.
+- Never submit real-money orders during tests; use mocks and broker sandboxes.
 - Broker credentials must remain server-side; user identity must be verified through the configured authentication boundary.
 
 ## Historical branch handling
