@@ -600,6 +600,11 @@ fn supported_mt5_id(value: &str) -> Option<&'static str> {
         "fxtm" => Some("fxtm"),
         "pepperstone" => Some("pepperstone"),
         "ic_markets" => Some("ic_markets"),
+        "windsor" => Some("windsor"),
+        "ingot_ke" => Some("ingot_ke"),
+        "admirals" => Some("admirals"),
+        "fp_markets" => Some("fp_markets"),
+        "ava_trade_kenya" => Some("ava_trade_kenya"),
         _ => None,
     }
 }
@@ -1216,7 +1221,7 @@ mod route_tests {
 
     #[test]
     fn supported_mt5_provider_ids_include_all_registered_bridge_brokers() {
-        for id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets"] {
+        for id in ["hfm", "xm", "fxpesa", "fxtm", "pepperstone", "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
             assert_eq!(supported_mt5_id(id), Some(id));
             assert_eq!(supported_mt5_id(&id.to_ascii_uppercase()), Some(id));
         }
