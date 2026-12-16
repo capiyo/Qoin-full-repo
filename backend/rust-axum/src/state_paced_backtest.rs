@@ -2016,6 +2016,71 @@ mod tests {
         assert!(source.next_event().await.unwrap().is_none());
     }
 
+    #[test]
+    fn adaptive_schema_dimensions_follow_the_market_and_available_adapter_features() {
+        let forex = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Forex, "fx:EURUSD", "exness", "EURUSD",
+        ).unwrap();
+        let stocks = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Stocks, "equity:AAPL", "alpaca", "AAPL",
+        ).unwrap();
+        let derivatives = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Derivatives, "future:ES", "cme", "ES",
+        ).unwrap();
+        assert_eq!(forex.variables.len(), 3);
+        assert_eq!(stocks.variables.len(), 3);
+        assert_eq!(derivatives.variables.len(), 4);
+        assert_ne!(
+            forex.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
+            derivatives.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_backtest_uses_adaptive_vector_and_learns_only_after_each_decision() {
+        const BASE_TS_MS: i64 = 1_700_000_000_000;
+        let mut events = synthetic_fixture_events("EURUSD", "exness", 300_000, 14, 30);
+        for event in &mut events {
+            event.ts_ms += BASE_TS_MS;
+        }
+        let mut source = HistoricalWindowSource::new(events, BacktestDataMode::Proxy).unwrap();
+        source.metadata.instrument_id = Some("fx:EURUSD".to_owned());
+        source.metadata.market_profile = Some(qoin_vector_engine::MarketProfile::Forex);
+
+        let result = run_state_paced_backtest(
+            &mut source,
+            &StatePacedConfig::default(),
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        ).await.unwrap();
+
+        assert_eq!(result.decisions.len(), 13);
+        assert!(result.decisions.iter().all(|decision| {
+            decision.adaptive_mechanics.is_some()
+                && decision.vector_trace == decision.adaptive_mechanics
+        }));
+        assert_eq!(
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["reason"],
+            "learning-only warm-up interval has not completed"
+        );
+        assert_ne!(
+            result.decisions[11].adaptive_mechanics.as_ref().unwrap()["reason"],
+            "learning-only warm-up interval has not completed"
+        );
+        assert_eq!(
+            result.run.aggregate_metrics["adaptive_engine"]["variable_count"],
+            3
+        );
+        assert_eq!(
+            result.run.aggregate_metrics["adaptive_engine"]["learned_weight"],
+            0.2
+        );
+        assert_eq!(
+            result.run.aggregate_metrics["adaptive_engine"]["live_weight"],
+            0.8
+        );
+    }
+
     #[tokio::test]
     async fn synthetic_runner_uses_shared_windows_and_waits_for_warmup() {
         let mut source = historical_source(synthetic_events(13));
