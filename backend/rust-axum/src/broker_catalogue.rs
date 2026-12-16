@@ -33,6 +33,11 @@ pub fn catalogue() -> Value {
         ("exness","Exness","forex_broker","forex_cfds","Native signed Trader API; account/instrument/quotes and limited market execution","native_execution_adapter_available",true),
         ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT5 terminal Python bridge; public trading API unverified","mt5_bridge_available",true),
         ("fxtm","FXTM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct API access to confirm","mt5_bridge_available",true),
+        ("windsor","Windsor Brokers","forex_broker","forex_cfds","MT5 terminal Python bridge; provider account and entity eligibility required","mt5_bridge_available",true),
+        ("ingot_ke","INGOT Kenya","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and account eligibility required","mt5_bridge_available",true),
+        ("admirals","Admirals","forex_broker","forex_cfds","MT5 terminal Python bridge; account type and jurisdiction eligibility required","mt5_bridge_available",true),
+        ("fp_markets","FP Markets","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and account eligibility required","mt5_bridge_available",true),
+        ("ava_trade_kenya","AvaTrade Kenya","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and MT5 account eligibility required","mt5_bridge_available",true),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -64,13 +69,18 @@ pub fn catalogue() -> Value {
             "exness" => "https://www.exness-api.com/trading/get-started",
             "fxpesa" => "https://www.fxpesa.com/ke-en/platforms/",
             "fxtm" => "https://www.forextime.com/",
+            "windsor" => "https://windsorbrokers.com/tools/trading-platforms/mt5-platforms/",
+            "ingot_ke" => "https://www.ingot.io/KE/en-KE/trade-essentials/platforms/metatrader5",
+            "admirals" => "https://admiralmarkets.com/faq/platforms-faq",
+            "fp_markets" => "https://www.fpmarkets.co.ke/platforms/mt5/",
+            "ava_trade_kenya" => "https://www.avatrade.com/trading-platforms/metatrader-5",
             _ => ""
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
         "adapter_registered": false,
         "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
-        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
+        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
         } else if *id == "exness" {
             "Native Exness adapter supports signed account/instrument reads, account-scoped live tick streaming, quote ingestion into the shared state-paced engine, and risk-checked market orders with native attached stops. Live dispatch remains locked behind operator release, wallet, account, risk and kill-switch gates."
@@ -167,7 +177,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
                     "exness" => "native_execution_adapter_registered",
-                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" => "mt5_bridge_adapter_registered",
+                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
             } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
@@ -198,7 +208,7 @@ mod tests {
     fn directory_exposes_multi_market_scope_without_false_readiness() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
-        assert_eq!(items.len(), 27);
+        assert_eq!(items.len(), 32);
         let mut ids = std::collections::HashSet::new();
         for item in items {
             assert!(ids.insert(item["id"].as_str().unwrap()));
@@ -230,7 +240,7 @@ mod tests {
         assert_eq!(value["max_selected"], 20);
         assert_eq!(value["live_execution_capability"], true);
         assert_eq!(value["execution_enabled"], false);
-        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm", "pepperstone", "ic_markets"] {
+        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm", "pepperstone", "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
             assert!(items.iter().any(|item| item["id"] == id));
         }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
