@@ -435,7 +435,7 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
     if (!(SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(brokerId)) return null;
     return {
       assetClasses: ["forex", "stocks"], requiresAccount: true,
-      maxEvents: 250_000, dataMode: "MT5 provider quote / candle proxy",
+      maxEvents: 250_000, dataMode: "Broker historical tick stream via authenticated MT5 bridge",
       run: input => runQoinMt5StatePacedBacktest({
         broker_id: brokerId, account_id: input.accountId!, instrument: input.instrument,
         asset_class: input.assetClass as "forex"|"stocks",
@@ -577,11 +577,11 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Broker / historical data source <select value={sourceProvider} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
-        <option value="exness" disabled={!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
+        <option value="exness" disabled={!brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active")||!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
         <option value="binance_spot" disabled>Binance Spot · historical adapter unavailable</option>
         <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades</option>
         <option value="binance_coinm" disabled>Binance COIN-M · inverse-contract accounting unavailable</option>
-        {Array.from(new Set(brokerAccounts.filter(account=>(SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(account.broker_id)&&account.status==="active").map(account=>account.broker_id))).sort().map(brokerId=><option key={brokerId} value={"mt5_"+brokerId} disabled={!historicalProviderSupportsAssetClass("mt5_"+brokerId,assetClass)}>{brokerId.replaceAll("_"," ").toUpperCase()} · MT5</option>)}
+        {Array.from(new Set(brokerAccounts.filter(account=>account.status==="active").map(account=>account.broker_id))).filter(brokerId=>brokerId!=="exness").sort().map(brokerId=>{const providerId="mt5_"+brokerId;const adapter=resolveHistoricalBacktestAdapter(providerId);const supported=Boolean(adapter&&historicalProviderSupportsAssetClass(providerId,assetClass));return <option key={brokerId} value={providerId} disabled={!supported}>{brokerId.replace(/_/g," ").toUpperCase()} · {supported?"MT5 historical ticks":"historical adapter unavailable"}</option>;})}
       </select></label>
       {resolveHistoricalBacktestAdapter(sourceProvider)?.requiresAccount?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={resolveHistoricalBacktestAdapter(sourceProvider)?.dataMode||"Provider not registered"}/></label>
