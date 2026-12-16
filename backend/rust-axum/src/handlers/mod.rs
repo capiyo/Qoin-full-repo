@@ -2078,6 +2078,7 @@ pub(crate) async fn submit_live_order(
 /// Recover stale live-order records from MongoDB without ever resubmitting an
 /// order. Every claim is fenced by a per-attempt token and scoped to its owner.
 pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
+    spawn_broker_position_operation_recovery_worker(state.clone());
     tokio::spawn(async move {
         let worker_id = mongodb::bson::oid::ObjectId::new().to_hex();
         loop {
@@ -2138,11 +2139,17 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                             ]}
                         ]
                     },
-                    doc! {"$set": {
-                        "recovery_lease_owner": &worker_id,
-                        "recovery_lease_expires_at_ms": lease_until,
-                        "recovery_started_at_ms": now_ms
-                    }},
+                    doc! {
+                        "$set": {
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_lease_expires_at_ms": lease_until,
+                            "recovery_started_at_ms": now_ms
+                        },
+                        "$inc": {
+                            "recovery_fencing_token": 1_i64,
+                            "recovery_attempts": 1_i64
+                        }
+                    },
                     Some(mongodb::options::FindOneAndUpdateOptions::builder()
                         .return_document(mongodb::options::ReturnDocument::After).build())
                 ).await;
@@ -2155,6 +2162,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         continue;
                     }
                 };
+                let fencing_token = record.get_i64("recovery_fencing_token").unwrap_or(0);
                 let result = async {
                     let request = record.get_document("request")
                         .map_err(|_| "stored order request is missing".to_owned())?.clone();
@@ -2262,7 +2270,8 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     state.orders.update_one(doc! {
                         "_id": &id, "owner_uid": &owner_uid,
                         "client_order_id": &client_order_id,
-                        "recovery_lease_owner": &worker_id
+                        "recovery_lease_owner": &worker_id,
+                        "recovery_fencing_token": fencing_token
                     }, doc! {"$set": fields, "$unset": {
                         "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
                     }}, None).await.map_err(|error| format!("recovered order persistence failed: {error}"))?;
@@ -2274,15 +2283,20 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     Err(error) => {
                         let manual_review = error.contains("authoritative client-order lookup unavailable")
                             || error.contains("no matching order in its authoritative client-ID history");
+                        let attempts = record.get_i64("recovery_attempts").unwrap_or(1).max(1);
+                        let backoff_ms = 60_000_i64
+                            .saturating_mul(2_i64.saturating_pow(attempts.saturating_sub(1).min(6) as u32))
+                            .min(3_600_000);
                         let retry_at = if manual_review { i64::MAX }
-                            else { chrono::Utc::now().timestamp_millis().saturating_add(60_000) };
+                            else { chrono::Utc::now().timestamp_millis().saturating_add(backoff_ms) };
                         let next_status = if manual_review { "manual_reconciliation_required" }
                             else { "reconciliation_required" };
                         tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
                             manual_review, "broker execution recovery requires another attempt or operator review");
                         let _ = state.orders.update_one(doc! {
                             "_id": &id, "owner_uid": &owner_uid,
-                            "recovery_lease_owner": &worker_id
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_fencing_token": fencing_token
                         }, doc! {"$set": {
                             "status": next_status,
                             "reconciliation_required": true,
@@ -2295,6 +2309,230 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                             "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
                         }}, None).await;
                     }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
+/// Recover durable position-close and position-protection operations without
+/// ever replaying a broker mutation. Provider confirmation is only an input to
+/// reconciliation: these operations remain incomplete until execution evidence
+/// and all accounting effects have been durably applied.
+fn spawn_broker_position_operation_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        let worker_id = mongodb::bson::oid::ObjectId::new().to_hex();
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let stale_before_ms = now_ms.saturating_sub(60_000);
+            let operations = state.database.collection::<Document>("broker_position_operations");
+            let filter = doc! {
+                "operation": {"$in": ["position_close", "modify_position_protection"]},
+                "status": {"$in": ["dispatching", "unknown", "accepted", "incomplete", "reconciliation_required"]},
+                "$and": [
+                    {"$or": [
+                        {"updated_at_ms": {"$lte": stale_before_ms}},
+                        {"updated_at_ms": {"$exists": false}, "created_at_ms": {"$lte": stale_before_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_retry_at_ms": {"$exists": false}},
+                        {"recovery_retry_at_ms": {"$lte": now_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_lease_expires_at_ms": {"$exists": false}},
+                        {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                    ]}
+                ]
+            };
+            let mut options = mongodb::options::FindOptions::default();
+            options.sort = Some(doc! {"updated_at_ms": 1, "created_at_ms": 1});
+            options.limit = Some(20);
+            let mut cursor = match operations.find(filter, Some(options)).await {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    tracing::error!(error=%error, "broker position-operation recovery scan failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    continue;
+                }
+            };
+            while let Ok(Some(candidate)) = cursor.try_next().await {
+                let Some(id) = candidate.get("_id").cloned() else { continue; };
+                let owner_uid = candidate.get_str("owner_uid").unwrap_or("").to_owned();
+                let broker_id = candidate.get_str("broker_id").unwrap_or("").to_ascii_lowercase();
+                let account_id = candidate.get_str("account_id").unwrap_or("").to_owned();
+                let idempotency_key = candidate.get_str("idempotency_key").unwrap_or("").to_owned();
+                if owner_uid.is_empty() || broker_id.is_empty() || account_id.is_empty() || idempotency_key.is_empty() {
+                    continue;
+                }
+                let lease_until = now_ms.saturating_add(120_000);
+                let claimed = operations.find_one_and_update(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "broker_id": &broker_id,
+                        "account_id": &account_id,
+                        "idempotency_key": &idempotency_key,
+                        "status": {"$in": ["dispatching", "unknown", "accepted", "incomplete", "reconciliation_required"]},
+                        "$and": [
+                            {"$or": [
+                                {"updated_at_ms": {"$lte": stale_before_ms}},
+                                {"updated_at_ms": {"$exists": false}, "created_at_ms": {"$lte": stale_before_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_retry_at_ms": {"$exists": false}},
+                                {"recovery_retry_at_ms": {"$lte": now_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                                {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                            ]}
+                        ]
+                    },
+                    doc! {
+                        "$set": {
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_lease_expires_at_ms": lease_until,
+                            "recovery_started_at_ms": now_ms
+                        },
+                        "$inc": {
+                            "recovery_fencing_token": 1_i64,
+                            "recovery_attempts": 1_i64
+                        }
+                    },
+                    Some(mongodb::options::FindOneAndUpdateOptions::builder()
+                        .return_document(mongodb::options::ReturnDocument::After).build())
+                ).await;
+                let record = match claimed {
+                    Ok(Some(record)) => record,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(error=%error, idempotency_key=%idempotency_key,
+                            "broker position-operation lease acquisition failed");
+                        continue;
+                    }
+                };
+                let fencing_token = record.get_i64("recovery_fencing_token").unwrap_or(0);
+                let attempt = record.get_i64("recovery_attempts").unwrap_or(1).max(1);
+                let result: Result<(String, Option<Document>), String> = async {
+                    let mapping = state.broker_accounts.find_one(doc! {
+                        "owner_uid": &owner_uid, "broker_id": &broker_id,
+                        "account_id": &account_id, "account_type": "live", "status": "active"
+                    }, None).await.map_err(|error| format!("broker account mapping lookup failed: {error}"))?;
+                    if mapping.is_none() {
+                        return Err("active owner-scoped broker account mapping is unavailable".into());
+                    }
+                    let authorized = if broker_id == "exness" {
+                        let connections = state.database.collection::<Document>("broker_connections");
+                        matches!(connections.find_one(doc! {
+                            "owner_uid": &owner_uid, "broker_id": &broker_id,
+                            "account_id": &account_id, "status": "active"
+                        }, None).await, Ok(Some(_)))
+                    } else {
+                        state.broker_environment.account_authorized(&broker_id, &account_id)
+                    };
+                    if !authorized {
+                        return Err("broker account credentials are no longer authorized".into());
+                    }
+                    let receipt_doc = record.get_document("receipt")
+                        .map_err(|_| "broker operation receipt is missing; manual reconciliation is required".to_owned())?
+                        .clone();
+                    let receipt = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_doc)
+                        .map_err(|error| format!("broker operation receipt is invalid: {error}"))?;
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.client_order_id != idempotency_key
+                        || receipt.broker_order_id.trim().is_empty()
+                    {
+                        return Err("provider receipt identity does not match owner-scoped operation".into());
+                    }
+                    let adapter = state.broker_registry.resolve(&broker_id)
+                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    let provider = adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id)
+                        .await.map_err(|error| format!("provider operation status unavailable: {error}"))?;
+                    if !provider.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || provider.account_id != account_id
+                        || provider.broker_order_id != receipt.broker_order_id
+                    {
+                        return Err("provider operation status identity does not match the durable operation".into());
+                    }
+                    let normalized = provider.status.trim().to_ascii_lowercase();
+                    let next = match normalized.as_str() {
+                        "rejected" | "failed" => "rejected",
+                        "confirmed" | "completed" | "filled" => "incomplete",
+                        "pending" | "accepted" | "processing" => "accepted",
+                        _ => "unknown",
+                    }.to_owned();
+                    let mut evidence = doc! {
+                        "broker_id": &broker_id,
+                        "account_id": &account_id,
+                        "provider_operation_id": &receipt.broker_order_id,
+                        "provider_status": &provider.status,
+                        "observed_at_ms": chrono::Utc::now().timestamp_millis()
+                    };
+                    if let Ok(raw) = mongodb::bson::to_document(&provider) {
+                        evidence.insert("receipt", raw);
+                    }
+                    Ok((next, Some(evidence)))
+                }.await;
+                let now = chrono::Utc::now().timestamp_millis();
+                let (next_status, evidence, error, manual) = match result {
+                    Ok((status, evidence)) => (status, evidence, None, false),
+                    Err(error) => {
+                        let manual = error.contains("receipt is missing")
+                            || error.contains("receipt is invalid")
+                            || error.contains("provider receipt identity");
+                        (if manual { "manual_reconciliation_required" } else { "incomplete" }.to_owned(),
+                            None, Some(error), manual)
+                    }
+                };
+                let backoff_ms = 60_000_i64
+                    .saturating_mul(2_i64.saturating_pow(attempt.saturating_sub(1).min(6) as u32))
+                    .min(3_600_000);
+                let retry_at = if manual || next_status == "rejected" { i64::MAX }
+                    else { now.saturating_add(backoff_ms) };
+                let mut fields = doc! {
+                    "status": &next_status,
+                    "reconciliation_required": next_status != "rejected",
+                    "recovery_last_attempt_at_ms": now,
+                    "recovery_retry_at_ms": retry_at,
+                    "updated_at_ms": now,
+                    "updated_at": mongodb::bson::DateTime::from_millis(now)
+                };
+                if let Some(evidence) = evidence {
+                    fields.insert("provider_recovery_evidence", evidence);
+                    if next_status == "incomplete" {
+                        fields.insert("reconciliation_status", "provider_confirmed_accounting_pending");
+                    } else {
+                        fields.insert("reconciliation_status", "provider_status_observed");
+                    }
+                }
+                if let Some(error) = error {
+                    fields.insert("recovery_error", error);
+                    fields.insert("recovery_disposition", if manual {
+                        "manual_reconciliation_required"
+                    } else {
+                        "retry_scheduled"
+                    });
+                }
+                if let Err(error) = operations.update_one(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "recovery_lease_owner": &worker_id,
+                        "recovery_fencing_token": fencing_token
+                    },
+                    doc! {
+                        "$set": fields,
+                        "$unset": {
+                            "recovery_lease_owner": "",
+                            "recovery_lease_expires_at_ms": ""
+                        }
+                    },
+                    None
+                ).await {
+                    tracing::error!(error=%error, owner_uid=%owner_uid, idempotency_key=%idempotency_key,
+                        "broker position-operation recovery persistence failed");
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(15)).await;
