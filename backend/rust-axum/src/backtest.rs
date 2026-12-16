@@ -13,7 +13,7 @@ pub struct ReplayEvent {
 #[derive(Debug, Clone, Default)]
 struct ReplayState {
     last_price: Option<f64>, last_mark_price: Option<f64>, basis_bps: Option<f64>, spread_bps: Option<f64>, last_book_ts_ms: Option<i64>,
-    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
+    last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, last_mark_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
     ofi: f64, event_intensity: f64, ewma_abs_return: f64, funding_rate: Option<f64>,
     open_interest: Option<f64>, open_interest_change: f64, liquidation_pressure: f64,
     liquidation_events: usize, last_liquidation_side: Option<String>,
@@ -82,7 +82,7 @@ pub struct ReplayResult {
     pub decisions: usize, pub buy_decisions: usize, pub sell_decisions: usize,
     pub wait_decisions: usize, pub initial_capital: f64, pub final_equity: f64,
     pub net_pnl: f64, pub net_return_pct: f64, pub max_drawdown_pct: f64,
-    pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize,
+    pub fees_paid: f64, pub slippage_paid: f64, pub net_funding_cashflow: f64, pub funding_settlements: usize, pub funding_settlements_skipped_missing_mark: usize,
     pub fee_bps: f64, pub slippage_bps: f64, pub latency_ms: i64,
     pub max_participation_rate: f64, pub market_impact_bps: f64, pub market_impact_paid: f64,
     pub fills: Vec<ReplayFill>, pub last_decision: Option<ReplayDecision>,
@@ -317,7 +317,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
     let mut state=ReplayState::default();
     let mut cash=initial_capital; let mut position=0.0; let mut position_entry_cost=0.0; let mut fees=0.0; let mut slippage=0.0;
     let mut peak=initial_capital; let mut max_dd: f64=0.0; let mut fills=Vec::new();
-    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut market_impact_paid=0.0;
+    let mut net_funding_cashflow=0.0; let mut funding_settlements=0usize; let mut funding_settlements_skipped_missing_mark=0usize; let mut market_impact_paid=0.0;
     let mut buys=0; let mut sells=0; let mut waits=0; let mut last_decision=None;
     let mut pending_order: Option<ReplayPendingOrder> = None;
     for event in &events {
@@ -331,7 +331,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             state.open_interest_change *= oi_decay;
         }
         let current_mark_price = event_mark_price(event);
-        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); }
+        if let Some(price) = current_mark_price { state.last_mark_price = Some(price); state.last_mark_ts_ms = Some(event.ts_ms); }
 
         // A decision made on an earlier event may only fill on this later,
         // executable trade/book observation. Funding and mark events are not fills.
@@ -472,11 +472,23 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             };
         }
         if event.event_type == "funding" && position > 0.0 {
-            if let (Some(rate), Some(mark_price)) = (event.funding_rate, event.price.filter(|price| price.is_finite() && *price > 0.0)) {
-                let cashflow = funding_cashflow(position, mark_price, rate);
-                cash += cashflow;
-                net_funding_cashflow += cashflow;
-                funding_settlements += 1;
+            if let Some(rate) = event.funding_rate.filter(|rate| rate.is_finite()) {
+                // Funding records often omit mark price because it is streamed as a
+                // separate event. Reuse only a recent observed mark, never a stale
+                // quote carried across a long data gap.
+                let event_mark = event.price.filter(|price| price.is_finite() && *price > 0.0);
+                let recent_mark = match (state.last_mark_price, state.last_mark_ts_ms) {
+                    (Some(price), Some(ts)) if event.ts_ms.saturating_sub(ts) <= 30_000 => Some(price),
+                    _ => None,
+                };
+                if let Some(mark_price) = event_mark.or(recent_mark) {
+                    let cashflow = funding_cashflow(position, mark_price, rate);
+                    cash += cashflow;
+                    net_funding_cashflow += cashflow;
+                    funding_settlements += 1;
+                } else {
+                    funding_settlements_skipped_missing_mark += 1;
+                }
             }
         }
         match event.event_type.as_str() {
@@ -566,7 +578,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         event_gaps_over_5m:events.windows(2).filter(|pair|pair[1].ts_ms-pair[0].ts_ms>300_000).count(),
         decisions:events.len(),buy_decisions:buys,sell_decisions:sells,wait_decisions:waits,initial_capital,
         final_equity,net_pnl,net_return_pct,
-        max_drawdown_pct:max_dd*100.0,fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
+        max_drawdown_pct:max_dd*100.0,fees_paid:fees,slippage_paid:slippage,net_funding_cashflow,funding_settlements,funding_settlements_skipped_missing_mark,fee_bps,slippage_bps,latency_ms,max_participation_rate,market_impact_bps,market_impact_paid,fills,last_decision,
         unfilled_pending_order: pending_order,
         execution_stress_scenarios,
         assumptions:vec!["Historical replay uses only persisted raw events; it does not download missing history.".into(),
@@ -578,7 +590,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         "Buy order sizing reserves the configured maximum slippage and impact before fees so a fill cannot spend more than available cash under the configured cost bound.".into(),
         "Execution stress scenarios reprice realized fees, base slippage and market-impact costs at 1.0x, 1.5x and 2.0x; they are cost-only estimates and do not recompute fills, quantities or liquidity.".into(),
         "Long-only, all-available-cash entries and full exits on SELL; no leverage or shorting.".into(),
-        "Fees and slippage are constant user-supplied basis-point assumptions; slippage must be below 10,000 bps. Positive perpetual funding rates are paid by long positions and negative rates are received only when that funding event carries its own valid mark price.".into(),
+        "Fees and slippage are constant user-supplied basis-point assumptions; slippage must be below 10,000 bps. Positive perpetual funding rates are paid by long positions and negative rates are received. A funding record without a price may use the most recent observed mark only when it is no more than 30 seconds old; otherwise the settlement is counted as skipped.".into(),
         "Trade fills use the observed trade price; book fills use ask for buys and bid for sells. Equity is marked to the latest trade or book midpoint. No forced liquidation or borrow cost model.".into(),
         "Results are a research simulation, not live or expected performance.".into()]})
 }
@@ -721,6 +733,62 @@ mod tests {
         let pending = result.unfilled_pending_order.unwrap();
         assert!(matches!(pending.status, ReplayOrderStatus::PartiallyFilled));
         assert!(pending.remaining_quantity.unwrap() > 0.0);
+    }
+
+    #[test]
+    fn funding_without_price_uses_only_a_recent_mark_observation() {
+        let mut strategy = EdgeStrategy::baseline();
+        strategy.bullish_weights.values_mut().for_each(|weight| *weight = 5.0);
+        strategy.bearish_weights.values_mut().for_each(|weight| *weight = 0.0);
+        strategy.angular_threshold_degrees = 90.0;
+        strategy.magnitude_threshold = 0.001;
+        let events = vec![
+            ReplayEvent { event_id:"book-mark".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"book".into(), ts_ms:1, price:None, size:None, side:None,
+                bid:Some(99.99), ask:Some(100.01), bid_size:Some(5.0), ask_size:Some(4.0),
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"signal".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"trade".into(), ts_ms:2, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"fill".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"trade".into(), ts_ms:3, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"funding".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"funding".into(), ts_ms:4, price:None, size:None, side:None,
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:Some(0.001), open_interest:None, liquidation_side:None },
+        ];
+        let result = replay(events, &strategy, 1_000.0, 10.0, 5.0).unwrap();
+        assert_eq!(result.funding_settlements, 1);
+        assert_eq!(result.funding_settlements_skipped_missing_mark, 0);
+        assert!(result.net_funding_cashflow < 0.0);
+    }
+
+    #[test]
+    fn funding_without_a_recent_mark_is_reported_as_skipped() {
+        let mut strategy = EdgeStrategy::baseline();
+        strategy.bullish_weights.values_mut().for_each(|weight| *weight = 5.0);
+        strategy.bearish_weights.values_mut().for_each(|weight| *weight = 0.0);
+        strategy.angular_threshold_degrees = 90.0;
+        strategy.magnitude_threshold = 0.001;
+        let events = vec![
+            ReplayEvent { event_id:"book-mark".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"book".into(), ts_ms:1, price:None, size:None, side:None,
+                bid:Some(99.99), ask:Some(100.01), bid_size:Some(5.0), ask_size:Some(4.0),
+                funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"signal".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"trade".into(), ts_ms:2, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"fill".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"trade".into(), ts_ms:3, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None },
+            ReplayEvent { event_id:"funding".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+                event_type:"funding".into(), ts_ms:60_004, price:None, size:None, side:None,
+                bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:Some(0.001), open_interest:None, liquidation_side:None },
+        ];
+        let result = replay(events, &strategy, 1_000.0, 10.0, 5.0).unwrap();
+        assert_eq!(result.funding_settlements, 0);
+        assert_eq!(result.funding_settlements_skipped_missing_mark, 1);
+        assert_eq!(result.net_funding_cashflow, 0.0);
     }
 
     #[test]
