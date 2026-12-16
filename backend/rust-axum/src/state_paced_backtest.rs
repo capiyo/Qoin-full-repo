@@ -889,7 +889,9 @@ fn adaptive_snapshot_from_market_snapshot(
         .checked_sub(ADAPTIVE_WINDOW_DURATION_MS)
         .filter(|start| *start > 0)
         .ok_or_else(|| "adaptive backtest requires epoch timestamps spanning a complete five-minute window".to_owned())?;
-    let variables = snapshot.variables.into_iter().map(|item| {
+    let variables = snapshot.variables.into_iter()
+        .filter(|item| item.value.is_some() && item.quality > 0.0)
+        .map(|item| {
         AdaptiveVariableObservation {
             key: item.key,
             value: item.value,
@@ -937,7 +939,7 @@ fn decision_from_boundary(
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
 ) -> Result<StatePacedBacktestDecision, String> {
-    let profile_required = market_profile.is_some();
+    let profile_required = adaptive_schema.is_some();
     let market_mechanics = match (market_profile, instrument_id) {
         (Some(profile), Some(instrument_id)) => {
             market_profile_decision(event, rolling_state, profile, instrument_id)
@@ -950,6 +952,9 @@ fn decision_from_boundary(
                 event, rolling_state, profile, instrument_id, &event.venue,
             ).map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            if relationships.first_window_start_ms.is_none() {
+                relationships.first_window_start_ms = Some(started_at_ms);
+            }
             let decision = evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
                 .map_err(|error| format!("adaptive backtest vector evaluation failed: {error}"))?;
             // Decision first, observation second: a window can never train its own signal.
@@ -957,9 +962,6 @@ fn decision_from_boundary(
                 .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
             Some(serde_json::to_value(decision)
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?)
-        }
-        (Some(_), _, _, _) => {
-            return Err("provider-backed adaptive backtest is missing its schema or learner state".to_owned());
         }
         _ => None,
     };
