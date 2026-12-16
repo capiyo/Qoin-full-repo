@@ -471,13 +471,14 @@ pub fn evaluate_adaptive_snapshot(
     } else {
         ("neutral", "adaptive vector score is inside the neutral band")
     };
+    let availability = live_values.iter().map(Option::is_some).collect();
     Ok(AdaptiveMechanicsDecision {
         instrument_id: snapshot.instrument_id.clone(),
         venue_id: snapshot.venue_id.clone(),
         schema_fingerprint: schema.schema_fingerprint.clone(),
         feature_names: schema.variables.iter().map(|item| item.key.clone()).collect(),
         feature_values: live_values,
-        availability: live_values.iter().map(Option::is_some).collect(),
+        availability,
         coverage,
         attention,
         learned_relationships: learned,
