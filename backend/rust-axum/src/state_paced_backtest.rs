@@ -1009,10 +1009,24 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     let mut last_event_ts_ms = None;
     let mut events_processed = 0usize;
     let mut windows_processed = 0usize;
+    let mut event_type_counts = std::collections::BTreeMap::<String, usize>::new();
+    let mut executable_observations = 0usize;
     let mut decisions = Vec::new();
 
     while let Some(event) = source.next_event().await? {
         validate_source_event(&event, &metadata)?;
+        *event_type_counts.entry(event.event_type.clone()).or_default() += 1;
+        let executable_trade = event.event_type == "trade"
+            && event.price.is_some_and(|price| price.is_finite() && price > 0.0)
+            && event.size.is_some_and(|size| size.is_finite() && size > 0.0);
+        let executable_book = event.event_type == "book"
+            && event.bid.is_some_and(|price| price.is_finite() && price > 0.0)
+            && event.ask.is_some_and(|price| price.is_finite() && price >= event.bid.unwrap_or(f64::INFINITY))
+            && event.bid_size.is_some_and(|size| size.is_finite() && size > 0.0)
+            && event.ask_size.is_some_and(|size| size.is_finite() && size > 0.0);
+        if executable_trade || executable_book {
+            executable_observations += 1;
+        }
         let order_key = (event.ts_ms, event.event_id.clone());
         if last_order_key
             .as_ref()
@@ -1149,8 +1163,25 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .iter()
         .filter(|decision| decision.action == "wait")
         .count();
+    let mut data_quality_warnings = Vec::new();
+    if event_type_counts.get("trade").copied().unwrap_or(0) == 0 {
+        data_quality_warnings.push("Dataset contains no trade events; trade-flow features and trade-based fills are unavailable.");
+    }
+    if event_type_counts.get("book").copied().unwrap_or(0) == 0 {
+        data_quality_warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.");
+    }
+    if event_type_counts.get("funding").copied().unwrap_or(0) == 0
+        && metadata.market_profile == qoin_vector_engine::MarketProfile::Derivatives {
+        data_quality_warnings.push("Dataset contains no funding events; perpetual funding cashflows are not represented.");
+    }
+    if executable_observations == 0 {
+        data_quality_warnings.push("Dataset contains no executable trade or top-of-book observations; no order can fill.");
+    }
     let aggregate_metrics = serde_json::json!({
         "events_processed": events_processed,
+        "event_type_counts": event_type_counts,
+        "executable_observations": executable_observations,
+        "data_quality_warnings": data_quality_warnings,
         "windows_processed": windows_processed,
         "valid_windows": valid_windows,
         "decision_count": decisions.len(),
