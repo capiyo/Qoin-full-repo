@@ -2114,6 +2114,15 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                     return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest result persistence encoding failed"})));
                 }
             };
+            // Persist the effective engine parameters, not only a human-managed
+            // version label, so a later deployment can audit the exact replay.
+            let signal_config_snapshot = match mongodb::bson::to_bson(&s.signal_config) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,"backtest signal config BSON conversion failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"backtest signal config persistence encoding failed"})));
+                }
+            };
             let run_document = doc!{
                 "run_id":&run_id,"schema_version":1,"status":"completed",
                 "symbol":&result.symbol,"venue":&result.venue,
@@ -2121,6 +2130,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
                 "algorithm_id":algorithm_id,"algorithm_version":&result.algorithm_version,
                 "strategy_key":&result.strategy_key,"strategy_version":&result.strategy_version,
                 "signal_config_version":&s.signal_config_version,
+                "signal_config":signal_config_snapshot,
                 "dataset_version":dataset_version.clone(),
                 "event_count":result.events_replayed,
                 "request":doc!{
