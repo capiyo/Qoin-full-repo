@@ -547,4 +547,32 @@ mod tests {
   assert!(matches!(evaluate_portfolio(&x),Err(ResearchError::Correlation(_))));
  }
 
+ #[test]
+ fn irregular_equity_observations_use_elapsed_time_for_annualization() {
+  let year_ms=365.25*24.0*60.0*60.0*1_000.0;
+  let curve=vec![
+   EquityPoint{ts_ms:1_000,equity_base:100.0,regime:None},
+   EquityPoint{ts_ms:1_000+(year_ms/4.0) as i64,equity_base:110.0,regime:None},
+   EquityPoint{ts_ms:1_000+(year_ms) as i64,equity_base:121.0,regime:None},
+  ];
+  let metrics=metric(&curve,0.0,None);
+  let drift=(121.0_f64/100.0).ln();
+  let residual=(110.0_f64/100.0).ln()-drift*0.25;
+  let expected_volatility=residual.abs()*100.0;
+  assert!((metrics.total_return_pct-21.0).abs()<1e-8);
+  assert!((metrics.annualized_volatility_pct.unwrap()-expected_volatility).abs()<1e-5);
+  assert_eq!(metrics.observations,3);
+ }
+ #[test]
+ fn duplicate_timestamps_do_not_create_synthetic_return_intervals() {
+  let curve=vec![
+   EquityPoint{ts_ms:1_000,equity_base:100.0,regime:None},
+   EquityPoint{ts_ms:1_000,equity_base:500.0,regime:None},
+  ];
+  let metrics=metric(&curve,0.0,None);
+  assert!(metrics.annualized_volatility_pct.is_none());
+  assert!(metrics.sharpe_ratio.is_none());
+  assert_eq!(metrics.total_return_pct,400.0);
+ }
+
 }
