@@ -1163,11 +1163,16 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         data_quality_warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.");
     }
     if event_type_counts.get("funding").copied().unwrap_or(0) == 0
-        && metadata.market_profile == qoin_vector_engine::MarketProfile::Derivatives {
-        data_quality_warnings.push("Dataset contains no funding events; perpetual funding cashflows are not represented.");
+        && metadata.market_profile == qoin_vector_engine::MarketProfile::Derivatives
+    {
+        data_quality_warnings.push(
+            "Dataset contains no funding events; perpetual funding cashflows are not represented.",
+        );
     }
     if executable_observations == 0 {
-        data_quality_warnings.push("Dataset contains no executable trade or top-of-book observations; no order can fill.");
+        data_quality_warnings.push(
+            "Dataset contains no executable trade or top-of-book observations; no order can fill.",
+        );
     }
     let aggregate_metrics = serde_json::json!({
         "events_processed": events_processed,
