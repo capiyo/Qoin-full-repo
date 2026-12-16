@@ -659,7 +659,8 @@ pub(crate) async fn list_backtest_runs(
             }
         }
     }
-    (StatusCode::OK, Json(serde_json::json!({"runs":runs,"count":runs.len()})))
+    let count = runs.len();
+    (StatusCode::OK, Json(serde_json::json!({"runs":runs,"count":count})))
 }
 
 pub(crate) async fn get_backtest_run(
@@ -742,8 +743,9 @@ pub(crate) async fn get_backtest_run(
     let truncated = total_seen > fill_limit || chunks_seen as i64 == chunk_limit;
     let mut result = mongodb::bson::from_document::<serde_json::Value>(run).unwrap_or_default();
     if let Some(object) = result.as_object_mut() {
+        let fills_returned = fills.len();
         object.insert("fills".into(), serde_json::json!(fills));
-        object.insert("fills_returned".into(), serde_json::json!(fills.len()));
+        object.insert("fills_returned".into(), serde_json::json!(fills_returned));
         object.insert("fills_truncated".into(), serde_json::json!(truncated));
     }
     (StatusCode::OK, Json(result))
