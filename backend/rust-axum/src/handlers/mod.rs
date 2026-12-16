@@ -2075,6 +2075,46 @@ pub(crate) async fn submit_live_order(
     }
 }
 
+fn broker_position_recovery_status(provider_status: &str) -> &'static str {
+    match provider_status.trim().to_ascii_lowercase().as_str() {
+        "rejected" | "failed" => "rejected",
+        // Provider acknowledgement is not proof that immutable execution and
+        // accounting effects have been committed.
+        "confirmed" | "completed" | "filled" => "incomplete",
+        "pending" | "accepted" | "processing" => "accepted",
+        _ => "unknown",
+    }
+}
+
+fn broker_recovery_backoff_ms(attempt: i64) -> i64 {
+    60_000_i64
+        .saturating_mul(2_i64.saturating_pow(attempt.max(1).saturating_sub(1).min(6) as u32))
+        .min(3_600_000)
+}
+
+#[cfg(test)]
+mod broker_operation_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn provider_confirmation_never_skips_accounting_completion() {
+        assert_eq!(broker_position_recovery_status("confirmed"), "incomplete");
+        assert_eq!(broker_position_recovery_status("completed"), "incomplete");
+        assert_eq!(broker_position_recovery_status("filled"), "incomplete");
+        assert_eq!(broker_position_recovery_status("pending"), "accepted");
+        assert_eq!(broker_position_recovery_status("rejected"), "rejected");
+        assert_eq!(broker_position_recovery_status("provider_new_state"), "unknown");
+    }
+
+    #[test]
+    fn recovery_backoff_is_exponential_and_capped() {
+        assert_eq!(broker_recovery_backoff_ms(1), 60_000);
+        assert_eq!(broker_recovery_backoff_ms(2), 120_000);
+        assert_eq!(broker_recovery_backoff_ms(3), 240_000);
+        assert_eq!(broker_recovery_backoff_ms(99), 3_600_000);
+    }
+}
+
 /// Recover stale live-order records from MongoDB without ever resubmitting an
 /// order. Every claim is fenced by a per-attempt token and scoped to its owner.
 pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
@@ -2284,9 +2324,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         let manual_review = error.contains("authoritative client-order lookup unavailable")
                             || error.contains("no matching order in its authoritative client-ID history");
                         let attempts = record.get_i64("recovery_attempts").unwrap_or(1).max(1);
-                        let backoff_ms = 60_000_i64
-                            .saturating_mul(2_i64.saturating_pow(attempts.saturating_sub(1).min(6) as u32))
-                            .min(3_600_000);
+                        let backoff_ms = broker_recovery_backoff_ms(attempts);
                         let retry_at = if manual_review { i64::MAX }
                             else { chrono::Utc::now().timestamp_millis().saturating_add(backoff_ms) };
                         let next_status = if manual_review { "manual_reconciliation_required" }
@@ -2456,13 +2494,7 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     {
                         return Err("provider operation status identity does not match the durable operation".into());
                     }
-                    let normalized = provider.status.trim().to_ascii_lowercase();
-                    let next = match normalized.as_str() {
-                        "rejected" | "failed" => "rejected",
-                        "confirmed" | "completed" | "filled" => "incomplete",
-                        "pending" | "accepted" | "processing" => "accepted",
-                        _ => "unknown",
-                    }.to_owned();
+                    let next = broker_position_recovery_status(&provider.status).to_owned();
                     let mut evidence = doc! {
                         "broker_id": &broker_id,
                         "account_id": &account_id,
@@ -2486,9 +2518,7 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                             None, Some(error), manual)
                     }
                 };
-                let backoff_ms = 60_000_i64
-                    .saturating_mul(2_i64.saturating_pow(attempt.saturating_sub(1).min(6) as u32))
-                    .min(3_600_000);
+                let backoff_ms = broker_recovery_backoff_ms(attempt);
                 let retry_at = if manual || next_status == "rejected" { i64::MAX }
                     else { now.saturating_add(backoff_ms) };
                 let mut fields = doc! {
