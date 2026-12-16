@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::edge_strategy::EdgeStrategy;
 use qoin_vector_engine::{decide as decide_vector, EngineConfig, ForceObservation};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct ReplayEvent {
     pub event_id: String, pub venue: String, pub symbol: String, pub event_type: String, pub ts_ms: i64,
     pub price: Option<f64>, pub size: Option<f64>, pub side: Option<String>,
@@ -271,6 +271,32 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         return Err("capital must be positive; fee/slippage must be finite and non-negative; latency must be between 0 and 60000 ms; max participation must be in (0, 1]; market impact must be in [0, 1000] bps and combined slippage/impact must stay below 10000 bps".into());
     }
     if events.is_empty() { return Err("no persisted market events in the requested replay window".into()); }
+
+    // A historical store can contain retried ingestion writes. Exact duplicate
+    // event IDs are replayed once; an ID reused for different market data makes
+    // the dataset ambiguous and must fail closed rather than distort indicators.
+    let mut unique_events = std::collections::HashMap::<String, ReplayEvent>::with_capacity(events.len());
+    for event in events.drain(..) {
+        if event.event_id.trim().is_empty() {
+            return Err("replay contains an empty event ID".into());
+        }
+        if !matches!(event.event_type.as_str(), "trade" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
+            return Err(format!("replay contains unsupported event type: {}", event.event_type));
+        }
+        if event.side.as_deref().is_some_and(|side| !matches!(side, "buy" | "sell"))
+            || event.liquidation_side.as_deref().is_some_and(|side| !matches!(side, "long" | "short")) {
+            return Err("replay contains an invalid trade or liquidation side".into());
+        }
+        if let Some(previous) = unique_events.get(&event.event_id) {
+            if previous != &event {
+                return Err(format!("conflicting historical records reuse event ID: {}", event.event_id));
+            }
+            continue;
+        }
+        unique_events.insert(event.event_id.clone(), event);
+    }
+    let mut events: Vec<ReplayEvent> = unique_events.into_values().collect();
+    if events.is_empty() { return Err("no unique market events in the requested replay window".into()); }
     events.sort_by(|a,b| a.ts_ms.cmp(&b.ts_ms).then_with(||a.event_id.cmp(&b.event_id)));
     let symbol=events[0].symbol.clone();
     if events.iter().any(|e| e.symbol != symbol) { return Err("replay events must contain exactly one canonical symbol".into()); }
@@ -575,6 +601,44 @@ mod tests {
         assert_eq!(result.events_replayed,2); assert_eq!(result.max_event_gap_ms,1); assert_eq!(result.event_gaps_over_5m,0); assert!(result.fees_paid>=0.0);
         assert_eq!(result.strategy_version,EdgeStrategy::baseline().version);
     }
+    #[test]
+    fn exact_duplicate_historical_event_ids_are_counted_once() {
+        let event = ReplayEvent {
+            event_id:"dedupe-trade".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+            event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+            bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        let result = replay(vec![event.clone(), event], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap();
+        assert_eq!(result.events_replayed, 1);
+        assert_eq!(result.from_ts_ms, 1_000);
+        assert_eq!(result.to_ts_ms, 1_000);
+    }
+
+    #[test]
+    fn conflicting_historical_records_with_same_event_id_are_rejected() {
+        let base = ReplayEvent {
+            event_id:"collision".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+            event_type:"trade".into(), ts_ms:1_000, price:Some(100.0), size:Some(1.0), side:Some("buy".into()),
+            bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        let mut conflicting = base.clone();
+        conflicting.price = Some(101.0);
+        let error = replay(vec![base, conflicting], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap_err();
+        assert!(error.contains("conflicting historical records reuse event ID"));
+    }
+
+    #[test]
+    fn unsupported_historical_event_types_are_rejected() {
+        let mut event = ReplayEvent {
+            event_id:"unknown-event".into(), venue:"binance_usdm".into(), symbol:"BTCUSDT".into(),
+            event_type:"mystery".into(), ts_ms:1_000, price:Some(100.0), size:Some(1.0), side:None,
+            bid:None, ask:None, bid_size:None, ask_size:None, funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        let error = replay(vec![event.clone()], &EdgeStrategy::baseline(), 1_000.0, 10.0, 5.0).unwrap_err();
+        assert!(error.contains("unsupported event type"));
+        event.event_type = "trade".into();
+    }
+
     #[test]
     fn execution_requires_a_current_price_or_book_midpoint() {
         let mut event = ReplayEvent {
