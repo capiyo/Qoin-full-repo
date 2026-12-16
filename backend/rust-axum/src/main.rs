@@ -33,6 +33,7 @@ mod research_statistics;
 mod set_ledger;
 mod order_safety;
 mod execution_lifecycle;
+mod execution_accounting;
 mod broker_contract;
 mod broker_adapter_skeleton;
 mod broker_mock;
