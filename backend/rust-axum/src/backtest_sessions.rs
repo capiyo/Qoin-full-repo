@@ -282,3 +282,12 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         }
     }
 }
+
+pub(crate) fn spawn_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            resume_active_sessions(state.clone()).await;
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+    });
+}

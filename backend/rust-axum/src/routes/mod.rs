@@ -2567,7 +2567,7 @@ pub(crate) async fn run(){
         sync_registry_definitions(&state, &startup_catalogue).await;
     tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
         "provider catalogues synchronized during backend startup");
-    crate::backtest_sessions::resume_active_sessions(state.clone()).await;
+    crate::backtest_sessions::spawn_recovery_worker(state.clone());
     spawn_scanner_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");

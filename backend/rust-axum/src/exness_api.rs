@@ -1736,7 +1736,7 @@ mod tests {
 
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
 use mongodb::bson::doc;
-use crate::handlers::{authenticated_owner_uid_or_backtest_worker, ensure_user_record};
+use crate::handlers::{authenticated_owner_uid_or_backtest_worker, ensure_user_record, qoin_uid_from_headers};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ExnessAccountQuery {
