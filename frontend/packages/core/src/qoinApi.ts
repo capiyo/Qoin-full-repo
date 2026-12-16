@@ -1354,6 +1354,21 @@ export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotState
   });
 }
 
+export type QoinBacktestSession = {
+  session_id: string; provider: string; status: "queued" | "running" | "completed" | "failed";
+  duration_ms: number; checkpoint_interval_ms: number; checkpoint_count: number;
+  checkpoint_index: number; started_at_ms: number; next_checkpoint_at_ms: number;
+  checkpoints: Array<{index:number;at_ms:number;historical_to_ms:number;status:string;run_id?:string;events_processed?:number;windows_processed?:number;simulated_fills?:number;net_pnl?:number;error?:string}>;
+  latest_result: (QoinStatePacedBacktestResult & {execution:QoinStatePacedExecutionSummary}) | null;
+  error?: string | null;
+};
+export async function startQoinBacktestSession(provider:string, request:Record<string,unknown>):Promise<{session_id:string;status:string;duration_ms:number;checkpoint_interval_ms:number;checkpoint_count:number}> {
+  return authenticatedQoinRequest("/api/v1/backtest/sessions",{method:"POST",body:JSON.stringify({provider,request})});
+}
+export async function getQoinBacktestSession(sessionId:string):Promise<QoinBacktestSession> {
+  return authenticatedQoinRequest("/api/v1/backtest/sessions/"+encodeURIComponent(sessionId));
+}
+
 export type QoinDatasetManifest = {
   dataset_version: string; symbol: string; venue: string;
   from_ts_ms: number; to_ts_ms: number; event_count: number; invalid_event_count: number;

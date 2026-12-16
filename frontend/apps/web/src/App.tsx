@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, getQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -383,6 +383,7 @@ type HistoricalBacktestAdapter = {
   dataMode: string;
   supportsSelection?: (assetClass: HistoricalBacktestAssetClass, rawAssetClass: string, contractType?: string) => boolean;
   run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
+  sessionRequest: (input: HistoricalBacktestInput) => {provider:string;request:Record<string,unknown>};
 };
 
 function normalizeHistoricalAssetClass(value: string, providerId = ""): HistoricalBacktestAssetClass | null {
@@ -404,6 +405,11 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
       timeframe: input.exnessTimeframe, from_ms: input.fromMs, to_ms: input.toMs,
       max_events: input.maxEvents, window_minutes: input.windowMinutes,
     }),
+    sessionRequest: input => ({provider:"exness",request:{
+      account_id:input.accountId!,instrument:input.instrument,asset_class:"forex",
+      timeframe:input.exnessTimeframe,from_ms:input.fromMs,to_ms:input.toMs,
+      max_events:input.maxEvents,window_minutes:input.windowMinutes,
+    }}),
   },
   binance_usdm: {
     assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
@@ -413,6 +419,10 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
       symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
       max_events: input.maxEvents, window_minutes: input.windowMinutes,
     }),
+    sessionRequest: input => ({provider:"binance_usdm",request:{
+      symbol:input.instrument,from_ms:input.fromMs,to_ms:input.toMs,
+      max_events:input.maxEvents,window_minutes:input.windowMinutes,
+    }}),
   },
 };
 
@@ -430,6 +440,12 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
         from_ms: input.fromMs, to_ms: input.toMs, max_events: input.maxEvents,
         window_minutes: input.windowMinutes,
       }),
+      sessionRequest: input => ({provider:"mt5",request:{
+        broker_id:brokerId,account_id:input.accountId!,instrument:input.instrument,
+        asset_class:input.assetClass as "forex"|"stocks",
+        from_ms:input.fromMs,to_ms:input.toMs,max_events:input.maxEvents,
+        window_minutes:input.windowMinutes,
+      }}),
     };
   }
   return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
@@ -466,12 +482,21 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:{fills:unknown[];fills_total:number;fills_truncated:boolean;final_equity:number;net_pnl:number;net_return_pct:number;max_drawdown_pct:number;trade_count:number;win_rate_pct:number|null;profit_factor:number|null;fees_paid:number;slippage_paid:number;assumptions:string[]}})|null>(null);
+  const [session,setSession]=useState<QoinBacktestSession|null>(null);
+  const [sessionError,setSessionError]=useState("");
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{
+    if(!session || !["queued","running"].includes(session.status))return;
+    let active=true;
+    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All six historical checkpoints have been evaluated.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
+    void poll();const timer=window.setInterval(()=>void poll(),5000);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[session?.session_id,session?.status]);
   const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
   const exnessMinimumWindow=exnessIntervalMinutes*30;
   const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
@@ -514,13 +539,22 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         return;
       }
       const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
-      const output=await adapter.run({
-        providerId:sourceProvider, assetClass:normalizedAssetClass, instrument,
-        accountId:linkedAccount?.account_id, fromMs:start, toMs:end,
-        maxEvents:adapter.maxEvents, windowMinutes, exnessTimeframe,
+      const input:HistoricalBacktestInput={
+        providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,
+        accountId:linkedAccount?.account_id,fromMs:start,toMs:end,
+        maxEvents:adapter.maxEvents,windowMinutes,exnessTimeframe,
+      };
+      const sessionRequest=adapter.sessionRequest(input);
+      const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request);
+      setSessionError("");setSession(null);setResult(null);
+      setSession({
+        session_id:startedSession.session_id,provider:sessionRequest.provider,status:"queued",
+        duration_ms:startedSession.duration_ms,checkpoint_interval_ms:startedSession.checkpoint_interval_ms,
+        checkpoint_count:startedSession.checkpoint_count,checkpoint_index:0,
+        started_at_ms:Date.now(),next_checkpoint_at_ms:Date.now()+startedSession.checkpoint_interval_ms,
+        checkpoints:[],latest_result:null,
       });
-      setResult(output);
-      setStatus("Completed: provider data streamed on demand, state-paced decisions simulated, and portfolio fills calculated. No live broker orders were submitted.");
+      setStatus("Autonomous backtest started. Historical replay and portfolio evaluation run every 10 minutes.");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{setBusy(false);}
   };
@@ -545,7 +579,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
-    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Streaming and simulating…":"Run on-demand state-paced backtest"}</button>
+    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start 1-hour autonomous backtest"}</button>
+    {session?<div className="backtest-metrics" aria-live="polite">
+      <div><span>Session</span><strong>{session.status}</strong></div>
+      <div><span>Checkpoint</span><strong>{session.checkpoint_index}/{session.checkpoint_count}</strong></div>
+      <div><span>Next review</span><strong>{session.status==="completed"?"Complete":new Date(session.next_checkpoint_at_ms).toLocaleTimeString()}</strong></div>
+      <div><span>Latest simulated fills</span><strong>{session.checkpoints.at(-1)?.simulated_fills??0}</strong></div>
+    </div>:null}
+    {sessionError?<p className="disclaimer" role="alert">{sessionError}</p>:null}
     {status?<p className="disclaimer" role="status">{status}</p>:null}
     {result?<>
       <div className="backtest-metrics">
