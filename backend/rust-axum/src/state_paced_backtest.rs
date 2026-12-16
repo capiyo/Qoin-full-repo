@@ -1165,7 +1165,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         data_quality_warnings.push("Dataset contains no order-book events; spread, depth and book-based fills are unavailable.");
     }
     if event_type_counts.get("funding").copied().unwrap_or(0) == 0
-        && metadata.market_profile == qoin_vector_engine::MarketProfile::Derivatives
+        && metadata.market_profile == Some(qoin_vector_engine::MarketProfile::Derivatives)
     {
         data_quality_warnings.push(
             "Dataset contains no funding events; perpetual funding cashflows are not represented.",
