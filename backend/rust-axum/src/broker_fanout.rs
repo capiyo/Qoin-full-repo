@@ -1673,6 +1673,41 @@ mod tests {
 
 
     #[test]
+    fn duplicate_execution_id_must_match_quantity_price_and_fee() {
+        let mut fanout = build(&split_plan());
+        confirm_persisted(&mut fanout);
+        fanout.begin_dispatch(10_001).unwrap();
+        let id = fanout.children[0].child_order_id.clone();
+        fanout.begin_child_submission(&id, 10_002).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::Acknowledged { broker_order_id: "exchange-economics".into() }, 10_003).unwrap();
+        let original = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(),
+            quantity: d("10"),
+            price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert!(fanout.apply_child_event(&id, original.clone(), 10_004).unwrap());
+        assert!(!fanout.apply_child_event(&id, original, 10_005).unwrap());
+        let quantity_conflict = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(),
+            quantity: d("11"),
+            price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert_eq!(fanout.apply_child_event(&id, quantity_conflict, 10_006), Err(FanoutError::DuplicateExecutionConflict));
+        let price_conflict = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(),
+            quantity: d("10"),
+            price: d("1.21"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert_eq!(fanout.apply_child_event(&id, price_conflict, 10_007), Err(FanoutError::DuplicateExecutionConflict));
+        assert_eq!(fanout.children[0].filled_quantity, d("10"));
+        assert_eq!(fanout.children[0].fees.len(), 1);
+    }
+
+
+    #[test]
     fn partial_success_and_rejection_remain_visible_on_parent() {
         let mut fanout = build(&split_plan());
         confirm_persisted(&mut fanout);
