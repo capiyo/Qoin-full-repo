@@ -632,7 +632,7 @@ pub(crate) async fn list_backtest_runs(
         .sort(doc! { "created_at_ms": -1, "run_id": 1 })
         .limit(limit)
         .build();
-    let mut cursor = match state.backtest_runs.find(filter, options).await {
+    let mut cursor = match state.backtest_runs.find(filter, Some(options)).await {
         Ok(cursor) => cursor,
         Err(error) => {
             tracing::error!(error=%error,"owner-scoped backtest history query failed");
@@ -701,7 +701,7 @@ pub(crate) async fn get_backtest_run(
         .build();
     let mut cursor = match state.backtest_fills.find(
         doc! { "owner_uid": &owner_uid, "run_id": &run_id },
-        options,
+        Some(options),
     ).await {
         Ok(cursor) => cursor,
         Err(error) => {
