@@ -2265,7 +2265,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
             }
             uid
         }
-        Err(status) if ledger_maintenance_token_authorized(&headers) => "system".to_string(),
+        Err(_) if ledger_maintenance_token_authorized(&headers) => "system".to_string(),
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Firebase sign-in or maintenance authorization is required"}))),
     };
     let symbol = q.symbol.unwrap_or_else(|| "BTCUSDT".to_string());
@@ -3874,6 +3874,7 @@ async fn main(){
     dataset_manifests.create_index(mongodb::IndexModel::builder().keys(doc!{"dataset_version":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("immutable dataset version index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"run_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique backtest run index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"symbol":1,"created_at":-1}).build(),None).await.expect("backtest run history index");
+    backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at":-1}).build(),None).await.expect("owner-scoped backtest run history index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("unique market backfill job index");
     market_backfill_jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"status":1,"lease_expires_at_ms":1}).build(),None).await.expect("market backfill lease index");
     events.create_index(mongodb::IndexModel::builder().keys(doc!{"backfill_job_id":1}).build(),None).await.expect("market backfill job event count index");
