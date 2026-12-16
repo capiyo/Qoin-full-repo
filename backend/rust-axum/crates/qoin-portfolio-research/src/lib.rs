@@ -226,35 +226,52 @@ fn fx_to_base(currency: &str, base: &str, rates: &[FxRate], at: i64) -> Result<f
 
 fn metric(curve: &[EquityPoint], turnover_pct: f64, holding_hours: Option<f64>) -> PortfolioMetrics {
     if curve.len() < 2 {
-        return PortfolioMetrics { total_return_pct: 0.0, annualized_volatility_pct: None, sharpe_ratio: None,
-            sortino_ratio: None, calmar_ratio: None, max_drawdown_pct: 0.0, turnover_pct,
-            average_holding_hours: holding_hours, observations: curve.len() };
+        return PortfolioMetrics { total_return_pct: 0.0, annualized_volatility_pct: None,
+            sharpe_ratio: None, sortino_ratio: None, calmar_ratio: None, max_drawdown_pct: 0.0,
+            turnover_pct, average_holding_hours: holding_hours, observations: curve.len() };
     }
+    const YEAR_MS: f64 = 365.25 * 24.0 * 60.0 * 60.0 * 1_000.0;
     let first = curve[0].equity_base;
     let last = curve[curve.len()-1].equity_base;
-    let returns: Vec<f64> = curve.windows(2).filter_map(|w| {
-        (w[0].equity_base > 0.0).then_some(w[1].equity_base / w[0].equity_base - 1.0)
-    }).collect();
-    let mean = returns.iter().sum::<f64>() / returns.len().max(1) as f64;
-    let variance = if returns.len() > 1 { returns.iter().map(|r|(r-mean).powi(2)).sum::<f64>()/(returns.len()-1) as f64 } else { 0.0 };
-    let downside: Vec<f64> = returns.iter().copied().filter(|r| *r < 0.0).collect();
-    let downside_dev = if downside.is_empty() { 0.0 } else {
-        (downside.iter().map(|r|r*r).sum::<f64>()/returns.len() as f64).sqrt()
-    };
-    let elapsed_years = (curve.last().unwrap().ts_ms - curve[0].ts_ms).max(1) as f64 / (365.25*24.0*3600.0*1000.0);
-    let periods_per_year = (returns.len() as f64 / elapsed_years).max(1.0);
-    let vol = variance.sqrt() * periods_per_year.sqrt();
-    let annual_return = if first > 0.0 && last > 0.0 { (last/first).powf(1.0/elapsed_years)-1.0 } else { 0.0 };
-    let mut peak = curve[0].equity_base;
+    let mut total_years = 0.0;
+    let mut total_log_return = 0.0;
+    let mut intervals = Vec::<(f64, f64)>::new();
+    // Use actual elapsed event time instead of assuming equally spaced marks.
+    for pair in curve.windows(2) {
+        let elapsed_years = (pair[1].ts_ms - pair[0].ts_ms) as f64 / YEAR_MS;
+        if elapsed_years <= 0.0 || pair[0].equity_base <= 0.0 || pair[1].equity_base <= 0.0 { continue; }
+        let log_return = (pair[1].equity_base / pair[0].equity_base).ln();
+        if !finite(log_return) { continue; }
+        total_years += elapsed_years;
+        total_log_return += log_return;
+        intervals.push((log_return, elapsed_years));
+    }
+    let annualized_drift = (total_years > 0.0).then_some(total_log_return / total_years);
+    let annualized_variance = annualized_drift.map(|drift| intervals.iter().map(|(value, elapsed)| {
+        let residual = value - drift * elapsed;
+        residual * residual
+    }).sum::<f64>() / total_years.max(f64::EPSILON)).unwrap_or(0.0);
+    let downside_variance = intervals.iter().map(|(value, elapsed)| {
+        let excess = value - annualized_drift.unwrap_or(0.0) * elapsed;
+        excess.min(0.0).powi(2)
+    }).sum::<f64>() / total_years.max(f64::EPSILON);
+    let mut peak = first;
     let mut max_dd: f64 = 0.0;
-    for p in curve { peak = peak.max(p.equity_base); if peak > 0.0 { max_dd = max_dd.max((peak-p.equity_base)/peak); } }
+    for point in curve {
+        peak = peak.max(point.equity_base);
+        if peak > 0.0 { max_dd = max_dd.max((peak-point.equity_base)/peak); }
+    }
+    let annualized_return = annualized_drift.map(f64::exp).map(|growth| growth - 1.0);
     PortfolioMetrics {
         total_return_pct: if first > 0.0 {(last/first-1.0)*100.0} else {0.0},
-        annualized_volatility_pct: Some(vol*100.0),
-        sharpe_ratio: (variance > 0.0).then_some(mean/variance.sqrt()*periods_per_year.sqrt()),
-        sortino_ratio: (downside_dev > 0.0).then_some(mean/downside_dev*periods_per_year.sqrt()),
-        calmar_ratio: (max_dd > 0.0).then_some(annual_return/max_dd),
-        max_drawdown_pct: max_dd*100.0, turnover_pct, average_holding_hours: holding_hours, observations: curve.len()
+        annualized_volatility_pct: (annualized_variance > 0.0).then(|| annualized_variance.sqrt()*100.0),
+        sharpe_ratio: (intervals.len() >= 2 && annualized_variance > 0.0)
+            .then(|| annualized_drift.unwrap_or(0.0)/annualized_variance.sqrt()),
+        sortino_ratio: (intervals.len() >= 2 && downside_variance > 0.0)
+            .then(|| annualized_drift.unwrap_or(0.0)/downside_variance.sqrt()),
+        calmar_ratio: (max_dd > 0.0).then(|| annualized_return.unwrap_or(0.0)/max_dd),
+        max_drawdown_pct: max_dd*100.0, turnover_pct,
+        average_holding_hours: holding_hours, observations: curve.len()
     }
 }
 
