@@ -131,6 +131,44 @@ pub(crate) async fn get_active(
     }
 }
 
+pub(crate) async fn list(
+    State(state): State<AppState>, headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let options = mongodb::options::FindOptions::builder()
+        .sort(doc!{"created_at_ms": -1})
+        .limit(50)
+        .build();
+    let mut cursor = match state.backtest_sessions.find(doc!{"owner_uid": &owner_uid}, Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest session history lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                match mongodb::bson::from_document::<serde_json::Value>(document) {
+                    Ok(value) => items.push(value),
+                    Err(error) => tracing::warn!(error=%error, "skipping invalid stored backtest session"),
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "backtest session history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session history unavailable"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":items.len()})))
+}
+
 pub(crate) async fn get(
     State(state): State<AppState>, headers: HeaderMap, Path(session_id): Path<String>,
 ) -> impl IntoResponse {
