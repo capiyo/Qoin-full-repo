@@ -624,6 +624,50 @@ mod tests {
     }
 
     #[test]
+    fn vector_uses_twenty_percent_learned_mean_and_eighty_percent_live_value() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "single-feature".into(),
+            venue_id: "fixture".into(),
+            market_type: "forex".into(),
+            supported_variable_keys: vec!["flow".into()],
+        };
+        let capabilities = vec![ProviderVariableCapability {
+            key: "flow".into(),
+            label: "Flow".into(),
+            source: "ticks".into(),
+            prior_directional_weight: 0.25,
+            enabled: true,
+        }];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let first = AdaptiveWindowSnapshot {
+            instrument_id: "single-feature".into(),
+            venue_id: "fixture".into(),
+            window_start_ms: 1,
+            event_time_cutoff_ms: 300_001,
+            variables: vec![AdaptiveVariableObservation {
+                key: "flow".into(), value: Some(0.0), quality: 1.0,
+                source: "ticks".into(), event_time_ms: 200_000, available_at_ms: 250_000,
+            }],
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(10),
+        };
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &first).unwrap();
+        let mut live = first;
+        live.window_start_ms = 300_001;
+        live.event_time_cutoff_ms = 600_001;
+        live.variables[0].value = Some(1.0);
+        live.variables[0].event_time_ms = 590_000;
+        live.variables[0].available_at_ms = 595_000;
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &live, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        // A one-coordinate attention row has weight 1: attended = blended + self.
+        // (0.20 * 0.0 + 0.80 * 1.0) * 2 = 1.6.
+        assert!((decision.attended_features[0] - 1.6).abs() < 1e-9);
+    }
+
+    #[test]
     fn empty_learning_windows_do_not_advance_relationship_history() {
         let (schema, mut snapshot) = fixture();
         for observation in &mut snapshot.variables {
