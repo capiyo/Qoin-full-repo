@@ -320,7 +320,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,0,started).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started).await;
                 });
             }
             Ok(_) => {}
