@@ -196,7 +196,7 @@
         "authority": "CMA Kenya",
         "status": "verify_current_register_and_licence"
       },
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 40,
       "verification_required": [
@@ -206,7 +206,7 @@
         "fees and spreads",
         "minimum order size"
       ],
-      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing.",
+      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing. A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready.",
       "published_minimum_deposit": "Around $10 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target"
     },
@@ -308,7 +308,7 @@
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 70,
       "verification_required": [
@@ -318,7 +318,8 @@
         "lot minimums, fees and margin"
       ],
       "published_minimum_deposit": "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed",
-      "kes_200_funding_status": "payment_minimum_unconfirmed"
+      "kes_200_funding_status": "payment_minimum_unconfirmed",
+      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     },
     {
       "id": "windsor",
@@ -378,7 +379,7 @@
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 90,
       "verification_required": [
@@ -389,7 +390,7 @@
         "fees",
         "confirm API-supported instrument category and exact symbol"
       ],
-      "notes": "Native signed REST/WebSocket Trader API for eligible Exness Terminal accounts. Current API does not support stock or index instruments; standard MT4/MT5 accounts cannot connect to this API.",
+      "notes": "Native signed REST/WebSocket Trader API for eligible Exness Terminal accounts. Current API does not support stock or index instruments; standard MT4/MT5 accounts cannot connect to this API. A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready.",
       "published_minimum_deposit": "$10 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target"
     },
@@ -647,7 +648,7 @@
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 170,
       "verification_required": [
@@ -657,7 +658,8 @@
         "fees, lot minimums and margin"
       ],
       "published_minimum_deposit": "$5 (published estimate; confirm current account/payment method)",
-      "kes_200_funding_status": "above_kes_200_target"
+      "kes_200_funding_status": "above_kes_200_target",
+      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     },
     {
       "id": "fxtm",
@@ -681,7 +683,7 @@
         "paper",
         "live"
       ],
-      "adapter_status": "catalog_only",
+      "adapter_status": "implemented",
       "enabled": true,
       "priority": 180,
       "verification_required": [
@@ -691,7 +693,8 @@
         "fees, lot minimums and margin"
       ],
       "published_minimum_deposit": "$30 (published estimate; confirm current account/payment method)",
-      "kes_200_funding_status": "above_kes_200_target"
+      "kes_200_funding_status": "above_kes_200_target",
+      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     }
   ],
   "selection_result": {
