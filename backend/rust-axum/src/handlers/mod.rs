@@ -2525,9 +2525,10 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                         } else if operation_kind == "position_close" {
                             let now = chrono::Utc::now().timestamp_millis();
                             let from_ms = record.get_i64("created_at_ms").unwrap_or(now);
-                            let reports = adapter.execution_reports(
+                            let mut reports = adapter.execution_reports(
                                 &owner_uid, &account_id, &receipt.broker_order_id, from_ms, now
                             ).await.map_err(|error| format!("position-close execution history unavailable: {error}"))?;
+                            reports.sort_by_key(|report| (report.event_time_ms, report.execution_id.clone()));
                             if reports.is_empty() {
                                 return Err("provider confirmed position close but supplied no immutable execution reports".into());
                             }
