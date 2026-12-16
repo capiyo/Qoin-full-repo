@@ -300,6 +300,7 @@ pub struct PositionCloseSettlement {
     pub position_id: String,
     pub instrument_id: String,
     pub account_currency: String,
+    pub quote_currency: String,
     pub filled_quantity: Decimal,
     pub remaining_quantity: Decimal,
     pub gross_realized_pnl: Decimal,
@@ -318,6 +319,7 @@ pub fn settle_position_close(
     account_currency: &str,
     reports: &[crate::broker_contract::BrokerExecutionReport],
     fee_conversion_rates: &std::collections::HashMap<String, Decimal>,
+    price_currency: &str,
     contract_multiplier: Decimal,
     now_ms: i64,
 ) -> Result<PositionCloseSettlement, AccountingError> {
@@ -326,8 +328,8 @@ pub fn settle_position_close(
         || position.account_id.trim().is_empty() || position.instrument_id.trim().is_empty()
         || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
         || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
-        || now_ms < position.observed_at_ms
-        || contract_multiplier <= Decimal::ZERO
+        || now_ms < position.observed_at_ms || contract_multiplier <= Decimal::ZERO
+        || !price_currency.eq_ignore_ascii_case(account_currency.trim())
     { return Err(AccountingError::InvalidIdentity); }
 
     let mut book = PositionBook {
@@ -412,6 +414,7 @@ pub fn settle_position_close(
         position_id: position.position_id.clone(),
         instrument_id: position.instrument_id.clone(),
         account_currency: account_currency.to_ascii_uppercase(),
+        quote_currency: price_currency.to_ascii_uppercase(),
         filled_quantity,
         remaining_quantity,
         gross_realized_pnl,
@@ -508,7 +511,7 @@ mod tests {
         let reports = vec![close_report("deal-1", "0.5", "12", Some(d("0.1")), Some("USD"), "0.5")];
         let settlement = settle_position_close(
             &close_position(crate::broker_contract::OrderSide::Buy), "USD", &reports,
-            &std::collections::HashMap::new(), Decimal::ONE, 1_200,
+            &std::collections::HashMap::new(), "USD", Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("1"));
         assert_eq!(settlement.fees_paid, d("0.1"));
@@ -528,7 +531,7 @@ mod tests {
         );
         let rates = std::collections::HashMap::from([("EUR".to_owned(), d("1.1"))]);
         let settlement = settle_position_close(
-            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, Decimal::ONE, 1_200,
+            &close_position(crate::broker_contract::OrderSide::Sell), "USD", &reports, &rates, "USD", Decimal::ONE, 1_200,
         ).unwrap();
         assert_eq!(settlement.gross_realized_pnl, d("2"));
         assert_eq!(settlement.fees_paid, d("0.22"));
