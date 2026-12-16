@@ -2517,6 +2517,17 @@ pub(crate) async fn run(){
             }
         }
     }
+    // Binance Spot is registered only when at least one explicitly allowlisted
+    // account is configured. The adapter currently serves verified public quotes;
+    // all account, margin and order-execution methods remain fail-closed.
+    if broker_environment.credentials("binance_spot")
+        .is_some_and(|credentials| !credentials.account_ids().is_empty())
+    {
+        if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::from_env() {
+            broker_registry.register(Arc::new(adapter))
+                .expect("Binance Spot adapter registration must be unique");
+        }
+    }
     // Register the Exness adapter independently of deployment-wide secrets.
     // Each request resolves and decrypts only the signed-in owner's credential record.
     broker_registry.register(Arc::new(crate::exness_broker_adapter::ExnessBrokerAdapter::new(
