@@ -200,7 +200,7 @@ pub async fn persist_verified_fill(
 
     let index = IndexModel::builder()
         .keys(doc! { "account_id": 1, "execution_id": 1 })
-        .options(IndexOptions::builder().unique(true).name("uq_execution_account_id").build())
+        .options(IndexOptions::builder().unique(true).name(Some("uq_execution_account_id".to_string())).build())
         .build();
     collection.create_index(index, None).await
         .map_err(|error| AccountingError::Persistence(error.to_string()))?;
