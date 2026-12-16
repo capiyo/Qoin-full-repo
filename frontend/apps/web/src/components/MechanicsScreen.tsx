@@ -664,7 +664,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <div className="qoin-replay-timeline-meta">
         <strong>Event-time replay</strong>
         <span>{replayIndex + 1} / {replayFrames.length} · {replayFrame ? new Date(replayFrame.event_ts_ms).toLocaleString() : "—"} · {replayFrame?.event_type ?? "—"} · {replayFrame?.event_id ?? "—"}</span>
-        <small>{replayFrame?.state.event_count ?? 0} source events · equity {replayFrame?.equity.toFixed(2) ?? "—"} · {replayFrame?.decision.action.toUpperCase() ?? "WAIT"}</small>
+        <small>{replayFrame?.state.event_count ? replayFrame.state.event_count + " source events" : "Decision snapshot"} · equity {replayFrame?.equity ? replayFrame.equity.toFixed(2) : "not recorded"} · {replayFrame?.decision.action.toUpperCase() ?? "WAIT"}</small>
       </div>
       <div className="qoin-replay-timeline-actions">
         <button type="button" onClick={() => { setReplayPlaying(false); setReplayIndex(0); }}>Reset</button>
