@@ -1016,15 +1016,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     while let Some(event) = source.next_event().await? {
         validate_source_event(&event, &metadata)?;
         *event_type_counts.entry(event.event_type.clone()).or_default() += 1;
-        let executable_trade = event.event_type == "trade"
-            && event.price.is_some_and(|price| price.is_finite() && price > 0.0)
-            && event.size.is_some_and(|size| size.is_finite() && size > 0.0);
-        let executable_book = event.event_type == "book"
-            && event.bid.is_some_and(|price| price.is_finite() && price > 0.0)
-            && event.ask.is_some_and(|price| price.is_finite() && price >= event.bid.unwrap_or(f64::INFINITY))
-            && event.bid_size.is_some_and(|size| size.is_finite() && size > 0.0)
-            && event.ask_size.is_some_and(|size| size.is_finite() && size > 0.0);
-        if executable_trade || executable_book {
+        if is_executable_observation(&event) {
             executable_observations += 1;
         }
         let order_key = (event.ts_ms, event.event_id.clone());
@@ -1213,6 +1205,21 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     })
 }
 
+fn is_executable_observation(event: &MarketEvent) -> bool {
+    match event.event_type.as_str() {
+        "trade" => event.price.is_some_and(|price| price.is_finite() && price > 0.0)
+            && event.size.is_some_and(|size| size.is_finite() && size > 0.0),
+        "book" => {
+            let bid = event.bid.filter(|price| price.is_finite() && *price > 0.0);
+            let ask = event.ask.filter(|price| price.is_finite() && *price > 0.0);
+            bid.zip(ask).is_some_and(|(bid, ask)| ask >= bid)
+                && event.bid_size.is_some_and(|size| size.is_finite() && size > 0.0)
+                && event.ask_size.is_some_and(|size| size.is_finite() && size > 0.0)
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn deterministic_backtest_run_id(
     dataset_hash: &str,
     model_version: &str,
@@ -1359,6 +1366,46 @@ pub(crate) fn synthetic_fixture_events(
 mod tests {
     use super::*;
     use crate::state_paced::DEFAULT_MODEL_VERSION;
+
+    #[test]
+    fn event_coverage_counts_only_executable_trade_and_book_observations() {
+        let base = MarketEvent {
+            event_id: "coverage".into(),
+            venue: "binance_usdm".into(),
+            symbol: "BTCUSDT".into(),
+            event_type: "trade".into(),
+            ts_ms: 1_000,
+            price: Some(100.0),
+            size: Some(1.0),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        assert!(is_executable_observation(&base));
+        let mut price_only = base.clone();
+        price_only.size = None;
+        assert!(!is_executable_observation(&price_only));
+        let mut book = base.clone();
+        book.event_type = "book".into();
+        book.price = None;
+        book.size = None;
+        book.side = None;
+        book.bid = Some(99.0);
+        book.ask = Some(101.0);
+        book.bid_size = Some(2.0);
+        book.ask_size = Some(3.0);
+        assert!(is_executable_observation(&book));
+        book.ask_size = Some(0.0);
+        assert!(!is_executable_observation(&book));
+        book.ask_size = Some(3.0);
+        book.ask = Some(98.0);
+        assert!(!is_executable_observation(&book));
+    }
 
     #[test]
     fn stale_funding_is_unavailable_even_when_newer_unrelated_trades_arrive() {
