@@ -60,6 +60,14 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
     }
     Ok(())
 }
+
+/// Prevent cumulative intermediate replay snapshots from persisting duplicate fills.
+pub(crate) fn should_persist_backtest_run(headers: &HeaderMap) -> bool {
+    headers.get("x-qoin-backtest-worker").is_none()
+        || headers.get("x-qoin-backtest-persist-fills")
+            .and_then(|value| value.to_str().ok()) == Some("true")
+}
+
 pub(crate) async fn authenticated_owner_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
     let owner_uid = qoin_uid_from_headers(s.identity_verifier.as_ref(), headers).await?;
     ensure_user_record(&s.users, &owner_uid).await?;

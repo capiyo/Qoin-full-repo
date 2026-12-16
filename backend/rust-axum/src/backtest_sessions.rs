@@ -229,7 +229,11 @@ async fn run_session(
         };
         let mut checkpoint_request = request.clone();
         if let Some(object) = checkpoint_request.as_object_mut() { object.insert("to_ms".into(),serde_json::json!(cutoff)); }
-        let attempt = run_provider(state.clone(),headers.clone(),&provider,checkpoint_request).await;
+        let mut checkpoint_headers = headers.clone();
+        if checkpoint == CHECKPOINTS {
+            checkpoint_headers.insert("x-qoin-backtest-persist-fills", axum::http::HeaderValue::from_static("true"));
+        }
+        let attempt = run_provider(state.clone(),checkpoint_headers,&provider,checkpoint_request).await;
         let completed_at = chrono::Utc::now().timestamp_millis();
         match attempt {
             Ok(value) => {

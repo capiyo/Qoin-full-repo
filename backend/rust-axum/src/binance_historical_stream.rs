@@ -548,6 +548,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );
+    if crate::handlers::should_persist_backtest_run(&headers) {
     let persisted_fill_count = match crate::state_paced_backtest::persist_backtest_fills_once(
         &state.backtest_fills, &owner_uid, &result.run.run_id, &execution.fills,
     ).await {
@@ -570,6 +571,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     ).await {
         tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
+    }
     }
     let decisions_total_count = result.decisions.len();
     if result.decisions.len() > 5_000 {
