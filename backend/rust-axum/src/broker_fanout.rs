@@ -1149,6 +1149,14 @@ impl FanoutLifecycle {
 
 impl ChildOrderIntent {
     fn apply(&mut self, event: ChildEvent, now_ms: i64) -> Result<bool, FanoutError> {
+        // Broker execution streams may replay fills after a terminal transition.
+        // Route fills first so an already-recorded execution remains idempotent.
+        if let ChildEvent::PartialFill { execution_id, quantity, price, fee } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, fee.clone(), false, now_ms);
+        }
+        if let ChildEvent::Filled { execution_id, quantity, price, fee } = &event {
+            return self.apply_fill(execution_id.clone(), *quantity, *price, fee.clone(), true, now_ms);
+        }
         if self.status.is_terminal() {
             return Err(FanoutError::InvalidTransition);
         }
@@ -1191,12 +1199,7 @@ impl ChildOrderIntent {
                 self.last_reason = Some(reason);
                 self.status = ChildOrderStatus::Rejected;
             }
-            ChildEvent::PartialFill { execution_id, quantity, price, fee } => {
-                return self.apply_fill(execution_id, quantity, price, fee, false, now_ms);
-            }
-            ChildEvent::Filled { execution_id, quantity, price, fee } => {
-                return self.apply_fill(execution_id, quantity, price, fee, true, now_ms);
-            }
+            ChildEvent::PartialFill { .. } | ChildEvent::Filled { .. } => unreachable!("fill events handled before terminal-state validation"),
             ChildEvent::CancelRequested => {
                 if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled) {
                     return Err(FanoutError::InvalidTransition);
@@ -1230,16 +1233,21 @@ impl ChildOrderIntent {
         final_fill: bool,
         now_ms: i64,
     ) -> Result<bool, FanoutError> {
-        if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
-            return Err(FanoutError::InvalidTransition);
-        }
         if execution_id.trim().is_empty() || execution_id.len() > 128
             || quantity <= Decimal::ZERO || price <= Decimal::ZERO
         {
             return Err(FanoutError::InvalidExecution);
         }
+        if let Some(charge) = &fee {
+            if charge.execution_id != execution_id || charge.amount < Decimal::ZERO || charge.currency.trim().is_empty() {
+                return Err(FanoutError::InvalidExecution);
+            }
+        }
         if self.execution_ids.iter().any(|seen| seen == &execution_id) {
             return Ok(false);
+        }
+        if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
+            return Err(FanoutError::InvalidTransition);
         }
         if let Some(charge) = &fee {
             if charge.execution_id != execution_id || charge.amount < Decimal::ZERO || charge.currency.trim().is_empty() {
@@ -1592,6 +1600,30 @@ mod tests {
             Err(FanoutError::Overfill)
         );
     }
+
+    #[test]
+    fn completed_child_fill_replay_after_terminal_state_is_a_noop() {
+        let mut fanout = build(&split_plan());
+        confirm_persisted(&mut fanout);
+        fanout.begin_dispatch(10_001).unwrap();
+        let id = fanout.children[0].child_order_id.clone();
+        fanout.begin_child_submission(&id, 10_002).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::Acknowledged { broker_order_id: "exchange-final".into() }, 10_003).unwrap();
+        let requested = fanout.children[0].requested_quantity;
+        let final_event = ChildEvent::Filled {
+            execution_id: "fill-final".into(),
+            quantity: requested,
+            price: d("1.25"),
+            fee: None,
+        };
+        assert!(fanout.apply_child_event(&id, final_event.clone(), 10_004).unwrap());
+        let revision = fanout.children[0].revision;
+        assert!(!fanout.apply_child_event(&id, final_event, 10_005).unwrap());
+        assert_eq!(fanout.children[0].status, ChildOrderStatus::Filled);
+        assert_eq!(fanout.children[0].revision, revision);
+        assert_eq!(fanout.children[0].filled_quantity, requested);
+    }
+
 
     #[test]
     fn partial_success_and_rejection_remain_visible_on_parent() {
