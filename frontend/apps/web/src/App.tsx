@@ -548,7 +548,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");
         return;
       }
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
+      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
       const input:HistoricalBacktestInput={
         providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,
         accountId:linkedAccount?.account_id,fromMs:start,toMs:end,
