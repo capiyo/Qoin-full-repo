@@ -541,8 +541,11 @@ pub(crate) async fn modify_live_position_protection(
     };
     match adapter.modify_position_protection(&owner_uid,account_id,position_id,request.stop_loss,request.take_profit,key).await {
         Ok(receipt)=>{
+            // The broker operation ID is distinct from the position ID. Keep
+            // position_id in the durable operation record and validate the
+            // receipt's provider operation identity independently.
             if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id
-                ||receipt.broker_order_id!=position_id||receipt.client_order_id!=key {
+                ||receipt.broker_order_id.trim().is_empty()||receipt.client_order_id!=key {
                 let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"position-protection receipt identity mismatch"}},None).await;
                 return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker protection acknowledgement identity mismatch; reconcile before retry"}))).into_response();
             }
