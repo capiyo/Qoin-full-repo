@@ -1245,6 +1245,21 @@ mod route_tests {
     }
 
     #[test]
+    fn runtime_mt5_registration_allowlist_matches_catalogue_api_family() {
+        let items = crate::broker_catalogue::catalogue()["items"]
+            .as_array().expect("provider catalogue items");
+        for item in items {
+            let id = item["id"].as_str().expect("provider ID");
+            let status = item["execution_status"].as_str().unwrap_or_default();
+            if status == "mt5_bridge_available" {
+                assert_eq!(supported_mt5_id(id), Some(id), "MT5 provider {id} must be registered through the bridge");
+            } else {
+                assert_eq!(supported_mt5_id(id), None, "non-MT5 provider {id} must never be routed through MT5");
+            }
+        }
+    }
+
+    #[test]
     fn mt5_routes_only_accept_valid_symbol_and_operation_segments() {
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD.a", "quote").is_ok());
         assert!(Mt5BridgeAdapter::symbol_suffix("../account", "quote").is_err());
