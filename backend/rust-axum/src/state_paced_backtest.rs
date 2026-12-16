@@ -2060,6 +2060,7 @@ mod tests {
         ).await.unwrap();
 
         assert_eq!(result.decisions.len(), 13);
+        assert_eq!(result.valid_windows, 13);
         assert!(result.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.vector_trace == decision.adaptive_mechanics
