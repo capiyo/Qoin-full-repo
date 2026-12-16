@@ -74,6 +74,7 @@ pub enum AccountingError {
     CurrencyMismatch,
     Arithmetic,
     DuplicateExecution,
+    Persistence(String),
 }
 impl std::fmt::Display for AccountingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") }
@@ -202,12 +203,12 @@ pub async fn persist_verified_fill(
         .options(IndexOptions::builder().unique(true).name("uq_execution_account_id").build())
         .build();
     collection.create_index(index, None).await
-        .map_err(|_| AccountingError::Arithmetic)?;
+        .map_err(|error| AccountingError::Persistence(error.to_string()))?;
 
     let existing = collection.find_one(doc! {
         "account_id": &fill.account_id,
         "execution_id": &fill.execution_id,
-    }, None).await.map_err(|_| AccountingError::Arithmetic)?;
+    }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
     let document = to_document(fill).map_err(|_| AccountingError::InvalidFill)?;
     if let Some(mut existing) = existing {
         existing.remove("_id");
@@ -228,7 +229,7 @@ pub async fn persist_verified_fill(
             let existing = collection.find_one(doc! {
                 "account_id": &fill.account_id,
                 "execution_id": &fill.execution_id,
-            }, None).await.map_err(|_| AccountingError::Arithmetic)?;
+            }, None).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
             match existing {
                 Some(mut existing) => {
                     existing.remove("_id");
@@ -240,7 +241,7 @@ pub async fn persist_verified_fill(
                         Err(AccountingError::DuplicateExecution)
                     }
                 }
-                None => Err(AccountingError::Arithmetic),
+                None => Err(AccountingError::Persistence("duplicate-key race could not be resolved by reading the journal record".into())),
             }
         }
     }
@@ -263,7 +264,7 @@ pub async fn rebuild_position_from_journal(
         "instrument_id": instrument_id,
     }, mongodb::options::FindOptions::builder()
         .sort(doc! { "observed_at_ms": 1, "execution_id": 1 })
-        .build()).await.map_err(|_| AccountingError::Arithmetic)?;
+        .build()).await.map_err(|error| AccountingError::Persistence(error.to_string()))?;
     let mut fills: Vec<VerifiedFill> = Vec::new();
     while let Some(document) = cursor.try_next().await.map_err(|_| AccountingError::Arithmetic)? {
         fills.push(mongodb::bson::from_document(document).map_err(|_| AccountingError::InvalidFill)?);
