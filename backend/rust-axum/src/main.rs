@@ -2317,7 +2317,7 @@ async fn run_backtest(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
         })));
     }
     let dataset_identity = serde_json::json!({
-        "symbol":symbol,"venue":q.venue,"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms,
+        "symbol":&symbol,"venue":q.venue.as_deref(),"from_ts_ms":from_ts_ms,"to_ts_ms":to_ts_ms,
         "event_count":events.len(),"sort_order":["ts_ms","event_id"]
     });
     let mut source_digest = market_data_quality::DatasetDigest::new(&dataset_identity);
