@@ -953,3 +953,17 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
 .qoin-persistent-backtests li[data-status="recovering"] > div span { color: #f0b90b; }
 .qoin-persistent-backtests li[data-status="completed"] > div span { color: #0ecb81; }
 .qoin-persistent-backtests li[data-status="failed"] > div span { color: #f6465d; }
+
+.qoin-backtest-open-mechanics {
+  justify-self: start;
+  margin-top: 3px;
+  padding: 6px 10px;
+  border: 1px solid rgba(240, 185, 11, .35);
+  border-radius: 6px;
+  color: #f0b90b;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.qoin-backtest-open-mechanics:hover { border-color: #f0b90b; }
