@@ -1246,7 +1246,8 @@ mod route_tests {
 
     #[test]
     fn runtime_mt5_registration_allowlist_matches_catalogue_api_family() {
-        let items = crate::broker_catalogue::catalogue()["items"]
+        let catalogue = crate::broker_catalogue::catalogue();
+        let items = catalogue["items"]
             .as_array().expect("provider catalogue items");
         for item in items {
             let id = item["id"].as_str().expect("provider ID");
