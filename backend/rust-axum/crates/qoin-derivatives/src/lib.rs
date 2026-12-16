@@ -537,3 +537,55 @@ mod inverse_margin_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod inverse_cashflow_tests {
+    use super::*;
+
+    fn cashflow(side: FuturesSide, exit_price: f64, funding_rate: f64) -> InverseFuturesCashflowInput {
+        InverseFuturesCashflowInput {
+            side, contracts: 100.0, contract_value_quote: 100.0,
+            entry_price: 50_000.0, exit_price,
+            entry_fee_rate: 0.0004, exit_fee_rate: 0.0004,
+            funding_rate, funding_mark_price: 55_000.0,
+        }
+    }
+
+    #[test]
+    fn inverse_long_profit_and_fees_settle_in_base_asset() {
+        let result = inverse_futures_cashflows(cashflow(FuturesSide::Long, 60_000.0, 0.01)).unwrap();
+        let expected_pnl = 10_000.0 * (1.0 / 50_000.0 - 1.0 / 60_000.0);
+        let expected_fees = 10_000.0 * (0.0004 / 50_000.0 + 0.0004 / 60_000.0);
+        let expected_funding = -10_000.0 * 0.01 / 55_000.0;
+        assert!((result.realized_pnl_base - expected_pnl).abs() < 1e-12);
+        assert!((result.fees_base - expected_fees).abs() < 1e-12);
+        assert!((result.funding_base - expected_funding).abs() < 1e-12);
+        assert!((result.net_quote_at_funding_mark
+            - (result.realized_pnl_base - result.fees_base + result.funding_base) * 55_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn inverse_short_profit_and_negative_funding_are_credited() {
+        let result = inverse_futures_cashflows(cashflow(FuturesSide::Short, 40_000.0, -0.01)).unwrap();
+        assert!(result.realized_pnl_base > 0.0);
+        assert!(result.fees_base > 0.0);
+        assert!(result.funding_base > 0.0);
+    }
+
+    #[test]
+    fn inverse_cashflows_reject_non_finite_and_invalid_rates() {
+        assert_eq!(
+            inverse_futures_cashflows(InverseFuturesCashflowInput {
+                exit_price: f64::NAN, ..cashflow(FuturesSide::Long, 60_000.0, 0.01)
+            }).unwrap_err(),
+            DerivativesError::NonFinite
+        );
+        assert_eq!(
+            inverse_futures_cashflows(InverseFuturesCashflowInput {
+                entry_fee_rate: -0.01, ..cashflow(FuturesSide::Long, 60_000.0, 0.01)
+            }).unwrap_err(),
+            DerivativesError::InvalidParameter
+        );
+    }
+}
