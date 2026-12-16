@@ -25,6 +25,30 @@ use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
 const PORTFOLIO_RISK_LOCK_LEASE_MS: i64 = 120_000;
 const PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS: u64 = 30;
 
+/// Resolve account authorization through the selected provider adapter.
+/// Shared execution never inspects provider names or provider credential stores.
+async fn broker_account_authorized(
+    state: &AppState,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> bool {
+    let adapter = match state.broker_registry.resolve(broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            tracing::error!(error=%error, broker_id=%broker_id, "broker adapter resolution failed during account authorization");
+            return false;
+        }
+    };
+    if let Err(error) = adapter.authorize_account(
+        owner_uid, account_id, &state.broker_environment
+    ).await {
+        tracing::warn!(error=%error, broker_id=%broker_id, "broker adapter rejected account authorization");
+        return false;
+    }
+    true
+}
+
 fn canonical_symbol(value: &str) -> String {
     let mut symbol = value.trim().to_ascii_uppercase();
     if let Some((_, tail)) = symbol.rsplit_once(':') {
@@ -423,21 +447,7 @@ pub(crate) async fn get_live_positions(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     }
-    let credentials_authorized = if broker_id == "exness" {
-        let connections = state.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc! {
-            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
-        },None).await {
-            Ok(Some(_)) => true,
-            Ok(None) => false,
-            Err(error) => {
-                tracing::error!(error=%error, owner_uid=%owner_uid, "Exness credential ownership lookup failed for position inventory");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();
-            }
-        }
-    } else {
-        state.broker_environment.account_authorized(&broker_id,account_id)
-    };
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
@@ -502,12 +512,7 @@ pub(crate) async fn modify_live_position_protection(
         Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
         Err(error)=>{tracing::error!(error=%error,"live position protection account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
     }
-    let authorized=if broker_id=="exness" {
-        let connections=state.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await {
-            Ok(Some(_))=>true,Ok(None)=>false,Err(error)=>{tracing::error!(error=%error,"broker credential lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();}
-        }
-    } else {state.broker_environment.account_authorized(&broker_id,account_id)};
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !authorized{return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();}
     let operations=state.database.collection::<Document>("broker_position_operations");
     let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
@@ -612,21 +617,7 @@ pub(crate) async fn close_live_position(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     };
-    let credentials_authorized = if broker_id == "exness" {
-        let connections = state.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc! {
-            "owner_uid": &owner_uid, "broker_id": "exness", "account_id": account_id, "status": "active"
-        }, None).await {
-            Ok(Some(_)) => true,
-            Ok(None) => false,
-            Err(error) => {
-                tracing::error!(error=%error, owner_uid=%owner_uid, "Exness credential ownership lookup failed for close");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();
-            }
-        }
-    } else {
-        state.broker_environment.account_authorized(&broker_id, account_id)
-    };
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
@@ -916,12 +907,7 @@ pub(crate) async fn modify_live_order(
         Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
         Err(error)=>{tracing::error!(error=%error,"live order modification account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
     }
-    let authorized=if broker_id=="exness" {
-        let connections=state.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await {
-            Ok(Some(_))=>true, Ok(None)=>false, Err(error)=>{tracing::error!(error=%error,"broker credential lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be verified"}))).into_response();}
-        }
-    } else { state.broker_environment.account_authorized(&broker_id,account_id) };
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !authorized { return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response(); }
     let operations=state.database.collection::<Document>("broker_order_operations");
     let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
@@ -1021,14 +1007,7 @@ pub(crate) async fn cancel_live_order(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     }
-    let authorized = if broker_id == "exness" {
-        let connections = state.database.collection::<Document>("broker_connections");
-        matches!(connections.find_one(doc! {
-            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
-        },None).await, Ok(Some(_)))
-    } else {
-        state.broker_environment.account_authorized(&broker_id,account_id)
-    };
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
@@ -1220,14 +1199,7 @@ pub(crate) async fn get_position_operation(
                 },None).await;
                 match mapped {
                     Ok(Some(_))=>{
-                        let authorized=if broker_id=="exness" {
-                            let connections=state.database.collection::<Document>("broker_connections");
-                            matches!(connections.find_one(doc!{
-                                "owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active"
-                            },None).await,Ok(Some(_)))
-                        } else {
-                            state.broker_environment.account_authorized(&broker_id,&account_id)
-                        };
+                        let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
                         if authorized {
                             match state.broker_registry.resolve(&broker_id) {
                                 Ok(adapter)=>{
@@ -1566,24 +1538,7 @@ pub(crate) async fn submit_state_paced_live_order(
             }))).into_response();
         }
     }
-    let credentials_authorized = if broker_id == "exness" {
-        let connections=state.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc!{
-            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
-        },None).await {
-            Ok(Some(_))=>true,
-            Ok(None)=>false,
-            Err(error)=>{
-                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before live dispatch");
-                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
-                    "error":"Exness credential ownership could not be verified",
-                    "dispatch_started":false
-                }))).into_response();
-            }
-        }
-    } else {
-        state.broker_environment.account_authorized(&broker_id,account_id)
-    };
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":"selected live broker account has no active credential connection for this user",
