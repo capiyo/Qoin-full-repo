@@ -2700,7 +2700,8 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     Err(error) => {
                         let manual = error.contains("receipt is missing")
                             || error.contains("receipt is invalid")
-                            || error.contains("provider receipt identity");
+                            || error.contains("provider receipt identity")
+                            || error.to_ascii_lowercase().contains("unsupported");
                         (if manual { "manual_reconciliation_required" } else { "incomplete" }.to_owned(),
                             None, Some(error), manual)
                     }

@@ -1026,6 +1026,15 @@ pub(crate) async fn get_order_operation(
     }
 }
 
+fn position_operation_status_after_reconciliation(result: &str) -> &'static str {
+    match result {
+        "provider_rejected" => "rejected",
+        "protection_confirmed" => "reconciled",
+        "confirmed_closed" | "partial_close_filled" => "incomplete",
+        _ => "incomplete",
+    }
+}
+
 pub(crate) async fn get_position_operation(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1187,15 +1196,11 @@ pub(crate) async fn get_position_operation(
                     "reconciliation_status":result,
                     "last_reconciled_at_ms":chrono::Utc::now().timestamp_millis()
                 };
-                if result=="provider_rejected" {
-                    update.insert("status", "rejected");
+                if matches!(result, "provider_rejected" | "confirmed_closed" | "protection_confirmed" | "partial_close_filled") {
+                    update.insert("status", position_operation_status_after_reconciliation(result));
                 }
-                if result=="confirmed_closed"||result=="protection_confirmed"||result=="partial_close_filled" {
-                    update.insert("status",match result {
-                        "confirmed_closed"=>"reconciled_closed",
-                        "partial_close_filled"=>"reconciled_partial_close",
-                        _=>"reconciled"
-                    });
+                if result=="confirmed_closed"||result=="partial_close_filled" {
+                    update.insert("reconciliation_status", "provider_position_change_observed_accounting_pending");
                 }
                 if let Some(details)=execution_reconciliation.take() {
                     update.insert("execution_reconciliation",details);
@@ -1224,7 +1229,7 @@ pub(crate) async fn get_position_operation(
                 "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
                 "reconciliation_error": reconciliation_error,
                 "execution_reconciliation": operation.get_document("execution_reconciliation").ok(),
-                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "provider_pending" | "provider_status_unavailable")
+                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "incomplete" | "reconciliation_required" | "manual_reconciliation_required" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "provider_pending" | "provider_status_unavailable")
             }))).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
@@ -1673,6 +1678,14 @@ mod tests {
             "risk_results":{"daily_realized_loss_bps_available":true},
             "window_end_ms":100_000_i64
         }
+    }
+
+    #[test]
+    fn position_close_is_not_reconciled_before_financial_accounting() {
+        assert_eq!(position_operation_status_after_reconciliation("confirmed_closed"), "incomplete");
+        assert_eq!(position_operation_status_after_reconciliation("partial_close_filled"), "incomplete");
+        assert_eq!(position_operation_status_after_reconciliation("protection_confirmed"), "reconciled");
+        assert_eq!(position_operation_status_after_reconciliation("provider_rejected"), "rejected");
     }
 
     #[test]
