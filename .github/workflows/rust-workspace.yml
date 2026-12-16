@@ -2,7 +2,7 @@ name: Qoin Rust workspace
 
 on:
   push:
-    branches: [master, master]
+    branches: [master]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -29,7 +29,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check state-paced formatting
         run: rustfmt --edition 2021 --check backend/rust-axum/src/state_paced.rs backend/rust-axum/src/state_paced_backtest.rs backend/rust-axum/src/legacy_write_guards.rs
+      - name: Check Rust workspace
+        run: cargo check --workspace
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
         run: cargo test --workspace
