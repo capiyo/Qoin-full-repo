@@ -192,6 +192,7 @@ async fn run_provider(
         .filter(|id| !id.trim().is_empty());
     let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
     let windows_processed = value.get("windows_processed").and_then(serde_json::Value::as_u64);
+    let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64);
     let execution = value.get("execution").and_then(serde_json::Value::as_object);
     let simulated_only = execution
         .and_then(|execution| execution.get("mode"))
@@ -211,8 +212,11 @@ async fn run_provider(
         .and_then(serde_json::Value::as_u64);
 
     if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
-        || windows_processed.is_none_or(|count| count == 0) || !simulated_only
-        || orders_submitted != Some(false) || fills_total.is_none() || trade_count.is_none()
+        || windows_processed.is_none_or(|count| count == 0)
+        || valid_windows.is_none_or(|count| count == 0)
+        || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
+        || !simulated_only || orders_submitted != Some(false)
+        || fills_total.is_none() || trade_count.is_none()
         || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
             .iter().all(|metric| finite_metric(metric))
     {
@@ -321,12 +325,14 @@ async fn run_session(
                 let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default();
                 let events = value.get("events_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let windows = value.get("windows_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
                     "status":"evaluated","run_id":run_id,"events_processed":events,
-                    "windows_processed":windows,"simulated_fills":fills,"net_pnl":pnl
+                    "windows_processed":windows,"valid_windows":valid_windows,
+                    "simulated_fills":fills,"net_pnl":pnl
                 }));
                 latest_result = result;
             }
