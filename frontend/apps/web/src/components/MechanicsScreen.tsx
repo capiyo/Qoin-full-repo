@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getQoinBacktestSessions, type QoinBacktestSession, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { getQoinBacktestSessions, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -18,6 +18,7 @@ type Props = {
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
   onSwitchMode?: (mode: "live" | "backtest") => void;
+  onOpenBacktestMechanics?: (result: QoinStatePacedBacktestResult) => void;
 };
 type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
@@ -516,7 +517,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-function PersistentBacktestsPane() {
+function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (result: QoinStatePacedBacktestResult) => void }) {
   const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
@@ -544,6 +545,9 @@ function PersistentBacktestsPane() {
         <small>{session.checkpoint_index}/{session.checkpoint_count} checkpoints · {latest?.simulated_fills ?? 0} simulated fills · started {formatTime(session.started_at_ms)}</small>
         {session.error ? <small role="alert">{session.error}</small> : null}
         {session.latest_result ? <small>Latest run {session.latest_result.run.run_id} · {session.latest_result.events_processed.toLocaleString()} events</small> : null}
+        {session.latest_result && session.latest_result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace)) && onOpenMechanics
+          ? <button type="button" className="qoin-backtest-open-mechanics" onClick={() => onOpenMechanics(session.latest_result!)}>Open Mechanics</button>
+          : null}
       </li>;
     })}</ul> : !loadError ? <p>No backtests have been started yet.</p> : null}
   </section>;
@@ -560,7 +564,7 @@ function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: str
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const domains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -682,7 +686,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
 
-    <PersistentBacktestsPane />
+    <PersistentBacktestsPane onOpenMechanics={onOpenBacktestMechanics} />
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
