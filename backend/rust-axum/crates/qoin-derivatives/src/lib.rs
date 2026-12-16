@@ -403,6 +403,9 @@ pub fn inverse_isolated_margin(input: InverseMarginInput) -> Result<InverseMargi
     let face_value = input.contracts * input.contract_value_quote;
     let position_notional_quote = face_value;
     let initial_margin_base = face_value / (input.entry_price * input.leverage);
+    if input.wallet_balance_base + 1e-15 < initial_margin_base {
+        return Err(DerivativesError::InvalidParameter);
+    }
     let unrealized_pnl_base = direction * face_value
         * (1.0 / input.entry_price - 1.0 / input.mark_price);
     let maintenance_margin_base = face_value * input.maintenance_margin_rate / input.mark_price;
@@ -498,7 +501,7 @@ mod inverse_margin_tests {
     fn inverse_margin_reports_finite_insolvency_ratio() {
         let state = inverse_isolated_margin(InverseMarginInput {
             mark_price: 100_000.0,
-            wallet_balance_base: 0.00001,
+            wallet_balance_base: 0.00025,
             ..input(FuturesSide::Short)
         }).unwrap();
         assert!(state.margin_equity_base < 0.0);
@@ -517,6 +520,12 @@ mod inverse_margin_tests {
         assert_eq!(
             inverse_isolated_margin(InverseMarginInput {
                 maintenance_margin_rate: 1.0, ..input(FuturesSide::Long)
+            }).unwrap_err(),
+            DerivativesError::InvalidParameter
+        );
+        assert_eq!(
+            inverse_isolated_margin(InverseMarginInput {
+                wallet_balance_base: 0.00001, ..input(FuturesSide::Long)
             }).unwrap_err(),
             DerivativesError::InvalidParameter
         );
