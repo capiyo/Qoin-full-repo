@@ -5,7 +5,7 @@ Source of truth: `backend/rust-axum/src/broker_catalogue.rs`, `broker_adapter_sk
 
 ## Selected provider scope
 
-The original integration scope comprised ten crypto venues and ten FX/CFD brokers. The 2026-12-01 Kenya-first extension adds HFM, XM, Exness, FXPesa and FXTM (25 total). The runtime registers the native Exness execution adapter and can register shared MT5 bridge adapters for HFM, XM, FXPesa and FXTM when configured. Registration alone does not establish production readiness for a specific account or instrument.
+The public execution catalogue currently contains 27 exchange and FX/CFD provider IDs. The separate Kenya-first broker configuration contains 18 legal-entity/provider entries; these lists are not interchangeable. Runtime execution adapters currently cover Exness plus six MT5 bridge IDs (HFM, XM, FXPesa, FXTM, Pepperstone and IC Markets), subject to account-specific conformance and configuration. The runtime registers the native Exness execution adapter and can register shared MT5 bridge adapters for HFM, XM, FXPesa and FXTM when configured. Registration alone does not establish production readiness for a specific account or instrument.
 
 | # | Provider | Market group | Current adapter status |
 |---:|---|---|---|
@@ -40,16 +40,16 @@ The directory is a provider-selection catalogue, not proof that an account is el
 ## What is implemented
 
 - A broker-neutral Rust contract covers normalized instruments, account details, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status, cancellation, execution reports, position inventory, position closes and protective amendments.
-- A runtime broker registry exists. HFM, XM, FXPesa and FXTM register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The registry remains without those MT5 adapters when bridge configuration is absent.
+- A runtime broker registry exists. HFM, XM, FXPesa, FXTM, Pepperstone and IC Markets register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The registry remains without those MT5 adapters when bridge configuration is absent.
 - The runtime registers `ExnessBrokerAdapter` against owner-scoped encrypted Exness credentials. The adapter supports opening market positions with native attached stop-loss and provider-operation reconciliation; pending orders, cancellation and position closes remain unsupported.
-- Twenty-five provider IDs are represented by the catalogue/scaffold directory. HFM, XM, FXPesa and FXTM use `broker_mt5_bridge.rs`; remaining providers are fail-closed scaffolds unless a concrete adapter is separately implemented and registered.
+- Twenty-seven provider IDs are represented by the public catalogue/scaffold directory. HFM, XM, FXPesa and FXTM use `broker_mt5_bridge.rs`; remaining providers are fail-closed scaffolds unless a concrete adapter is separately implemented and registered.
 - `broker_catalogue.rs` exposes provider discovery metadata. Its `execution_ready=false` value is a conservative catalogue default, not a statement that the runtime has no execution adapters; actual readiness must be evaluated per provider, owner, account and instrument.
 - `broker_env.rs` reads deployment-level bridge credentials only from backend environment secrets, zeroizes secret buffers on drop and validates HTTPS base URLs. Exness connection credentials use an owner-scoped encrypted credential flow.
 - The MT5 bridge still relies on operator-provisioned bridge endpoints/tokens and account allowlists. The current deployment topology is one terminal/bridge instance per broker account, not a general multi-tenant bridge fleet.
 
 ## Explicitly not implemented or not verified
 
-- The four MT5 adapters register only when their bridge URL, bearer token and account allowlist are configured; the default registry can therefore lack those providers in an unconfigured deployment.
+- The six MT5 adapters register only when their bridge URL, bearer token and account allowlist are configured; the default registry can therefore lack those providers in an unconfigured deployment.
 - The Exness adapter is registered, but its current order-operation scope is limited to opening market positions with attached native stop-loss and reconciling provider operations. Pending orders, cancellation, partial closes and position-close controls are not implemented.
 - The MT5 bridge supports its declared account, instrument, quote, margin, submit, lookup, status, cancellation, execution-report, position-inventory, position-close and protective-amendment operations. Account-specific sandbox/live conformance and exact broker terminal configuration still require verification. Pending-order entry-price amendments and protective-level amendments are supported; quantity amendments and stop-limit orders remain unsupported.
 - A general multi-tenant MT5 bridge fleet, per-user MT5 credential onboarding and automated account discovery across arbitrary end-user terminals are not implemented.
@@ -114,7 +114,7 @@ Official integration references: Exness Trader API [getting started](https://www
 
 **Neutral adapter policy:** HFM, XM, FXPesa and FXTM share one Qoin `BrokerAdapter` implementation backed by an authenticated MT5 terminal bridge. Exness is a separate native market-data client, not an execution adapter. Provider-specific signing, terminal transport, symbol mapping, lot sizing, margin, attached stop semantics and idempotency remain behind the shared boundary. MT5 use requires an eligible account and broker permission; a platform login or affiliate API must never be mistaken for a public trading API.
 
-The four MT5 adapters register only when their bridge secrets and account allowlists are configured. Exness is registered as an execution adapter with limited supported order semantics. Catalogue `execution_ready=false` remains a conservative static default; runtime readiness must be evaluated against actual account, instrument, credentials, funding confirmation, release control and adapter capabilities.
+The six MT5 adapters register only when their bridge secrets and account allowlists are configured. Exness is registered as an execution adapter with limited supported order semantics. Catalogue `execution_ready=false` remains a conservative static default; runtime readiness must be evaluated against actual account, instrument, credentials, funding confirmation, release control and adapter capabilities.
 
 
 ## Implemented connector foundation (2026-12-01)
