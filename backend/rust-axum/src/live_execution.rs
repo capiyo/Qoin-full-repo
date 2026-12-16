@@ -680,6 +680,103 @@ pub(crate) async fn close_live_position(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string(),"dispatch_started":false}))).into_response();
         }
     };
+    // Capture the exact pre-close inventory and account currency before the
+    // broker mutation. Without these durable inputs, realized P&L cannot be
+    // reconstructed safely after a restart or partial execution.
+    let pre_close_positions = match adapter.open_positions(&owner_uid, account_id).await {
+        Ok(positions) => positions,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("pre-close position inventory unavailable; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"authoritative pre-close position inventory is required before settlement-safe close; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let Some(pre_close_position) = pre_close_positions.into_iter().find(|position| position.position_id == position_id) else {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"rejected","error":"requested position is not present in the broker's authoritative open-position inventory",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error":"position is not open at the broker; no close request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    };
+    if pre_close_position.validate(&broker_id, account_id).is_err()
+        || now_ms.saturating_sub(pre_close_position.observed_at_ms) > 5_000
+        || volume.is_some_and(|requested| requested > pre_close_position.quantity)
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"rejected","error":"pre-close position identity, freshness or requested close quantity is invalid",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"fresh broker position snapshot does not support this close request; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let account_snapshot = match adapter.account_snapshot(&owner_uid, account_id).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("account currency unavailable before close; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker account currency snapshot is required before close settlement; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if !account_snapshot.broker_id.eq_ignore_ascii_case(&broker_id)
+        || account_snapshot.account_id != account_id
+        || account_snapshot.account_currency.trim().is_empty()
+        || account_snapshot.observed_at_ms <= 0
+        || now_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
+        || account_snapshot.observed_at_ms > now_ms
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"account currency snapshot identity or freshness validation failed",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"fresh authenticated account currency snapshot is required before close; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let position_snapshot_doc = match mongodb::bson::to_document(&pre_close_position) {
+        Ok(document) => document,
+        Err(error) => {
+            tracing::error!(error=%error,"pre-close position snapshot serialization failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"pre-close position snapshot could not be serialized; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if let Err(error) = operations.update_one(
+        doc! {"_id":&inserted,"status":"dispatching"},
+        doc! {"$set":{
+            "pre_close_position":position_snapshot_doc,
+            "account_currency":account_snapshot.account_currency.to_ascii_uppercase(),
+            "account_snapshot_observed_at_ms":account_snapshot.observed_at_ms,
+            "accounting_status":"awaiting_execution_reports",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }},
+        None,
+    ).await {
+        tracing::error!(error=%error,"pre-close settlement inputs could not be persisted");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"pre-close settlement inputs could not be persisted; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
     let result = adapter.close_position(&owner_uid, account_id, position_id, volume, idempotency_key).await;
     match result {
         Ok(receipt) => {
