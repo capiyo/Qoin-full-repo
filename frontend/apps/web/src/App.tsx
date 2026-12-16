@@ -396,6 +396,8 @@ function normalizeHistoricalAssetClass(value: string, providerId = ""): Historic
   return null;
 }
 
+const SUPPORTED_MT5_BACKTEST_BROKERS = ["hfm","xm","fxpesa","fxtm","pepperstone","ic_markets","windsor","ingot_ke","admirals","fp_markets","ava_trade_kenya"] as const;
+
 const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = {
   exness: {
     assetClasses: ["forex"], requiresAccount: true, maxEvents: 250_000,
@@ -430,7 +432,7 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
   const id = providerId.trim().toLowerCase();
   if (id.startsWith("mt5_")) {
     const brokerId = id.slice(4);
-    if (!["hfm", "xm", "fxpesa", "fxtm"].includes(brokerId)) return null;
+    if (!(SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(brokerId)) return null;
     return {
       assetClasses: ["forex", "stocks"], requiresAccount: true,
       maxEvents: 250_000, dataMode: "MT5 provider quote / candle proxy",
@@ -512,7 +514,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:sourceProvider.startsWith("mt5_")?3:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
-  useEffect(()=>{const selectedClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);const hasExness=brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active");const mt5Accounts=brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)&&account.status==="active");const mt5=mt5Accounts.find(account=>sourceProvider.includes(account.broker_id))||mt5Accounts[0];const hasNativeForex=sourceProvider==="exness"&&hasExness;const needsMt5=!sourceProvider.startsWith("mt5_")&&((selectedClass==="stocks")||(selectedClass==="forex"&&!hasNativeForex));if(needsMt5&&mt5)setSourceProvider("mt5_"+mt5.broker_id);},[assetClass,sourceProvider,brokerAccounts]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -574,15 +575,15 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Historical provider <select value={sourceProvider} onChange={event=>setSourceProvider(event.target.value)}>
+      <label>Broker / historical data source <select value={sourceProvider} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
         {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
         <option value="exness" disabled={!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
-        <option value="binance_spot" disabled>Binance Spot · unavailable until live CryptoSpot decision profile exists</option>
-        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades (1x long/short cash-equivalent execution)</option>
-        <option value="binance_coinm" disabled>Binance COIN-M · unavailable pending inverse-contract accounting</option>
-        {Array.from(new Set(brokerAccounts.filter(account=>["hfm","xm","fxpesa","fxtm"].includes(account.broker_id)).map(account=>account.broker_id))).map(brokerId=><option key={brokerId} value={"mt5_"+brokerId} disabled={!historicalProviderSupportsAssetClass("mt5_"+brokerId,assetClass)}>MT5 · {brokerId.toUpperCase()} (Forex / stock &amp; ETF instruments)</option>)}
+        <option value="binance_spot" disabled>Binance Spot · historical adapter unavailable</option>
+        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades</option>
+        <option value="binance_coinm" disabled>Binance COIN-M · inverse-contract accounting unavailable</option>
+        {Array.from(new Set(brokerAccounts.filter(account=>(SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(account.broker_id)&&account.status==="active").map(account=>account.broker_id))).sort().map(brokerId=><option key={brokerId} value={"mt5_"+brokerId} disabled={!historicalProviderSupportsAssetClass("mt5_"+brokerId,assetClass)}>{brokerId.replaceAll("_"," ").toUpperCase()} · MT5</option>)}
       </select></label>
-      {sourceProvider.startsWith("mt5_")||sourceProvider.includes("exness")?<label>Linked broker account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose linked account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):"exness")&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
+      {resolveHistoricalBacktestAdapter(sourceProvider)?.requiresAccount?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={resolveHistoricalBacktestAdapter(sourceProvider)?.dataMode||"Provider not registered"}/></label>
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
