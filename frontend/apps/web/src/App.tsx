@@ -786,7 +786,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
         <div className="market-card-actions" aria-label="Instrument actions">
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onSwitchMode ? onSwitchMode("live") : onOpen(); }}>
-            <span aria-hidden="true">↗</span><small>Live</small>
+            <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
             <span aria-hidden="true">◷</span><small>Backtest</small>
