@@ -490,6 +490,7 @@ function buildBacktestMechanicsFrames(result: QoinStatePacedBacktestResult): Qoi
 function BacktestPanel({symbol,venue,provider,assetClass,contractType,authenticated,onRequireAuth,onOpenMechanics}:{
   symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
   assetClass:string;contractType?:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
+   onOpenMechanics:(result:QoinStatePacedBacktestResult)=>void;
  
 }) {
   const [from,setFrom]=useState(()=>localDateTimeValue(new Date(Date.now()-30*24*60*60_000)));
