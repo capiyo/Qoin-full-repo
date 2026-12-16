@@ -2494,7 +2494,7 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     {
                         return Err("provider operation status identity does not match the durable operation".into());
                     }
-                    let next = broker_position_recovery_status(&provider.status).to_owned();
+                    let mut next = broker_position_recovery_status(&provider.status).to_owned();
                     let mut evidence = doc! {
                         "broker_id": &broker_id,
                         "account_id": &account_id,
@@ -2502,6 +2502,76 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                         "provider_status": &provider.status,
                         "observed_at_ms": chrono::Utc::now().timestamp_millis()
                     };
+                    if next == "incomplete" {
+                        let operation_kind = record.get_str("operation").unwrap_or("");
+                        let position_id = record.get_str("position_id").unwrap_or("");
+                        if operation_kind == "modify_position_protection" {
+                            let positions = adapter.open_positions(&owner_uid, &account_id).await
+                                .map_err(|error| format!("position inventory unavailable for protection reconciliation: {error}"))?;
+                            let position = positions.iter().find(|position| position.position_id == position_id)
+                                .ok_or_else(|| "position inventory does not contain the protected position".to_owned())?;
+                            let expected_sl = record.get_str("requested_stop_loss").unwrap_or("");
+                            let expected_tp = record.get_str("requested_take_profit").unwrap_or("");
+                            let actual_sl = position.stop_loss.map(|value| value.normalize().to_string()).unwrap_or_default();
+                            let actual_tp = position.take_profit.map(|value| value.normalize().to_string()).unwrap_or_default();
+                            if (expected_sl.is_empty() || actual_sl == expected_sl)
+                                && (expected_tp.is_empty() || actual_tp == expected_tp)
+                            {
+                                next = "reconciled".to_owned();
+                                evidence.insert("reconciliation_status", "protection_confirmed");
+                            } else {
+                                return Err("provider confirmed protection operation but position inventory has not converged".into());
+                            }
+                        } else if operation_kind == "position_close" {
+                            let now = chrono::Utc::now().timestamp_millis();
+                            let from_ms = record.get_i64("created_at_ms").unwrap_or(now);
+                            let reports = adapter.execution_reports(
+                                &owner_uid, &account_id, &receipt.broker_order_id, from_ms, now
+                            ).await.map_err(|error| format!("position-close execution history unavailable: {error}"))?;
+                            if reports.is_empty() {
+                                return Err("provider confirmed position close but supplied no immutable execution reports".into());
+                            }
+                            let requested = match record.get_str("volume").unwrap_or("all") {
+                                "all" => reports.last().map(|report| report.cumulative_quantity)
+                                    .ok_or_else(|| "position-close execution quantity is unavailable".to_owned())?,
+                                value => value.parse::<rust_decimal::Decimal>()
+                                    .map_err(|error| format!("stored partial-close quantity is invalid: {error}"))?,
+                            };
+                            if requested <= rust_decimal::Decimal::ZERO
+                                || reports.last().is_some_and(|report| report.cumulative_quantity > requested)
+                            {
+                                return Err("position-close execution quantity conflicts with the durable request".into());
+                            }
+                            persist_broker_execution_reports(
+                                &state.database, &owner_uid, &receipt, &reports, requested
+                            ).await?;
+                            let durable = load_persisted_broker_execution_reports(
+                                &state.database, &owner_uid, &receipt
+                            ).await?;
+                            if durable.len() != reports.len() {
+                                return Err("position-close execution evidence is not fully durable".into());
+                            }
+                            let filled = durable.last().map(|report| report.cumulative_quantity)
+                                .unwrap_or(rust_decimal::Decimal::ZERO);
+                            let close_complete = filled == requested;
+                            if record.get_str("volume").ok() == Some("all") {
+                                let positions = adapter.open_positions(&owner_uid, &account_id).await
+                                    .map_err(|error| format!("position inventory unavailable after full close: {error}"))?;
+                                if positions.iter().any(|position| position.position_id == position_id) {
+                                    return Err("provider confirmed full close but the position remains open".into());
+                                }
+                            } else if !close_complete {
+                                return Err("partial-close execution reports do not yet satisfy the requested quantity".into());
+                            }
+                            evidence.insert("execution_reports_durable", durable.len() as i64);
+                            evidence.insert("filled_quantity", filled.normalize().to_string());
+                            evidence.insert("accounting_status", "pending");
+                            evidence.insert("reconciliation_status", "execution_evidence_durable_accounting_pending");
+                            // Financial effects are deliberately not inferred from fills.
+                            // Keep the operation incomplete until immutable accounting
+                            // entries and balance/position effects are committed.
+                        }
+                    }
                     if let Ok(raw) = mongodb::bson::to_document(&provider) {
                         evidence.insert("receipt", raw);
                     }
@@ -2519,11 +2589,11 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     }
                 };
                 let backoff_ms = broker_recovery_backoff_ms(attempt);
-                let retry_at = if manual || next_status == "rejected" { i64::MAX }
+                let retry_at = if manual || next_status == "rejected" || next_status == "reconciled" { i64::MAX }
                     else { now.saturating_add(backoff_ms) };
                 let mut fields = doc! {
                     "status": &next_status,
-                    "reconciliation_required": next_status != "rejected",
+                    "reconciliation_required": next_status != "rejected" && next_status != "reconciled",
                     "recovery_last_attempt_at_ms": now,
                     "recovery_retry_at_ms": retry_at,
                     "updated_at_ms": now,
@@ -2533,6 +2603,8 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     fields.insert("provider_recovery_evidence", evidence);
                     if next_status == "incomplete" {
                         fields.insert("reconciliation_status", "provider_confirmed_accounting_pending");
+                    } else if next_status == "reconciled" {
+                        fields.insert("reconciliation_status", "protection_confirmed");
                     } else {
                         fields.insert("reconciliation_status", "provider_status_observed");
                     }
