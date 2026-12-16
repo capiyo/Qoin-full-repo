@@ -1302,6 +1302,42 @@ pub(crate) async fn prune_backtest_runs(
     Ok(result.deleted_count)
 }
 
+/// Persist immutable simulated fills in bounded, owner-scoped chunks.
+/// Each chunk is insert-once; a retry must match the original payload exactly.
+pub(crate) async fn persist_backtest_fills_once(
+    collection: &Collection<Document>,
+    owner_uid: &str,
+    run_id: &str,
+    fills: &[crate::backtest::ReplayFill],
+) -> Result<usize, String> {
+    if owner_uid.trim().is_empty() || run_id.trim().is_empty() {
+        return Err("backtest fill persistence requires an owner and run ID".to_owned());
+    }
+    const CHUNK_SIZE: usize = 1_000;
+    let mut persisted = 0usize;
+    for (chunk_index, chunk) in fills.chunks(CHUNK_SIZE).enumerate() {
+        let fill_values = mongodb::bson::to_bson(chunk)
+            .map_err(|error| format!("backtest fill chunk serialization failed: {error}"))?;
+        let chunk_index = i64::try_from(chunk_index)
+            .map_err(|_| "backtest fill chunk index overflow".to_owned())?;
+        let filter = doc! { "owner_uid": owner_uid, "run_id": run_id, "chunk_index": chunk_index };
+        let insert = doc! { "owner_uid": owner_uid, "run_id": run_id, "chunk_index": chunk_index, "fills": fill_values.clone() };
+        collection.update_one(
+            filter.clone(),
+            doc! { "$setOnInsert": insert },
+            Some(UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|error| format!("backtest fill chunk persistence failed: {error}"))?;
+        let stored = collection.find_one(filter, None).await
+            .map_err(|error| format!("backtest fill chunk verification failed: {error}"))?
+            .ok_or_else(|| "backtest fill chunk disappeared after persistence".to_owned())?;
+        if stored.get("fills") != Some(&fill_values) {
+            return Err(format!("backtest fill chunk {chunk_index} conflicts with an earlier persisted result"));
+        }
+        persisted = persisted.saturating_add(chunk.len());
+    }
+    Ok(persisted)
+}
+
 /// Insert-once run metadata. The unique run_id index makes retries idempotent.
 pub(crate) async fn persist_backtest_run_once(
     collection: &Collection<Document>,
