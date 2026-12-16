@@ -496,7 +496,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     return()=>{active=false;};
   },[]);
   useEffect(()=>{
-    if(!session || !["queued","running"].includes(session.status))return;
+    if(!session || !["queued","running","recovering"].includes(session.status))return;
     let active=true;
     const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All six historical checkpoints have been evaluated.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
     void poll();const timer=window.setInterval(()=>void poll(),5000);

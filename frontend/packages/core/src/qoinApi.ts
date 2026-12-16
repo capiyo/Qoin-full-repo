@@ -1355,7 +1355,7 @@ export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotState
 }
 
 export type QoinBacktestSession = {
-  session_id: string; provider: string; status: "queued" | "running" | "completed" | "failed";
+  session_id: string; provider: string; status: "queued" | "running" | "recovering" | "completed" | "failed";
   duration_ms: number; checkpoint_interval_ms: number; checkpoint_count: number;
   checkpoint_index: number; started_at_ms: number; next_checkpoint_at_ms: number;
   checkpoints: Array<{index:number;at_ms:number;historical_to_ms:number;status:string;run_id?:string;events_processed?:number;windows_processed?:number;simulated_fills?:number;net_pnl?:number;error?:string}>;
