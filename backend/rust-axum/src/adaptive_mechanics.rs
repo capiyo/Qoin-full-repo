@@ -90,6 +90,7 @@ pub struct AdaptiveMechanicsDecision {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct AdaptiveMechanicsConfig {
     pub minimum_coverage: f64,
     pub signal_threshold: f64,
