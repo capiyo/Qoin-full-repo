@@ -209,7 +209,8 @@ pub async fn persist_verified_fill(
         "execution_id": &fill.execution_id,
     }, None).await.map_err(|_| AccountingError::Arithmetic)?;
     let document = to_document(fill).map_err(|_| AccountingError::InvalidFill)?;
-    if let Some(existing) = existing {
+    if let Some(mut existing) = existing {
+        existing.remove("_id");
         return if existing == document {
             Ok(JournalAppendOutcome::ExactReplay)
         } else {
@@ -229,15 +230,16 @@ pub async fn persist_verified_fill(
                 "execution_id": &fill.execution_id,
             }, None).await.map_err(|_| AccountingError::Arithmetic)?;
             match existing {
-                Some(existing) if existing.get_document("fee").ok() == document.get_document("fee").ok()
-                    && existing.get_str("instrument_id").ok() == document.get_str("instrument_id").ok()
-                    && existing.get_str("side").ok() == document.get_str("side").ok()
-                    && existing.get_str("quantity").ok() == document.get_str("quantity").ok()
-                    && existing.get_str("price").ok() == document.get_str("price").ok()
-                    && existing.get_str("account_currency").ok() == document.get_str("account_currency").ok()
-                    && existing.get_i64("observed_at_ms").ok() == document.get_i64("observed_at_ms").ok() =>
-                        Ok(JournalAppendOutcome::ExactReplay),
-                Some(_) => Err(AccountingError::DuplicateExecution),
+                Some(mut existing) => {
+                    existing.remove("_id");
+                    let mut expected = document.clone();
+                    expected.remove("_id");
+                    if existing == expected {
+                        Ok(JournalAppendOutcome::ExactReplay)
+                    } else {
+                        Err(AccountingError::DuplicateExecution)
+                    }
+                }
                 None => Err(AccountingError::Arithmetic),
             }
         }
