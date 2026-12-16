@@ -568,6 +568,21 @@ mod tests {
             }
             learner.observe_window(&schema, &current).unwrap();
         }
+        let mut eleventh = snapshot.clone();
+        eleventh.window_start_ms = 3_000_001;
+        eleventh.event_time_cutoff_ms = 3_300_001;
+        for observation in &mut eleventh.variables {
+            observation.event_time_ms += 3_000_000;
+            observation.available_at_ms += 3_000_000;
+        }
+        let before_warmup = evaluate_adaptive_snapshot(
+            &schema,
+            &learner,
+            &eleventh,
+            &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(before_warmup.action, "neutral");
+
         let mut twelfth = snapshot;
         twelfth.window_start_ms = 3_300_001;
         twelfth.event_time_cutoff_ms = 3_600_001;
