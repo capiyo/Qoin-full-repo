@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
 use crate::market_instrument::{InstrumentDefinition, MarketClass};
+use crate::broker_env::BrokerEnvironment;
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, fmt, sync::{Arc, RwLock}};
 
@@ -988,6 +989,24 @@ impl BrokerRegistry {
 #[async_trait]
 pub trait BrokerAdapter: Send + Sync {
     fn broker_id(&self) -> &'static str;
+    /// Verify that this owner is authorized to operate this account. Provider
+    /// adapters override this when credentials are user-scoped; the default
+    /// implementation uses the deployment's provider/account allowlist.
+    async fn authorize_account(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        environment: &BrokerEnvironment,
+    ) -> Result<(), ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner and broker account are required".into()));
+        }
+        if environment.account_authorized(self.broker_id(), account_id) {
+            Ok(())
+        } else {
+            Err(ContractError::InvalidAccount("broker account is not authorized for this deployment".into()))
+        }
+    }
     /// True only when the provider guarantees deduplication for a repeated identical
     /// request carrying the same idempotency key.
     fn supports_idempotency_key(&self) -> bool { false }
