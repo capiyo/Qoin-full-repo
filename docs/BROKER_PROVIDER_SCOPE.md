@@ -5,7 +5,7 @@ Source of truth: `backend/rust-axum/src/broker_catalogue.rs`, `broker_adapter_sk
 
 ## Selected provider scope
 
-The public execution catalogue currently contains 27 exchange and FX/CFD provider IDs. The separate Kenya-first broker configuration contains 18 legal-entity/provider entries; these lists are not interchangeable. Runtime execution adapters currently cover Exness plus eleven MT5 bridge IDs (HFM, XM, FXPesa, FXTM, Pepperstone and IC Markets), subject to account-specific conformance and configuration. The runtime registers the native Exness execution adapter and can register shared MT5 bridge adapters for HFM, XM, FXPesa and FXTM when configured. Registration alone does not establish production readiness for a specific account or instrument.
+The public execution catalogue currently contains 32 exchange and FX/CFD provider IDs. The separate Kenya-first broker configuration contains 18 legal-entity/provider entries; these lists are not interchangeable. Runtime execution adapters currently cover Exness plus eleven MT5 bridge IDs: HFM, XM, FXPesa, FXTM, Pepperstone, IC Markets, Windsor, INGOT Kenya, Admirals, FP Markets and AvaTrade Kenya, subject to account-specific conformance and configuration. The runtime registers the native Exness execution adapter and can register shared MT5 bridge adapters for the eleven supported MT5 providers when configured. Registration alone does not establish production readiness for a specific account or instrument.
 
 | # | Provider | Market group | Current adapter status |
 |---:|---|---|---|
@@ -40,9 +40,9 @@ The directory is a provider-selection catalogue, not proof that an account is el
 ## What is implemented
 
 - A broker-neutral Rust contract covers normalized instruments, account details, capabilities, quotes, margin preflight, normalized orders, protective-stop requirements, client-order lookup, status, cancellation, execution reports, position inventory, position closes and protective amendments.
-- A runtime broker registry exists. HFM, XM, FXPesa, FXTM, Pepperstone and IC Markets register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The registry remains without those MT5 adapters when bridge configuration is absent.
+- A runtime broker registry exists. HFM, XM, FXPesa, FXTM, Pepperstone, IC Markets, Windsor, INGOT Kenya, Admirals, FP Markets and AvaTrade Kenya register their shared MT5 bridge adapter only when a valid bridge URL, bearer token and account allowlist are configured. The registry remains without those MT5 adapters when bridge configuration is absent.
 - The runtime registers `ExnessBrokerAdapter` against owner-scoped encrypted Exness credentials. The adapter supports opening market positions with native attached stop-loss and provider-operation reconciliation; pending orders, cancellation and position closes remain unsupported.
-- Thirty-two provider IDs are represented by the public catalogue/scaffold directory. HFM, XM, FXPesa and FXTM use `broker_mt5_bridge.rs`; remaining providers are fail-closed scaffolds unless a concrete adapter is separately implemented and registered.
+- Thirty-two provider IDs are represented by the public catalogue/scaffold directory. The eleven MT5 providers use `broker_mt5_bridge.rs`; remaining providers are fail-closed scaffolds unless a concrete adapter is separately implemented and registered.
 - `broker_catalogue.rs` exposes provider discovery metadata. Its `execution_ready=false` value is a conservative catalogue default, not a statement that the runtime has no execution adapters; actual readiness must be evaluated per provider, owner, account and instrument.
 - `broker_env.rs` reads deployment-level bridge credentials only from backend environment secrets, zeroizes secret buffers on drop and validates HTTPS base URLs. Exness connection credentials use an owner-scoped encrypted credential flow.
 - The MT5 bridge still relies on operator-provisioned bridge endpoints/tokens and account allowlists. The current deployment topology is one terminal/bridge instance per broker account, not a general multi-tenant bridge fleet.
