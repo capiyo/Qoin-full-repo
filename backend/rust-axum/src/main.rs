@@ -1916,7 +1916,7 @@ async fn backfill_binance_usdm_aggregate_trades(
     };
     let response = serde_json::json!({
         "job":market_backfill_public_document(final_job),
-        "coverage_note":"Binance USD-M aggregate trades only; historical-only rows are excluded from live V1 state recovery and do not include historical order books, funding, liquidation or open-interest series. Provider retention and endpoint limits apply. Run the separate V2 set-ledger backfill after market events are imported."
+        "coverage_note":"This job imports Binance USD-M aggregate trades only. Separate resumable endpoints import funding rates and periodic open-interest snapshots; historical order-book depth and liquidation archives are not supplied by these jobs. Historical-only rows are excluded from live V1 state recovery. Provider retention and endpoint limits apply. Run the separate V2 set-ledger backfill after market events are imported."
     });
     if limit_reached {
         (StatusCode::PAYLOAD_TOO_LARGE, Json(response))
