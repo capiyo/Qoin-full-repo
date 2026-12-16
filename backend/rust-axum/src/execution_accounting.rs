@@ -274,6 +274,125 @@ pub async fn rebuild_position_from_journal(
     Ok(book)
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PositionCloseSettlement {
+    pub broker_id: String,
+    pub account_id: String,
+    pub position_id: String,
+    pub instrument_id: String,
+    pub account_currency: String,
+    pub filled_quantity: Decimal,
+    pub remaining_quantity: Decimal,
+    pub gross_realized_pnl: Decimal,
+    pub fees_paid: Decimal,
+    pub net_realized_pnl: Decimal,
+    pub fills: Vec<FillJournal>,
+}
+
+/// Calculate a close settlement from an authenticated pre-close position
+/// snapshot and the broker's complete, ordered execution reports. Non-account
+/// currency fees require an explicit, fresh conversion rate; no rate is guessed.
+/// This helper is for linear quantity/price instruments (contract multiplier 1).
+pub fn settle_position_close(
+    position: &crate::broker_contract::BrokerPositionSnapshot,
+    account_currency: &str,
+    reports: &[crate::broker_contract::BrokerExecutionReport],
+    fee_conversion_rates: &std::collections::HashMap<String, Decimal>,
+    now_ms: i64,
+) -> Result<PositionCloseSettlement, AccountingError> {
+    use crate::broker_contract::OrderSide;
+    if position.position_id.trim().is_empty() || position.broker_id.trim().is_empty()
+        || position.account_id.trim().is_empty() || position.instrument_id.trim().is_empty()
+        || account_currency.trim().is_empty() || position.quantity <= Decimal::ZERO
+        || position.entry_price <= Decimal::ZERO || position.observed_at_ms <= 0
+        || now_ms < position.observed_at_ms
+    { return Err(AccountingError::InvalidIdentity); }
+
+    let mut book = PositionBook {
+        account_id: position.account_id.clone(),
+        instrument_id: position.instrument_id.clone(),
+        account_currency: account_currency.to_ascii_uppercase(),
+        lots: VecDeque::from([OpenLot {
+            signed_quantity: if position.side == OrderSide::Buy { position.quantity } else { -position.quantity },
+            unit_cost: position.entry_price,
+            opened_by_execution_id: format!("opening-position:{}", position.position_id),
+        }]),
+    };
+    let closing_side = if position.side == OrderSide::Buy { FillSide::Sell } else { FillSide::Buy };
+    let mut cumulative = Decimal::ZERO;
+    let mut previous_time = 0_i64;
+    let mut execution_ids = std::collections::HashSet::new();
+    let mut fills = Vec::with_capacity(reports.len());
+    let mut fees_paid = Decimal::ZERO;
+
+    for report in reports {
+        if !report.broker_id.eq_ignore_ascii_case(&position.broker_id)
+            || report.account_id != position.account_id
+            || report.execution_id.trim().is_empty()
+            || report.broker_order_id.trim().is_empty()
+            || report.event_time_ms < position.observed_at_ms
+            || report.event_time_ms > now_ms
+            || report.event_time_ms < previous_time
+            || report.last_fill_quantity <= Decimal::ZERO
+            || report.last_fill_price <= Decimal::ZERO
+            || !execution_ids.insert(report.execution_id.clone())
+        { return Err(AccountingError::InvalidFill); }
+        cumulative = cumulative.checked_add(report.last_fill_quantity).ok_or(AccountingError::Arithmetic)?;
+        if cumulative > position.quantity || report.cumulative_quantity != cumulative {
+            return Err(AccountingError::InvalidFill);
+        }
+        let fee = match (report.fee_amount, report.fee_currency.as_deref()) {
+            (None, None) => None,
+            (Some(amount), Some(currency)) if amount >= Decimal::ZERO && !currency.trim().is_empty() => {
+                let normalized = currency.trim().to_ascii_uppercase();
+                let rate = if normalized == account_currency.trim().to_ascii_uppercase() {
+                    Decimal::ONE
+                } else {
+                    *fee_conversion_rates.get(&normalized).ok_or(AccountingError::InvalidFee)?
+                };
+                if rate <= Decimal::ZERO { return Err(AccountingError::InvalidFee); }
+                Some(FillFee { amount, currency: normalized, to_account_rate: rate })
+            }
+            _ => return Err(AccountingError::InvalidFee),
+        };
+        let fill = VerifiedFill {
+            execution_id: report.execution_id.clone(),
+            account_id: position.account_id.clone(),
+            instrument_id: position.instrument_id.clone(),
+            side: closing_side,
+            quantity: report.last_fill_quantity,
+            price: report.last_fill_price,
+            account_currency: account_currency.to_ascii_uppercase(),
+            fee,
+            observed_at_ms: report.event_time_ms,
+        };
+        let journal = book.apply_fill(&fill)?;
+        fees_paid = fees_paid.checked_add(journal.fee_account).ok_or(AccountingError::Arithmetic)?;
+        fills.push(journal);
+        previous_time = report.event_time_ms;
+    }
+    let filled_quantity = cumulative;
+    let remaining_quantity = position.quantity.checked_sub(filled_quantity).ok_or(AccountingError::Arithmetic)?;
+    let gross_realized_pnl = fills.iter().try_fold(Decimal::ZERO, |total, fill| {
+        total.checked_add(fill.gross_realized_pnl_account).ok_or(AccountingError::Arithmetic)
+    })?;
+    let net_realized_pnl = gross_realized_pnl.checked_sub(fees_paid).ok_or(AccountingError::Arithmetic)?;
+    Ok(PositionCloseSettlement {
+        broker_id: position.broker_id.clone(),
+        account_id: position.account_id.clone(),
+        position_id: position.position_id.clone(),
+        instrument_id: position.instrument_id.clone(),
+        account_currency: account_currency.to_ascii_uppercase(),
+        filled_quantity,
+        remaining_quantity,
+        gross_realized_pnl,
+        fees_paid,
+        net_realized_pnl,
+        fills,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
