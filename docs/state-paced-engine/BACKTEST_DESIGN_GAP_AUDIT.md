@@ -1,0 +1,36 @@
+# Backtest implementation audit and design note
+
+Audit target: `master` (inspected 2026-12-16). This note records the source state before extending the backtester. It does not claim production readiness or profitability.
+
+## Existing implementation
+
+- `state_paced.rs` defines the state-paced session, five-minute default cadence, rolling window summaries, checkpoint state, and default 60-minute learning-only interval. Its persisted `WindowSummary` alias is `WindowSummary<7>`; the current state and force observation are seven-dimensional, not twenty-dimensional.
+- `state_paced_backtest.rs` has a generic sequential `WindowSource`, a historical `HistoricalStream` adapter, a live stream adapter, a bounded Mongo historical source, canonical instrument resolution, and a runner that reuses `MomentAccumulator<7>`, `WindowRing<7>`, the shared state update path, and `qoin_vector_engine::decide`. It enforces chronological event ordering, range/provenance checks, data-mode checks, and learning-only decisions.
+- The runner persists compact run metadata and decision records; the Phase 8 endpoint is `POST /api/v1/backtest/state-paced`, forwarded to Axum `POST /internal/backtest/state-paced/mongo`. It reads already-preserved `historical_only` Mongo records and does not import data.
+- Synthetic fixture tests cover the warm-up boundary, deterministic run/dataset identity, and a future-extension check showing that appending later events does not alter an earlier committed decision.
+- `broker_contract.rs` contains broker-neutral instrument and execution contracts. The repository also has separate historical replay / execution-cost modules and Python seven-force reference/parity research.
+
+## Material gaps against the requested system
+
+1. **Schema mismatch must be resolved before implementation:** the current state-paced engine and stored vector traces are seven-dimensional. The requested engine contract says twenty variables and twenty-vector state logs. Silently padding, renaming, or synthesizing thirteen variables would invalidate parity.
+2. **Window isolation is not yet an enforced public capability boundary:** the current source yields individual `MarketEvent` values. A `CapturingHistoricalStream` explicitly accumulates a `Vec<MarketEvent>` for a later consumer. The runner must instead receive an opaque current-window value only, with no history/future accessor, and execution must consume only the current and subsequent replay-clock windows.
+3. **Production historical acquisition is not complete:** the Mongo source only reads rows already stored in the retired `market_events` collection. Phase 6 marks real-source use blocked pending B-001 data-rights/source authorization. No provider API implementation or approved import/cache contract is established by that document.
+4. **This state-paced endpoint is decisions-only:** its documented response has no simulated fills, position/equity ledger, PnL, drawdown, costs, margin, stop-outs, or broker-schedule commission model. Existing generic replay/cost workflows are separate and are not evidence that the state-paced runner is execution-complete.
+5. **Validation and analytics are incomplete for the requested outcome:** the inspected state-paced flow does not provide rolling walk-forward and purged/out-of-sample evaluation, leakage-safe parameter sweeps, bootstrap confidence bands, full portfolio metrics, calibration diagnostics, or learned-versus-live agreement reports.
+6. **Replay/API/UI acceptance is incomplete:** the Phase 8 panel starts a bounded historical decision replay and shows run metadata/recent decisions. It is not the requested complete run configuration, progress stream, equity/drawdown analytics, and full decision-to-Mechanics replay experience.
+7. **Current-head verification is required:** documentation cites older CI runs/branch heads. They do not establish that the present `master` head passes the requested Rust and Python commands.
+
+## Implementation sequence
+
+- Resolve the twenty-versus-seven engine schema and authorized historical data source before changing engine contracts.
+- Introduce a replay-clock-driven `next_window()` source whose returned window is an owned, immutable, single-window capability; the engine receives no source handle, cursor, raw-history collection, or future-window API.
+- Move live and backtest ingestion through the same window transition/decision function. Keep warm-up and 20/80 weights fixed by the agreed engine contract; add boundary and adversarial future/past-access tests.
+- Implement next-window fills and an instrument-aware accounting ledger behind the shared broker/instrument contracts. Keep the simulator isolated from broker submission and test costs, partial fills, leverage, margin and stop-outs deterministically.
+- Add chronological walk-forward/OOS and train-only parameter selection, then metrics and persisted derived replay traces. Raw source data stays outside MongoDB engine state; persist only provenance/digests and derived outputs.
+- Wire authenticated run/progress/result APIs and a Mechanics replay UI that renders stored engine output without recomputing decisions.
+- Run exact-head Rust formatting/check/clippy/tests and Python parity/tests; report actual command output and unresolved source/data limitations.
+
+## Blocking decisions
+
+- B-001 in `docs/state-paced-engine/BLOCKERS.md` requires authorization of a historical source before real historical downloads/imports. No real-source ingestion is performed by this audit.
+- The current engine is seven-dimensional while the requested contract specifies twenty variables. The intended authoritative schema must be confirmed before implementation.
