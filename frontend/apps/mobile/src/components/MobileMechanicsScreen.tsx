@@ -85,7 +85,9 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
 }
 function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
   const touch=useRef<number|null>(null),candidateProfile=decision?.market_mechanics;
-  const profile=(!marketProfile||candidateProfile?.profile===marketProfile)?candidateProfile:null;
+  const adaptive=decision as (QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][]})|null;
+  const isAdaptive=Boolean(adaptive?.feature_names?.length&&adaptive.attention?.length===adaptive.feature_names.length&&adaptive.learned_relationships?.length===adaptive.feature_names.length);
+  const profile=!isAdaptive&&(!marketProfile||candidateProfile?.profile===marketProfile)?candidateProfile:null;
   const profileIndex=profile?.feature_names?.indexOf(vector?.name??"")??-1;
   const trace=profile||marketProfile?undefined:decision?.feature_trace?.find(x=>x.name===vector?.name);
   const interactions=vector?frame.wires.filter(w=>w.from===vector.name||w.to===vector.name).sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight)):[];
@@ -149,8 +151,10 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
   const candidateProfileDecision=visibleDecision?.market_mechanics;
+  const adaptiveReplay=visibleDecision as (QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][];action?:string})|null;
+  const isAdaptiveReplay=Boolean(historicalReplay&&adaptiveReplay?.feature_names?.length&&adaptiveReplay.attention?.length===adaptiveReplay.feature_names.length&&adaptiveReplay.learned_relationships?.length===adaptiveReplay.feature_names.length);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
-  const decisionAction=String(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??"")).toUpperCase();
+  const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
   const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
   return <View style={styles.screen}>
     {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
@@ -161,14 +165,14 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable>
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
-      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={String(visibleDecision?.market_mechanics?.decision??visibleDecision?.decision??visibleDecision?.action??"").toUpperCase()}/>
+      <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
     </View>
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
       <VariableMeasurements frame={frame}/>
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
     </ScrollView>
     {!historicalReplay && !demo ? <OrderTicket symbol={symbol} /> : null}
-    {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
+    {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
       <View style={styles.chartBackdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
