@@ -592,7 +592,7 @@ pub(crate) struct Mt5InstrumentQuery {
     account_id: String,
 }
 
-fn supported_mt5_id(value: &str) -> Option<&'static str> {
+pub(crate) fn supported_mt5_id(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "hfm" => Some("hfm"),
         "xm" => Some("xm"),
