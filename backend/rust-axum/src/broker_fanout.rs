@@ -104,6 +104,14 @@ pub struct FeeCharge {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExecutionFillRecord {
+    pub execution_id: String,
+    pub quantity: Decimal,
+    pub price: Decimal,
+    pub fee: Option<FeeCharge>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ParentOrderIntent {
     pub parent_order_id: String,
     pub owner_scope: String,
@@ -151,6 +159,8 @@ pub struct ChildOrderIntent {
     pub average_fill_price: Option<Decimal>,
     pub fees: Vec<FeeCharge>,
     pub execution_ids: Vec<String>,
+    #[serde(default)]
+    pub execution_records: Vec<ExecutionFillRecord>,
     pub last_reason: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -537,6 +547,7 @@ pub fn build_fanout_intents(
             average_fill_price: None,
             fees: Vec::new(),
             execution_ids: Vec::new(),
+            execution_records: Vec::new(),
             last_reason: None,
             created_at_ms: request.created_at_ms,
             updated_at_ms: request.created_at_ms,
@@ -1243,8 +1254,15 @@ impl ChildOrderIntent {
                 return Err(FanoutError::InvalidExecution);
             }
         }
+        if let Some(previous) = self.execution_records.iter().find(|record| record.execution_id == execution_id) {
+            return if previous.quantity == quantity && previous.price == price && previous.fee == fee {
+                Ok(false)
+            } else {
+                Err(FanoutError::DuplicateExecutionConflict)
+            };
+        }
         if self.execution_ids.iter().any(|seen| seen == &execution_id) {
-            return Ok(false);
+            return Err(FanoutError::DuplicateExecutionConflict);
         }
         if !matches!(self.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::CancelPending) {
             return Err(FanoutError::InvalidTransition);
@@ -1264,7 +1282,8 @@ impl ChildOrderIntent {
             .and_then(|value| value.checked_div(next_filled)).ok_or(FanoutError::Arithmetic)?;
         self.filled_quantity = next_filled;
         self.average_fill_price = Some(average);
-        self.execution_ids.push(execution_id);
+        self.execution_ids.push(execution_id.clone());
+        self.execution_records.push(ExecutionFillRecord { execution_id, quantity, price, fee: fee.clone() });
         if let Some(charge) = fee { self.fees.push(charge); }
         self.status = if next_filled == self.requested_quantity {
             ChildOrderStatus::Filled
@@ -1622,6 +1641,44 @@ mod tests {
         assert_eq!(fanout.children[0].status, ChildOrderStatus::Filled);
         assert_eq!(fanout.children[0].revision, revision);
         assert_eq!(fanout.children[0].filled_quantity, requested);
+    }
+
+
+    #[test]
+    fn duplicate_execution_id_must_match_quantity_price_and_fee() {
+        let mut fanout = build(&split_plan());
+        confirm_persisted(&mut fanout);
+        fanout.begin_dispatch(10_001).unwrap();
+        let id = fanout.children[0].child_order_id.clone();
+        fanout.begin_child_submission(&id, 10_002).unwrap();
+        fanout.apply_child_event(&id, ChildEvent::Acknowledged { broker_order_id: "exchange-economics".into() }, 10_003).unwrap();
+        let original = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(), quantity: d("10"), price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert!(fanout.apply_child_event(&id, original.clone(), 10_004).unwrap());
+        assert!(!fanout.apply_child_event(&id, original, 10_005).unwrap());
+        let quantity_conflict = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(), quantity: d("11"), price: d("1.2"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert_eq!(fanout.apply_child_event(&id, quantity_conflict, 10_006), Err(FanoutError::DuplicateExecutionConflict));
+        let price_conflict = ChildEvent::PartialFill {
+            execution_id: "fill-economics".into(), quantity: d("10"), price: d("1.21"),
+            fee: Some(FeeCharge { execution_id: "fill-economics".into(), amount: d("0.5"), currency: "USD".into() }),
+        };
+        assert_eq!(fanout.apply_child_event(&id, price_conflict, 10_007), Err(FanoutError::DuplicateExecutionConflict));
+        assert_eq!(fanout.children[0].filled_quantity, d("10"));
+        assert_eq!(fanout.children[0].fees.len(), 1);
+    }
+
+    #[test]
+    fn legacy_child_intents_without_execution_details_deserialize_safely() {
+        let fanout = build(&split_plan());
+        let mut legacy = serde_json::to_value(&fanout.children[0]).unwrap();
+        legacy.as_object_mut().unwrap().remove("execution_records");
+        let restored: ChildOrderIntent = serde_json::from_value(legacy).unwrap();
+        assert!(restored.execution_records.is_empty());
     }
 
 
