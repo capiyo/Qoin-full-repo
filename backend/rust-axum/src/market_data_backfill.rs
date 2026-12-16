@@ -449,6 +449,22 @@ mod tests {
     }
 
     #[test]
+    fn full_funding_page_checkpoints_after_last_timestamp_for_resume() {
+        let page = parse_funding_rate_page(
+            "BTCUSDT",
+            &[
+                json!({"symbol":"BTCUSDT","fundingTime":1_000_i64,"fundingRate":"0.0001"}),
+                json!({"symbol":"BTCUSDT","fundingTime":2_000_i64,"fundingRate":"0.0002"}),
+            ],
+            1_000,
+            3_000,
+            2,
+        ).unwrap();
+        assert!(page.has_more);
+        assert_eq!(page.next_from_ts_ms, Some(2_001));
+    }
+
+    #[test]
     fn funding_page_rejects_non_monotonic_or_invalid_rates() {
         let duplicate = vec![
             json!({"symbol":"BTCUSDT","fundingTime":1000_i64,"fundingRate":"0.001"}),
