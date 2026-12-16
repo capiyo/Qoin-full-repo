@@ -1364,6 +1364,36 @@ async fn fetch_binance_funding_rate_page(
     Err("Binance funding-rate retry budget exhausted".into())
 }
 
+async fn fetch_binance_open_interest_history_page(
+    client: &reqwest::Client,
+    params: &[(String, String)],
+) -> Result<Vec<serde_json::Value>, String> {
+    const ENDPOINT: &str = "https://fapi.binance.com/futures/data/openInterestHist";
+    for attempt in 0..4_u32 {
+        let response=match client.get(ENDPOINT).query(params).send().await {
+            Ok(value)=>value,
+            Err(error)=>{
+                if attempt<3 {tokio::time::sleep(Duration::from_millis(500_u64<<attempt)).await;continue;}
+                return Err(format!("Binance open-interest history request failed: {error}"));
+            }
+        };
+        let status=response.status();
+        if status.is_success() {
+            return response.json::<Vec<serde_json::Value>>().await
+                .map_err(|error|format!("Binance open-interest history response was invalid JSON: {error}"));
+        }
+        let retry_after=response.headers().get(reqwest::header::RETRY_AFTER)
+            .and_then(|value|value.to_str().ok()).and_then(|value|value.parse::<u64>().ok())
+            .map(|seconds|seconds.saturating_mul(1_000).min(10_000));
+        let body=response.text().await.unwrap_or_default();
+        if (status.as_u16()==429||status.is_server_error())&&attempt<3 {
+            tokio::time::sleep(Duration::from_millis(retry_after.unwrap_or(500_u64<<attempt))).await;continue;
+        }
+        return Err(format!("Binance open-interest history endpoint returned HTTP {}: {}",status,body.chars().take(300).collect::<String>()));
+    }
+    Err("Binance open-interest history retry budget exhausted".into())
+}
+
 async fn release_market_backfill_lease(
     collection: &Collection<Document>,
     job_id: &str,
@@ -2106,6 +2136,239 @@ async fn backfill_binance_usdm_funding_rates(
     let response=serde_json::json!({
         "job":market_backfill_public_document(final_job),
         "coverage_note":"Binance USD-M historical funding rates; optional provider mark prices are retained on funding events. This is not historical order-book or tick-level data."
+    });
+    if limit_reached {(StatusCode::PAYLOAD_TOO_LARGE,Json(response))} else {(StatusCode::OK,Json(response))}
+}
+
+#[derive(Debug, Deserialize)]
+struct BinanceOpenInterestBackfillRequest {
+    #[serde(default)] job_id: Option<String>,
+    symbol: String,
+    period: String,
+    from_ts_ms: i64,
+    to_ts_ms: i64,
+    #[serde(default)] page_limit: Option<u16>,
+    #[serde(default)] max_pages: Option<u8>,
+}
+
+/// Import periodic historical open-interest snapshots as non-executable replay
+/// events. The same immutable job ID can resume after a provider or storage error.
+async fn backfill_binance_usdm_open_interest(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<BinanceOpenInterestBackfillRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let period=input.period.trim().to_string();
+    if !["5m","15m","30m","1h","2h","4h","6h","12h","1d"].contains(&period.as_str()) {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"unsupported open-interest period"})));
+    }
+    let page_limit=input.page_limit.unwrap_or(500);
+    if page_limit==0||page_limit>500 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"page_limit must be between 1 and 500"})));
+    }
+    let base=market_data_backfill::BinanceBackfillRequest {
+        job_id:input.job_id,symbol:input.symbol,from_ts_ms:input.from_ts_ms,to_ts_ms:input.to_ts_ms,
+        page_limit:Some(page_limit),max_pages:input.max_pages,
+    };
+    let now_ms=chrono::Utc::now().timestamp_millis();
+    let request=match base.validate(now_ms) {
+        Ok(value)=>value,
+        Err(message)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":message}))),
+    };
+    let job_id=request.job_id.clone().unwrap_or_else(||mongodb::bson::oid::ObjectId::new().to_hex());
+    let existing=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,job_id=%job_id,"open-interest job lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest job store unavailable"})));
+        }
+    };
+    if existing.is_none() {
+        let job=doc!{
+            "job_id":&job_id,"provider":"binance_usdm","venue":"binance_usdm","data_type":"open_interest",
+            "symbol":&request.symbol,"period":&period,"from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
+            "page_limit":i64::from(request.page_limit),"next_from_ts_ms":request.from_ts_ms,
+            "pages_completed":0_i64,"rows_seen":0_i64,"events_seen":0_i64,"events_inserted":0_i64,
+            "status":"queued","created_at_ms":now_ms,"updated_at_ms":now_ms
+        };
+        if let Err(error)=s.market_backfill_jobs.insert_one(job,None).await {
+            if !error.to_string().contains("E11000") {
+                tracing::error!(error=%error,job_id=%job_id,"open-interest job creation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest job could not be created"})));
+            }
+        }
+    }
+    let job=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(Some(value))=>value,
+        Ok(None)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest job disappeared"}))),
+        Err(error)=>{
+            tracing::error!(error=%error,job_id=%job_id,"open-interest job reload failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest job could not be loaded"})));
+        }
+    };
+    let same=job.get_str("provider").ok()==Some("binance_usdm")
+        && job.get_str("data_type").ok()==Some("open_interest")
+        && job.get_str("symbol").ok()==Some(request.symbol.as_str())
+        && job.get_str("period").ok()==Some(period.as_str())
+        && job.get_i64("from_ts_ms").ok()==Some(request.from_ts_ms)
+        && job.get_i64("to_ts_ms").ok()==Some(request.to_ts_ms)
+        && job.get_i64("page_limit").ok()==Some(i64::from(request.page_limit));
+    if !same {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"job_id belongs to a different immutable open-interest request"})));
+    }
+    if job.get_str("status").ok()==Some("complete") {
+        return (StatusCode::OK,Json(serde_json::json!({"job":market_backfill_public_document(job)})));
+    }
+    if job.get_str("status").ok()==Some("limit_reached") {
+        return (StatusCode::PAYLOAD_TOO_LARGE,Json(serde_json::json!({"job":market_backfill_public_document(job)})));
+    }
+    let lease_owner=mongodb::bson::oid::ObjectId::new().to_hex();
+    let claim=match s.market_backfill_jobs.update_one(
+        doc!{"job_id":&job_id,"$or":[
+            {"status":{"$in":["queued","paused"]}},
+            {"status":"running","lease_expires_at_ms":{"$lte":now_ms}},
+            {"status":"running","lease_expires_at_ms":{"$exists":false}}
+        ]},
+        doc!{"$set":{"status":"running","lease_owner":&lease_owner,"lease_expires_at_ms":now_ms.saturating_add(120_000),"updated_at_ms":now_ms}},None
+    ).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,job_id=%job_id,"open-interest lease claim failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest lease unavailable"})));
+        }
+    };
+    if claim.matched_count!=1 {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"open-interest job is already leased or not resumable","job_id":job_id})));
+    }
+    let job=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id,"lease_owner":&lease_owner},None).await {
+        Ok(Some(value))=>value,
+        _=>{
+            release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("job reload failed")).await;
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest job could not be reloaded"})));
+        }
+    };
+    let mut cursor=job.get_i64("next_from_ts_ms").unwrap_or(request.from_ts_ms);
+    let mut pages=job.get_i64("pages_completed").unwrap_or(0);
+    let mut rows_seen=job.get_i64("rows_seen").unwrap_or(0);
+    let mut events_seen=job.get_i64("events_seen").unwrap_or(0);
+    let client=match reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("QoinOpenInterestBackfill/1.0").build() {
+        Ok(value)=>value,
+        Err(error)=>{
+            release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("HTTP client initialization failed")).await;
+            tracing::error!(error=%error,"open-interest HTTP client initialization failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"open-interest client unavailable"})));
+        }
+    };
+    let mut completed=false;
+    let mut limit_reached=false;
+    for page_index in 0..request.max_pages {
+        if pages>=market_data_backfill::MAX_TOTAL_PAGES_PER_JOB||events_seen>=market_data_backfill::MAX_EVENTS_PER_JOB {
+            limit_reached=true;break;
+        }
+        let params=vec![
+            ("symbol".to_string(),request.symbol.clone()),("period".to_string(),period.clone()),
+            ("limit".to_string(),request.page_limit.to_string()),("startTime".to_string(),cursor.to_string()),
+            ("endTime".to_string(),request.to_ts_ms.to_string())
+        ];
+        let rows=match fetch_binance_open_interest_history_page(&client,&params).await {
+            Ok(value)=>value,
+            Err(message)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                tracing::warn!(job_id=%job_id,error=%message,"open-interest provider fetch failed; job is resumable");
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance open-interest history temporarily unavailable","job_id":job_id,"resumable":true})));
+            }
+        };
+        let page=match market_data_backfill::parse_open_interest_history_page(&request.symbol,&period,&rows,cursor,request.to_ts_ms,request.page_limit) {
+            Ok(value)=>value,
+            Err(message)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                tracing::error!(job_id=%job_id,error=%message,"open-interest page validation failed");
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance returned an invalid open-interest page","job_id":job_id,"resumable":true})));
+            }
+        };
+        if events_seen.saturating_add(page.observations.len() as i64)>market_data_backfill::MAX_EVENTS_PER_JOB {
+            limit_reached=true;break;
+        }
+        for observation in &page.observations {
+            let event=MarketEvent{
+                event_id:observation.event_id.clone(),venue:"binance_usdm".into(),symbol:observation.symbol.clone(),
+                event_type:"open_interest".into(),ts_ms:observation.ts_ms,price:None,size:None,side:None,
+                bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
+                open_interest:Some(observation.open_interest),liquidation_side:None
+            };
+            if let Err(message)=validate_event(&event) {
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"normalized open-interest event failed validation","job_id":job_id,"resumable":true})));
+            }
+            let mut document=match mongodb::bson::to_document(&event) {
+                Ok(value)=>value,
+                Err(error)=>{
+                    release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("event serialization failed")).await;
+                    tracing::error!(error=%error,"open-interest event serialization failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"open-interest event serialization failed"})));
+                }
+            };
+            document.insert("historical_only",true);
+            document.insert("backfill_job_id",&job_id);
+            document.insert("open_interest_period",&period);
+            document.insert("open_interest_value",observation.open_interest_value.unwrap_or(0.0));
+            if let Err(error)=s.events.update_one(
+                doc!{"venue":"binance_usdm","symbol":&event.symbol,"event_id":&event.event_id},
+                doc!{"$setOnInsert":document},
+                Some(UpdateOptions::builder().upsert(true).build())
+            ).await {
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("event persistence failed; retry is idempotent")).await;
+                tracing::error!(error=%error,job_id=%job_id,event_id=%event.event_id,"open-interest event persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest storage unavailable; resume the same job","job_id":job_id,"resumable":true})));
+            }
+        }
+        pages+=1;
+        rows_seen=rows_seen.saturating_add(page.rows_seen as i64);
+        events_seen=events_seen.saturating_add(page.observations.len() as i64);
+        cursor=page.next_from_ts_ms.unwrap_or(request.to_ts_ms.saturating_add(1));
+        let events_inserted=match s.events.count_documents(doc!{"backfill_job_id":&job_id},None).await {
+            Ok(value)=>i64::try_from(value).unwrap_or(i64::MAX),
+            Err(error)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("event count failed")).await;
+                tracing::error!(error=%error,job_id=%job_id,"open-interest event count failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest progress could not be counted","job_id":job_id,"resumable":true})));
+            }
+        };
+        completed=!page.has_more;
+        let saved=match s.market_backfill_jobs.update_one(
+            doc!{"job_id":&job_id,"lease_owner":&lease_owner},
+            doc!{"$set":{
+                "status":if completed {"complete"} else {"running"},"next_from_ts_ms":cursor,
+                "pages_completed":pages,"rows_seen":rows_seen,"events_seen":events_seen,"events_inserted":events_inserted,
+                "last_error":mongodb::bson::Bson::Null,"updated_at_ms":chrono::Utc::now().timestamp_millis(),
+                "lease_expires_at_ms":chrono::Utc::now().timestamp_millis().saturating_add(120_000)
+            }},None
+        ).await {
+            Ok(value)=>value,
+            Err(error)=>{
+                tracing::error!(error=%error,job_id=%job_id,"open-interest checkpoint save failed after idempotent upserts");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest events stored but checkpoint failed; resume after lease expiry","job_id":job_id,"resumable":true})));
+            }
+        };
+        if saved.matched_count!=1 {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"open-interest lease lost after page persistence","job_id":job_id,"resumable":true})));
+        }
+        if completed {break;}
+        if page_index+1<request.max_pages {tokio::time::sleep(Duration::from_secs(1)).await;}
+    }
+    let status=if limit_reached {"limit_reached"} else if completed {"complete"} else {"paused"};
+    release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,status,
+        if limit_reached {Some("hard per-job open-interest limit reached")} else {None}).await;
+    let final_job=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(Some(value))=>value,
+        _=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"open-interest backfill finished but final status could not be loaded","job_id":job_id})))
+    };
+    let response=serde_json::json!({
+        "job":market_backfill_public_document(final_job),
+        "coverage_note":"Periodic Binance USD-M open-interest snapshots, not tick-level open interest or executable order-book liquidity."
     });
     if limit_reached {(StatusCode::PAYLOAD_TOO_LARGE,Json(response))} else {(StatusCode::OK,Json(response))}
 }
@@ -4057,6 +4320,7 @@ async fn main(){
         .route("/internal/market-data/providers/health",get(get_market_provider_health))
         .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
         .route("/internal/market-data/backfill/binance-usdm-funding",post(backfill_binance_usdm_funding_rates))
+        .route("/internal/market-data/backfill/binance-usdm-open-interest",post(backfill_binance_usdm_open_interest))
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/runs",get(list_backtest_runs))
