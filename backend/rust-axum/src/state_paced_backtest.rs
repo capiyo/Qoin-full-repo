@@ -22,6 +22,11 @@ use crate::{
         weighted_entry_signal, BacktestDataMode, BacktestRun, FlowSide, MomentAccumulator,
         StatePacedConfig, WeightedEntryTrace, WindowRing,
     },
+    adaptive_mechanics::{
+        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
+        AdaptiveRelationshipState, AdaptiveWindowSnapshot, AdaptiveVariableObservation,
+        InstrumentFeatureMetadata, ProviderVariableCapability, ADAPTIVE_WINDOW_DURATION_MS,
+    },
     MarketEvent, SymbolState,
 };
 
@@ -705,13 +710,13 @@ fn event_flow_side(event: &MarketEvent) -> FlowSide {
 /// Build the market-profile snapshot from the exact rolling state used by
 /// live ingestion. Both live and historical replay call this function so feature
 /// availability, normalization, provenance and spread freshness cannot drift.
-pub(crate) fn evaluate_market_profile_state(
+fn build_market_profile_snapshot(
     event: &MarketEvent,
     state: &SymbolState,
     profile: qoin_vector_engine::MarketProfile,
     instrument_id: &str,
     venue_id: &str,
-) -> Result<qoin_vector_engine::MarketMechanicsDecision, qoin_vector_engine::MarketMechanicsError> {
+) -> Result<qoin_vector_engine::MarketMechanicsSnapshot, qoin_vector_engine::MarketMechanicsError> {
     let variables = qoin_vector_engine::profile_variables(profile)
         .iter()
         .map(|variable| {
@@ -809,10 +814,79 @@ pub(crate) fn evaluate_market_profile_state(
             .zip(state.last_event_ts_ms)
             .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
     };
+    Ok(snapshot)
+}
+
+pub(crate) fn evaluate_market_profile_state(
+    event: &MarketEvent,
+    state: &SymbolState,
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+    venue_id: &str,
+) -> Result<qoin_vector_engine::MarketMechanicsDecision, qoin_vector_engine::MarketMechanicsError> {
+    let snapshot = build_market_profile_snapshot(event, state, profile, instrument_id, venue_id)?;
     qoin_vector_engine::evaluate_market_snapshot(
         &snapshot,
         &qoin_vector_engine::MarketMechanicsConfig::default(),
     )
+}
+
+fn adaptive_schema_for_profile(
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+    venue_id: &str,
+    symbol: &str,
+) -> Result<crate::adaptive_mechanics::AdaptiveVariableSchema, String> {
+    let market_type = match profile {
+        qoin_vector_engine::MarketProfile::Forex => "forex",
+        qoin_vector_engine::MarketProfile::Stocks => "stocks",
+        qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
+    };
+    let definitions = qoin_vector_engine::profile_variables(profile);
+    let source = format!("state_paced_rolling:{venue_id}:{symbol}");
+    let metadata = InstrumentFeatureMetadata {
+        instrument_id: instrument_id.to_owned(),
+        venue_id: venue_id.to_owned(),
+        market_type: market_type.to_owned(),
+        supported_variable_keys: definitions.iter().map(|item| item.key.to_owned()).collect(),
+    };
+    let capabilities = definitions.iter().map(|item| ProviderVariableCapability {
+        key: item.key.to_owned(),
+        label: item.label.to_owned(),
+        source: source.clone(),
+        prior_directional_weight: item.directional_weight,
+        enabled: true,
+    }).collect::<Vec<_>>();
+    discover_adaptive_schema(&metadata, &capabilities)
+        .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
+}
+
+fn adaptive_snapshot_from_market_snapshot(
+    snapshot: qoin_vector_engine::MarketMechanicsSnapshot,
+) -> Result<AdaptiveWindowSnapshot, String> {
+    let window_start_ms = snapshot.event_time_cutoff_ms
+        .checked_sub(ADAPTIVE_WINDOW_DURATION_MS)
+        .filter(|start| *start > 0)
+        .ok_or_else(|| "adaptive backtest requires epoch timestamps spanning a complete five-minute window".to_owned())?;
+    let variables = snapshot.variables.into_iter().map(|item| {
+        AdaptiveVariableObservation {
+            key: item.key,
+            value: item.value,
+            quality: item.quality,
+            source: item.source.unwrap_or_default(),
+            event_time_ms: item.event_time_ms.unwrap_or_default(),
+            available_at_ms: item.available_at_ms.unwrap_or_default(),
+        }
+    }).collect();
+    Ok(AdaptiveWindowSnapshot {
+        instrument_id: snapshot.instrument_id,
+        venue_id: snapshot.venue_id,
+        window_start_ms,
+        event_time_cutoff_ms: snapshot.event_time_cutoff_ms,
+        variables,
+        spread_bps: snapshot.spread_bps,
+        spread_age_ms: snapshot.spread_age_ms,
+    })
 }
 
 fn market_profile_decision(
