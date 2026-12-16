@@ -1327,6 +1327,42 @@ async fn fetch_binance_aggregate_trade_page(
     Err("Binance aggregate-trade retry budget exhausted".into())
 }
 
+async fn fetch_binance_funding_rate_page(
+    client: &reqwest::Client,
+    params: &[(String, String)],
+) -> Result<Vec<serde_json::Value>, String> {
+    const ENDPOINT: &str = "https://fapi.binance.com/fapi/v1/fundingRate";
+    for attempt in 0..4_u32 {
+        let response = match client.get(ENDPOINT).query(params).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                if attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(500_u64 << attempt)).await;
+                    continue;
+                }
+                return Err(format!("Binance funding-rate request failed: {error}"));
+            }
+        };
+        let status = response.status();
+        if status.is_success() {
+            return response.json::<Vec<serde_json::Value>>().await
+                .map_err(|error| format!("Binance funding-rate response was not valid JSON: {error}"));
+        }
+        let retry_after_ms = response.headers().get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(|seconds| seconds.saturating_mul(1_000).min(10_000));
+        let body = response.text().await.unwrap_or_default();
+        if (status.as_u16() == 429 || status.is_server_error()) && attempt < 3 {
+            tokio::time::sleep(Duration::from_millis(retry_after_ms.unwrap_or(500_u64 << attempt))).await;
+            continue;
+        }
+        return Err(format!("Binance funding-rate endpoint returned HTTP {}: {}",
+            status, body.chars().take(300).collect::<String>()));
+    }
+    Err("Binance funding-rate retry budget exhausted".into())
+}
+
 async fn release_market_backfill_lease(
     collection: &Collection<Document>,
     job_id: &str,
@@ -1855,6 +1891,221 @@ async fn backfill_binance_usdm_aggregate_trades(
     } else {
         (StatusCode::OK, Json(response))
     }
+}
+
+
+/// Import Binance USD-M funding history as historical-only canonical market
+/// events. Jobs checkpoint by funding timestamp and are safe to resume.
+async fn backfill_binance_usdm_funding_rates(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<market_data_backfill::BinanceBackfillRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let request = match request.validate(now_ms) {
+        Ok(value) => value,
+        Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
+    };
+    let job_id = request.job_id.clone().unwrap_or_else(|| mongodb::bson::oid::ObjectId::new().to_hex());
+    let existing = match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,job_id=%job_id,"funding backfill job lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill job store unavailable"})));
+        }
+    };
+    if existing.is_none() {
+        let job = doc!{
+            "job_id":&job_id,"provider":"binance_usdm","venue":"binance_usdm",
+            "data_type":"funding_rate","symbol":&request.symbol,
+            "from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
+            "page_limit":i64::from(request.page_limit),
+            "next_from_ts_ms":request.from_ts_ms,
+            "pages_completed":0_i64,"rows_seen":0_i64,"events_seen":0_i64,"events_inserted":0_i64,
+            "status":"queued","created_at_ms":now_ms,"updated_at_ms":now_ms
+        };
+        if let Err(error)=s.market_backfill_jobs.insert_one(job,None).await {
+            if !error.to_string().contains("E11000") {
+                tracing::error!(error=%error,job_id=%job_id,"funding backfill job creation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill job could not be created"})));
+            }
+        }
+    }
+    let job = match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(Some(value))=>value,
+        Ok(None)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill job disappeared"}))),
+        Err(error)=>{
+            tracing::error!(error=%error,job_id=%job_id,"funding backfill job reload failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill job could not be loaded"})));
+        }
+    };
+    let same_request=job.get_str("provider").ok()==Some("binance_usdm")
+        && job.get_str("data_type").ok()==Some("funding_rate")
+        && job.get_str("symbol").ok()==Some(request.symbol.as_str())
+        && job.get_i64("from_ts_ms").ok()==Some(request.from_ts_ms)
+        && job.get_i64("to_ts_ms").ok()==Some(request.to_ts_ms)
+        && job.get_i64("page_limit").ok()==Some(i64::from(request.page_limit));
+    if !same_request {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"job_id already belongs to a different immutable backfill request","job_id":job_id})));
+    }
+    if job.get_str("status").ok()==Some("complete") {
+        return (StatusCode::OK,Json(serde_json::json!({"job":market_backfill_public_document(job)})));
+    }
+    if job.get_str("status").ok()==Some("limit_reached") {
+        return (StatusCode::PAYLOAD_TOO_LARGE,Json(serde_json::json!({"error":"funding backfill reached its hard per-job limit","job":market_backfill_public_document(job)})));
+    }
+    let lease_owner=mongodb::bson::oid::ObjectId::new().to_hex();
+    let lease_expiry=now_ms.saturating_add(120_000);
+    let claim=match s.market_backfill_jobs.update_one(
+        doc!{"job_id":&job_id,"$or":[
+            {"status":{"$in":["queued","paused"]}},
+            {"status":"running","lease_expires_at_ms":{"$lte":now_ms}},
+            {"status":"running","lease_expires_at_ms":{"$exists":false}}
+        ]},
+        doc!{"$set":{"status":"running","lease_owner":&lease_owner,"lease_expires_at_ms":lease_expiry,"updated_at_ms":now_ms}},
+        None,
+    ).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,job_id=%job_id,"funding backfill lease claim failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill lease unavailable"})));
+        }
+    };
+    if claim.matched_count!=1 {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"funding backfill job is already leased or not resumable","job_id":job_id})));
+    }
+    let job=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id,"lease_owner":&lease_owner},None).await {
+        Ok(Some(value))=>value,
+        _=>{
+            release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("job reload after lease claim failed")).await;
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill job could not be reloaded"})));
+        }
+    };
+    let mut cursor=job.get_i64("next_from_ts_ms").unwrap_or(request.from_ts_ms);
+    let mut pages=job.get_i64("pages_completed").unwrap_or(0);
+    let mut rows_seen=job.get_i64("rows_seen").unwrap_or(0);
+    let mut events_seen=job.get_i64("events_seen").unwrap_or(0);
+    let client=match reqwest::Client::builder().timeout(Duration::from_secs(15))
+        .user_agent("QoinFundingBackfill/1.0").build() {
+        Ok(value)=>value,
+        Err(error)=>{
+            release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("HTTP client initialization failed")).await;
+            tracing::error!(error=%error,"funding backfill HTTP client initialization failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"funding backfill client unavailable"})));
+        }
+    };
+    let mut completed=false;
+    let mut limit_reached=false;
+    for page_index in 0..request.max_pages {
+        if pages>=market_data_backfill::MAX_TOTAL_PAGES_PER_JOB || events_seen>=market_data_backfill::MAX_EVENTS_PER_JOB {
+            limit_reached=true;break;
+        }
+        let params=vec![
+            ("symbol".to_string(),request.symbol.clone()),
+            ("limit".to_string(),request.page_limit.to_string()),
+            ("startTime".to_string(),cursor.to_string()),
+            ("endTime".to_string(),request.to_ts_ms.to_string()),
+        ];
+        let rows=match fetch_binance_funding_rate_page(&client,&params).await {
+            Ok(value)=>value,
+            Err(message)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                tracing::warn!(job_id=%job_id,error=%message,"Binance funding history fetch failed; job is resumable");
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance funding history temporarily unavailable","job_id":job_id,"resumable":true})));
+            }
+        };
+        let page=match market_data_backfill::parse_funding_rate_page(&request.symbol,&rows,cursor,request.to_ts_ms,request.page_limit) {
+            Ok(value)=>value,
+            Err(message)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                tracing::error!(job_id=%job_id,error=%message,"Binance funding page validation failed");
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Binance returned an invalid funding history page","job_id":job_id,"resumable":true})));
+            }
+        };
+        if events_seen.saturating_add(page.rates.len() as i64)>market_data_backfill::MAX_EVENTS_PER_JOB {
+            limit_reached=true;break;
+        }
+        for rate in &page.rates {
+            let event=MarketEvent{
+                event_id:rate.event_id.clone(),venue:"binance_usdm".into(),symbol:rate.symbol.clone(),
+                event_type:"funding".into(),ts_ms:rate.ts_ms,price:rate.mark_price,size:None,side:None,
+                bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:Some(rate.funding_rate),
+                open_interest:None,liquidation_side:None,
+            };
+            if let Err(message)=validate_event(&event) {
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some(&message)).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"normalized funding event failed canonical validation","job_id":job_id,"resumable":true})));
+            }
+            let mut document=match mongodb::bson::to_document(&event) {
+                Ok(value)=>value,
+                Err(error)=>{
+                    release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("funding event serialization failed")).await;
+                    tracing::error!(error=%error,"funding event serialization failed");
+                    return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"funding event serialization failed","job_id":job_id})));
+                }
+            };
+            document.insert("historical_only",true);
+            document.insert("backfill_job_id",&job_id);
+            if let Err(error)=s.events.update_one(
+                doc!{"venue":"binance_usdm","symbol":&event.symbol,"event_id":&event.event_id},
+                doc!{"$setOnInsert":document},
+                Some(UpdateOptions::builder().upsert(true).build()),
+            ).await {
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("funding event persistence failed; retry is idempotent")).await;
+                tracing::error!(error=%error,job_id=%job_id,event_id=%event.event_id,"funding event persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding event storage unavailable; resume the same job","job_id":job_id,"resumable":true})));
+            }
+        }
+        pages+=1;
+        rows_seen=rows_seen.saturating_add(page.rows_seen as i64);
+        events_seen=events_seen.saturating_add(page.rates.len() as i64);
+        cursor=page.next_from_ts_ms.unwrap_or(request.to_ts_ms.saturating_add(1));
+        let events_inserted=match s.events.count_documents(doc!{"backfill_job_id":&job_id},None).await {
+            Ok(value)=>i64::try_from(value).unwrap_or(i64::MAX),
+            Err(error)=>{
+                release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,"paused",Some("funding event count failed")).await;
+                tracing::error!(error=%error,job_id=%job_id,"funding backfill count failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill progress could not be counted","job_id":job_id,"resumable":true})));
+            }
+        };
+        completed=!page.has_more;
+        let saved=match s.market_backfill_jobs.update_one(
+            doc!{"job_id":&job_id,"lease_owner":&lease_owner},
+            doc!{"$set":{
+                "status":if completed {"complete"} else {"running"},
+                "next_from_ts_ms":cursor,"pages_completed":pages,"rows_seen":rows_seen,
+                "events_seen":events_seen,"events_inserted":events_inserted,
+                "last_error":mongodb::bson::Bson::Null,"updated_at_ms":chrono::Utc::now().timestamp_millis(),
+                "lease_expires_at_ms":chrono::Utc::now().timestamp_millis().saturating_add(120_000)
+            }},None,
+        ).await {
+            Ok(value)=>value,
+            Err(error)=>{
+                tracing::error!(error=%error,job_id=%job_id,"funding backfill checkpoint save failed after idempotent upserts");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding events stored but checkpoint save failed; resume after lease expiry","job_id":job_id,"resumable":true})));
+            }
+        };
+        if saved.matched_count!=1 {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"funding backfill lease was lost after page persistence","job_id":job_id,"resumable":true})));
+        }
+        if completed {break;}
+        if page_index+1<request.max_pages {tokio::time::sleep(Duration::from_secs(1)).await;}
+    }
+    let final_status=if limit_reached {"limit_reached"} else if completed {"complete"} else {"paused"};
+    release_market_backfill_lease(&s.market_backfill_jobs,&job_id,&lease_owner,final_status,
+        if limit_reached {Some("hard per-job funding page/event limit reached")} else {None}).await;
+    let final_job=match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(Some(value))=>value,
+        _=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"funding backfill finished but final job status could not be loaded","job_id":job_id}))),
+    };
+    let response=serde_json::json!({
+        "job":market_backfill_public_document(final_job),
+        "coverage_note":"Binance USD-M historical funding rates; optional provider mark prices are retained on funding events. This is not historical order-book or tick-level data."
+    });
+    if limit_reached {(StatusCode::PAYLOAD_TOO_LARGE,Json(response))} else {(StatusCode::OK,Json(response))}
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -3690,6 +3941,7 @@ async fn main(){
         .route("/internal/datasets",get(list_dataset_manifests).post(create_dataset_manifest))
         .route("/internal/market-data/providers/health",get(get_market_provider_health))
         .route("/internal/market-data/backfill/binance-usdm",post(backfill_binance_usdm_aggregate_trades))
+        .route("/internal/market-data/backfill/binance-usdm-funding",post(backfill_binance_usdm_funding_rates))
         .route("/internal/market-data/backfill/:job_id",get(get_market_backfill_job))
         .route("/internal/backtest",get(run_backtest))
         .route("/internal/backtest/runs",get(list_backtest_runs))
