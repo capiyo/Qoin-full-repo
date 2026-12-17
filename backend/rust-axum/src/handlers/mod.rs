@@ -1877,25 +1877,25 @@ pub(crate) async fn submit_live_order(
             })));
         }
     };
-    let credentials_authorized = if broker_id == "exness" {
-        let connections=s.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc!{
-            "owner_uid":&owner_uid,"broker_id":"exness","account_id":&submission.order.account_id,"status":"active"
-        },None).await {
-            Ok(Some(_))=>true,
-            Ok(None)=>false,
-            Err(error)=>{
-                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before order preflight");
-                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
-                    "error":"Exness credential ownership could not be verified; order rejected",
-                    "dispatch_started":false
-                })));
-            }
-        }
-    } else {
-        s.broker_environment.account_authorized(&broker_id,&submission.order.account_id)
+    let adapter = match s.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),"broker_id":broker_id,"dispatch_started":false
+        }))),
     };
-    if !credentials_authorized {
+    if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"resolved adapter identity mismatch","dispatch_started":false
+        })));
+    }
+    if let Err(error) = adapter.authorize_account(
+        &owner_uid,
+        &submission.order.account_id,
+        &s.broker_environment,
+        &s.database,
+    ).await {
+        tracing::warn!(error=%error, broker_id=%broker_id, account_id=%submission.order.account_id,
+            "provider adapter rejected owner-scoped broker credentials");
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":"broker credentials or the selected subaccount are not linked to this Funspot user",
             "dispatch_started":false
@@ -1930,15 +1930,6 @@ pub(crate) async fn submit_live_order(
             "funding_required":true,
             "dispatch_started":false
         })));
-    }
-    let adapter = match s.broker_registry.resolve(&broker_id) {
-        Ok(adapter) => adapter,
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error.to_string(),"broker_id":broker_id,"dispatch_started":false
-        }))),
-    };
-    if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"resolved adapter identity mismatch","dispatch_started":false})));
     }
     let request_doc = match mongodb::bson::to_document(&submission) {
         Ok(document) => document,
