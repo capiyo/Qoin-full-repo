@@ -4289,3 +4289,39 @@ html, body, #root, #root * {
   html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation { display: none !important; visibility: hidden !important; pointer-events: none !important; }
 }
 @media (max-width: 650px) { .qoin-shell .topbar-main-row > .header-broker-access { display: none !important; } }
+
+
+/* Keep the desktop workspace bounded by the app viewport so Archive can scroll. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .qoin-shell {
+    height: 100dvh !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-shell > .qoin-workspace,
+  html[data-qoin-platform="desktop"] .qoin-shell > .workspace.qoin-workspace:not(.research-route-active) {
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    flex: 1 1 0% !important;
+    overflow: hidden !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column {
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    overflow: hidden !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column > .desktop-archive-list {
+    display: block !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    flex: 1 1 0% !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin !important;
+  }
+}
