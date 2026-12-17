@@ -869,6 +869,112 @@ mod tests {
         server.await.expect("mock server task");
     }
 
+    fn exchange_info() -> String {
+        r#"{"symbols":[{"symbol":"BTCUSDT","status":"TRADING","contractType":"PERPETUAL","baseAsset":"BTC","quoteAsset":"USDT","marginAsset":"USDT","filters":[{"filterType":"PRICE_FILTER","tickSize":"0.10"},{"filterType":"LOT_SIZE","stepSize":"0.001","minQty":"0.001"},{"filterType":"MIN_NOTIONAL","notional":"5"}]}]}"#.into()
+    }
+
+    fn accepted_order() -> String {
+        r#"{"orderId":123,"clientOrderId":"test-order-1","status":"NEW","updateTime":1700000000000}"#.into()
+    }
+
+    fn pre_submit_responses() -> Vec<(u16, String, String)> {
+        vec![
+            (200, String::new(), exchange_info()),
+            (200, String::new(), "{}".into()),
+            (200, String::new(), r#"{"leverage":1}"#.into()),
+            (200, String::new(), r#"{"dualSidePosition":false}"#.into()),
+        ]
+    }
+
+    fn market_order() -> NormalizedOrder {
+        NormalizedOrder {
+            client_order_id: "test-order-1".into(),
+            account_id: "test-account".into(),
+            instrument_id: "BTCUSDT".into(),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity: Decimal::new(1, 3),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn mock_server_accepts_a_market_order_without_submitting_to_a_real_venue() {
+        let mut responses = pre_submit_responses();
+        responses.push((200, String::new(), accepted_order()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let receipt = adapter.submit_order("test-owner", market_order(), None).await.unwrap();
+        assert_eq!(receipt.broker_order_id, "123");
+        assert_eq!(receipt.client_order_id, "test-order-1");
+        assert_eq!(receipt.status, "new");
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn timed_out_submit_reconciles_by_client_id_without_resubmitting() {
+        let mut responses = pre_submit_responses();
+        responses.push((0, String::new(), String::new()));
+        responses.push((200, String::new(), accepted_order()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let receipt = adapter.submit_order("test-owner", market_order(), None).await.unwrap();
+        assert_eq!(receipt.broker_order_id, "123");
+        assert_eq!(receipt.client_order_id, "test-order-1");
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn unknown_submit_result_with_no_reconciled_order_is_never_retried() {
+        let mut responses = pre_submit_responses();
+        responses.push((0, String::new(), String::new()));
+        responses.push((400, String::new(), r#"{"code":-2013,"msg":"Order does not exist."}"#.into()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let result = adapter.submit_order("test-owner", market_order(), None).await;
+        assert!(matches!(result, Err(ContractError::ExistingOrder(message)) if message.contains("Do not resubmit automatically")));
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn definitive_insufficient_margin_rejection_is_not_reconciled_or_retried() {
+        let mut responses = pre_submit_responses();
+        responses.push((400, String::new(), r#"{"code":-2019,"msg":"Margin is insufficient."}"#.into()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let result = adapter.submit_order("test-owner", market_order(), None).await;
+        assert!(matches!(result, Err(ContractError::Rejected(message)) if message.contains("insufficient margin")));
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn protective_stop_is_sent_only_when_the_decision_supplies_a_price() {
+        let mut responses = pre_submit_responses();
+        responses.push((200, String::new(), accepted_order()));
+        responses.push((200, String::new(), r#"{"orderId":124,"status":"NEW"}"#.into()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let receipt = adapter.submit_order("test-owner", market_order(), Some(Decimal::from(60_000))).await.unwrap();
+        assert_eq!(receipt.broker_order_id, "123");
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn lookup_and_cancel_use_the_mock_broker_endpoints() {
+        let mut responses = vec![(200, String::new(), accepted_order())];
+        responses.push((200, String::new(), accepted_order()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let found = adapter.find_order_by_client_order_id("test-owner", "test-account", "test-order-1").await.unwrap();
+        assert_eq!(found.unwrap().broker_order_id, "123");
+        let cancelled = adapter.cancel_order("test-owner", "test-account", "123").await.unwrap();
+        assert_eq!(cancelled.broker_order_id, "123");
+        server.await.expect("mock server task");
+    }
+
     #[test]
     fn provider_client_order_id_is_deterministic_and_binance_compatible() {
         let original = "QO_8f1c2d3e4a5b6c7d8e9f001122334455";
