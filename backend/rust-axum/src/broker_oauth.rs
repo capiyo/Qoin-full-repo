@@ -276,19 +276,18 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
    }
  }
 }
-/// Perform one read-only cTrader Open API request after authenticating the
-/// application and the exact linked trading account. JSON messages use the
-/// official Open API payload types; no execution request types are accepted here.
-pub(crate) async fn ctrader_market_data_request(
+/// Perform a bounded batch of read-only cTrader Open API requests on one
+/// authenticated account WebSocket. This avoids opening a connection per symbol
+/// metadata field while retaining strict owner/account/token validation.
+pub(crate) async fn ctrader_market_data_batch(
  database:&mongodb::Database,
  http_client:&reqwest::Client,
  owner_uid:&str,
  account_id:&str,
- request_payload_type:u64,
- request_payload:serde_json::Value,
- expected_response_type:u64,
+ requests:Vec<(u64,serde_json::Value,u64)>,
  followup_event_type:Option<u64>,
-)->Result<serde_json::Value,StatusCode>{
+)->Result<Vec<serde_json::Value>,StatusCode>{
+ if requests.is_empty()||requests.len()>16{return Err(StatusCode::BAD_REQUEST);}
  let linked=database.collection::<Document>("broker_accounts")
    .find_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,"oauth_authorized":true},None)
    .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
@@ -307,20 +306,60 @@ pub(crate) async fn ctrader_market_data_request(
    "payload":{"clientId":provider.client_id,"clientSecret":provider.client_secret}});
  socket.send(Message::Text(app_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let _=ctrader_receive_payload(&mut socket,2101).await?;
+ let accounts_request=serde_json::json!({"clientMsgId":"funspot-market-account-list","payloadType":2149,
+   "payload":{"accessToken":token}});
+ socket.send(Message::Text(accounts_request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let accounts_response=ctrader_receive_payload(&mut socket,2150).await?;
+ let scope=accounts_response.get("permissionScope");
+ let permitted_scope=scope.and_then(serde_json::Value::as_i64).is_some_and(|value|value==0||value==1)
+   ||scope.and_then(serde_json::Value::as_str).is_some_and(|value|value=="SCOPE_VIEW"||value=="SCOPE_TRADE");
+ if !permitted_scope{return Err(StatusCode::UNAUTHORIZED);}
+ let expected_live=provider.ctrader_environment=="live";
+ let accounts=accounts_response.get("ctidTraderAccount").and_then(serde_json::Value::as_array)
+   .ok_or(StatusCode::BAD_GATEWAY)?;
+ let account_found=accounts.iter().any(|account|{
+   let id=account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64)
+     .map(|value|value.to_string())
+     .or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|value|value.to_string()))
+     .or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned));
+   id.as_deref()==Some(account_id)
+     &&account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(expected_live)==expected_live
+ });
+ if !account_found{return Err(StatusCode::UNAUTHORIZED);}
  let account_auth=serde_json::json!({"clientMsgId":"funspot-market-account-auth","payloadType":2102,
    "payload":{"ctidTraderAccountId":account_numeric,"accessToken":token}});
  socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let account_result=ctrader_receive_payload(&mut socket,2103).await?;
  let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
  if authorized_id!=Some(account_numeric){return Err(StatusCode::UNAUTHORIZED);}
- let request=serde_json::json!({"clientMsgId":format!("funspot-market-{request_payload_type}"),
-   "payloadType":request_payload_type,"payload":request_payload});
- socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let response=ctrader_receive_payload(&mut socket,expected_response_type).await?;
- if let Some(event_type)=followup_event_type {
-   return ctrader_receive_payload(&mut socket,event_type).await;
+ let mut results=Vec::with_capacity(requests.len()+usize::from(followup_event_type.is_some()));
+ for (index,(request_type,payload,response_type)) in requests.into_iter().enumerate(){
+   let request=serde_json::json!({"clientMsgId":format!("funspot-market-{request_type}-{index}"),
+     "payloadType":request_type,"payload":payload});
+   socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+   results.push(ctrader_receive_payload(&mut socket,response_type).await?);
  }
- Ok(response)
+ if let Some(event_type)=followup_event_type {
+   results.push(ctrader_receive_payload(&mut socket,event_type).await?);
+ }
+ Ok(results)
+}
+
+/// One read-only cTrader request, optionally followed by its first native event.
+pub(crate) async fn ctrader_market_data_request(
+ database:&mongodb::Database,
+ http_client:&reqwest::Client,
+ owner_uid:&str,
+ account_id:&str,
+ request_payload_type:u64,
+ request_payload:serde_json::Value,
+ expected_response_type:u64,
+ followup_event_type:Option<u64>,
+)->Result<serde_json::Value,StatusCode>{
+ let mut results=ctrader_market_data_batch(database,http_client,owner_uid,account_id,
+   vec![(request_payload_type,request_payload,expected_response_type)],followup_event_type).await?;
+ if followup_event_type.is_some(){results.pop().ok_or(StatusCode::BAD_GATEWAY)}
+ else{results.into_iter().next().ok_or(StatusCode::BAD_GATEWAY)}
 }
 
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
