@@ -4350,11 +4350,12 @@ html, body, #root, #root * {
   }
 }
 
-/* Keep desktop navigation and Profile values on the same DM Sans typography
-   used by the Archive card's sample-only text. */
+/* Match navbar and Profile typography to the Archive card sample treatment:
+   DM Sans throughout, compact 11px navigation, 13px values, 10px metadata. */
 @media (min-width: 651px) {
+  .qoin-shell > .topbar,
   .qoin-shell > .topbar .desktop-header-navigation,
-  .qoin-shell > .topbar .desktop-header-navigation .desktop-header-nav-item,
+  .qoin-shell > .topbar .desktop-header-navigation *,
   .qoin-shell > .topbar .topbar-right,
   .qoin-shell > .topbar .topbar-right button,
   .qoin-shell > .topbar .funspot-navbar-search,
@@ -4364,15 +4365,58 @@ html, body, #root, #root * {
     font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
   }
 
+  .qoin-shell > .topbar > .brand {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    letter-spacing: -.02em !important;
+  }
+  .qoin-shell > .topbar .desktop-header-navigation .desktop-header-nav-item {
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+  }
+  .qoin-shell > .topbar .topbar-right button:not(.avatar):not(.header-notifications),
+  .qoin-shell > .topbar .market-scan-toggle {
+    font-size: 11px !important;
+    font-weight: 500 !important;
+  }
+  .qoin-shell > .topbar .funspot-navbar-search input {
+    font-size: 13px !important;
+    font-weight: 400 !important;
+  }
+  .qoin-shell > .topbar .header-broker-names button {
+    font-size: 10px !important;
+    font-weight: 500 !important;
+  }
+
   html[data-qoin-platform="desktop"] .desktop-profile-column,
   html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy,
   html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy *,
   html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details,
-  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details * {
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details *,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-actions {
     font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
   }
-
-  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > strong {
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy strong {
+    font-size: 14px !important;
     font-weight: 600 !important;
+    line-height: 1.35 !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy span,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy small,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > span {
+    font-size: 10px !important;
+    font-weight: 400 !important;
+    line-height: 1.4 !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > strong {
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-actions button {
+    font-size: 11px !important;
+    font-weight: 500 !important;
   }
 }
