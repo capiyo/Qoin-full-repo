@@ -104,7 +104,7 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  let mut form=vec![("grant_type","authorization_code".to_owned()),("code",code.clone()),("redirect_uri",p.redirect_uri.clone()),("client_id",p.client_id.clone())];
  if p.pkce{form.push(("code_verifier",verifier));}
  if matches!(p.client_auth.as_str(),"post"|"query"){form.push(("client_secret",p.client_secret.clone()));}
- let mut request=if p.token_method=="get"{http_client.get(&p.token_url).query(&form)}else{http_client.post(&p.token_url).form(&form)};
+ let mut request=if p.token_method=="get"{s.http_client.get(&p.token_url).query(&form)}else{s.http_client.post(&p.token_url).form(&form)};
  if p.client_auth=="basic"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(broker_id=%broker,status=%response.status(),"broker OAuth token exchange rejected");return Err(StatusCode::BAD_GATEWAY);}
@@ -248,6 +248,7 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
  let result=ctrader_receive_payload(&mut socket,2150).await?;
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
  let permission=result.get("permissionScope").cloned().unwrap_or(serde_json::Value::Null);
+ let permission_bson=mongodb::bson::to_bson(&permission).map_err(|_|StatusCode::BAD_GATEWAY)?;
  let mut items=Vec::new();
  for account in accounts {
    let id=account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).filter(|v|!v.is_empty()&&v.len()<=32).ok_or(StatusCode::BAD_GATEWAY)?;
@@ -255,7 +256,7 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
    if (is_live&&p.ctrader_environment!="live")||(!is_live&&p.ctrader_environment!="demo"){continue;}
    let login=account.get("traderLogin").map(|v|v.to_string()).unwrap_or_default();
    let name=if login.is_empty(){format!("cTrader {}",id)}else{format!("cTrader {}",login)};
-   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"oauth_permission_scope":&permission,"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"oauth_permission_scope":permission_bson.clone(),"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
    items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission.clone(),"status":"pending_verification","trading_enabled":false}));
  }
  if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
