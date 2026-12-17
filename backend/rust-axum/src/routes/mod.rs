@@ -1412,7 +1412,7 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
-                let candidate_documents: Vec<Document> = match candidates.try_collect().await {
+                let mut candidate_documents: Vec<Document> = match candidates.try_collect().await {
                     Ok(documents) => documents.into_iter().filter(|candidate| {
                         scanner_instrument_matches_scope(
                             instrument_scope,
@@ -1470,6 +1470,92 @@ fn spawn_scanner_worker(state: AppState) {
                             catalogue_instruments=catalogue_count, fresh_quotes=quote_count,
                             "refreshed selected broker account instrument catalogue and live quote coverage"
                         );
+                    }
+                }
+
+                // Join each selected account's discovered symbols back to the
+                // canonical engine signal stream. Quotes alone never manufacture
+                // directional decisions; only existing fresh, quality-gated signals
+                // can enter the opportunity validation pipeline.
+                if instrument_scope == "discover_more" {
+                    let catalogues: Collection<Document> =
+                        state.database.collection("broker_account_instrument_catalogues");
+                    let mut discovered_symbols = HashSet::new();
+                    for account_document in &owner_account_documents {
+                        let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+                        let account_id = account_document.get_str("account_id").unwrap_or_default().trim();
+                        if broker_id.is_empty() || account_id.is_empty() { continue; }
+                        let catalogue = match catalogues.find_one(doc! {
+                            "owner_uid": &owner_uid,
+                            "broker_id": &broker_id,
+                            "account_id": account_id
+                        }, None).await {
+                            Ok(Some(value)) => value,
+                            _ => continue,
+                        };
+                        if let Ok(values) = catalogue.get_array("instruments") {
+                            for value in values {
+                                if let Some(symbol) = value.as_str() {
+                                    let symbol = symbol.trim();
+                                    if !symbol.is_empty() {
+                                        discovered_symbols.insert(symbol.to_ascii_uppercase());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !discovered_symbols.is_empty() {
+                        let symbols: Vec<String> = discovered_symbols.into_iter().collect();
+                        let mut discovered_cursor = match signal_snapshots.find(doc! {
+                            "native_symbol": { "$in": &symbols },
+                            "decision": { "$in": ["BUY", "SELL"] },
+                            "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+                            "data_quality": { "$gte": 0.8 },
+                            "weight_evidence_quality": { "$gte": 0.8 },
+                            "weight_observations": { "$gte": 30_i64 },
+                            "diagnostics.spread_present": true,
+                            "diagnostics.spread_within_limit": true,
+                            "diagnostics.spread_fresh": true,
+                            "diagnostics.alignment_passed": true,
+                            "diagnostics.magnitude_passed": true,
+                            "diagnostics.angle_passed": true,
+                            "active_force_count": { "$gte": 5_i64 },
+                            "validation_state": "awaiting_cost_and_risk_validation",
+                            "execution_authorized": false
+                        }, Some(FindOptions::builder().limit(500).build())).await {
+                            Ok(cursor) => cursor,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                    "scanner discovered-instrument signal join failed");
+                                continue;
+                            }
+                        };
+                        match discovered_cursor.try_collect::<Vec<Document>>().await {
+                            Ok(discovered) => {
+                                let mut seen_ids: HashSet<String> = candidate_documents.iter()
+                                    .filter_map(|document| document.get_object_id("_id").ok())
+                                    .map(|id| id.to_hex())
+                                    .collect();
+                                for candidate in discovered {
+                                    let matches_account_catalogue = owner_account_documents.iter().any(|account| {
+                                        let broker_id = account.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+                                        let account_id = account.get_str("account_id").unwrap_or_default().trim();
+                                        let symbol = candidate.get_str("native_symbol").unwrap_or_default().trim();
+                                        if broker_id.is_empty() || account_id.is_empty() || symbol.is_empty() { return false; }
+                                        let catalogue = state.database.collection::<Document>("broker_account_instrument_catalogues");
+                                        let _ = &catalogue;
+                                        discovered_symbols.contains(&symbol.to_ascii_uppercase())
+                                    });
+                                    if !matches_account_catalogue { continue; }
+                                    let Some(id) = candidate.get_object_id("_id").ok() else { continue; };
+                                    if seen_ids.insert(id.to_hex()) {
+                                        candidate_documents.push(candidate);
+                                    }
+                                }
+                            }
+                            Err(error) => tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                "scanner discovered-instrument signal cursor failed"),
+                        }
                     }
                 }
 
