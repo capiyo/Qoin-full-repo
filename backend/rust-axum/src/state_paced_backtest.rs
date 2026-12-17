@@ -680,6 +680,10 @@ pub(crate) struct StatePacedBacktestResult {
     pub windows_processed: usize,
     pub valid_windows: usize,
     pub decisions: Vec<StatePacedBacktestDecision>,
+    /// Complete immutable learner state at the end of this historical replay.
+    /// The autonomous session stores one copy per phase/checkpoint in MongoDB.
+    #[serde(default)]
+    pub adaptive_learning_snapshot: Option<serde_json::Value>,
 }
 
 fn observation_from_state(state: &SymbolState) -> ForceObservation {
@@ -1401,12 +1405,34 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         aggregate_metrics,
         created_at_ms: chrono::Utc::now().timestamp_millis(),
     };
+    let adaptive_learning_snapshot = adaptive_schema.as_ref().zip(adaptive_relationships.as_ref())
+        .map(|(schema, learner)| {
+            serde_json::json!({
+                "snapshot_version": 1,
+                "instrument_id": schema.instrument_id,
+                "venue_id": schema.venue_id,
+                "market_type": schema.market_type,
+                "schema_fingerprint": schema.schema_fingerprint,
+                "variable_keys": learner.variable_keys,
+                "prior_directional_weights": schema.variables.iter()
+                    .map(|item| item.prior_directional_weight).collect::<Vec<_>>(),
+                "observations": learner.observations,
+                "first_window_start_ms": learner.first_window_start_ms,
+                "last_window_end_ms": learner.last_window_end_ms,
+                "pair_means_left": learner.pair_means_left,
+                "pair_means_right": learner.pair_means_right,
+                "co_moment": learner.co_moment,
+                "pair_counts": learner.pair_counts,
+                "learned_relationship_weights": learner.correlation_matrix(),
+            })
+        });
     Ok(StatePacedBacktestResult {
         run,
         events_processed,
         windows_processed,
         valid_windows,
         decisions,
+        adaptive_learning_snapshot,
     })
 }
 
