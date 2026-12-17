@@ -245,7 +245,9 @@ impl ExnessApiClient {
             .ok_or_else(|| "Exness operation journal is unavailable".to_string())?;
         let operation_id = payload.get("operation_id")
             .or_else(|| payload.get("data").and_then(|data| data.get("operation_id")))
-            .and_then(Value::as_str).unwrap_or_default();
+            .and_then(|value| value.as_str().map(str::to_owned)
+                .or_else(|| value.as_u64().map(|number| number.to_string())))
+            .unwrap_or_default();
         let now = timestamp_ms()?;
         let raw = mongodb::bson::to_bson(payload)
             .map_err(|_| "Exness acknowledgement could not be encoded for the operation journal".to_string())?;
@@ -255,8 +257,8 @@ impl ExnessApiClient {
                 "idempotency_key": idempotency_key, "action": action, "status": "dispatch_reserved"
             },
             mongodb::bson::doc! { "$set": {
-                "status": if operation_id.is_empty() { "acknowledgement_unresolved" } else { "accepted" },
-                "provider_operation_id": operation_id, "provider_acknowledgement": raw,
+                "status": if operation_id.is_empty() || operation_id.len() > 20 || !operation_id.bytes().all(|byte| byte.is_ascii_digit()) { "acknowledgement_unresolved" } else { "accepted" },
+                "provider_operation_id": &operation_id, "provider_acknowledgement": raw,
                 "updated_at_ms": now
             } },
             None,
@@ -267,7 +269,7 @@ impl ExnessApiClient {
         if operation_id.is_empty() {
             return Err("Exness accepted or responded to the request without an operation ID; outcome is unresolved and must not be resubmitted".into());
         }
-        Ok(operation_id.to_owned())
+        Ok(operation_id)
     }
 
     async fn mark_operation_state(&self, operation_id: &str, status: &str, payload: Option<&Value>) -> Result<(), String> {
