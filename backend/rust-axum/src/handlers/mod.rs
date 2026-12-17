@@ -3845,10 +3845,15 @@ pub(crate) async fn ingest(
                                     // Live ingestion and replay share the same causal,
                                     // provider-derived schema and feature extractor.
                                     match if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
-                                        crate::state_paced_backtest::adaptive_profile_window(
+                                        crate::state_paced_backtest::build_market_profile_snapshot(
                                             &event, &snapshot, profile,
                                             &definition.instrument_id, &definition.venue_id,
-                                        )
+                                        ).map_err(|error| error.to_string()).and_then(|market_snapshot| {
+                                            crate::state_paced_backtest::adaptive_profile_window(
+                                                &event, &market_snapshot, profile,
+                                                &definition.instrument_id, &definition.venue_id,
+                                            )
+                                        })
                                     } else {
                                         Err("live adaptive Mechanics requires exact five-minute windows".to_owned())
                                     } {
@@ -9605,7 +9610,7 @@ pub(crate) async fn start_scanner(
         "live_trading_enabled":true,
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
-        "phase_durations_minutes":phase_durations,
+        "phase_durations_minutes":&phase_durations,
         "phase_count":phase_durations.len() as i64,
         "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
         "scanner_instrument_scope":scope,
@@ -9933,7 +9938,7 @@ pub(crate) async fn put_trading_preferences(
         .map(|value| value.trim().to_ascii_uppercase()).collect();
     let mut preference_fields = doc! {
         "selected_broker_ids":&selected_broker_ids,
-        "selected_instruments":selected_instruments,
+        "selected_instruments":&selected_instruments,
         "phase_durations_minutes":input.phase_durations_minutes.clone(),
         "phase_count":input.phase_durations_minutes.len() as i64,
         "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
