@@ -121,7 +121,7 @@ pub(crate) fn deterministic_client_order_id(decision_id: &str, account_id: &str)
     Ok(format!("Q{}", hex::encode(&digest[..16])))
 }
 
-fn canonical_symbol(value: &str) -> String {
+pub(crate) fn canonical_symbol(value: &str) -> String {
     let mut symbol = value.trim().to_ascii_uppercase();
     if let Some((_, tail)) = symbol.rsplit_once(':') {
         symbol = tail.to_owned();
