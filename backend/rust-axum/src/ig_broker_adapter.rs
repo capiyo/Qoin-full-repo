@@ -124,23 +124,33 @@ impl IgBrokerAdapter {
         serializer.finish()
     }
 
-    fn parse_stream_update(line: &str, account_id: &str, epics: &[String]) -> Option<BrokerQuote> {
-        let mut parts = line.splitn(4, ',');
-        if parts.next()? != "U" || parts.next()? != "1" { return None; }
-        let item_index = parts.next()?.parse::<usize>().ok()?;
-        if item_index == 0 { return None; }
-        let epic = epics.get(item_index - 1)?;
-        let fields = parts.next()?.split('|').collect::<Vec<_>>();
-        if fields.len() < 3 { return None; }
-        let bid = Decimal::from_str(fields[0]).ok().filter(|value| *value > Decimal::ZERO)?;
-        let ask = Decimal::from_str(fields[1]).ok().filter(|value| *value >= bid)?;
-        let observed_at_ms = fields[2].parse::<i64>().ok().filter(|value| *value > 0)?;
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        if observed_at_ms > now_ms + 5_000 || now_ms.saturating_sub(observed_at_ms) > 30_000 { return None; }
-        Some(BrokerQuote {
-            broker_id: "ig".into(), account_id: account_id.to_owned(),
-            instrument_id: epic.clone(), bid, ask, observed_at_ms,
-        })
+    fn parse_stream_update_parts(
+        line:&str,epics:&[String],
+    )->Option<(String,Option<Decimal>,Option<Decimal>,Option<i64>)>{
+        let mut parts=line.splitn(4,',');
+        if parts.next()?!="U"||parts.next()?!="1"{return None;}
+        let item_index=parts.next()?.parse::<usize>().ok()?;
+        if item_index==0{return None;}
+        let epic=epics.get(item_index-1)?.clone();
+        let fields=parts.next()?.split('|').collect::<Vec<_>>();
+        if fields.len()<3{return None;}
+        let parse_field=|value:&str|if value.is_empty()||value=="#"||value=="$"{None}
+            else{Decimal::from_str(value).ok().filter(|price|*price>Decimal::ZERO)};
+        let bid=parse_field(fields[0]);
+        let ask=parse_field(fields[1]);
+        let timestamp=if fields[2].is_empty()||fields[2]=="#" {None}
+            else{fields[2].parse::<i64>().ok().filter(|value|*value>0)};
+        if bid.is_none()&&ask.is_none()&&timestamp.is_none(){return None;}
+        Some((epic,bid,ask,timestamp))
+    }
+
+    fn parse_stream_update(line:&str,account_id:&str,epics:&[String])->Option<BrokerQuote>{
+        let (epic,Some(bid),Some(ask),Some(observed_at_ms))=Self::parse_stream_update_parts(line,epics)? else{return None;};
+        if ask<bid{return None;}
+        let now_ms=chrono::Utc::now().timestamp_millis();
+        if observed_at_ms>now_ms+5_000||now_ms.saturating_sub(observed_at_ms)>30_000{return None;}
+        Some(BrokerQuote{broker_id:"ig".into(),account_id:account_id.to_owned(),
+            instrument_id:epic,bid,ask,observed_at_ms})
     }
 
     async fn run_account_stream(
@@ -238,6 +248,7 @@ impl IgBrokerAdapter {
                     if session_id.is_some() { break; }
                 }
                 let session_id = session_id.ok_or("Lightstreamer did not confirm the session")?;
+                let mut latest_parts=HashMap::<String,(Option<Decimal>,Option<Decimal>,i64)>::new();
                 let items = epics.iter().map(|epic| format!("PRICE:{account_id}:{epic}")).collect::<Vec<_>>().join(" ");
                 let subscribe = Self::encode_ls_params(&[
                     ("LS_reqId", "1".into()), ("LS_op", "add".into()), ("LS_subId", "1".into()),
@@ -265,9 +276,20 @@ impl IgBrokerAdapter {
                             match message {
                                 Ok(Message::Text(text)) => {
                                     for line in text.lines() {
-                                        if let Some(quote) = Self::parse_stream_update(line, &account_id, &epics) {
+                                        if let Some((epic,bid,ask,timestamp))=Self::parse_stream_update_parts(line,&epics){
+                                            let parts=latest_parts.entry(epic.clone()).or_insert((None,None,0));
+                                            if timestamp.is_some_and(|value|value<parts.2){continue;}
+                                            if let Some(bid)=bid{parts.0=Some(bid);}
+                                            if let Some(ask)=ask{parts.1=Some(ask);}
+                                            if let Some(timestamp)=timestamp{parts.2=timestamp;}
+                                            let (Some(bid),Some(ask),observed_at_ms)=*parts else{continue;};
+                                            let now_ms=chrono::Utc::now().timestamp_millis();
+                                            if observed_at_ms<=0||observed_at_ms>now_ms+5_000
+                                                ||now_ms.saturating_sub(observed_at_ms)>30_000||ask<bid{continue;}
+                                            let quote=BrokerQuote{broker_id:"ig".into(),account_id:account_id.clone(),
+                                                instrument_id:epic.clone(),bid,ask,observed_at_ms};
                                             cache.write().await.insert(
-                                                (owner_uid.clone(), account_id.clone(), quote.instrument_id.clone()), quote,
+                                                (owner_uid.clone(),account_id.clone(),epic),quote,
                                             );
                                         }
                                         if line.starts_with("LOOP,") || line.starts_with("END,")
