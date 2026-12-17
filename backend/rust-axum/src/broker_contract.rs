@@ -990,7 +990,7 @@ impl BrokerRegistry {
 pub trait BrokerAdapter: Send + Sync {
     fn broker_id(&self) -> &'static str;
     /// Shared encrypted OAuth vault access for providers whose official adapter
-    /// uses OAuth. Non-OAuth providers keep their documented API-key/MT5 path.
+    /// uses OAuth. Non-OAuth providers keep their documented API-key authentication.
     /// Implementations call this at request time; the token is never persisted
     /// in adapter state or returned to the frontend.
     async fn oauth_access_token(
