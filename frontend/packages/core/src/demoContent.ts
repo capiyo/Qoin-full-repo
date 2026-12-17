@@ -15,7 +15,7 @@ export const DEMO_PROFILE = {
   name: "Alex Morgan",
   handle: "@alex.research",
   joined: "Member since 2024",
-  bio: "Independent market researcher exploring systematic strategies across digital and traditional markets.",
+  bio: "Arsenal fan interested in football and market analysis.",
   stats: [
     { label: "Saved instruments", value: "20" },
     { label: "Research sessions", value: "34" },
