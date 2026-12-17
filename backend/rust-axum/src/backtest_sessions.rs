@@ -743,6 +743,7 @@ async fn run_session(
         let update = state.backtest_sessions.update_one(
             doc! { "session_id": &session_id, "owner_uid": &owner_uid,
                    "worker_lease_token": &worker_lease_token,
+                   "cancel_requested": { "$ne": true },
                    "status": { "$in": ["queued", "running", "recovering"] } },
             doc!{"$set":{
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
@@ -755,7 +756,11 @@ async fn run_session(
         match update {
             Ok(result) if result.matched_count == 1 => {}
             Ok(_) => {
-                tracing::warn!(session_id=%session_id, checkpoint, "autonomous backtest worker lost its lease before checkpoint persistence");
+                if cancellation_requested(&state, &filter, &worker_lease_token).await {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                } else {
+                    tracing::warn!(session_id=%session_id, checkpoint, "autonomous backtest worker lost its lease before checkpoint persistence");
+                }
                 return;
             }
             Err(error) => {
