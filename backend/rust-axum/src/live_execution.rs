@@ -1196,7 +1196,7 @@ pub(crate) async fn get_position_operation(
                 },None).await;
                 match mapped {
                     Ok(Some(_))=>{
-                        let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+                        let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
                         if authorized {
                             match state.broker_registry.resolve(&broker_id) {
                                 Ok(adapter)=>{
