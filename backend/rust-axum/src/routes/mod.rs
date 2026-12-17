@@ -2098,7 +2098,7 @@ fn spawn_scanner_worker(state: AppState) {
                         let check = match market_checks.find_one(
                             doc! {
                                 "owner_uid": &owner_uid,
-                                "signal_snapshot_id": signal_object_id,
+                                "signal_snapshot_id": signal_object_id.clone(),
                                 "broker_id": &broker_id,
                                 "account_id": &account_id,
                                 "expires_at_ms": { "$gt": dispatch_now_ms },
