@@ -587,6 +587,11 @@ int main() {
         if (!error.empty()) path += "&error=" + drogon::utils::urlEncode(error);
         proxyGet(req, std::move(callback), path);
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/accounts", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto broker = req->getParameter("broker_id");
+        proxyGet(req, std::move(callback), "/broker-oauth/accounts?broker_id=" + drogon::utils::urlEncode(broker));
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/broker-oauth/connections", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         proxyGet(req, std::move(callback), "/broker-oauth/connections");
