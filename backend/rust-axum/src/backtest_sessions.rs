@@ -122,8 +122,8 @@ pub(crate) async fn start(
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
         "checkpoint_index": 0_i64, "checkpoint_count": checkpoint_count,
-        "phase_durations_minutes": phase_durations_minutes,
-        "phase_durations_ms": phase_durations_ms,
+        "phase_durations_minutes": &phase_durations_minutes,
+        "phase_durations_ms": &phase_durations_ms,
         "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + checkpoint_interval_ms,
         "created_at_ms": now_ms, "updated_at_ms": now_ms,
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
@@ -502,7 +502,6 @@ async fn run_session(
     }
     let checkpoint_count = phase_durations_ms.len() as i64;
     for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
-        let elapsed_before = phase_durations_ms.iter().take((checkpoint - 1) as usize).sum::<i64>();
         let elapsed_at_checkpoint = phase_durations_ms.iter().take(checkpoint as usize).sum::<i64>();
         let due = started.saturating_add(elapsed_at_checkpoint);
         let now = chrono::Utc::now().timestamp_millis();
