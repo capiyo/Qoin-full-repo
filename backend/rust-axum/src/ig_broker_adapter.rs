@@ -14,6 +14,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type IgQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
+type IgMarketCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),(serde_json::Value,i64)>>>;
 
 fn ig_subscription_changed(current: &[String], desired: &[String]) -> bool {
     current != desired
@@ -33,6 +34,7 @@ pub struct IgBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
     quote_cache: IgQuoteCache,
+    market_cache: IgMarketCache,
     streams: Arc<tokio::sync::Mutex<HashMap<(String,String),IgStreamTask>>>,
 }
 
@@ -321,16 +323,26 @@ impl IgBrokerAdapter {
         }
     }
 
-    async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
-        -> Result<String, ContractError> {
-        let payload = self.get_for_account(owner_uid, account_id, "/accounts", "1", &[]).await?;
-        let accounts = payload.get("accounts").and_then(serde_json::Value::as_array)
-            .ok_or_else(|| ContractError::Broker("IG account response omitted accounts".into()))?;
-        accounts.iter().find(|account|
-            account.get("accountId").and_then(serde_json::Value::as_str) == Some(account_id))
-            .and_then(|account| account.get("currency").and_then(serde_json::Value::as_str))
-            .map(str::to_owned)
-            .ok_or_else(|| ContractError::InvalidAccount("IG selected account currency is unavailable".into()))
+    async fn selected_account_currency(&self, owner_uid:&str, account_id:&str)->Result<String,ContractError>{
+        let accounts=self.database.collection::<mongodb::bson::Document>("broker_accounts");
+        let linked=accounts.find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id},None)
+            .await.map_err(|_|ContractError::Broker("IG account currency lookup failed".into()))?;
+        if let Some(currency)=linked.as_ref().and_then(|document|document.get_str("base_currency").ok())
+            .map(str::trim).filter(|value|value.len()==3&&value.chars().all(|ch|ch.is_ascii_alphabetic())){
+            return Ok(currency.to_ascii_uppercase());
+        }
+        let payload=self.get_for_account(owner_uid,account_id,"/accounts","1",&[]).await?;
+        let currency=payload.get("accounts").and_then(serde_json::Value::as_array)
+            .and_then(|items|items.iter().find(|item|
+                item.get("accountId").and_then(serde_json::Value::as_str)==Some(account_id)))
+            .and_then(|item|item.get("currencyIsoCode").and_then(serde_json::Value::as_str))
+            .map(str::trim).filter(|value|value.len()==3&&value.chars().all(|ch|ch.is_ascii_alphabetic()))
+            .map(str::to_ascii_uppercase)
+            .ok_or_else(||ContractError::Unsupported("IG selected account currency is unavailable".into()))?;
+        accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id},
+            doc!{"$set":{"base_currency":&currency}},None).await
+            .map_err(|_|ContractError::Broker("IG account currency cache persistence failed".into()))?;
+        Ok(currency)
     }
 }
 
@@ -427,7 +439,7 @@ impl BrokerAdapter for IgBrokerAdapter {
             if chunk.is_empty(){continue;}
             let epics=chunk.join(",");
             let payload=self.get_for_account(owner_uid,account_id,"/markets","2",
-                &[("epics",epics),("filter","SNAPSHOT_ONLY".to_owned())]).await?;
+                &[("epics",epics),("filter","ALL".to_owned())]).await?;
             let markets=payload.get("marketDetails").and_then(serde_json::Value::as_array)
                 .ok_or_else(||ContractError::Broker("IG batch market response omitted marketDetails".into()))?;
             let mut cache=self.quote_cache.write().await;
@@ -437,6 +449,10 @@ impl BrokerAdapter for IgBrokerAdapter {
                     .or_else(||market.get("epic").and_then(serde_json::Value::as_str));
                 let Some(epic)=epic else{continue;};
                 if !chunk.iter().any(|requested|requested==epic){continue;}
+                self.market_cache.write().await.insert(
+                    (owner_uid.to_owned(),account_id.to_owned(),epic.to_owned()),
+                    (market.clone(),chrono::Utc::now().timestamp_millis()),
+                );
                 let Some(snapshot)=market.get("snapshot") else{continue;};
                 let Some(bid)=Self::parse_price(snapshot.get("bid")) else{continue;};
                 let Some(ask)=Self::parse_price(snapshot.get("offer").or_else(||snapshot.get("ask"))) else{continue;};
@@ -502,7 +518,14 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn instrument_spec(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
-        let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
+        let cache_key=(owner_uid.to_owned(),account_id.to_owned(),instrument_id.to_owned());
+        let cached=self.market_cache.read().await.get(&cache_key).cloned()
+            .filter(|(_,updated_at)|chrono::Utc::now().timestamp_millis().saturating_sub(*updated_at)<=300_000)
+            .map(|(payload,_)|payload);
+        let payload=match cached{
+            Some(payload)=>payload,
+            None=>self.market_details(owner_uid,account_id,instrument_id).await?,
+        };
         let instrument = payload.get("instrument").ok_or_else(|| ContractError::Broker("IG market response omitted instrument metadata".into()))?;
         let instrument_type = instrument.get("type").and_then(serde_json::Value::as_str).unwrap_or_default();
         let asset_class = match instrument_type {
