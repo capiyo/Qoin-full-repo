@@ -61,7 +61,18 @@ pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Qu
  Ok(Json(StartResponse{authorization_url:url.to_string(),state_expires_at_ms:expires,broker_id:q.broker_id}))
 }
 pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQuery>)->Result<Redirect,StatusCode>{
- if q.error.is_some(){return Err(StatusCode::UNAUTHORIZED);}
+ if q.error.is_some(){
+   let state=q.state.filter(|v|v.len()>=32&&v.len()<=256).ok_or(StatusCode::BAD_REQUEST)?;
+   let states=s.database.collection::<Document>("broker_oauth_states");
+   let pending=states.find_one_and_delete(doc!{"state_hash":hash(&state)},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+   if pending.get_i64("expires_at_ms").unwrap_or(0)<now_ms(){return Err(StatusCode::UNAUTHORIZED);}
+   let broker=pending.get_str("broker_id").map_err(|_|StatusCode::UNAUTHORIZED)?.to_owned();
+   let return_raw=std::env::var("QOIN_BROKER_OAUTH_RETURN_URL").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   let mut return_url=url::Url::parse(&return_raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   if return_url.scheme()!="https"||return_url.host_str().is_none(){return Err(StatusCode::SERVICE_UNAVAILABLE);}
+   return_url.query_pairs_mut().append_pair("broker_oauth","error").append_pair("broker_id",&broker);
+   return Ok(Redirect::to(return_url.as_str()));
+ }
  let code=q.code.filter(|v|!v.is_empty()&&v.len()<=4096).ok_or(StatusCode::BAD_REQUEST)?;
  let state=q.state.filter(|v|v.len()>=32&&v.len()<=256).ok_or(StatusCode::BAD_REQUEST)?;
  let states=s.database.collection::<Document>("broker_oauth_states");
