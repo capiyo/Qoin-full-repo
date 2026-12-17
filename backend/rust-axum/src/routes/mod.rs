@@ -233,8 +233,13 @@ async fn refresh_broker_account_instrument_quotes(
             }
         }
     };
-    let max_instruments = env::var("QOIN_SCANNER_ACCOUNT_CATALOGUE_MAX")
+    let configured_max_instruments = env::var("QOIN_SCANNER_ACCOUNT_CATALOGUE_MAX")
         .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(100).clamp(1, 2_000);
+    // Native IG Lightstreamer and cTrader spot subscriptions are bounded to
+    // 100 symbols per account window; larger catalogues rotate over time.
+    let max_instruments = if matches!(broker_id,"ig"|"ctrader") {
+        configured_max_instruments.min(100)
+    } else { configured_max_instruments };
     let mut seen = HashSet::new();
     symbols.retain(|symbol| {
         let value = symbol.trim();
