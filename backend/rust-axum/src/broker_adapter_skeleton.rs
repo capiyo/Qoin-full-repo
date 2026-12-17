@@ -121,10 +121,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skeleton_directory_covers_all_thirty_two_catalogue_ids_without_claiming_readiness() {
+    fn adapter_directory_covers_all_thirty_three_catalogue_ids_without_claiming_readiness() {
         assert_eq!(PROVIDER_ADAPTER_IDS.len(), 33);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
-        assert_eq!(unique.len(), 32);
+        assert_eq!(unique.len(), 33);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
     }
 
