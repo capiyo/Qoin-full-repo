@@ -12,7 +12,8 @@ export default function BrokerOAuthConnect() {
  async function revoke(id:string){setBusy(id);setError("");try{await revokeQoinBrokerOAuth(id);await refresh();}catch(e){setError(e instanceof Error?e.message:"Broker authorization could not be revoked.");}finally{setBusy("");}}
  return <section className="qoin-broker-oauth" aria-label="Broker authorization">
   <div className="qoin-live-trading-heading"><strong>Broker authorization</strong><small>Connect through each broker's official authorization page. Your Funspot sign-in remains the account owner.</small></div>
-  {notice?<p role="status">{notice}</p>:null}\n  {error?<p className="qoin-live-error" role="alert">{error}</p>:null}
+  {notice?<p role="status">{notice}</p>:null}
+  {error?<p className="qoin-live-error" role="alert">{error}</p>:null}
   {providers.length===0?<p>No official OAuth providers are configured on this deployment. Brokers requiring API credentials or MT5 use their separate supported connection method.</p>:providers.map(id=>{const linked=connections.find(x=>x.broker_id===id);return <div className="qoin-live-account-state" key={id}><strong>{id.replace(/[_-]/g," ")}</strong><span>{linked?"Authorized":"Not connected"}</span>{linked?<><button type="button" className="qoin-live-review-button" disabled={!!busy} onClick={()=>void discover(id)}>{busy===id?"Loading…":"Discover accounts"}</button><button type="button" className="qoin-live-review-button" disabled={!!busy} onClick={()=>void revoke(id)}>{busy===id?"Revoking…":"Disconnect"}</button>{(accounts[id]||[]).map(account=><small key={account.account_id}>{account.name} · {account.account_id}</small>)}</>:<button type="button" className="qoin-live-review-button" disabled={!!busy} onClick={()=>void connect(id)}>{busy===id?"Opening…":"Connect"}</button>}</div>;})}
  </section>;
 }
