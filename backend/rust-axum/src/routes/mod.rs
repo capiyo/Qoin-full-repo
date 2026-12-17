@@ -1578,9 +1578,6 @@ async fn record_state_paced_execution(
     dispatched_at_ms: i64,
     payload: &serde_json::Value,
 ) {
-    let scalar = |value: Option<String>| value
-        .map(mongodb::bson::Bson::String)
-        .unwrap_or(mongodb::bson::Bson::Null);
     let broker_order_id = payload.get("broker_order_id").and_then(serde_json::Value::as_str).map(str::to_owned);
     let fill_price = payload.get("fill_price").or_else(|| payload.get("average_fill_price"))
         .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
@@ -1589,19 +1586,32 @@ async fn record_state_paced_execution(
     let fees = payload.get("fees").or_else(|| payload.get("commission"))
         .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
     let acknowledged_at_ms = payload.get("accepted_at_ms").and_then(serde_json::Value::as_i64);
+    let option_string = |value: Option<String>| value
+        .map(mongodb::bson::Bson::String)
+        .unwrap_or(mongodb::bson::Bson::Null);
+    let option_i64 = |value: Option<i64>| value
+        .map(mongodb::bson::Bson::Int64)
+        .unwrap_or(mongodb::bson::Bson::Null);
+    let skip_reason_bson = option_string(skip_reason.map(str::to_owned));
+    let client_order_id_bson = option_string(client_order_id.map(str::to_owned));
+    let broker_order_id_bson = option_string(broker_order_id.clone());
+    let fill_price_bson = option_string(fill_price.clone());
+    let fill_quantity_bson = option_string(fill_quantity.clone());
+    let fees_bson = option_string(fees.clone());
+    let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
     let attempt = doc! {
         "broker_id": broker_id,
         "account_id": account_id,
         "status": status,
-        "skip_reason": skip_reason.map(str::to_owned),
-        "client_order_id": client_order_id,
-        "broker_order_id": broker_order_id,
-        "fill_price": fill_price,
-        "fill_quantity": fill_quantity,
-        "fees": fees,
+        "skip_reason": skip_reason_bson.clone(),
+        "client_order_id": client_order_id_bson.clone(),
+        "broker_order_id": broker_order_id_bson.clone(),
+        "fill_price": fill_price_bson.clone(),
+        "fill_quantity": fill_quantity_bson.clone(),
+        "fees": fees_bson.clone(),
         "dispatched_at_ms": dispatched_at_ms,
-        "acknowledged_at_ms": acknowledged_at_ms,
+        "acknowledged_at_ms": acknowledged_at_bson.clone(),
         "updated_at_ms": now_ms
     };
     let update = doc! {
@@ -1613,14 +1623,14 @@ async fn record_state_paced_execution(
         },
         "$set": {
             "execution_status": status,
-            "execution_skip_reason": skip_reason,
-            "execution_client_order_id": client_order_id,
-            "execution_broker_order_id": broker_order_id,
-            "execution_fill_price": fill_price,
-            "execution_fill_quantity": fill_quantity,
-            "execution_fees": fees,
+            "execution_skip_reason": skip_reason_bson,
+            "execution_client_order_id": client_order_id_bson,
+            "execution_broker_order_id": broker_order_id_bson,
+            "execution_fill_price": fill_price_bson,
+            "execution_fill_quantity": fill_quantity_bson,
+            "execution_fees": fees_bson,
             "execution_dispatched_at_ms": dispatched_at_ms,
-            "execution_acknowledged_at_ms": acknowledged_at_ms,
+            "execution_acknowledged_at_ms": acknowledged_at_bson,
             "execution_updated_at_ms": now_ms
         }
     };
@@ -1780,8 +1790,8 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             };
-            let raw_size = decision.get_f64("size")
-                .or_else(|_| decision.get_i64("size").map(|value| value as f64));
+            let raw_size = decision.get_f64("size").ok()
+                .or_else(|| decision.get_i64("size").ok().map(|value| value as f64));
             let raw_quantity = match raw_size.filter(|value| value.is_finite() && *value > 0.0)
                 .and_then(|value| Decimal::from_str(&value.to_string()).ok()) {
                 Some(value) => value,
@@ -1859,7 +1869,7 @@ async fn dispatch_state_paced_decisions_for_owner(
                 Err(error) => {
                     tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
                         "state-paced dispatch response body could not be read");
-                    axum::body::Bytes::new()
+                    Default::default()
                 }
             };
             let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
