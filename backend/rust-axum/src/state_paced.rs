@@ -1482,6 +1482,44 @@ pub fn position_from_adaptive_entry(
     })
 }
 
+pub fn dynamic_position_pnl_bps(position: &DynamicPositionRecord, mark_price: f64) -> Option<f64> {
+    position_pnl_bps(position.side, position.entry_price, mark_price)
+}
+
+/// Hard-risk evaluation for adaptive positions uses the same independent
+/// price/time/daily-loss controls as legacy positions, without requiring a
+/// seven-dimensional entry state.
+pub fn dynamic_hard_risk_exit_reason(
+    position: &DynamicPositionRecord,
+    mark_price: f64,
+    now_ms: i64,
+    daily_realized_loss_bps: Option<f64>,
+    risk: &PositionRiskConfig,
+) -> Result<Option<ExitReason>, &'static str> {
+    if !position.validate() || !risk.validate()
+        || !mark_price.is_finite() || mark_price <= 0.0
+        || position.stop_loss_bps <= 0.0 || position.max_hold_ms <= 0
+    {
+        return Err("adaptive position or hard-risk configuration is invalid");
+    }
+    if let Some(loss_bps) = daily_realized_loss_bps {
+        if !loss_bps.is_finite() { return Err("daily realized loss input must be finite"); }
+        if loss_bps <= -risk.max_daily_loss_bps { return Ok(Some(ExitReason::HardRisk)); }
+    }
+    if dynamic_position_pnl_bps(position, mark_price)
+        .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps)
+    {
+        return Ok(Some(ExitReason::HardRisk));
+    }
+    if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
+        return Ok(Some(ExitReason::HardRisk));
+    }
+    if daily_realized_loss_bps.is_none() {
+        return Err("daily realized loss input is unavailable; position lifecycle must fail closed");
+    }
+    Ok(None)
+}
+
 pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
     if !entry_price.is_finite()
         || !mark_price.is_finite()
@@ -1758,7 +1796,11 @@ pub async fn load_open_position(
     session_id: &str,
 ) -> Result<Option<PositionRecord<7>>, String> {
     let Some(mut document) = collection
-        .find_one(doc! { "session_id": session_id, "status": "open" }, None)
+        .find_one(doc! {
+            "session_id": session_id,
+            "status": "open",
+            "position_model": { "$ne": "adaptive_dynamic_v1" }
+        }, None)
         .await
         .map_err(|error| format!("open position lookup failed: {error}"))?
     else {
@@ -1807,6 +1849,54 @@ pub async fn persist_position_state(
     match existing {
         Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
         _ => Err("position close found no matching open position".to_owned()),
+    }
+}
+
+pub async fn load_open_dynamic_position(
+    collection: &Collection<Document>,
+    session_id: &str,
+) -> Result<Option<DynamicPositionRecord>, String> {
+    let Some(mut document) = collection.find_one(doc! {
+        "session_id": session_id,
+        "status": "open",
+        "position_model": "adaptive_dynamic_v1"
+    }, None).await.map_err(|error| format!("adaptive open position lookup failed: {error}"))? else {
+        return Ok(None);
+    };
+    document.remove("_id");
+    let position: DynamicPositionRecord = mongodb::bson::from_document(document)
+        .map_err(|error| format!("stored adaptive position is invalid: {error}"))?;
+    if !position.validate() { return Err("stored adaptive position failed schema validation".to_owned()); }
+    Ok(Some(position))
+}
+
+pub async fn persist_dynamic_position_state(
+    collection: &Collection<Document>,
+    position: &DynamicPositionRecord,
+) -> Result<bool, String> {
+    if !position.validate() { return Err("adaptive position failed schema validation".to_owned()); }
+    let mut document = mongodb::bson::to_document(position).map_err(|error| error.to_string())?;
+    document.insert("position_model", "adaptive_dynamic_v1");
+    document.remove("_id");
+    if position.status == PositionStatus::Open {
+        let result = collection.update_one(
+            doc! { "position_id": &position.position_id },
+            doc! { "$setOnInsert": document },
+            UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(|error| format!("adaptive position insert-once persistence failed: {error}"))?;
+        return Ok(result.upserted_id.is_some());
+    }
+    let result = collection.update_one(
+        doc! { "position_id": &position.position_id, "status": "open", "position_model": "adaptive_dynamic_v1" },
+        doc! { "$set": document },
+        None,
+    ).await.map_err(|error| format!("adaptive position close update failed: {error}"))?;
+    if result.modified_count > 0 { return Ok(true); }
+    let existing = collection.find_one(doc! { "position_id": &position.position_id }, None)
+        .await.map_err(|error| format!("adaptive position idempotency lookup failed: {error}"))?;
+    match existing {
+        Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
+        _ => Err("adaptive position close found no matching open position".to_owned()),
     }
 }
 
