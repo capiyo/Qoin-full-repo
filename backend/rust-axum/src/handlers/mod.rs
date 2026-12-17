@@ -4695,6 +4695,104 @@ pub(crate) async fn ingest(
         decision_record = Some(exit_record);
     }
 
+    // Adaptive positions have their own schema-native risk lifecycle.
+    // Never deserialize them into PositionRecord<7> or derive exits from V1 state.
+    if hard_risk_exit.is_none() && session.pending_adaptive_position.is_none() {
+        if let Some(risk) = config.position_risk.as_ref() {
+            let loaded = match crate::state_paced::load_open_dynamic_position(
+                &s.positions, &session.session_id,
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,session_id=%session_id,
+                        "adaptive open position lookup failed during risk tick");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"adaptive position risk lookup unavailable"
+                    })));
+                }
+            };
+            if let Some(mut position) = loaded {
+                let mark_price = market_event_mark_price(&event)
+                    .or(session.rolling_state.last_price).unwrap_or(position.last_mark_price);
+                let reason = match crate::state_paced::dynamic_hard_risk_exit_reason(
+                    &position, mark_price, event.ts_ms, daily_realized_loss_bps, risk,
+                ) {
+                    Ok(value) => value,
+                    Err("daily realized loss input is unavailable; position lifecycle must fail closed") => None,
+                    Err(error) => {
+                        tracing::error!(error=%error,position_id=%position.position_id,
+                            "adaptive position hard-risk evaluation failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"adaptive position risk evaluation unavailable"
+                        })));
+                    }
+                };
+                if let Some(reason) = reason {
+                    position.status = crate::state_paced::PositionStatus::Closed;
+                    position.last_mark_price = mark_price;
+                    position.exit_price = Some(mark_price);
+                    position.exit_snapshot = session.adaptive_ring.as_ref().map(|ring|
+                        ring.windows.iter().map(|window| crate::state_paced::DynamicPositionWindow {
+                            schema_fingerprint: window.schema_fingerprint.clone(),
+                            dimension_count: window.dimension_count,
+                            feature_keys: position.entry_snapshot.last()
+                                .map(|snapshot| snapshot.feature_keys.clone()).unwrap_or_default(),
+                            feature_values: window.mean.iter().copied().map(Some).collect(),
+                            directional_contributions: vec![0.0; window.dimension_count],
+                            window_start_ms: window.window_start_ms,
+                            window_end_ms: window.window_end_ms,
+                            observed_at_ms: window.last_observation_ms.unwrap_or(window.window_end_ms - 1),
+                        }).filter(|snapshot| snapshot.validate()).collect());
+                    position.exit_reason = Some(reason);
+                    position.realized_pnl = None;
+                    position.closed_at_ms = Some(event.ts_ms);
+                    let decision_id = crate::state_paced::deterministic_position_exit_decision_id(
+                        &position.position_id, reason,
+                    );
+                    let record = crate::state_paced::DecisionRecord {
+                        decision_id: decision_id.clone(),
+                        session_id: session.session_id.clone(),
+                        venue: session.venue.clone(),
+                        symbol: session.symbol.clone(),
+                        window_start_ms: event.ts_ms.saturating_sub(config.window_ms),
+                        window_end_ms: event.ts_ms,
+                        model_version: "adaptive-mechanics-v1".to_owned(),
+                        strategy_key: "adaptive-mechanics".to_owned(),
+                        windows_used: session.ring.windows.iter().cloned().collect(),
+                        combined_state: position.entry_features.clone(),
+                        decision: "CLOSE_HARD_RISK".to_owned(),
+                        size: position.size,
+                        trigger_angle: None,
+                        entry_trace: None,
+                        vector_trace: market_mechanics_decision.clone(),
+                        risk_results: serde_json::json!({
+                            "status":"hard_risk_exit",
+                            "exit_reason":reason,
+                            "adaptive_schema_fingerprint":position.schema_fingerprint,
+                            "dimension_count":position.entry_features.len(),
+                            "daily_realized_loss_bps_available":daily_realized_loss_bps.is_some(),
+                            "execution_mode":"decision_only",
+                            "broker_order_submitted":false
+                        }),
+                        order_id: None,
+                        position_id: Some(position.position_id.clone()),
+                        created_at_ms: event.ts_ms,
+                    };
+                    decision_json = serde_json::json!({
+                        "decision":"CLOSE","action":"close","reason":"adaptive_hard_risk_exit",
+                        "exit_reason":reason,"position_id":position.position_id,
+                        "execution_mode":"decision_only","broker_order_submitted":false
+                    });
+                    actual_signal = None;
+                    session.last_decision_id = Some(decision_id);
+                    session.pending_adaptive_position = Some(position);
+                    session.pending_decision = Some(record.clone());
+                    decision_record = Some(record);
+                }
+            }
+        }
+    }
+
     if let Err(error) = session.validate() {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error})));
     }
