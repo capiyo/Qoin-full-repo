@@ -238,17 +238,42 @@ async fn refresh_broker_account_instrument_quotes(
             let broker = broker.clone();
             let account = account.clone();
             async move {
+                let observed_now = chrono::Utc::now().timestamp_millis();
+                let filter = doc! {
+                    "owner_uid": &owner,
+                    "broker_id": &broker,
+                    "account_id": &account,
+                    "instrument_id": &symbol
+                };
+                // Broker contract metadata changes much less frequently than quotes.
+                // Cache a validated account-specific spec for five minutes so a
+                // catalogue with hundreds of symbols does not reopen metadata sessions
+                // on every scanner cycle.
+                let cached_spec = quotes.find_one(filter.clone(), None).await.ok().flatten()
+                    .and_then(|document| {
+                        let spec_updated_at_ms = document.get_i64("spec_updated_at_ms").ok()?;
+                        if spec_updated_at_ms < observed_now.saturating_sub(300_000_i64) { return None; }
+                        let spec_document = document.get_document("instrument_spec").ok()?.clone();
+                        mongodb::bson::from_document::<crate::broker_contract::InstrumentSpec>(spec_document)
+                            .ok().map(|spec| (spec, spec_updated_at_ms))
+                    });
+                let spec_future = async {
+                    if let Some(cached) = cached_spec { Ok(cached) }
+                    else {
+                        adapter.instrument_spec(&owner, &account, &symbol).await
+                            .map(|spec| (spec, observed_now))
+                    }
+                };
                 let provider_result = tokio::time::timeout(
                     Duration::from_secs(8),
                     async {
                         tokio::join!(
-                            adapter.instrument_spec(&owner, &account, &symbol),
+                            spec_future,
                             adapter.latest_quote(&owner, &account, &symbol)
                         )
                     },
                 ).await;
-                let Ok((Ok(spec), Ok(quote))) = provider_result else { return (symbol, false); };
-                let observed_now = chrono::Utc::now().timestamp_millis();
+                let Ok((Ok((spec, spec_updated_at_ms)), Ok(quote))) = provider_result else { return (symbol, false); };
                 if spec.validate().is_err()
                     || !spec.broker_id.eq_ignore_ascii_case(&broker)
                     || quote.broker_id != broker
@@ -265,12 +290,6 @@ async fn refresh_broker_account_instrument_quotes(
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
                 let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
-                let filter = doc! {
-                    "owner_uid": &owner,
-                    "broker_id": &broker,
-                    "account_id": &account,
-                    "instrument_id": &symbol
-                };
                 let update = doc! { "$set": {
                     "owner_uid": &owner,
                     "broker_id": &broker,
@@ -279,6 +298,7 @@ async fn refresh_broker_account_instrument_quotes(
                     "engine_symbol": &engine_symbol,
                     "quote": quote_document,
                     "instrument_spec": spec_document,
+                    "spec_updated_at_ms": spec_updated_at_ms,
                     "observed_at_ms": quote.observed_at_ms,
                     "updated_at_ms": observed_now
                 }};
