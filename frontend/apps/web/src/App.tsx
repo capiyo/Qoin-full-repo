@@ -516,7 +516,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{
     if(!session || !["queued","running","recovering"].includes(session.status))return;
     let active=true;
-    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All six historical checkpoints have been evaluated.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
+    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All configured historical checkpoints have been evaluated.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
     void poll();const timer=window.setInterval(()=>void poll(),5000);
     return()=>{active=false;window.clearInterval(timer);};
   },[session?.session_id,session?.status]);
@@ -535,6 +535,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     const start=Date.parse(from),end=Date.parse(to);
     if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){
       setStatus("Enter a valid bounded start and end date for the historical replay.");return;
+    }
+    if(!Number.isInteger(durationMinutes)||durationMinutes<1||durationMinutes>720){
+      setStatus("Choose a whole-number backtest duration between 1 and 720 minutes.");return;
     }
     if(!sourceProvider.trim()){
       setStatus("A supported provider identifier is required for on-demand historical streaming.");return;
@@ -604,10 +607,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
-      <label>Backtest duration <select value={durationMinutes} onChange={event=>setDurationMinutes(Number(event.target.value))} disabled={busy}>
-        <option value={15}>15 minutes</option><option value={30}>30 minutes</option><option value={60}>1 hour</option>
-        <option value={120}>2 hours</option><option value={240}>4 hours</option><option value={480}>8 hours</option><option value={720}>12 hours</option>
-      </select></label>
+      <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
     <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>
