@@ -26,12 +26,12 @@ try {
     $FreeBuildGB = [math]::Round($BuildDrive.Free / 1GB, 2)
     if ($FreeBuildGB -lt 12) { Stop-Build "D: has only $FreeBuildGB GB free; at least 12 GB is required for an Android release build." }
 
-    $GradleHome = "D:\\GradleCache"
-    $AndroidUserHome = "D:\\AndroidUser"
-    $TempHome = "D:\\FunspotTemp"
-    $PnpmStore = "D:\\PnpmStore"
-    $PnpmCache = "D:\\PnpmCache"
-    $SdkRoot = "D:\\AxonBuild\\android-sdk"
+    $GradleHome = "D:\GradleCache"
+    $AndroidUserHome = "D:\AndroidUser"
+    $TempHome = "D:\FunspotTemp"
+    $PnpmStore = "D:\PnpmStore"
+    $PnpmCache = "D:\PnpmCache"
+    $SdkRoot = "D:\AxonBuild\\android-sdk"
     foreach ($Directory in @($OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore, $PnpmCache)) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
