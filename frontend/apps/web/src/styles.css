@@ -4280,7 +4280,9 @@ html, body, #root, #root * {
     justify-items: stretch !important;
     align-items: stretch !important;
     column-gap: 0 !important;
+    grid-column-gap: 0 !important;
     row-gap: 0 !important;
+    grid-row-gap: 0 !important;
     gap: 0 !important;
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column {
@@ -4290,7 +4292,7 @@ html, body, #root, #root * {
     justify-self: stretch !important;
     margin: 0 !important;
     min-width: 0 !important;
-    padding: 10px 6px !important;
+    padding: 10px 0 !important;
     gap: 8px !important;
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column {
@@ -4300,7 +4302,7 @@ html, body, #root, #root * {
     justify-self: stretch !important;
     margin: 0 !important;
     min-width: 0 !important;
-    padding: 10px 6px 14px !important;
+    padding: 10px 0 14px !important;
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-mechanics-dock {
     grid-area: mechanics !important;
