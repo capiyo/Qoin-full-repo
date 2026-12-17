@@ -225,6 +225,22 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
 }
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
 /// are refreshed server-side and the rotated token set is re-encrypted before use.
+pub(crate) async fn ig_session_api_context(database:&mongodb::Database,owner_uid:&str)->Result<(String,String),StatusCode>{
+ let record=database.collection::<Document>("broker_oauth_connections").find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","status":"authorized"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+ let nonce=URL_SAFE_NO_PAD.decode(record.get_str("nonce").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let encrypted=URL_SAFE_NO_PAD.decode(record.get_str("encrypted_tokens").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if key.len()!=32||nonce.len()!=12{return Err(StatusCode::SERVICE_UNAVAILABLE);}
+ use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
+ let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let plain=cipher.decrypt(Nonce::from_slice(&nonce),encrypted.as_ref()).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let tokens:serde_json::Value=serde_json::from_slice(&plain).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let api_key=tokens.get("api_key").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
+ let base=tokens.get("base_url").and_then(serde_json::Value::as_str).filter(|v|matches!(*v,"https://api.ig.com/gateway/deal"|"https://demo-api.ig.com/gateway/deal")).ok_or(StatusCode::SERVICE_UNAVAILABLE)?.to_owned();
+ Ok((api_key,base))
+}
+
 pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Result<String,StatusCode>{
  access_token_for(&s.database,&s.http_client,owner_uid,broker_id).await
 }
