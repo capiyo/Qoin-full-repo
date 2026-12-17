@@ -754,3 +754,49 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         Ok(positions)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_client_order_id_is_deterministic_and_binance_compatible() {
+        let original = "decision:owner:account:".to_owned() + &"x".repeat(80);
+        let first = BinanceUsdmBrokerAdapter::provider_client_order_id(&original).unwrap();
+        let second = BinanceUsdmBrokerAdapter::provider_client_order_id(&original).unwrap();
+        assert_eq!(first, second);
+        assert!(first.len() <= 36);
+        assert!(first.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-')));
+        assert_eq!(BinanceUsdmBrokerAdapter::provider_client_order_id("decision-1").unwrap(), "decision-1");
+    }
+
+    #[test]
+    fn hedge_mode_position_side_respects_open_and_reduce_direction() {
+        assert_eq!(BinanceUsdmBrokerAdapter::position_side(OrderSide::Buy, false), "LONG");
+        assert_eq!(BinanceUsdmBrokerAdapter::position_side(OrderSide::Sell, false), "SHORT");
+        assert_eq!(BinanceUsdmBrokerAdapter::position_side(OrderSide::Sell, true), "LONG");
+        assert_eq!(BinanceUsdmBrokerAdapter::position_side(OrderSide::Buy, true), "SHORT");
+    }
+
+    #[test]
+    fn exchange_info_normalizes_tick_step_and_minimum_notional() {
+        let market = serde_json::json!({
+            "status": "TRADING",
+            "contractType": "PERPETUAL",
+            "baseAsset": "BTC",
+            "quoteAsset": "USDT",
+            "marginAsset": "USDT",
+            "filters": [
+                {"filterType": "PRICE_FILTER", "tickSize": "0.10"},
+                {"filterType": "LOT_SIZE", "stepSize": "0.001", "minQty": "0.001"},
+                {"filterType": "MIN_NOTIONAL", "notional": "5"}
+            ]
+        });
+        let spec = BinanceUsdmBrokerAdapter::normalize_spec(&market, "BTCUSDT").unwrap();
+        assert_eq!(spec.tick_size, Decimal::new(1, 1));
+        assert_eq!(spec.quantity_step, Decimal::new(1, 3));
+        assert_eq!(spec.minimum_quantity, Decimal::new(1, 3));
+        assert_eq!(spec.minimum_notional, Some(Decimal::from(5)));
+        assert_eq!(spec.settlement_currency, "USDT");
+    }
+}
