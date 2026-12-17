@@ -157,6 +157,49 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
  Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id,"provider_revocation":provider_revocation})))
 }
 
+/// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
+async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access_token:&str)->Result<Json<serde_json::Value>,StatusCode>{
+ use tokio_tungstenite::{connect_async,tungstenite::Message};
+ let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
+ let endpoint=format!("wss://{}:5036",host);
+ let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),connect_async(endpoint)).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let auth=serde_json::json!({"clientMsgId":"funspot-app-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
+ socket.send(Message::Text(auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let auth_result=ctrader_receive_payload(&mut socket,2101).await?;
+ if auth_result.get("errorCode").is_some(){return Err(StatusCode::BAD_GATEWAY);}
+ let request=serde_json::json!({"clientMsgId":"funspot-account-list","payloadType":2149,"payload":{"accessToken":access_token}});
+ socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let result=ctrader_receive_payload(&mut socket,2150).await?;
+ let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
+ let permission=result.get("permissionScope").cloned().unwrap_or(serde_json::Value::Null);
+ let mut items=Vec::new();
+ for account in accounts {
+   let id=account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).filter(|v|!v.is_empty()&&v.len()<=32).ok_or(StatusCode::BAD_GATEWAY)?;
+   let is_live=account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(p.ctrader_environment=="live");
+   if (is_live&&p.ctrader_environment!="live")||(!is_live&&p.ctrader_environment!="demo"){continue;}
+   let login=account.get("traderLogin").map(|v|v.to_string()).unwrap_or_default();
+   let name=if login.is_empty(){format!("cTrader {}",id)}else{format!("cTrader {}",login)};
+   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"oauth_permission_scope":&permission,"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission,"status":"pending_verification","trading_enabled":false}));
+ }
+ if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
+ Ok(Json(serde_json::json!({"items":items})))
+}
+
+async fn ctrader_receive_payload<S>(socket:&mut tokio_tungstenite::WebSocketStream<S>,expected:u64)->Result<serde_json::Value,StatusCode>
+where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
+ use futures_util::StreamExt;
+ use tokio_tungstenite::tungstenite::Message;
+ loop {
+   let message=tokio::time::timeout(std::time::Duration::from_secs(10),socket.next()).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
+   match message {
+     Message::Text(text)=>{let value:serde_json::Value=serde_json::from_str(&text).map_err(|_|StatusCode::BAD_GATEWAY)?;let kind=value.get("payloadType").and_then(serde_json::Value::as_u64).ok_or(StatusCode::BAD_GATEWAY)?;if kind==2142{return Err(StatusCode::BAD_GATEWAY);}if kind==expected{return Ok(value.get("payload").cloned().unwrap_or(serde_json::Value::Null));}},
+     Message::Ping(data)=>{socket.send(Message::Pong(data)).await.map_err(|_|StatusCode::BAD_GATEWAY)?;},
+     Message::Close(_)=>return Err(StatusCode::BAD_GATEWAY),
+     _=>{}
+   }
+ }
+}
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
 /// are refreshed server-side and the rotated token set is re-encrypted before use.
 pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Result<String,StatusCode>{
