@@ -5,7 +5,7 @@
 //! remains fail-closed until margin, protection and reconciliation are complete.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, QuantityUnit,
+    BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide, QuantityUnit,
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
@@ -431,6 +431,94 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         }
         Ok(margin)
     }
+    async fn open_positions(&self,owner_uid:&str,account_id:&str)->Result<Vec<BrokerPositionSnapshot>,ContractError>{
+        let account_numeric=account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let reconcile=self.market_request(
+            owner_uid,account_id,2124,
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"returnProtectionOrders":false}),
+            2125,None,
+        ).await?;
+        if Self::unsigned(reconcile.get("ctidTraderAccountId"))!=Some(account_numeric){
+            return Err(ContractError::InvalidAccount("cTrader reconcile response account does not match selected account".into()));
+        }
+        let pnl=self.market_request(
+            owner_uid,account_id,2187,
+            serde_json::json!({"ctidTraderAccountId":account_numeric}),
+            2188,None,
+        ).await?;
+        if Self::unsigned(pnl.get("ctidTraderAccountId"))!=Some(account_numeric){
+            return Err(ContractError::InvalidAccount("cTrader P&L response account does not match selected account".into()));
+        }
+        let money_digits=Self::integer(pnl.get("moneyDigits"))
+            .filter(|value|(0..=12).contains(value))
+            .ok_or_else(||ContractError::Broker("cTrader unrealized P&L response has invalid money precision".into()))? as u32;
+        let pnl_rows=pnl.get("positionUnrealizedPnL").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("cTrader P&L response omitted position rows".into()))?;
+        let mut pnl_by_position=HashMap::new();
+        for row in pnl_rows{
+            let id=Self::integer(row.get("positionId"))
+                .filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader P&L row omitted a valid position ID".into()))?;
+            let raw=Self::integer(row.get("netUnrealizedPnL"))
+                .ok_or_else(||ContractError::Broker("cTrader P&L row omitted net unrealized P&L".into()))?;
+            if pnl_by_position.insert(id,Decimal::new(raw,money_digits)).is_some(){
+                return Err(ContractError::Broker("cTrader P&L response duplicated a position ID".into()));
+            }
+        }
+        let rows=reconcile.get("position").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("cTrader reconcile response omitted positions".into()))?;
+        let mut result=Vec::with_capacity(rows.len());
+        for row in rows{
+            if Self::integer(row.get("positionStatus"))!=Some(1){continue;}
+            let position_id=Self::integer(row.get("positionId"))
+                .filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader open position omitted a valid ID".into()))?;
+            let trade=row.get("tradeData")
+                .ok_or_else(||ContractError::Broker("cTrader open position omitted trade data".into()))?;
+            let symbol_id=Self::integer(trade.get("symbolId"))
+                .filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader open position omitted symbol ID".into()))?;
+            let raw_volume=Self::integer(trade.get("volume"))
+                .filter(|value|*value>0)
+                .ok_or_else(||ContractError::Broker("cTrader open position omitted positive volume".into()))?;
+            let side=match Self::integer(trade.get("tradeSide")){
+                Some(1)=>OrderSide::Buy,
+                Some(2)=>OrderSide::Sell,
+                _=>return Err(ContractError::Broker("cTrader open position has unknown trade side".into())),
+            };
+            let spec=self.instrument_spec(owner_uid,account_id,&symbol_id.to_string()).await?;
+            let lot_size=spec.contract_multiplier.checked_mul(Decimal::from(100_i64))
+                .ok_or_else(||ContractError::InvalidInstrument("cTrader lot-size arithmetic overflow".into()))?;
+            let quantity=Decimal::from(raw_volume).checked_div(lot_size)
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("cTrader position volume cannot be normalized to lots".into()))?;
+            let entry_price=row.get("price").and_then(serde_json::Value::as_f64)
+                .and_then(Decimal::from_f64_retain)
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("cTrader open position omitted a valid VWAP entry price".into()))?;
+            let quote=self.latest_quote(owner_uid,account_id,&symbol_id.to_string()).await?;
+            let mark_price=if side==OrderSide::Buy{quote.bid}else{quote.ask};
+            let unrealized_pnl=pnl_by_position.remove(&position_id)
+                .ok_or_else(||ContractError::Broker("cTrader P&L response omitted an open position".into()))?;
+            let snapshot=BrokerPositionSnapshot{
+                broker_id:"ctrader".into(),account_id:account_id.into(),
+                position_id:position_id.to_string(),instrument_id:symbol_id.to_string(),
+                side,quantity,entry_price,mark_price,unrealized_pnl,
+                stop_loss:row.get("stopLoss").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain),
+                take_profit:row.get("takeProfit").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain),
+                observed_at_ms:row.get("utcLastUpdateTimestamp").and_then(serde_json::Value::as_i64)
+                    .filter(|value|*value>0).unwrap_or_else(||chrono::Utc::now().timestamp_millis()),
+            };
+            snapshot.validate("ctrader",account_id)?;
+            result.push(snapshot);
+        }
+        if !pnl_by_position.is_empty(){
+            return Err(ContractError::Broker("cTrader P&L response contains positions absent from reconciliation".into()));
+        }
+        Ok(result)
+    }
+
     async fn submit_order(&self,_owner_uid:&str,_order:NormalizedOrder,_protective_stop_price:Option<Decimal>)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("cTrader order submission is disabled until native protection and reconciliation are verified".into()))
     }
