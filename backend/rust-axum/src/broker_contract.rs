@@ -625,8 +625,8 @@ pub fn validate_portfolio_order(
     {
         return Err(ContractError::InvalidOrder("market price, conversion, margin or observation time is invalid or stale".into()));
     }
-    if !input.protective_order_supported && !order.reduce_only {
-        return Err(ContractError::Unsupported("selected broker/instrument cannot place a protective order".into()));
+    if input.protective_stop_price.is_some() && !input.protective_order_supported && !order.reduce_only {
+        return Err(ContractError::Unsupported("selected broker/instrument cannot guarantee the requested native protective order".into()));
     }
     if instrument.quote_currency.eq_ignore_ascii_case(&account.account_currency)
         && instrument.price_currency_to_account_rate != Decimal::ONE
@@ -701,10 +701,7 @@ pub fn validate_portfolio_order(
 
     let maximum_loss = if order.reduce_only {
         Decimal::ZERO
-    } else {
-        let stop = input.protective_stop_price.ok_or_else(|| ContractError::Unsupported(
-            "opening orders require a broker-supported protective stop".into()
-        ))?;
+    } else if let Some(stop) = input.protective_stop_price {
         let valid = match order.side {
             OrderSide::Buy => stop > Decimal::ZERO && stop < execution_price,
             OrderSide::Sell => stop > execution_price,
@@ -727,6 +724,8 @@ pub fn validate_portfolio_order(
             return Err(ContractError::InvalidOrder("maximum loss at stop exceeds remaining daily-loss budget".into()));
         }
         loss
+    } else {
+        Decimal::ZERO
     };
 
     Ok(RiskApproval {
@@ -750,7 +749,7 @@ pub struct RiskCheckedReceipt {
     pub broker_receipt: BrokerOrderReceipt,
 }
 
-fn validate_capabilities(order: &NormalizedOrder, capabilities: &BrokerCapabilities) -> Result<(), ContractError> {
+fn validate_capabilities(order: &NormalizedOrder, capabilities: &BrokerCapabilities, protective_stop_supplied: bool) -> Result<(), ContractError> {
     let supported = match order.order_type {
         OrderType::Market => capabilities.market_orders,
         OrderType::Limit => capabilities.limit_orders,
@@ -760,7 +759,7 @@ fn validate_capabilities(order: &NormalizedOrder, capabilities: &BrokerCapabilit
     if !supported {
         return Err(ContractError::Unsupported("selected broker does not support this order type".into()));
     }
-    if !order.reduce_only && !capabilities.native_protective_orders {
+    if protective_stop_supplied && !order.reduce_only && !capabilities.native_protective_orders {
         return Err(ContractError::Unsupported("selected broker cannot guarantee native protective orders".into()));
     }
     if order.order_type != OrderType::Market && !capabilities.cancel_orders {
@@ -877,7 +876,7 @@ pub async fn preflight_risk_checked(
         )));
     }
     let capabilities = adapter.capabilities(owner_uid, &order.account_id, &order.instrument_id).await?;
-    validate_capabilities(&order, &capabilities)?;
+    validate_capabilities(&order, &capabilities, preflight.protective_stop_price.is_some())?
     let reference_price = order.margin_reference_price(&quote)?;
     let required_margin = adapter.required_margin_account_currency(owner_uid, &order, reference_price).await?;
     let risk = validate_portfolio_order(policy, &account, &instrument, &order, &RiskCheckInput {
@@ -1384,6 +1383,32 @@ mod tests {
             }).unwrap();
         assert_eq!(approved.notional_account_currency, d("1012"));
         assert!(approved.maximum_loss_account_currency > Decimal::ZERO);
+    }
+
+    #[test]
+    fn opening_orders_do_not_require_a_protective_stop_by_default() {
+        let spec = instrument_at(AssetClass::Equity, "ABC", "1", "1", 10_000);
+        let account = BrokerAccountSnapshot {
+            broker_id: "selected-broker".into(), account_id: "acct".into(),
+            account_currency: "USD".into(), account_healthy: true, trading_enabled: true,
+            balance: None, equity: d("10000"), available_margin: d("5000"),
+            gross_exposure: Decimal::ZERO, daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO, open_positions: 0, pending_orders: 0,
+            observed_at_ms: 10_000,
+        };
+        let order = NormalizedOrder {
+            client_order_id: "no-stop-order".into(), account_id: "acct".into(),
+            instrument_id: spec.instrument_id.clone(), side: OrderSide::Buy,
+            order_type: OrderType::Market, quantity: d("1"), limit_price: None,
+            stop_price: None, time_in_force: None, reduce_only: false,
+        };
+        let approval = validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order,
+            &RiskCheckInput {
+                reference_price: d("100"), protective_stop_price: None, now_ms: 10_100,
+                reference_price_observed_at_ms: 10_000, protective_order_supported: false,
+                required_margin_account_currency: d("100"),
+            }).unwrap();
+        assert_eq!(approval.maximum_loss_account_currency, Decimal::ZERO);
     }
 
     #[test]
