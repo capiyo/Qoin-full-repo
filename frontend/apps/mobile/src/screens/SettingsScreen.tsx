@@ -28,16 +28,21 @@ export function SettingsScreen() {
       .then(([saved, brokerResult]) => {
         if (!active) return;
         const eligible = brokerResult.items.filter(account => account.status === "active" && account.trading_enabled);
+        const eligibleKeys = new Set(eligible.map(account => account.broker_id + ":" + account.account_id));
         const selected = saved.selected_account_ids === undefined ? undefined
           : saved.selected_account_ids.map(id => {
-              if (id.includes(":")) return id;
+              if (id.includes(":")) return eligibleKeys.has(id) ? id : "";
               const matches = eligible.filter(account => account.account_id === id);
               return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
             }).filter(Boolean);
+        const selectedAccounts = selected ?? eligible.map(account => account.broker_id + ":" + account.account_id);
         setAccounts(brokerResult.items);
         setPreferences({
           ...saved,
-          selected_account_ids: selected ?? eligible.map(account => account.broker_id + ":" + account.account_id),
+          selected_broker_ids: Array.from(new Set([
+            ...saved.selected_broker_ids, ...selectedAccounts.map(key => key.split(":", 1)[0]),
+          ])),
+          selected_account_ids: selectedAccounts,
         });
         setStatus("Choose the exact connected accounts the scanner may use.");
       })

@@ -1339,15 +1339,20 @@ export default function App() {
           account.status === "active" && account.trading_enabled === true
         );
         setHeaderBrokerAccounts(brokerResult.items);
+        const eligibleKeys = new Set(eligibleAccounts.map(account => account.broker_id + ":" + account.account_id));
         const selectedKeys = saved.selected_account_ids === undefined ? undefined
           : saved.selected_account_ids.map(id => {
-              if (id.includes(":")) return id;
+              if (id.includes(":")) return eligibleKeys.has(id) ? id : "";
               const matches = eligibleAccounts.filter(account => account.account_id === id);
               return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
             }).filter(Boolean);
+        const selectedAccounts = selectedKeys ?? eligibleAccounts.map(account => account.broker_id + ":" + account.account_id);
         setTradingPreferences({
           ...saved,
-          selected_account_ids: selectedKeys ?? eligibleAccounts.map(account => account.broker_id + ":" + account.account_id),
+          selected_broker_ids: Array.from(new Set([
+            ...saved.selected_broker_ids, ...selectedAccounts.map(key => key.split(":", 1)[0]),
+          ])),
+          selected_account_ids: selectedAccounts,
         });
         setTradingPreferencesStatus("Settings loaded. Choose the exact connected subaccounts the scanner may use.");
       }).catch((error: unknown) => setTradingPreferencesStatus(error instanceof Error ? error.message : "Trading settings could not be loaded."));
