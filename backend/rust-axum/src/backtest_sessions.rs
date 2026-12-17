@@ -7,6 +7,10 @@ const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
+fn historical_provider_supported(provider: &str) -> bool {
+    matches!(provider, "binance_usdm" | "binance_spot" | "exness")
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct StartBacktestSession {
     provider: String,
@@ -67,7 +71,7 @@ pub(crate) async fn start(
     let checkpoint_count = phase_durations_ms.len() as i64;
     let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
-    if !matches!(provider.as_str(), "binance_usdm" | "exness") {
+    if !historical_provider_supported(&provider) {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
             "error":"unsupported historical stream provider; Binance Spot remains unavailable until its canonical CryptoSpot seven-variable live-parity profile is implemented"
         })));
@@ -894,7 +898,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
             || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
-            || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness") {
+            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider) {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
         }
@@ -1027,6 +1031,17 @@ mod checkpoint_result_tests {
                 "max_drawdown_pct":0.5
             }
         })
+    }
+
+    #[test]
+    fn historical_provider_allowlist_excludes_terminal_and_execution_adapters() {
+        assert!(historical_provider_supported("binance_usdm"));
+        assert!(historical_provider_supported("binance_spot"));
+        assert!(historical_provider_supported("exness"));
+        assert!(!historical_provider_supported("mt5"));
+        assert!(!historical_provider_supported("ctrader"));
+        assert!(!historical_provider_supported("ig"));
+        assert!(!historical_provider_supported("oanda"));
     }
 
     #[test]
