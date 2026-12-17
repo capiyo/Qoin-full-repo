@@ -67,3 +67,33 @@ export function withdrawQoinWallet(amountKes: number, phoneNumber: string, key =
     body: JSON.stringify({ amount_kes: amountKes, phone_number: phoneNumber }),
   });
 }
+
+export type BrokerFundingIntent = {
+  transfer_id: string;
+  broker_id: string;
+  account_id: string;
+  amount_kes: number;
+  status: "manual_required" | "submitted" | "confirmed" | "failed" | string;
+  funding_mode: "manual_required" | "automatic" | string;
+  broker_balance_verified: boolean;
+  reconciled: boolean;
+  created_at?: string;
+};
+export type BrokerFundingIntentResult = {
+  transfer: BrokerFundingIntent;
+  reused: boolean;
+  funding_mode: "manual_required" | "automatic" | string;
+  message: string;
+};
+export function createBrokerFundingIntent(
+  brokerId: string, accountId: string, amountKes: number,
+  key = createQoinPaymentIdempotencyKey(),
+): Promise<BrokerFundingIntentResult> {
+  return paymentRequest<BrokerFundingIntentResult>("/broker-funding/intents", {
+    method: "POST", headers: { "idempotency-key": key },
+    body: JSON.stringify({ broker_id: brokerId, account_id: accountId, amount_kes: amountKes }),
+  });
+}
+export function getBrokerFundingIntents(): Promise<{ items: BrokerFundingIntent[] }> {
+  return paymentRequest<{ items: BrokerFundingIntent[] }>("/broker-funding/intents");
+}
