@@ -36,9 +36,15 @@ export function DemoMechanicsChats() {
 
 export function DemoProfileSummary() {
   return <section className="demo-profile-section">
-    <p className="qoin-demo-profile-label">SAMPLE PROFILE · DEMO ONLY · NOT YOUR ACCOUNT ACTIVITY</p>
-    <div className="demo-profile-top"><div className="demo-profile-avatar">AM</div><div><h2>{DEMO_PROFILE.name}</h2></div></div>
-    <p className="demo-profile-bio">{DEMO_PROFILE.bio}</p>
-    <div className="demo-interest-list">{DEMO_PROFILE.interests.map((item) => <span key={item}>{item}</span>)}</div>
+    <p className="qoin-demo-profile-label">GUEST PROFILE PREVIEW · SAMPLE DATA ONLY</p>
+    <div className="demo-profile-summary">
+      <strong>Research profile</strong>
+      <p className="demo-profile-bio">{DEMO_PROFILE.bio}</p>
+    </div>
+    <div className="demo-profile-detail-list">
+      {DEMO_PROFILE.stats.map((item) => <div className="demo-profile-detail" key={item.label}><span>{item.label} <small>Sample</small></span><strong>{item.value}</strong></div>)}
+      <div className="demo-profile-detail"><span>Membership</span><strong>{DEMO_PROFILE.joined} · Sample</strong></div>
+      <div className="demo-profile-detail demo-profile-interests"><span>Research interests</span><strong>{DEMO_PROFILE.interests.join(" · ")}</strong></div>
+    </div>
   </section>;
 }
