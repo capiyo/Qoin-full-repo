@@ -34,7 +34,7 @@ struct Provider {
 type Registry=HashMap<String,Provider>;
 #[derive(Deserialize)] pub(crate) struct StartQuery { pub broker_id:String }
 #[derive(Deserialize)] pub(crate) struct CallbackQuery { pub code:Option<String>, pub state:Option<String>, pub error:Option<String>, pub error_description:Option<String> }
-#[derive(Serialize)] struct StartResponse { authorization_url:String, state_expires_at_ms:i64, broker_id:String }
+#[derive(Serialize)] pub(crate) struct StartResponse { authorization_url:String, state_expires_at_ms:i64, broker_id:String }
 fn now_ms()->i64{DateTime::now().timestamp_millis()}
 fn default_token_method()->String{"post".into()}
 fn default_client_auth()->String{"basic".into()}
