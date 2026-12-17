@@ -9428,6 +9428,7 @@ mod trading_preferences_validation_tests {
             phase_durations_minutes: vec![10, 20, 30],
             scanner_enabled: true,
             scanner_instrument_scope: "selected_only".into(),
+            selected_account_ids: None,
         }
     }
 
