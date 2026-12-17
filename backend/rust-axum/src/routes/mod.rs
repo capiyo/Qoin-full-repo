@@ -3267,7 +3267,9 @@ fn spawn_scanner_worker(state: AppState) {
                         "generation": generation,
                         "lease_generation": generation,
                         "lease_owner": &worker_id,
-                        "desired_state": "running"
+                        "desired_state": "running",
+                        "execution_enabled": true,
+                        "execution_mode": "live"
                     },
                     doc! { "$set": {
                         "broker_accounts_discovered": owner_account_documents.len() as i64,
