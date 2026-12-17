@@ -2106,6 +2106,7 @@ export default function App() {
             <div><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div>
             <div><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div>
           </div>
+          {!qoinUser && <DemoProfileSummary />}
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-list">
