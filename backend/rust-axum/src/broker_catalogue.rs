@@ -19,7 +19,7 @@ pub fn catalogue() -> Value {
         ("deribit","Deribit","exchange","crypto_derivatives","REST + WebSocket","adapter_scaffolded",true),
         ("hyperliquid","Hyperliquid","exchange","crypto_perpetuals","JSON-RPC + WebSocket","adapter_scaffolded",true),
         ("oanda","OANDA","forex_broker","forex_cfds","REST v20 + streaming","adapter_scaffolded",true),
-        ("ig","IG","forex_broker","forex_cfds","REST + streaming","adapter_scaffolded",true),
+        ("ig","IG","forex_broker","forex_cfds","REST session-v3 OAuth tokens + account API","session_v3_adapter_available_execution_pending",true),
         ("fxcm","FXCM","forex_broker","forex_cfds","REST/streaming SDK; account eligibility required","adapter_scaffolded",true),
         ("capital_com","Capital.com","forex_broker","forex_cfds","REST + WebSocket","adapter_scaffolded",true),
         ("deriv","Deriv","forex_broker","forex_synthetics_options","WebSocket + REST","adapter_scaffolded",true),
@@ -84,6 +84,10 @@ pub fn catalogue() -> Value {
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
         "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
+        } else if *id == "ig" {
+            "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
+        } else if *id == "ctrader" {
+            "Official cTrader OAuth authorization, token refresh, JSON WebSocket account discovery and owner-scoped trading-scope verification are implemented. Trading remains fail-closed pending native account, symbol, quote, margin, protection and reconciliation conformance."
         } else if *id == "exness" {
             "Native Exness adapter supports signed account/instrument reads, account-scoped live tick streaming, quote ingestion into the shared state-paced engine, and risk-checked market orders with native attached stops. Live dispatch remains locked behind operator release, wallet, account, risk and kill-switch gates."
         } else if *id == "binance_spot" {
