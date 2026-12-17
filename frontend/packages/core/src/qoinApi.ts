@@ -500,6 +500,12 @@ export function getQoinBrokerCatalogue(): Promise<QoinBrokerCatalogue> {
 
 
 
+
+/** Returns only providers with complete, valid deployment OAuth configuration. */
+export function getQoinBrokerOAuthProviders():Promise<{items:string[]}> {
+  return authenticatedQoinRequest("/api/v1/broker-oauth/providers");
+}
+
 /** Starts the configured official OAuth authorization-code + PKCE flow for a broker. */
 export async function startQoinBrokerOAuth(brokerId: string): Promise<{authorization_url:string;state_expires_at_ms:number;broker_id:string}> {
   if (!/^[a-z0-9_-]{1,64}$/.test(brokerId)) throw new Error("Invalid broker identifier");
