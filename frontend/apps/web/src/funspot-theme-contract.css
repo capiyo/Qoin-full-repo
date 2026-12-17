@@ -775,3 +775,19 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
     line-height: normal !important;
   }
 }
+
+/* One typography family across the complete Funspot workspace.
+   Preserve each screen's existing size/weight hierarchy; normalize only the
+   font family so Navbar, Profile, Archive and Mechanics cannot drift apart. */
+#root .qoin-shell,
+#root .qoin-shell *,
+#root .qoin-shell *::before,
+#root .qoin-shell *::after,
+body > .funspot-history-backdrop,
+body > .funspot-history-backdrop *,
+body > .qoin-chart-sheet-backdrop,
+body > .qoin-chart-sheet-backdrop *,
+body > .qoin-vector-modal-backdrop,
+body > .qoin-vector-modal-backdrop * {
+  font-family: var(--fs-font, "DM Sans", ui-sans-serif, system-ui, sans-serif) !important;
+}
