@@ -1543,6 +1543,8 @@ fn scanner_lease_owner_filter(
         "lease_generation": generation,
         "lease_owner": worker_id,
         "desired_state": "running",
+        "execution_enabled": true,
+        "execution_mode": "live",
         "lease_expires_at_ms": { "$gt": now_ms }
     }
 }
@@ -1718,6 +1720,8 @@ fn spawn_scanner_worker(state: AppState) {
                     "owner_uid": &owner_uid,
                     "generation": generation,
                     "desired_state": "running",
+                    "execution_enabled": true,
+                    "execution_mode": "live",
                     "$or": [
                         { "lease_expires_at_ms": { "$lte": now_ms } },
                         { "lease_owner": &worker_id }
@@ -1733,9 +1737,7 @@ fn spawn_scanner_worker(state: AppState) {
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
                     "live_scanner_enabled": true,
-                    "live_trading_enabled": true,
-                    "execution_enabled": true,
-                    "execution_mode": "live"
+                    "live_trading_enabled": true
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
