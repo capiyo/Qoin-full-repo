@@ -4115,12 +4115,6 @@ html, body, #root, #root * {
 .qoin-shell .funspot-navbar-search input::placeholder { color: #848e9c; }
 .qoin-shell .funspot-navbar-search input::-webkit-search-cancel-button { cursor: pointer; }
 .qoin-shell .funspot-navbar-search kbd {
-  flex: none;
-  padding: 2px 4px;
-  border: 1px solid #363c45;
-  border-radius: 4px;
-  color: #848e9c;
-  font: 9px ui-sans-serif, system-ui, sans-serif;
 }
 @media (max-width: 650px) {
   .qoin-shell .topbar-main-row { gap: 8px; }
@@ -4132,6 +4126,5 @@ html, body, #root, #root * {
     height: 32px;
     padding: 0 7px;
   }
-  .qoin-shell .funspot-navbar-search kbd { display: none; }
   .qoin-shell .funspot-navbar-search input { font-size: 11px; }
 }
