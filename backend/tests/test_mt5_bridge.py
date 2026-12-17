@@ -748,8 +748,13 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(terminal.send_count, 1)
         self.assertEqual(
             self.collection.documents["close:qoin-close-partial-001"]["state"],
-            "accepted",
+            "partially_filled",
         )
+        with patch.object(BRIDGE, "order_keys", return_value=self.collection):
+            self.assertEqual(
+                BRIDGE._client_id_for_ticket("hfm", "123456", "12346"),
+                "qoin-close-partial-001",
+            )
 
     def test_position_close_rejects_volume_above_open_position(self):
         terminal = FakeTerminal()
