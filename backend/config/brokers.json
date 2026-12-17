@@ -145,7 +145,7 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "MT4/MT5 or other API access: verify exact account and entity"
+        "Direct API access: verify exact account and entity"
       ],
       "supported_modes": [
         "paper",
@@ -185,7 +185,7 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "MT4/MT5 Expert Advisor bridge; public retail trading API not verified"
+        "Direct retail trading API not verified"
       ],
       "supported_modes": [
         "paper",
@@ -206,7 +206,7 @@
         "fees and spreads",
         "minimum order size"
       ],
-      "notes": "Official Kenya site advertises MT4/MT5. A Qoin bridge EA is a candidate integration, subject to broker/account approval and contract testing. A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready.",
+      "notes": "Direct API availability and account eligibility remain unverified. No provider adapter is considered live-ready without conformance evidence.",
       "published_minimum_deposit": "Around $10 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target"
     },
@@ -302,7 +302,7 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "MT4/MT5 Expert Advisor bridge; direct public retail REST API not verified"
+        "Direct public retail REST API not verified"
       ],
       "supported_modes": [
         "paper",
@@ -313,13 +313,13 @@
       "priority": 70,
       "verification_required": [
         "exact Kenya contracting entity and CMA permissions",
-        "approved MT4/MT5 bridge or API access",
+        "approved direct API access",
         "account and instrument discovery",
         "lot minimums, fees and margin"
       ],
       "published_minimum_deposit": "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed",
       "kes_200_funding_status": "payment_minimum_unconfirmed",
-      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
+      "notes": "A direct execution adapter is not yet verified. Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     },
     {
       "id": "windsor",
@@ -353,7 +353,7 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
+      "notes": "No direct execution adapter is verified; account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "exness",
@@ -391,7 +391,7 @@
         "fees",
         "confirm API-supported instrument category and exact symbol"
       ],
-      "notes": "Native signed REST/WebSocket Trader API for eligible Exness Terminal accounts. Current API does not support stock or index instruments; standard MT4/MT5 accounts cannot connect to this API. A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready.",
+      "notes": "Native signed REST/WebSocket Trader API for eligible Exness Terminal accounts. Current API does not support stock or index instruments; standard legacy terminal accounts cannot connect to this API. A direct execution adapter is not yet verified. Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready.",
       "published_minimum_deposit": "$10 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target"
     },
@@ -427,7 +427,7 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
+      "notes": "No direct execution adapter is verified; account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "admirals",
@@ -461,7 +461,7 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
+      "notes": "No direct execution adapter is verified; account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "fp_markets",
@@ -495,7 +495,7 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
+      "notes": "No direct execution adapter is verified; account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "ic_markets_ke",
@@ -628,7 +628,7 @@
         "instrument list",
         "fees"
       ],
-      "notes": "Shared MT5 terminal bridge adapter implemented; terminal login, account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
+      "notes": "No direct execution adapter is verified; account permissions, symbols and execution conformance remain mandatory. No account is presumed live-ready."
     },
     {
       "id": "xm",
@@ -646,7 +646,7 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "MT4/MT5 Expert Advisor bridge; public retail trading API not verified",
+        "Direct retail trading API not verified",
         "XM partner API is affiliate operations only"
       ],
       "supported_modes": [
@@ -658,13 +658,13 @@
       "priority": 170,
       "verification_required": [
         "Kenya contracting entity and regulatory permissions",
-        "approved MT4/MT5 bridge/API access",
+        "approved direct API access",
         "account and instrument discovery",
         "fees, lot minimums and margin"
       ],
       "published_minimum_deposit": "$5 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target",
-      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
+      "notes": "A direct execution adapter is not yet verified. Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     },
     {
       "id": "fxtm",
@@ -682,7 +682,7 @@
         "CFDs: verify per symbol"
       ],
       "api": [
-        "MT4/MT5 integration path; direct API availability to confirm"
+        "Direct API availability to confirm"
       ],
       "supported_modes": [
         "paper",
@@ -699,7 +699,7 @@
       ],
       "published_minimum_deposit": "$30 (published estimate; confirm current account/payment method)",
       "kes_200_funding_status": "above_kes_200_target",
-      "notes": "A provider-specific execution adapter is implemented (Exness native API or the shared MT5 terminal bridge). Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
+      "notes": "A direct execution adapter is not yet verified. Runtime registration and account/instrument readiness remain conditional; this does not imply every account is eligible or live-ready."
     }
   ],
   "selection_result": {
