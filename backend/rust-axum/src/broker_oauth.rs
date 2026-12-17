@@ -223,6 +223,22 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
  let current=tokens.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
  if expires>now_ms()+60_000{return Ok(current);}
  let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
+ if broker_id=="ig" {
+   let api_key=tokens.get("api_key").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?;
+   let base=tokens.get("base_url").and_then(serde_json::Value::as_str).filter(|v|matches!(*v,"https://api.ig.com/gateway/deal"|"https://demo-api.ig.com/gateway/deal")).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+   let response=http_client.post(format!("{}/session/refresh-token",base)).header("X-IG-API-KEY",api_key).header("Version","1").json(&serde_json::json!({"refresh_token":refresh})).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+   if !response.status().is_success(){c.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ig"},doc!{"$set":{"status":"reauthorization_required","refresh_failed_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;return Err(StatusCode::UNAUTHORIZED);}
+   let renewed:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+   let access=renewed.get("access_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+   let refresh_new=renewed.get("refresh_token").and_then(serde_json::Value::as_str).unwrap_or(&refresh).to_owned();
+   let duration=json_i64(renewed.get("expires_in"),60).clamp(1,86400);
+   let rotated=serde_json::json!({"access_token":access,"refresh_token":refresh_new,"token_type":"Bearer","api_key":api_key,"base_url":base});
+   let plain=serde_json::to_vec(&rotated).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+   let mut nonce_new=[0u8;12];OsRng.fill_bytes(&mut nonce_new);
+   let encrypted=cipher.encrypt(Nonce::from_slice(&nonce_new),plain.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+   c.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ig"},doc!{"$set":{"encrypted_tokens":URL_SAFE_NO_PAD.encode(encrypted),"nonce":URL_SAFE_NO_PAD.encode(nonce_new),"expires_at_ms":now_ms()+duration*1000,"updated_at":DateTime::now(),"status":"authorized"}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   return Ok(access);
+ }
  let p=registry()?.remove(broker_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
  let mut form=vec![("grant_type","refresh_token".to_owned()),("refresh_token",refresh.clone()),("client_id",p.client_id.clone())];
  if matches!(p.client_auth.as_str(),"post"|"query"){form.push(("client_secret",p.client_secret.clone()));}
