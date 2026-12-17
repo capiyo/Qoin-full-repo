@@ -4180,3 +4180,24 @@ html, body, #root, #root * {
 .funspot-native-window-actions button:hover{background:#2b3139}
 .funspot-native-window-actions .funspot-native-close:hover{background:#f6465d;color:#fff}
 @media(max-width:650px){.qoin-shell>.topbar .funspot-native-window-actions{gap:0}.qoin-shell>.topbar .funspot-native-window-actions button{width:27px;height:29px;font-size:15px}}
+
+
+/* Profile details are a compact vertical list; do not stretch cards into columns. */
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 0 0 auto !important;
+  align-content: start !important;
+  gap: 10px !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+  width: 100% !important;
+  min-height: 0 !important;
+  height: auto !important;
+  margin-bottom: 0 !important;
+}
+#root .qoin-shell .funspot-profile-page {
+  height: auto !important;
+  min-height: 100% !important;
+  align-items: stretch !important;
+}
