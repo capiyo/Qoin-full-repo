@@ -2153,10 +2153,16 @@ export default function App() {
               <small>{qoinUser ? "Funspot account" : "Guest · Arsenal · Kenya"}</small>
             </div>
           </div>
-          <div className="desktop-profile-actions">
-            <button type="button" onClick={() => openAccountPage("profile")}>{qoinUser ? "Account" : "View profile"}</button>
-            <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? <span>{unreadNotifications}</span> : null}</button>
-            <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
+          <div className="desktop-profile-details">
+            <div><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div>
+            <div><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div>
+            <div><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div>
+            <div><span>Phone</span><strong>Not set</strong></div>
+            <div><span>Community</span><strong>{qoinUser ? "Funspot" : "Arsenal"}</strong></div>
+            <div><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div>
+            <div><span>Profile visibility</span><strong>Public preview</strong></div>
+            <div><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div>
+            <div><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div>
           </div>
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
