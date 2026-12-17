@@ -647,6 +647,12 @@ async fn run_session(
                 }
             }
         }
+        // A provider response can win the same poll interval as a cancel request.
+        // Re-check before making that response a durable checkpoint.
+        if cancellation_requested(&state, &filter, &worker_lease_token).await {
+            finish_cancelled(&state, &filter, &worker_lease_token).await;
+            return;
+        }
         let completed_at = chrono::Utc::now().timestamp_millis();
         match attempt {
             Ok(value) => {
