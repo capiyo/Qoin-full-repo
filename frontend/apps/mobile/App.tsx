@@ -105,7 +105,7 @@ export default function App() {
   if (!fontsLoaded) return null;
 
   return (
-    <QoinQueryProvider persister={nativeQoinPersister}>
+    <QoinQueryProvider persister={nativeQoinPersister} synchronousHydration>
       <SafeAreaProvider>
         <NavigationContainer>
           <StatusBar style="light" backgroundColor="#0B0E11" />
