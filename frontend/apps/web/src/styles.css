@@ -2210,6 +2210,16 @@ body,
 .backtest-state-paced .backtest-results-scroll table{min-width:780px}
 @media(max-width:640px){.backtest-state-paced .backtest-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.backtest-state-paced .backtest-fields label{font-size:9px}.backtest-state-paced .backtest-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+.backtest-equity-report,.backtest-fill-report{display:grid;gap:9px;min-width:0}
+.backtest-equity-report svg{display:block;width:100%;height:140px;overflow:visible;color:var(--qoin-muted);background:linear-gradient(180deg,rgba(240,185,11,.07),transparent);border-radius:8px}
+.backtest-equity-report>div:last-child{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--qoin-muted);font-size:9px;font-variant-numeric:tabular-nums}
+.backtest-equity-report>div:last-child strong{color:var(--qoin-text)}
+.backtest-fill-report .backtest-results-scroll{border-top:1px solid var(--qoin-divider)}
+.backtest-fill-report table{width:100%;border-collapse:collapse;font-size:9px}
+.backtest-fill-report th,.backtest-fill-report td{padding:8px 9px;border-bottom:1px solid var(--qoin-divider);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.backtest-fill-report th:first-child,.backtest-fill-report td:first-child,.backtest-fill-report th:nth-child(2),.backtest-fill-report td:nth-child(2){text-align:left}
+.backtest-fill-report th{color:var(--qoin-muted);font-weight:650}
+.backtest-fill-report td{color:var(--qoin-text)}
 /* Give historical backtesting charts enough vertical room to read price movement. */
 .qoin-shell .qoin-historical-chart-frame,
 .vector-modal .qoin-historical-chart-frame,
