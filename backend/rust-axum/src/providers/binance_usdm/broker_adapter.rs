@@ -18,7 +18,6 @@ use hmac::{Hmac, Mac};
 use reqwest::{Method, StatusCode};
 use rust_decimal::Decimal;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
     str::FromStr,
     sync::{
@@ -81,11 +80,6 @@ impl BinanceUsdmBrokerAdapter {
             ));
         }
         Ok(value.to_owned())
-    }
-
-    fn stop_client_order_id(value: &str) -> String {
-        let digest = Sha256::digest(value.as_bytes());
-        format!("S{}", hex::encode(&digest[..16]))
     }
 
     fn position_side(side: OrderSide, reduce_only: bool) -> &'static str {
@@ -426,9 +420,9 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         Ok(BrokerCapabilities {
             market_orders: true,
             limit_orders: false,
-            stop_orders: true,
+            stop_orders: false,
             stop_limit_orders: false,
-            native_protective_orders: true,
+            native_protective_orders: false,
             amend_orders: false,
             cancel_orders: true,
             fractional_quantity: true,
@@ -595,6 +589,11 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         protective_stop_price: Option<Decimal>,
     ) -> Result<BrokerOrderReceipt, ContractError> {
         let provider_client_order_id = Self::provider_client_order_id(&order.client_order_id)?;
+        if protective_stop_price.is_some() {
+            return Err(ContractError::Unsupported(
+                "Binance USD-M does not expose an atomic entry-plus-protective-stop operation through this adapter; refusing a post-fill best-effort stop".into(),
+            ));
+        }
         if order.order_type != OrderType::Market {
             return Err(ContractError::Unsupported("Binance USD-M adapter currently submits market orders only".into()));
         }
@@ -639,31 +638,6 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         };
         let mut receipt = Self::receipt(&response, &order.account_id)?;
         receipt.client_order_id = order.client_order_id.clone();
-        if let Some(stop_price) = protective_stop_price {
-            let stop_side = if order.side == OrderSide::Buy { "SELL" } else { "BUY" };
-            let stop_id = Self::stop_client_order_id(&order.client_order_id);
-            let mut stop_params = vec![
-                ("symbol".into(), symbol),
-                ("side".into(), stop_side.into()),
-                ("type".into(), "STOP_MARKET".into()),
-                ("stopPrice".into(), stop_price.normalize().to_string()),
-                ("workingType".into(), "MARK_PRICE".into()),
-                ("newClientOrderId".into(), stop_id),
-            ];
-            if hedge_mode {
-                stop_params.push(("positionSide".into(), if order.side == OrderSide::Buy { "LONG".into() } else { "SHORT".into() }));
-                stop_params.push(("closePosition".into(), "true".into()));
-            } else {
-                stop_params.push(("quantity".into(), order.quantity.normalize().to_string()));
-                stop_params.push(("reduceOnly".into(), "true".into()));
-            }
-            if let Err(error) = self.signed_post("/fapi/v1/order", stop_params).await {
-                return Err(ContractError::ExistingOrder(format!(
-                    "entry order {} was accepted but its protective stop could not be confirmed; reconcile the entry and protective order before any further dispatch ({error})",
-                    receipt.broker_order_id
-                )));
-            }
-        }
         Ok(receipt)
     }
 
@@ -951,15 +925,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protective_stop_is_sent_only_when_the_decision_supplies_a_price() {
-        let mut responses = pre_submit_responses();
-        responses.push((200, String::new(), accepted_order()));
-        responses.push((200, String::new(), r#"{"orderId":124,"status":"NEW"}"#.into()));
-        let (url, server) = mock_server(responses).await;
-        let adapter = test_adapter(url).await;
-        let receipt = adapter.submit_order("test-owner", market_order(), Some(Decimal::from(60_000))).await.unwrap();
-        assert_eq!(receipt.broker_order_id, "123");
-        server.await.expect("mock server task");
+    async fn requested_protective_stop_is_rejected_before_entry_without_atomic_bracket_support() {
+        let adapter = test_adapter("http://127.0.0.1:1".into()).await;
+        let result = adapter.submit_order("test-owner", market_order(), Some(Decimal::from(60_000))).await;
+        assert!(matches!(result, Err(ContractError::Unsupported(message)) if message.contains("atomic entry-plus-protective-stop")));
     }
 
     #[tokio::test]
