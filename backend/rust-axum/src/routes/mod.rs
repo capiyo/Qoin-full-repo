@@ -2,6 +2,7 @@
 use super::*;
 use crate::handlers::*;
 use rust_decimal::Decimal;
+use std::str::FromStr;
 
 
 fn scanner_account_filter(
@@ -1563,6 +1564,319 @@ async fn scanner_lease_is_owned(
     ).await
         .map(|document| document.is_some())
         .map_err(|error| error.to_string())
+}
+
+async fn record_state_paced_execution(
+    state: &AppState,
+    owner_uid: &str,
+    decision_id: &str,
+    broker_id: &str,
+    account_id: &str,
+    status: &str,
+    skip_reason: Option<&str>,
+    client_order_id: Option<&str>,
+    dispatched_at_ms: i64,
+    payload: &serde_json::Value,
+) {
+    let scalar = |value: Option<String>| value
+        .map(mongodb::bson::Bson::String)
+        .unwrap_or(mongodb::bson::Bson::Null);
+    let broker_order_id = payload.get("broker_order_id").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let fill_price = payload.get("fill_price").or_else(|| payload.get("average_fill_price"))
+        .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
+    let fill_quantity = payload.get("fill_quantity").or_else(|| payload.get("executed_qty"))
+        .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
+    let fees = payload.get("fees").or_else(|| payload.get("commission"))
+        .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
+    let acknowledged_at_ms = payload.get("accepted_at_ms").and_then(serde_json::Value::as_i64);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let attempt = doc! {
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "status": status,
+        "skip_reason": skip_reason.map(str::to_owned),
+        "client_order_id": client_order_id,
+        "broker_order_id": broker_order_id,
+        "fill_price": fill_price,
+        "fill_quantity": fill_quantity,
+        "fees": fees,
+        "dispatched_at_ms": dispatched_at_ms,
+        "acknowledged_at_ms": acknowledged_at_ms,
+        "updated_at_ms": now_ms
+    };
+    let update = doc! {
+        "$push": {
+            "execution_attempts": {
+                "$each": [attempt],
+                "$slice": -20_i64
+            }
+        },
+        "$set": {
+            "execution_status": status,
+            "execution_skip_reason": skip_reason,
+            "execution_client_order_id": client_order_id,
+            "execution_broker_order_id": broker_order_id,
+            "execution_fill_price": fill_price,
+            "execution_fill_quantity": fill_quantity,
+            "execution_fees": fees,
+            "execution_dispatched_at_ms": dispatched_at_ms,
+            "execution_acknowledged_at_ms": acknowledged_at_ms,
+            "execution_updated_at_ms": now_ms
+        }
+    };
+    let decisions = state.database.collection::<Document>("state_paced_decisions");
+    if let Err(error) = decisions.update_one(doc! {
+        "owner_uid": owner_uid,
+        "decision_id": decision_id
+    }, update, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+            broker_id=%broker_id, account_id=%account_id,
+            "state-paced decision execution record could not be updated");
+    }
+    let controls = state.database.collection::<Document>("scanner_controls");
+    let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
+        "last_decision_id": decision_id,
+        "last_order_result": status,
+        "last_order_at_ms": now_ms
+    }}, None).await;
+}
+
+async fn dispatch_state_paced_decisions_for_owner(
+    state: &AppState,
+    controls: &Collection<Document>,
+    owner_uid: &str,
+    worker_id: &str,
+    generation: i64,
+    owner_accounts: &[Document],
+    selected_instruments: &std::collections::HashSet<String>,
+    instrument_scope: &str,
+) {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let current_cutoff_ms = now_ms.saturating_sub(300_000);
+    let decisions_collection = state.database.collection::<Document>("state_paced_decisions");
+    let mut cursor = match decisions_collection.find(doc! {
+        "decision": { "$in": ["BUY", "SELL"] },
+        "strategy_key": "qoin-vector-baseline",
+        "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
+        "window_end_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 }
+    }, Some(FindOptions::builder()
+        .sort(doc! { "window_end_ms": -1 })
+        .limit(50)
+        .build())).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "state-paced scanner decision query failed");
+            return;
+        }
+    };
+    let decisions: Vec<Document> = match cursor.try_collect().await {
+        Ok(values) => values,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "state-paced scanner decision cursor failed");
+            return;
+        }
+    };
+    if decisions.is_empty() || owner_accounts.is_empty() {
+        return;
+    }
+
+    // Accounts are processed serially: concurrency is bounded at one in-flight
+    // dispatch per account, and a lease check fences every decision attempt.
+    for account in owner_accounts {
+        let broker_id = account.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+        let account_id = account.get_str("account_id").unwrap_or_default().trim().to_owned();
+        if broker_id.is_empty() || account_id.is_empty() {
+            continue;
+        }
+        let descriptor = crate::providers::descriptor(&broker_id);
+        for decision in &decisions {
+            let lease_owned = scanner_lease_is_owned(
+                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            ).await.unwrap_or(false);
+            if !lease_owned {
+                tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
+                return;
+            }
+            let decision_id = match decision.get_str("decision_id") {
+                Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
+                _ => continue,
+            };
+            let decision_side = decision.get_str("decision").unwrap_or_default();
+            let side = match decision_side {
+                "BUY" => crate::broker_contract::OrderSide::Buy,
+                "SELL" => crate::broker_contract::OrderSide::Sell,
+                _ => continue,
+            };
+            let raw_symbol = decision.get_str("symbol")
+                .or_else(|_| decision.get_str("instrument_id"))
+                .unwrap_or_default();
+            let instrument_id = crate::live_execution::canonical_symbol(raw_symbol);
+            if instrument_id.is_empty()
+                || !scanner_instrument_matches_scope(
+                    instrument_scope, selected_instruments, raw_symbol, &instrument_id
+                )
+            {
+                continue;
+            }
+            let client_order_id = match crate::live_execution::deterministic_client_order_id(&decision_id, &account_id) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(owner_uid=%owner_uid, decision_id=%decision_id, error, "state-paced client order ID could not be derived");
+                    continue;
+                }
+            };
+            if !descriptor.is_some_and(|provider| provider.live_ready) {
+                let reason = descriptor.map(|provider| provider.id.to_owned())
+                    .map(|id| format!("provider {id} is not live_ready; adapter conformance has not been certified"))
+                    .unwrap_or_else(|| format!("provider {broker_id} is absent from the provider registry"));
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_provider_not_live_ready", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                ).await;
+                continue;
+            }
+            let adapter = match state.broker_registry.resolve(&broker_id) {
+                Ok(adapter) => adapter,
+                Err(error) => {
+                    let reason = format!("provider adapter is not registered: {error}");
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_adapter_unavailable", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
+            };
+            if let Err(error) = adapter.authorize_account(
+                owner_uid, &account_id, &state.broker_environment, &state.database
+            ).await {
+                let reason = format!("owner account authorization failed: {error}");
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_account_unauthorized", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                ).await;
+                continue;
+            }
+            let spec = match adapter.instrument_spec(owner_uid, &account_id, &instrument_id).await {
+                Ok(spec) if spec.validate().is_ok() && spec.broker_id.eq_ignore_ascii_case(&broker_id) => spec,
+                Ok(_) => {
+                    let reason = "provider returned an invalid or mismatched instrument specification".to_owned();
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_invalid_instrument_spec", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
+                Err(error) => {
+                    let reason = format!("instrument is unavailable on this account: {error}");
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_instrument_unavailable", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
+            };
+            let raw_size = decision.get_f64("size")
+                .or_else(|_| decision.get_i64("size").map(|value| value as f64));
+            let raw_quantity = match raw_size.filter(|value| value.is_finite() && *value > 0.0)
+                .and_then(|value| Decimal::from_str(&value.to_string()).ok()) {
+                Some(value) => value,
+                None => {
+                    let reason = "state-paced decision has no positive finite size".to_owned();
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_invalid_size", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
+            };
+            let quantity = (raw_quantity / spec.quantity_step).floor() * spec.quantity_step;
+            if quantity < spec.minimum_quantity || quantity <= Decimal::ZERO {
+                let reason = format!(
+                    "decision size rounds below provider minimum quantity {} using step {}",
+                    spec.minimum_quantity, spec.quantity_step
+                );
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_below_minimum_quantity", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                ).await;
+                continue;
+            }
+            if let Some(existing) = state.orders.find_one(doc! {
+                "owner_uid": owner_uid,
+                "client_order_id": &client_order_id
+            }, None).await.ok().flatten() {
+                let existing_status = existing.get_str("status").unwrap_or("already_recorded");
+                let reason = format!("durable idempotency ledger already contains this decision/account order ({existing_status}); reconcile instead of resubmitting");
+                let mut payload = serde_json::Value::Null;
+                if let Ok(order_id) = existing.get_str("broker_order_id") {
+                    payload = serde_json::json!({"broker_order_id":order_id});
+                }
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "already_recorded", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &payload,
+                ).await;
+                continue;
+            }
+            let protective_stop_price = decision.get_f64("protective_stop_price")
+                .ok().and_then(|value| Decimal::from_str(&value.to_string()).ok())
+                .or_else(|| decision.get_str("protective_stop_price").ok()
+                    .and_then(|value| Decimal::from_str(value).ok()));
+            let order = crate::broker_contract::NormalizedOrder {
+                client_order_id: client_order_id.clone(),
+                account_id: account_id.clone(),
+                instrument_id: instrument_id.clone(),
+                side,
+                order_type: crate::broker_contract::OrderType::Market,
+                quantity,
+                limit_price: None,
+                stop_price: None,
+                time_in_force: None,
+                reduce_only: false,
+            };
+            let submission = BrokerOrderSubmission {
+                decision_id: decision_id.clone(),
+                broker_id: broker_id.clone(),
+                order,
+                preflight: crate::broker_contract::ExecutionPreflight { protective_stop_price },
+                scanner_lease_owner: Some(worker_id.to_owned()),
+                scanner_lease_generation: Some(generation),
+            };
+            let dispatched_at_ms = chrono::Utc::now().timestamp_millis();
+            let response = crate::live_execution::dispatch_state_paced_order(
+                state.clone(), owner_uid.to_owned(), submission
+            ).await;
+            let status = response.status();
+            let body = match axum::body::to_bytes(response.into_body(), 1_048_576).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                        "state-paced dispatch response body could not be read");
+                    axum::body::Bytes::new()
+                }
+            };
+            let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+            let execution_status = if status.is_success() {
+                "submitted"
+            } else if payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) {
+                "reconciliation_required"
+            } else {
+                "rejected"
+            };
+            let reason = payload.get("error").and_then(serde_json::Value::as_str);
+            record_state_paced_execution(
+                state, owner_uid, &decision_id, &broker_id, &account_id,
+                execution_status, reason, Some(&client_order_id), dispatched_at_ms, &payload,
+            ).await;
+        }
+    }
 }
 
 fn spawn_scanner_worker(state: AppState) {
