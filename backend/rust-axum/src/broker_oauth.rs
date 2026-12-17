@@ -180,6 +180,27 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 }
 
 /// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
+async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_json::Value>,StatusCode>{
+ let token=access_token(s,owner_uid,"ig").await?;
+ let (api_key,base)=ig_session_api_context(&s.database,owner_uid).await?;
+ let response=s.http_client.get(format!("{}/accounts",base)).header("X-IG-API-KEY",api_key).header("Authorization",format!("Bearer {}",token)).header("Version","1").header("Accept","application/json; charset=UTF-8").send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ if !response.status().is_success(){return Err(StatusCode::BAD_GATEWAY);}
+ let payload:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let accounts=payload.get("accounts").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
+ let is_live=base=="https://api.ig.com/gateway/deal";
+ let mut items=Vec::new();
+ for account in accounts{
+   let id=account.get("accountId").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()&&v.len()<=30).ok_or(StatusCode::BAD_GATEWAY)?;
+   let name=account.get("accountName").and_then(serde_json::Value::as_str).unwrap_or(id);
+   let account_type=account.get("accountType").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+   let currency=account.get("currencyIsoCode").and_then(serde_json::Value::as_str).unwrap_or("");
+   let dealing=account.get("dealingEnabled").and_then(serde_json::Value::as_bool).unwrap_or(false);
+   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ig","account_id":id,"account_name":name,"account_type":if is_live{"live"}else{"demo"},"base_currency":currency,"status":"pending_verification","trading_enabled":false,"source":"ig_session_v3","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"provider_account_type":account_type,"provider_dealing_enabled":dealing,"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   items.push(serde_json::json!({"broker_id":"ig","account_id":id,"name":name,"account_type":account_type,"currency":currency,"provider_dealing_enabled":dealing,"status":"pending_verification","trading_enabled":false}));
+ }
+ if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
+ Ok(Json(serde_json::json!({"items":items})))
+}
 async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access_token:&str)->Result<Json<serde_json::Value>,StatusCode>{
  use futures_util::{SinkExt,StreamExt};
  use tokio_tungstenite::{connect_async,tungstenite::Message};
@@ -347,6 +368,7 @@ pub(crate) struct AccountsQuery { pub broker_id:String }
 pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<AccountsQuery>)->Result<Json<serde_json::Value>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;
  if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
+ if q.broker_id=="ig"{return discover_ig_accounts(&s,&owner_uid).await;}
  let providers=registry()?;let p=providers.get(&q.broker_id).ok_or(StatusCode::NOT_FOUND)?;
  let token=access_token(&s,&owner_uid,&q.broker_id).await?;
  if q.broker_id=="ctrader"{return discover_ctrader_accounts(&s,&owner_uid,p,&token).await;}
