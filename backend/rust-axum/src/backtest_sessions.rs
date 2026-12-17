@@ -1000,7 +1000,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{compare_phase_weight_snapshots, phase_elapsed_ms, validate_checkpoint_result};
+    use super::{build_final_session_context, compare_phase_weight_snapshots, phase_elapsed_ms, validate_checkpoint_result};
     use serde_json::json;
 
     fn valid_result() -> serde_json::Value {
@@ -1047,6 +1047,35 @@ mod checkpoint_result_tests {
     fn accepts_complete_simulated_result() {
         assert!(validate_checkpoint_result(&valid_result()).is_ok());
     }
+
+    #[test]
+    fn final_context_binds_every_phase_and_keeps_live_promotion_blocked() {
+        let snapshot = phase_snapshot("same", serde_json::json!([[1.0,0.2],[0.2,1.0]]));
+        let checkpoints = vec![
+            json!({"index":1,"status":"evaluated","run_id":"phase-1","historical_to_ms":1000,"learning_snapshot":snapshot}),
+            json!({"index":2,"status":"evaluated","run_id":"phase-2","historical_to_ms":2000,"learning_snapshot":snapshot})
+        ];
+        let result = valid_result();
+        let comparison = compare_phase_weight_snapshots(&checkpoints, None);
+        let context = build_final_session_context("session-test", &checkpoints, &result, &comparison);
+        assert_eq!(context["phase_count"], 2);
+        assert_eq!(context["all_phases_evaluated"], true);
+        assert_eq!(context["phases"][0]["phase_weight_record"], "session-test:1");
+        assert_eq!(context["phases"][1]["phase_weight_record"], "session-test:2");
+        assert_eq!(context["promotion"]["live_trading_authorized"], false);
+        assert_eq!(context["promotion"]["real_orders_submitted"], false);
+    }
+
+    #[test]
+    fn final_context_does_not_mark_incomplete_phases_as_evaluated() {
+        let checkpoints = vec![
+            json!({"index":1,"status":"evaluated","learning_snapshot":phase_snapshot("same", json!([[1.0]]))}),
+            json!({"index":2,"status":"failed"})
+        ];
+        let context = build_final_session_context("session-test", &checkpoints, &valid_result(), &json!({}));
+        assert_eq!(context["all_phases_evaluated"], false);
+    }
+
 
     fn phase_snapshot(fingerprint: &str, weights: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
