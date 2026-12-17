@@ -3431,15 +3431,11 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
-    // Live broker integrations are registered only through their native,
-    // provider-specific APIs. No terminal/desktop bridge is required.
+    // Concrete adapters are registered only when their descriptor is known
+    // and the corresponding credentials or OAuth configuration are present.
+    // With no configured provider the runtime registry remains empty.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    // Binance Spot currently exposes its verified native market-data adapter.
-    // Account trading methods remain fail-closed until the complete native
-    // order/protection/reconciliation lifecycle is implemented.
-    if broker_environment.credentials("binance_spot")
-        .is_some_and(|credentials| !credentials.account_ids().is_empty())
-    {
+    if crate::providers::is_configured("binance_spot", &broker_environment) {
         if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
             db.clone(), broker_environment.clone()
         ) {
@@ -3447,10 +3443,12 @@ pub(crate) async fn run(){
                 .expect("Binance Spot adapter registration must be unique");
         }
     }
-    broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
-        db.clone(), http_client.clone()
-    ))).expect("IG broker adapter registration must be unique");
-    if crate::broker_oauth::has_provider("ctrader") {
+    if crate::providers::is_configured("ig", &broker_environment) {
+        broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
+            db.clone(), http_client.clone()
+        ))).expect("IG broker adapter registration must be unique");
+    }
+    if crate::providers::is_configured("ctrader", &broker_environment) {
         broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
             db.clone(), http_client.clone()
         ))).expect("cTrader broker adapter registration must be unique");
