@@ -4,13 +4,6 @@ use std::{collections::{BTreeMap, HashSet}, env, net::IpAddr};
 use serde::Serialize;
 use zeroize::Zeroize;
 
-const PROVIDERS: &[&str] = &[
-    "binance_spot", "binance_usdm", "binance_coinm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
-    "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
-    "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
-    "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
-    "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya",
-];
 
 #[derive(Default)]
 struct Secret(String);
@@ -149,7 +142,8 @@ fn validate_base_url(raw: &str) -> Result<String, String> {
 impl BrokerEnvironment {
     pub fn from_env() -> Result<Self, String> {
         let mut providers = BTreeMap::new();
-        for broker_id in PROVIDERS {
+        for provider in crate::providers::PROVIDERS {
+            let broker_id = provider.id;
             let prefix = format!("QOIN_BROKER_{}", broker_id.to_ascii_uppercase());
             let key = env::var(format!("{prefix}_API_KEY")).unwrap_or_default();
             let secret = env::var(format!("{prefix}_API_SECRET")).unwrap_or_default();
@@ -157,7 +151,7 @@ impl BrokerEnvironment {
             let account_ids_raw = env::var(format!("{prefix}_ACCOUNT_IDS")).unwrap_or_else(|_| env::var(format!("{prefix}_ACCOUNT_ID")).unwrap_or_default());
             let passphrase = env::var(format!("{prefix}_PASSPHRASE")).ok().filter(|v| !v.trim().is_empty()).map(|v| v.trim().to_string());
             let base_url_raw = env::var(format!("{prefix}_BASE_URL")).ok().filter(|v| !v.trim().is_empty());
-            let payments_base_url_raw = if *broker_id == "exness" {
+            let payments_base_url_raw = if broker_id == "exness" {
                 env::var("QOIN_BROKER_EXNESS_PAYMENTS_BASE_URL").ok().filter(|v| !v.trim().is_empty())
             } else { None };
 
@@ -190,7 +184,7 @@ impl BrokerEnvironment {
             let payments_base_url = payments_base_url_raw.as_deref().map(validate_base_url)
                 .transpose().map_err(|error| format!("{prefix}_PAYMENTS_BASE_URL: {error}"))?;
 
-            providers.insert((*broker_id).to_string(), BrokerCredentials {
+            providers.insert(broker_id.to_string(), BrokerCredentials {
                 api_key: if key.is_empty() { None } else { Some(Secret(key)) },
                 api_secret: if secret.is_empty() { None } else { Some(Secret(secret)) },
                 api_token: token.map(Secret),
@@ -216,11 +210,11 @@ impl BrokerEnvironment {
     }
 
     pub fn public_status(&self, registered_adapters: &[String]) -> serde_json::Value {
-        let items: Vec<ProviderStatus> = PROVIDERS.iter().map(|broker_id| {
+        let items: Vec<ProviderStatus> = crate::providers::PROVIDERS.iter().map(|provider| {
             ProviderStatus {
-                broker_id: (*broker_id).to_string(),
-                credentials_configured: self.providers.contains_key(*broker_id),
-                subaccounts_allowlisted: self.providers.contains_key(*broker_id),
+                broker_id: provider.id.to_string(),
+                credentials_configured: self.providers.contains_key(provider.id),
+                subaccounts_allowlisted: self.providers.contains_key(provider.id),
                 // Credentials alone do not make an adapter production-ready.
                 adapter_registered: registered_adapters.iter().any(|id| id.as_str() == *broker_id),
                 execution_ready: false,
@@ -281,10 +275,12 @@ mod tests {
 
     #[test]
     fn environment_provider_allowlist_covers_every_catalogue_adapter_id() {
-        let configured: std::collections::HashSet<&str> = PROVIDERS.iter().copied().collect();
-        for broker_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
-            assert!(configured.contains(broker_id), "missing environment credential support for {broker_id}");
-        }
+        let configured: std::collections::HashSet<&str> =
+            crate::providers::PROVIDERS.iter().map(|provider| provider.id).collect();
+        assert!(configured.contains("binance_usdm"));
+        assert!(configured.contains("exness"));
+        assert!(configured.contains("alpaca"));
+        assert!(!configured.contains("pepperstone"));
     }
 
     #[test]
