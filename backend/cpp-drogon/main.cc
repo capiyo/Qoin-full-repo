@@ -582,9 +582,11 @@ int main() {
         const auto code = req->getParameter("code");
         const auto state = req->getParameter("state");
         const auto error = req->getParameter("error");
+        const auto errorDescription = req->getParameter("error_description");
         std::string path = "/broker-oauth/callback?code=" + drogon::utils::urlEncode(code)
             + "&state=" + drogon::utils::urlEncode(state);
         if (!error.empty()) path += "&error=" + drogon::utils::urlEncode(error);
+        if (!errorDescription.empty()) path += "&error_description=" + drogon::utils::urlEncode(errorDescription);
         proxyGet(req, std::move(callback), path);
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/broker-oauth/accounts", [](const drogon::HttpRequestPtr& req,
