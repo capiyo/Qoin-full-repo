@@ -2857,81 +2857,13 @@ fn spawn_scanner_worker(state: AppState) {
                             }
                         }
                         let submitted_client_order_id = client_order_id.clone();
-                        let submission = BrokerOrderSubmission {
-                            decision_id: format!("scanner:{}", signal_object_id.to_hex()),
-                            broker_id: broker_id.clone(),
-                            order: crate::broker_contract::NormalizedOrder {
-                                client_order_id,
-                                account_id: account_id.clone(),
-                                instrument_id: instrument.instrument_id,
-                                side,
-                                order_type: crate::broker_contract::OrderType::Market,
-                                quantity,
-                                limit_price: None,
-                                stop_price: None,
-                                time_in_force: None,
-                                reduce_only: false,
-                            },
-                            preflight: crate::broker_contract::ExecutionPreflight {
-                                protective_stop_price: Some(protective_stop_price),
-                            },
-                        };
-                        let execution_token = match env::var("QOIN_EXECUTION_TOKEN") {
-                            Ok(value) if !value.trim().is_empty() => value,
-                            _ => {
-                                tracing::warn!(owner_uid=%owner_uid,
-                                    "scanner live dispatch blocked because execution token is not configured");
-                                break;
-                            }
-                        };
-                        let scanner_secret = &state.auth_secret;
-                        if scanner_secret.len() < 32 {
-                            tracing::warn!(owner_uid=%owner_uid,
-                                "scanner live dispatch blocked because internal service authentication is not configured");
-                            break;
-                        }
-                        let mut scanner_headers = HeaderMap::new();
-                        let Ok(owner_header) = axum::http::HeaderValue::from_bytes(owner_uid.as_bytes()) else { continue; };
-                        let Ok(secret_header) = axum::http::HeaderValue::from_bytes(scanner_secret.as_bytes()) else { continue; };
-                        let Ok(execution_header) = axum::http::HeaderValue::from_bytes(execution_token.as_bytes()) else { continue; };
-                        scanner_headers.insert("x-qoin-scanner-owner", owner_header);
-                        scanner_headers.insert("x-qoin-scanner-worker", secret_header);
-                        scanner_headers.insert("x-qoin-execution-token", execution_header);
-                        let response = handlers::submit_live_order(
-                            State(state.clone()),
-                            scanner_headers,
-                            Json(submission),
-                        ).await.into_response();
-                        if response.status().is_success() {
-                            if let Err(error) = opportunities.update_one(
-                                doc! {
-                                    "owner_uid": &owner_uid,
-                                    "instrument_id": &instrument_id,
-                                    "strategy_version": &strategy_version,
-                                    "signal_ts_ms": signal_ts_ms
-                                },
-                                doc! { "$set": {
-                                    "broker_order_submitted": true,
-                                    "broker_client_order_id": &submitted_client_order_id,
-                                    "execution_state": "broker_acknowledged",
-                                    "execution_observed_at_ms": chrono::Utc::now().timestamp_millis()
-                                }},
-                                None,
-                            ).await {
-                                tracing::error!(error=%error, owner_uid=%owner_uid,
-                                    client_order_id=%submitted_client_order_id,
-                                    "broker acknowledgement succeeded but opportunity execution state update failed");
-                            }
-                            tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
-                                account_id=%account_id, instrument_id=%instrument_id,
-                                status=%response.status(), client_order_id=%submitted_client_order_id,
-                                "scanner order submitted through guarded live execution pipeline");
-                        } else {
-                            tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
-                                account_id=%account_id, instrument_id=%instrument_id,
-                                status=%response.status(), "scanner live order blocked by shared execution gates");
-                        }
-                    }
+                        tracing::debug!(
+                            owner_uid=%owner_uid,
+                            broker_id=%broker_id,
+                            account_id=%account_id,
+                            instrument_id=%instrument_id,
+                            "market-signal opportunity remains research-only; state-paced decisions are the sole live dispatch source"
+                        );
                     // Do not rewrite the shared market snapshot with owner-specific
                     // validation state. A single owner's approval must not change
                     // the raw signal lifecycle seen by other scanner owners.
