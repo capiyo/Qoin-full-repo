@@ -3870,7 +3870,12 @@ pub(crate) async fn ingest(
                                             } else {
                                                 match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
                                                     &schema, &learner, &adaptive_snapshot,
-                                                    &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+                                                    &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
+                                                        learning_only_ms: config.learning_only_ms,
+                                                        learned_weight: config.learned_weight,
+                                                        live_weight: config.live_weight,
+                                                        ..crate::adaptive_mechanics::AdaptiveMechanicsConfig::default()
+                                                    },
                                                 ) {
                                                     Ok(decision) => {
                                                         market_mechanics_action = Some(match decision.action.as_str() {
