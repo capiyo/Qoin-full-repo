@@ -8,7 +8,7 @@ const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
 fn historical_provider_supported(provider: &str) -> bool {
-    matches!(provider, "binance_usdm" | "binance_spot" | "exness")
+    crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
 }
 
 #[derive(Debug, Deserialize)]
@@ -73,7 +73,7 @@ pub(crate) async fn start(
     let provider = input.provider.trim().to_ascii_lowercase();
     if !historical_provider_supported(&provider) {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"unsupported historical stream provider; Binance Spot remains unavailable until its canonical CryptoSpot seven-variable live-parity profile is implemented"
+            "error":"unsupported historical stream provider"
         })));
     }
     let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
