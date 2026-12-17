@@ -392,9 +392,9 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     )->Result<Decimal,ContractError>{
         let account_id=order.account_id.parse::<u64>()
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
-        let symbol_id=order.instrument_id.parse::<i64>()
-            .filter(|value|*value>0)
-            .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
+        let symbol_id=order.instrument_id.parse::<i64>().ok()
+            .filter(|value| *value > 0)
+            .ok_or_else(|| ContractError::InvalidInstrument("cTrader instrument key must be its positive native symbol ID".into()))?;
         let spec=self.instrument_spec(owner_uid,&order.account_id,&order.instrument_id).await?;
         order.validate(&spec)?;
         // Open API volume is expressed in hundredths of the underlying unit.
