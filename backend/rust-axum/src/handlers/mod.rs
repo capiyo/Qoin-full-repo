@@ -3865,10 +3865,13 @@ pub(crate) async fn ingest(
                                                             tracing::error!(error=%error,
                                                                 instrument_id=%definition.instrument_id,
                                                                 "adaptive dynamic accumulator initialization failed");
-                                                            market_mechanics_action = Some("WAIT".to_owned());
-                                                            continue;
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"adaptive dynamic accumulator initialization failed",
+                                                                "event_persisted":false
+                                                            })));
                                                         }
                                                     };
+                                                    let mut observation_valid = complete;
                                                     if complete {
                                                         let values = values.into_iter().flatten().collect::<Vec<_>>();
                                                         if let Err(error) = dynamic_accumulator.update(
@@ -3879,21 +3882,24 @@ pub(crate) async fn ingest(
                                                             tracing::warn!(error=%error,
                                                                 instrument_id=%definition.instrument_id,
                                                                 "adaptive dynamic observation rejected");
-                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                            observation_valid = false;
                                                         }
                                                     }
                                                     session.adaptive_in_progress = Some(dynamic_accumulator.checkpoint());
                                                     let mut summary = dynamic_accumulator.summary(1, config.max_feed_gap_ms);
-                                                    summary.valid = summary.valid && complete
+                                                    summary.valid = summary.valid && observation_valid
                                                         && adaptive_snapshot.variables.iter().all(|observation|
                                                             observation.event_time_ms <= adaptive_snapshot.event_time_cutoff_ms
                                                                 && observation.available_at_ms <= adaptive_snapshot.event_time_cutoff_ms
                                                         );
                                                     if let Err(error) = ring.push(summary) {
-                                                        tracing::warn!(error=%error,
+                                                        tracing::error!(error=%error,
                                                             instrument_id=%definition.instrument_id,
                                                             "adaptive dynamic window history rejected");
-                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"adaptive dynamic window history rejected",
+                                                            "event_persisted":false
+                                                        })));
                                                     }
                                                 }
                                             }
