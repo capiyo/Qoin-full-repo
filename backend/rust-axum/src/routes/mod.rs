@@ -1837,7 +1837,10 @@ fn spawn_scanner_worker(state: AppState) {
                     for account_document in &owner_account_documents {
                         let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
                         let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
-                        if !broker_id.is_empty() && !account_id.is_empty() {
+                        if !broker_id.is_empty() && !account_id.is_empty()
+                            && account_quote_instrument_ids.contains_key(&(
+                                broker_id.clone(),account_id.clone(),native_symbol.clone()
+                            )){
                             provider_jobs.push((signal_id.clone(), native_symbol.clone(), broker_id, account_id));
                         }
                     }
