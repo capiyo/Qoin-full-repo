@@ -31,14 +31,41 @@ Example shape (placeholders only):
 }
 ```
 
-Only HTTPS endpoints are accepted. The authorization-code flow uses state, a ten-minute one-time state record, and PKCE S256. The callback exchanges the code server-side and stores encrypted tokens under the authenticated Funspot owner UID and provider ID. It redirects only to the fixed `QOIN_BROKER_OAUTH_RETURN_URL` and adds a non-secret completion status; the browser never receives tokens.
+Only HTTPS endpoints are accepted. The authorization-code flow uses state and a ten-minute one-time state record. PKCE S256 is enabled by default and may be disabled only for providers whose official flow does not support it. The callback exchanges the code server-side using provider-configured HTTP method, client-auth mode and token response field names and stores encrypted tokens under the authenticated Funspot owner UID and provider ID. It redirects only to the fixed `QOIN_BROKER_OAUTH_RETURN_URL` and adds a non-secret completion status; the browser never receives tokens.
+
+## cTrader Open API provider configuration
+
+cTrader does not use the generic form-POST token exchange or REST account-list endpoint. Its official flow uses an authorization URL, a GET request to `https://openapi.ctrader.com/apps/token`, and account discovery over the cTrader JSON WebSocket API on port 5036. The vault supports provider-specific token request/response mappings:
+
+```json
+{
+  "ctrader": {
+    "authorization_url": "https://id.ctrader.com/my/settings/openapi/grantingaccess/",
+    "token_url": "https://openapi.ctrader.com/apps/token",
+    "client_id": "<deployment-secret>",
+    "client_secret": "<deployment-secret>",
+    "redirect_uri": "https://<api-host>/api/v1/broker-oauth/callback",
+    "scopes": ["trading"],
+    "client_auth": "query",
+    "token_method": "get",
+    "pkce": false,
+    "authorization_params": {"product": "web"},
+    "access_token_field": "accessToken",
+    "refresh_token_field": "refreshToken",
+    "expires_in_field": "expiresIn",
+    "ctrader_environment": "live"
+  }
+}
+```
+
+Set `ctrader_environment` to `demo` for demo accounts. cTrader account discovery uses its official JSON WebSocket messages (application auth 2100/2101, account list 2149/2150); it does not use a REST account endpoint. The cTrader OAuth exchange and account discovery are implemented, but cTrader execution, account snapshots, symbol metadata, pricing, margin, native protection and reconciliation are still not implemented and remain fail-closed. No provider-side revocation endpoint is configured; disconnect removes the local grant without claiming to revoke consent at Spotware.
 
 ## API
 
 - `GET /api/v1/broker-oauth/start?broker_id=...` — authenticated; returns the provider authorization URL.
 - `GET /api/v1/broker-oauth/callback?code=...&state=...` — provider redirect; state is one-use and owner-bound.
 - `GET /api/v1/broker-oauth/connections` — authenticated, token-free list.
-- `GET /api/v1/broker-oauth/accounts?broker_id=...` — authenticated; calls the configured provider account endpoint with the server-held access token and maps account IDs/names using provider-specific JSON pointers and persists owner-scoped account mappings. Newly discovered accounts are deliberately `pending_verification` with `trading_enabled=false`; OAuth consent alone never authorizes execution.
+- `GET /api/v1/broker-oauth/accounts?broker_id=...` — authenticated; calls the configured provider account endpoint with the server-held access token and maps account IDs/names using provider-specific JSON pointers, or the cTrader JSON WebSocket account-list flow and persists owner-scoped account mappings. Newly discovered accounts are deliberately `pending_verification` with `trading_enabled=false`; OAuth consent alone never authorizes execution.
 - `POST /api/v1/broker-oauth/revoke?broker_id=...` — authenticated; calls the provider revocation endpoint when configured, then removes the local encrypted grant. The response distinguishes provider revocation success, failure, and unsupported.
 
 The provider registry must contain only providers with an official OAuth authorization-code flow and approved scopes. Providers that expose API keys or MT4/MT5 bridges must use their own documented credential/bridge adapter instead; do not invent OAuth endpoints or pass Google credentials to a broker.
