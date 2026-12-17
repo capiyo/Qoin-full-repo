@@ -72,7 +72,9 @@ function isAdaptiveReplayDecision(decision: QoinVectorDecision | null): decision
   const names = trace.feature_names;
   const attention = trace.attention;
   const learned = trace.learned_relationships;
-  if (!names?.length || !attention || !learned) return false;
+  // An empty discovered schema is meaningful: render zero variables and WAIT,
+  // rather than silently substituting the market's candidate-hint template.
+  if (!Array.isArray(names) || !Array.isArray(attention) || !Array.isArray(learned)) return false;
   const count = names.length;
   return attention.length === count
     && attention.every(row => row.length === count)
