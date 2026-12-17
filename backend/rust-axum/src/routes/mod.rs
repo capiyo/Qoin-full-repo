@@ -1875,6 +1875,7 @@ fn spawn_scanner_worker(state: AppState) {
                 let provider_semaphores = Arc::new(provider_semaphores);
                 let prefetch_owner_uid = owner_uid.clone();
                 let mut lease_heartbeat_at_ms = now_ms;
+                let account_quote_instrument_ids=Arc::new(account_quote_instrument_ids);
                 let prefetch_future = run_bounded_scanner_tasks(
                     provider_jobs,
                     global_limit,
@@ -1882,7 +1883,7 @@ fn spawn_scanner_worker(state: AppState) {
                         let state = state.clone();
                         let market_checks = market_checks.clone();
                         let provider_semaphores = provider_semaphores.clone();
-                        let account_quote_instrument_ids = Arc::new(account_quote_instrument_ids);
+                        let account_quote_instrument_ids = account_quote_instrument_ids.clone();
                         let prefetch_owner_uid = prefetch_owner_uid.clone();
                         move |(signal_id, native_symbol, broker_id, account_id)| {
                             let state = state.clone();
@@ -2081,7 +2082,13 @@ fn spawn_scanner_worker(state: AppState) {
                                     }
                                 }
                             }
-                            let prefetch_key = format!("{signal_id_for_check}|{broker_id}|{account_id}");
+                            let provider_instrument_id=match account_quote_instrument_ids.get(&(
+                                broker_id.clone(),account_id.clone(),native_symbol.clone()
+                            )){
+                                Some(value)=>value,
+                                None=>continue,
+                            };
+                            let prefetch_key = format!("{signal_id_for_check}|{broker_id}|{account_id}|{provider_instrument_id}");
                             let (adapter, account_result, instrument_result, quote_result, commission_result) =
                                 match prefetched_market_evidence.remove(&prefetch_key) {
                                     Some(value) => value,
