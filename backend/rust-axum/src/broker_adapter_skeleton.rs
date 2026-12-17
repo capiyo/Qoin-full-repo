@@ -79,7 +79,6 @@ provider_adapter!(BinanceUsdmAdapter, "binance_usdm");
 provider_adapter!(BinanceCoinmAdapter, "binance_coinm");
 provider_adapter!(BinanceSpotAdapter, "binance_spot");
 provider_adapter!(CoinbaseAdvancedTradeAdapter, "coinbase_advanced_trade");
-provider_adapter!(CTraderAdapter, "ctrader");
 provider_adapter!(KrakenSpotAdapter, "kraken_spot");
 provider_adapter!(BybitAdapter, "bybit");
 provider_adapter!(OkxAdapter, "okx");
