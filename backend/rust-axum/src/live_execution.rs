@@ -110,7 +110,7 @@ pub(crate) async fn scanner_lease_is_current(
         .map_err(|error| format!("scanner lease ownership check failed: {error}"))
 }
 
-fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
+pub(crate) fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
     let decision_id = decision_id.trim();
     let account_id = account_id.trim();
     if decision_id.is_empty() || account_id.is_empty() || decision_id.len() > 128 || account_id.len() > 128 {
