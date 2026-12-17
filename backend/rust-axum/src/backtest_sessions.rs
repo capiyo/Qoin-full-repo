@@ -154,6 +154,84 @@ pub(crate) async fn start(
 }
 
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct CancelBacktestSession {
+    session_id: String,
+}
+
+/// Owner-scoped cooperative cancellation; the worker observes this durable flag.
+pub(crate) async fn cancel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CancelBacktestSession>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let session_id = input.session_id.trim();
+    if session_id.is_empty() || session_id.len() > 64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid session_id is required"})));
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    match state.backtest_sessions.update_one(
+        doc!{"session_id":session_id,"owner_uid":&owner_uid,"status":{"$in":["queued","running","recovering"]}},
+        doc!{"$set":{"cancel_requested":true,"cancel_requested_at_ms":now,"updated_at_ms":now}},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
+        ),
+        Ok(_) => match state.backtest_sessions.find_one(doc!{"session_id":session_id,"owner_uid":&owner_uid}, None).await {
+            Ok(Some(document)) => (StatusCode::CONFLICT, Json(serde_json::json!({
+                "session_id":session_id,"status":document.get_str("status").unwrap_or("unknown"),
+                "error":"Backtest is no longer active and cannot be cancelled."
+            }))),
+            Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest session not found"}))),
+            Err(error) => {
+                tracing::error!(error=%error,session_id,"backtest cancellation lookup failed");
+                (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+            }
+        },
+        Err(error) => {
+            tracing::error!(error=%error,session_id,"backtest cancellation request failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest cancellation could not be recorded"})))
+        }
+    }
+}
+
+async fn cancellation_requested(state: &AppState, filter: &Document, lease_token: &str) -> bool {
+    matches!(state.backtest_sessions.find_one(doc!{
+        "session_id":filter.get_str("session_id").unwrap_or_default(),
+        "owner_uid":filter.get_str("owner_uid").unwrap_or_default(),
+        "worker_lease_token":lease_token,"cancel_requested":true,
+        "status":{"$in":["queued","running","recovering"]}
+    },None).await, Ok(Some(_)))
+}
+
+async fn finish_cancelled(state: &AppState, filter: &Document, lease_token: &str) {
+    let now = chrono::Utc::now().timestamp_millis();
+    if let Err(error) = state.backtest_sessions.update_one(doc!{
+        "session_id":filter.get_str("session_id").unwrap_or_default(),
+        "owner_uid":filter.get_str("owner_uid").unwrap_or_default(),
+        "worker_lease_token":lease_token,"cancel_requested":true,
+        "status":{"$in":["queued","running","recovering"]}
+    },doc!{"$set":{
+        "status":"cancelled","active_owner_uid":mongodb::bson::Bson::Null,
+        "worker_lease_expires_at_ms":0_i64,"updated_at_ms":now
+    }},None).await {
+        tracing::error!(error=%error,"cancelled backtest status could not be persisted");
+    }
+}
+
+async fn wait_for_cancellation(state: &AppState, filter: &Document, lease_token: &str) {
+    loop {
+        if cancellation_requested(state, filter, lease_token).await { return; }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
 pub(crate) async fn get_active(
     State(state): State<AppState>, headers: HeaderMap,
 ) -> impl IntoResponse {
@@ -504,13 +582,27 @@ async fn run_session(
         tracing::warn!(session_id=%session_id, "autonomous backtest worker could not confirm its lease; exiting");
         return;
     }
+    if cancellation_requested(&state, &filter, &worker_lease_token).await {
+        finish_cancelled(&state, &filter, &worker_lease_token).await;
+        return;
+    }
     let checkpoint_count = phase_durations_ms.len() as i64;
     for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
         let elapsed_at_checkpoint = phase_elapsed_ms(&phase_durations_ms, checkpoint as usize);
         let due = started.saturating_add(elapsed_at_checkpoint);
         let now = chrono::Utc::now().timestamp_millis();
         if due > now {
-            tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)) => {},
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                    return;
+                }
+            }
+        }
+        if cancellation_requested(&state, &filter, &worker_lease_token).await {
+            finish_cancelled(&state, &filter, &worker_lease_token).await;
+            return;
         }
         let cutoff = if checkpoint == checkpoint_count { to_ms } else {
             from_ms.saturating_add(((to_ms-from_ms) as i128 * elapsed_at_checkpoint as i128 / duration_ms.max(1) as i128) as i64)
@@ -535,10 +627,24 @@ async fn run_session(
         // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
         let mut attempt = Err("provider replay was not attempted".to_owned());
         for retry in 0..3 {
-            attempt = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone()).await;
+            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone());
+            tokio::pin!(provider_future);
+            attempt = tokio::select! {
+                result = &mut provider_future => result,
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                    return;
+                }
+            };
             if attempt.is_ok() { break; }
             if retry < 2 {
-                tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))) => {},
+                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                        finish_cancelled(&state, &filter, &worker_lease_token).await;
+                        return;
+                    }
+                }
             }
         }
         let completed_at = chrono::Utc::now().timestamp_millis();
