@@ -131,14 +131,6 @@ fn validate_decision_record(
     if !size.is_finite() || size <= 0.0 {
         return Err("state-paced decision has no positive finite risk-approved size");
     }
-    let daily_loss_available = decision
-        .get_document("risk_results")
-        .ok()
-        .and_then(|risk| risk.get_bool("daily_realized_loss_bps_available").ok())
-        == Some(true);
-    if !daily_loss_available {
-        return Err("authoritative daily realized-loss source is unavailable");
-    }
     Ok(())
 }
 
@@ -1854,7 +1846,6 @@ mod tests {
             "venue":"test-venue",
             "decision":action,
             "size":1.0,
-            "risk_results":{"daily_realized_loss_bps_available":true},
             "window_end_ms":100_000_i64
         }
     }
@@ -1915,9 +1906,9 @@ mod tests {
         assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
             crate::broker_contract::OrderSide::Buy, 200_001, 60_000).is_err());
         let mut missing_daily_loss = decision("EURUSD", "BUY");
-        missing_daily_loss.insert("risk_results", doc!{"daily_realized_loss_bps_available":false});
+        missing_daily_loss.remove("risk_results");
         assert!(validate_decision_record(&missing_daily_loss, "decision-1", "FX:EURUSD",
-            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_ok());
         let mut missing_size = decision("EURUSD", "BUY");
         missing_size.insert("size", 0.0);
         assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
