@@ -157,6 +157,10 @@ pub struct SessionState<const D: usize> {
     pub adaptive_ring: Option<DynamicWindowRing>,
     #[serde(default)]
     pub adaptive_in_progress: Option<DynamicAccumulatorCheckpoint>,
+    /// Adaptive position lifecycle is persisted separately from the V1 position
+    /// record so arbitrary feature dimensions never enter a seven-slot snapshot.
+    #[serde(default)]
+    pub pending_adaptive_position: Option<DynamicPositionRecord>,
 }
 pub type V1SessionState = SessionState<7>;
 
