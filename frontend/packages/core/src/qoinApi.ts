@@ -525,7 +525,7 @@ export function discoverQoinBrokerOAuthAccounts(brokerId:string):Promise<{items:
   return authenticatedQoinRequest("/api/v1/broker-oauth/accounts?broker_id="+encodeURIComponent(brokerId));
 }
 /** Revokes the local grant and deletes its encrypted token material. */
-export function revokeQoinBrokerOAuth(brokerId:string):Promise<{revoked:boolean;broker_id:string}> {
+export function revokeQoinBrokerOAuth(brokerId:string):Promise<{revoked:boolean;broker_id:string;provider_revocation?:"revoked"|"revocation_failed"|"not_supported"}> {
   return authenticatedQoinRequest("/api/v1/broker-oauth/revoke?broker_id="+encodeURIComponent(brokerId),{method:"POST",body:JSON.stringify({})});
 }
 
