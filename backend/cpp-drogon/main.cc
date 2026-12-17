@@ -574,6 +574,10 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/brokers/configuration");
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/ig/session", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        proxyPostJson(req, std::move(callback), "/broker-oauth/ig/session");
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/broker-oauth/providers", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         proxyGet(req, std::move(callback), "/broker-oauth/providers");
