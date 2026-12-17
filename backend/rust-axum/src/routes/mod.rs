@@ -52,6 +52,7 @@ async fn ingest_broker_account_quote_into_engine(
         return false;
     }
     let native_symbol = format!("{}_{}", spec.broker_symbol, broker_id.to_ascii_uppercase());
+    if native_symbol.len() > 96 { return false; }
     let definition = crate::market_instrument::InstrumentDefinition {
         instrument_id: format!("broker:{}:{}", broker_id, spec.instrument_id),
         market_class,
