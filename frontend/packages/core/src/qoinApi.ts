@@ -506,6 +506,10 @@ export function getQoinBrokerOAuthProviders():Promise<{items:string[]}> {
   return authenticatedQoinRequest("/api/v1/broker-oauth/providers");
 }
 
+/** Connects IG through its official session-v3 token flow; credentials are sent once and never retained by the client. */
+export function connectIgSessionV3(input:{identifier:string;password:string;api_key:string;environment:"live"|"demo"}):Promise<{items:Array<{broker_id:string;account_id:string;name:string;account_type:string;currency:string;provider_dealing_enabled:boolean;status:string;trading_enabled:boolean}>;auth_method:string}> {
+  return authenticatedQoinRequest("/api/v1/broker-oauth/ig/session",{method:"POST",body:JSON.stringify(input)});
+}
 /** Starts the configured official OAuth authorization-code + PKCE flow for a broker. */
 export async function startQoinBrokerOAuth(brokerId: string): Promise<{authorization_url:string;state_expires_at_ms:number;broker_id:string}> {
   if (!/^[a-z0-9_-]{1,64}$/.test(brokerId)) throw new Error("Invalid broker identifier");
