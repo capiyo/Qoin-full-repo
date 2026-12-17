@@ -2167,6 +2167,23 @@ fn spawn_scanner_worker(state: AppState) {
                                 "scanner skipped order because deterministic client id exceeds broker contract limit");
                             continue;
                         }
+                        // A prior accepted or unresolved attempt is never retried
+                        // under a new client id. The unique order ledger remains the
+                        // final concurrency fence across scanner replicas.
+                        match state.orders.find_one(doc! {
+                            "owner_uid": &owner_uid,
+                            "client_order_id": &client_order_id
+                        }, None).await {
+                            Ok(Some(_)) => continue,
+                            Ok(None) => {},
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                    broker_id=%broker_id, account_id=%account_id,
+                                    "scanner cannot verify prior order intent; refusing dispatch");
+                                continue;
+                            }
+                        }
+                        let submitted_client_order_id = client_order_id.clone();
                         let submission = BrokerOrderSubmission {
                             decision_id: format!("scanner:{}", signal_object_id.to_hex()),
                             broker_id: broker_id.clone(),
@@ -2213,9 +2230,29 @@ fn spawn_scanner_worker(state: AppState) {
                             Json(submission),
                         ).await.into_response();
                         if response.status().is_success() {
+                            if let Err(error) = opportunities.update_one(
+                                doc! {
+                                    "owner_uid": &owner_uid,
+                                    "instrument_id": &instrument_id,
+                                    "strategy_version": &strategy_version,
+                                    "signal_ts_ms": signal_ts_ms
+                                },
+                                doc! { "$set": {
+                                    "broker_order_submitted": true,
+                                    "broker_client_order_id": &submitted_client_order_id,
+                                    "execution_state": "broker_acknowledged",
+                                    "execution_observed_at_ms": chrono::Utc::now().timestamp_millis()
+                                }},
+                                None,
+                            ).await {
+                                tracing::error!(error=%error, owner_uid=%owner_uid,
+                                    client_order_id=%submitted_client_order_id,
+                                    "broker acknowledgement succeeded but opportunity execution state update failed");
+                            }
                             tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
                                 account_id=%account_id, instrument_id=%instrument_id,
-                                status=%response.status(), "scanner order submitted through guarded live execution pipeline");
+                                status=%response.status(), client_order_id=%submitted_client_order_id,
+                                "scanner order submitted through guarded live execution pipeline");
                         } else {
                             tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
                                 account_id=%account_id, instrument_id=%instrument_id,
