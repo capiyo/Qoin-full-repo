@@ -5,6 +5,8 @@
 
 use crate::{broker_contract::AssetClass, broker_env::BrokerEnvironment};
 
+pub mod binance_usdm;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderDescriptor {
     pub id: &'static str,
