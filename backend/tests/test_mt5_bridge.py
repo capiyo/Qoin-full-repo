@@ -194,6 +194,14 @@ class Mt5BridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "trade server"):
                 BRIDGE.account_for("hfm", "77")
 
+        with patch.object(BRIDGE, "require_terminal", return_value=terminal), \
+             patch.dict(BRIDGE.ACCOUNT_MAP, {"exness":["77"], "hfm":["77"]}, clear=True), \
+             patch.dict(BRIDGE.SERVER_MAP, {
+                 "exness":["Exness-MT5Trial"], "hfm":["Exness-MT5Trial"],
+             }, clear=True):
+            with self.assertRaisesRegex(PermissionError, "ambiguous"):
+                BRIDGE.account_for("exness", "77")
+
     def test_account_snapshot_fails_closed_when_daily_deal_history_is_unavailable(self):
         account = SimpleNamespace(
             login=77, currency="USD", balance=1000, equity=1000,
