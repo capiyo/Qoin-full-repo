@@ -244,6 +244,48 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
 
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IgSessionConnectRequest { pub identifier:String, pub password:String, pub api_key:String, #[serde(default="default_ig_environment")] pub environment:String }
+fn default_ig_environment()->String{"demo".into()}
+fn json_i64(value:Option<&serde_json::Value>,default:i64)->i64{value.and_then(|v|v.as_i64().or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok()))).unwrap_or(default)}
+
+/// IG's official session-v3 flow returns OAuth access/refresh tokens; credentials are never persisted.
+pub(crate) async fn connect_ig_session_v3(State(s):State<AppState>,headers:HeaderMap,Json(input):Json<IgSessionConnectRequest>)->Result<Json<serde_json::Value>,StatusCode>{
+ let (owner_uid,_)=owner(&s,&headers).await?;
+ if input.identifier.is_empty()||input.identifier.len()>30||!input.identifier.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')||input.password.is_empty()||input.password.len()>350||input.api_key.is_empty()||input.api_key.len()>512||!matches!(input.environment.as_str(),"live"|"demo"){return Err(StatusCode::BAD_REQUEST);}
+ let base=if input.environment=="live"{"https://api.ig.com/gateway/deal"}else{"https://demo-api.ig.com/gateway/deal"};
+ let response=s.http_client.post(format!("{}/session",base)).header("X-IG-API-KEY",&input.api_key).header("Version","3").header("Accept","application/json; charset=UTF-8").json(&serde_json::json!({"identifier":input.identifier,"password":input.password})).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ if !response.status().is_success(){tracing::warn!(status=%response.status(),"IG session-v3 authentication rejected");return Err(StatusCode::UNAUTHORIZED);}
+ let payload:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let oauth=payload.get("oauthToken").ok_or(StatusCode::BAD_GATEWAY)?;
+ let access=oauth.get("access_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
+ let refresh=oauth.get("refresh_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
+ let expires=json_i64(oauth.get("expires_in"),60).clamp(1,86400);
+ let token_set=serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","api_key":input.api_key,"base_url":base});
+ let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if key.len()!=32{return Err(StatusCode::SERVICE_UNAVAILABLE);}
+ use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
+ let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let plaintext=serde_json::to_vec(&token_set).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ let mut nonce=[0u8;12];OsRng.fill_bytes(&mut nonce);
+ let encrypted=cipher.encrypt(Nonce::from_slice(&nonce),plaintext.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ s.database.collection::<Document>("broker_oauth_connections").update_one(doc!{"owner_uid":&owner_uid,"broker_id":"ig"},doc!{"$set":{"owner_uid":&owner_uid,"broker_id":"ig","encrypted_tokens":URL_SAFE_NO_PAD.encode(encrypted),"nonce":URL_SAFE_NO_PAD.encode(nonce),"token_encryption":"AES-256-GCM","expires_at_ms":now_ms()+expires*1000,"status":"authorized","auth_method":"ig_session_v3","environment":&input.environment,"updated_at":DateTime::now()},"$setOnInsert":{"created_at":DateTime::now()}},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let accounts=payload.get("accounts").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
+ let mut items=Vec::new();
+ for account in accounts{
+   let id=account.get("accountId").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()&&v.len()<=30).ok_or(StatusCode::BAD_GATEWAY)?;
+   let name=account.get("accountName").and_then(serde_json::Value::as_str).unwrap_or(id);
+   let account_type=account.get("accountType").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+   let currency=account.get("currencyIsoCode").and_then(serde_json::Value::as_str).unwrap_or("");
+   let dealing_enabled=account.get("dealingEnabled").and_then(serde_json::Value::as_bool).unwrap_or(false);
+   s.broker_accounts.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"ig","account_id":id},doc!{"$setOnInsert":{"owner_uid":&owner_uid,"broker_id":"ig","account_id":id,"account_name":name,"account_type":if input.environment=="live"{"live"}else{"demo"},"base_currency":currency,"status":"pending_verification","trading_enabled":false,"source":"ig_session_v3","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"provider_account_type":account_type,"provider_dealing_enabled":dealing_enabled,"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   items.push(serde_json::json!({"broker_id":"ig","account_id":id,"name":name,"account_type":account_type,"currency":currency,"provider_dealing_enabled":dealing_enabled,"status":"pending_verification","trading_enabled":false}));
+ }
+ if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
+ Ok(Json(serde_json::json!({"items":items,"auth_method":"ig_session_v3"})))
+}
+#[derive(Deserialize)]
 pub(crate) struct AccountsQuery { pub broker_id:String }
 
 /// Provider-configured account discovery. JSON pointers are explicit per
