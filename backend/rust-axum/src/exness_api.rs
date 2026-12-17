@@ -470,8 +470,8 @@ impl ExnessApiClient {
         }
         // The account event stream must be live before any mutating request.
         self.ensure_transaction_stream().await?;
-        self.reserve_operation("open_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
+        self.reserve_operation("open_position", idempotency_key).await?;
         let acknowledgement = match self.request_json_at(
             &origin, reqwest::Method::POST,
             &format!("/v1/trading/accounts/{}/positions", self.account_id),
@@ -501,8 +501,8 @@ impl ExnessApiClient {
             return Err("invalid Exness position close identity, volume or idempotency key".into());
         }
         self.ensure_transaction_stream().await?;
-        self.reserve_operation("close_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
+        self.reserve_operation("close_position", idempotency_key).await?;
         let base_path = format!("/v1/trading/accounts/{}/positions/{position_id}", self.account_id);
         let path = if let Some(quantity) = volume {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
@@ -537,8 +537,8 @@ impl ExnessApiClient {
             return Err("invalid Exness order amendment identity, body or idempotency key".into());
         }
         self.ensure_transaction_stream().await?;
-        self.reserve_operation("modify_active_order", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
+        self.reserve_operation("modify_active_order", idempotency_key).await?;
         let acknowledgement = match self.request_json_at(
             &origin, reqwest::Method::PATCH,
             &format!("/v1/trading/accounts/{}/orders/{order_id}", self.account_id),
