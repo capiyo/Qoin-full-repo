@@ -1409,12 +1409,23 @@ export default function App() {
   function openInstrument(item: Instrument) {
     setHistoricalMechanicsFrames(null);
     setMechanicsTab("vector");
-    // Clicking an Archive/Explore card opens the standard full-page live mechanics view.
+    // Desktop web and Tauri keep Archive and Mechanics side-by-side; selecting a
+    // card updates the dock instead of navigating to a separate mechanics page.
+    if (window.matchMedia("(min-width: 1100px)").matches) {
+      setSelected(item);
+      rememberCardMode(item.symbol, "live");
+      return;
+    }
     navigateToInstrument(item, "live");
   }
 
   function switchInstrumentMode(item: Instrument, mode: InstrumentMode) {
     rememberCardMode(item.symbol, mode);
+    if (window.matchMedia("(min-width: 1100px)").matches) {
+      setSelected(item);
+      if (mode === "live") setHistoricalMechanicsFrames(null);
+      return;
+    }
     const path = instrumentRoute(item, mode);
     window.history.pushState({ qoinInstrument: item.symbol, mode }, "", path);
     setRoutePath(path);
@@ -1816,7 +1827,21 @@ export default function App() {
   }, [instruments, validatedOpportunities]);
   const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
 
-  // Keep the homepage as the initial desktop state. Mechanics opens only after a user selects an instrument.
+  // Desktop always keeps the first visible Archive instrument loaded in Mechanics.
+  // Preserve the user's selection while it remains in the filtered Archive list.
+  useEffect(() => {
+    if (!window.matchMedia("(min-width: 1100px)").matches) return;
+    if (!filteredArchived.length) {
+      setSelected(null);
+      return;
+    }
+    if (!selected || !filteredArchived.some((item) => item.symbol === selected.symbol && item.engineVenue === selected.engineVenue)) {
+      setHistoricalMechanicsFrames(null);
+      setMechanicsTab("vector");
+      setSelected(filteredArchived[0]);
+    }
+  }, [filteredArchived, selected?.symbol, selected?.engineVenue]);
+
 
   void CardContributionGraph;
 
