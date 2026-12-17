@@ -802,8 +802,12 @@ fn build_market_profile_snapshot(
                 } else {
                     0.0
                 },
-                source: available
-                    .then(|| format!("state_paced_rolling:{}:{}", event.venue, event.symbol)),
+                // Provenance is feature-specific: a trade-derived flow value
+                // cannot be mistaken for a book, funding, or open-interest feed.
+                source: available.then(|| format!(
+                    "state_paced_rolling:{}:{}:{}",
+                    event.venue, event.symbol, variable.key,
+                )),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
             }
@@ -865,7 +869,6 @@ fn adaptive_schema_for_profile(
             "derivative_order_flow",
         ][..],
     };
-    let source = format!("state_paced_rolling:{venue_id}:{symbol}");
     let selected = definitions.iter()
         .filter(|item| adapter_supported.contains(&item.key))
         .collect::<Vec<_>>();
@@ -875,10 +878,12 @@ fn adaptive_schema_for_profile(
         market_type: market_type.to_owned(),
         supported_variable_keys: selected.iter().map(|item| item.key.to_owned()).collect(),
     };
+    // The schema records the exact adapter feature path for every coordinate.
+    // This is checked again against every observation by the adaptive evaluator.
     let capabilities = selected.iter().map(|item| ProviderVariableCapability {
         key: item.key.to_owned(),
         label: item.label.to_owned(),
-        source: source.clone(),
+        source: format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key),
         prior_directional_weight: item.directional_weight,
         enabled: true,
     }).collect::<Vec<_>>();
