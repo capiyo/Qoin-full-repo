@@ -183,7 +183,13 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
         }
         auto forwarded = drogon::HttpResponse::newHttpResponse();
         forwarded->setStatusCode(response->getStatusCode());
-        forwarded->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+        const auto location = response->getHeader("location");
+        if (!location.empty()) {
+            // Preserve Axum OAuth callback redirects through the public gateway.
+            forwarded->addHeader("location", location);
+        } else {
+            forwarded->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+        }
         forwarded->setBody(std::string(response->getBody()));
         callback(forwarded);
     });
