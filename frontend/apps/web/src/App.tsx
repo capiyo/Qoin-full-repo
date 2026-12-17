@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -516,8 +516,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{
     if(!session || !["queued","running","recovering"].includes(session.status))return;
     let active=true;
-    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All configured historical checkpoints have been evaluated.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
-    void poll();const timer=window.setInterval(()=>void poll(),5000);
+    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All configured historical checkpoints have been evaluated.");}else if(next.status==="cancelled"){setBusy(false);setStatus("Backtest cancelled. Completed checkpoints are retained; no live orders were submitted.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
+    void poll();const timer=window.setInterval(()=>void poll(),1500);
     return()=>{active=false;window.clearInterval(timer);};
   },[session?.session_id,session?.status]);
   const sessionElapsedMs=session?Math.max(0,Math.min(session.duration_ms,Date.now()-session.started_at_ms)):0;
@@ -588,6 +588,16 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{if(!sessionStarted)setBusy(false);}
   };
+  const cancel=async()=>{
+    if(!session || !["queued","running","recovering"].includes(session.status) || session.cancel_requested)return;
+    try{
+      await cancelQoinBacktestSession(session.session_id);
+      setSession(current=>current?{...current,cancel_requested:true}:current);
+      setStatus("Cancellation requested. The historical replay will stop at its next safe checkpoint.");
+    }catch(error){
+      setSessionError(error instanceof Error?error.message:"Backtest cancellation could not be confirmed.");
+    }
+  };
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
@@ -610,17 +620,17 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
-    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>
+    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
-        <div><span>Session</span><strong>{session.status}</strong></div>
+        <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
         <div><span>Checkpoint</span><strong>{session.checkpoint_index}/{session.checkpoint_count}</strong></div>
         <div><span>Elapsed</span><strong>{formatSessionTime(sessionElapsedMs)}</strong></div>
         <div><span>Remaining</span><strong>{formatSessionTime(sessionRemainingMs)}</strong></div>
         <div><span>Next review</span><strong>{session.status==="completed"?"Complete":new Date(session.next_checkpoint_at_ms).toLocaleTimeString()}</strong></div>
         <div><span>Latest simulated fills</span><strong>{session.checkpoints.at(-1)?.simulated_fills??0}</strong></div>
       </div>
-      <progress aria-label="Backtest session progress" value={session.checkpoint_index} max={session.checkpoint_count}/>
+      <div className="backtest-progress-heading"><span>Verified checkpoint progress</span><strong>{Math.round(session.checkpoint_index/Math.max(1,session.checkpoint_count)*100)}%</strong></div><progress aria-label="Backtest session progress" value={session.checkpoint_index} max={session.checkpoint_count}/>
       <ol className="backtest-checkpoint-list">{Array.from({length:session.checkpoint_count},(_,index)=>{
         const item=session.checkpoints.find(checkpoint=>checkpoint.index===index+1);
         return <li key={index} data-state={item?.status|| (session.checkpoint_index>index?"evaluated":"pending")}>
