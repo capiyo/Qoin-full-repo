@@ -152,7 +152,8 @@ async fn ingest_broker_account_quote_into_engine(
     if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
         || spec.validate().is_err()
         || !spec.broker_id.eq_ignore_ascii_case(broker_id)
-        || !spec.venue_id.eq_ignore_ascii_case(broker_id)
+        || spec.venue_id.trim().is_empty()
+        || spec.venue_id.len() > 64
         || !quote.broker_id.eq_ignore_ascii_case(broker_id)
         || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
@@ -165,7 +166,7 @@ async fn ingest_broker_account_quote_into_engine(
     let definition = crate::market_instrument::InstrumentDefinition {
         instrument_id: format!("broker:{}:{}", broker_id, spec.instrument_id),
         market_class,
-        venue_id: broker_id.to_owned(),
+        venue_id: spec.venue_id.clone(),
         native_symbol: native_symbol.clone(),
         underlying_instrument_id: None,
         base_currency: spec.base_currency.clone(),
@@ -206,7 +207,7 @@ async fn ingest_broker_account_quote_into_engine(
     let event = MarketEvent {
         event_id: format!("broker_quote:{}:{}:{}:{}:{}", broker_id, native_symbol,
             quote.observed_at_ms, bid, ask),
-        venue: broker_id.to_owned(),
+        venue: spec.venue_id.clone(),
         symbol: native_symbol,
         event_type: "book".to_owned(),
         ts_ms: quote.observed_at_ms,
