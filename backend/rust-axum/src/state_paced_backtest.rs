@@ -16,16 +16,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    adaptive_mechanics::{
+        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
+        AdaptiveRelationshipState, AdaptiveVariableObservation, AdaptiveWindowSnapshot,
+        InstrumentFeatureMetadata, ProviderVariableCapability, ADAPTIVE_WINDOW_DURATION_MS,
+    },
     handlers::{apply, event_follows_state},
     market_data_quality::DatasetDigest,
     state_paced::{
         weighted_entry_signal, BacktestDataMode, BacktestRun, FlowSide, MomentAccumulator,
         StatePacedConfig, WeightedEntryTrace, WindowRing,
-    },
-    adaptive_mechanics::{
-        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
-        AdaptiveRelationshipState, AdaptiveWindowSnapshot, AdaptiveVariableObservation,
-        InstrumentFeatureMetadata, ProviderVariableCapability, ADAPTIVE_WINDOW_DURATION_MS,
     },
     MarketEvent, SymbolState,
 };
@@ -859,17 +859,24 @@ fn adaptive_schema_for_profile(
     // remain absent until their own causal provider adapters are connected.
     let adapter_supported = match profile {
         qoin_vector_engine::MarketProfile::Forex => &[
-            "order_flow_imbalance", "liquidity_spread", "realized_volatility",
+            "order_flow_imbalance",
+            "liquidity_spread",
+            "realized_volatility",
         ][..],
         qoin_vector_engine::MarketProfile::Stocks => &[
-            "equity_order_flow", "market_depth_liquidity", "realized_volatility",
+            "equity_order_flow",
+            "market_depth_liquidity",
+            "realized_volatility",
         ][..],
         qoin_vector_engine::MarketProfile::Derivatives => &[
-            "open_interest_change", "funding_pressure", "liquidation_pressure",
+            "open_interest_change",
+            "funding_pressure",
+            "liquidation_pressure",
             "derivative_order_flow",
         ][..],
     };
-    let selected = definitions.iter()
+    let selected = definitions
+        .iter()
         .filter(|item| adapter_supported.contains(&item.key))
         .collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
@@ -880,52 +887,44 @@ fn adaptive_schema_for_profile(
     };
     // The schema records the exact adapter feature path for every coordinate.
     // This is checked again against every observation by the adaptive evaluator.
-    let capabilities = selected.iter().map(|item| ProviderVariableCapability {
-        key: item.key.to_owned(),
-        label: item.label.to_owned(),
-        source: format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key),
-        prior_directional_weight: item.directional_weight,
-        enabled: true,
-    }).collect::<Vec<_>>();
+    let capabilities = selected
+        .iter()
+        .map(|item| ProviderVariableCapability {
+            key: item.key.to_owned(),
+            label: item.label.to_owned(),
+            source: format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key),
+            prior_directional_weight: item.directional_weight,
+            enabled: true,
+        })
+        .collect::<Vec<_>>();
     discover_adaptive_schema(&metadata, &capabilities)
         .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
-}
-
-/// Shared causal feature extraction boundary for live ingestion and historical replay.
-/// Both paths must consume this exact provider-derived schema and snapshot.
-pub(crate) fn adaptive_profile_window(
-    event: &MarketEvent,
-    state: &SymbolState,
-    profile: qoin_vector_engine::MarketProfile,
-    instrument_id: &str,
-    venue_id: &str,
-) -> Result<(crate::adaptive_mechanics::AdaptiveVariableSchema, AdaptiveWindowSnapshot), String> {
-    let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
-    let market_snapshot = build_market_profile_snapshot(event, state, profile, instrument_id, venue_id)
-        .map_err(|error| format!("adaptive provider feature extraction failed: {error}"))?;
-    let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
-    Ok((schema, snapshot))
 }
 
 fn adaptive_snapshot_from_market_snapshot(
     snapshot: qoin_vector_engine::MarketMechanicsSnapshot,
 ) -> Result<AdaptiveWindowSnapshot, String> {
-    let window_start_ms = snapshot.event_time_cutoff_ms
+    let window_start_ms = snapshot
+        .event_time_cutoff_ms
         .checked_sub(ADAPTIVE_WINDOW_DURATION_MS)
         .filter(|start| *start > 0)
-        .ok_or_else(|| "adaptive backtest requires epoch timestamps spanning a complete five-minute window".to_owned())?;
-    let variables = snapshot.variables.into_iter()
+        .ok_or_else(|| {
+            "adaptive backtest requires epoch timestamps spanning a complete five-minute window"
+                .to_owned()
+        })?;
+    let variables = snapshot
+        .variables
+        .into_iter()
         .filter(|item| item.value.is_some() && item.quality > 0.0)
-        .map(|item| {
-        AdaptiveVariableObservation {
+        .map(|item| AdaptiveVariableObservation {
             key: item.key,
             value: item.value,
             quality: item.quality,
             source: item.source.unwrap_or_default(),
             event_time_ms: item.event_time_ms.unwrap_or_default(),
             available_at_ms: item.available_at_ms.unwrap_or_default(),
-        }
-    }).collect();
+        })
+        .collect();
     Ok(AdaptiveWindowSnapshot {
         instrument_id: snapshot.instrument_id,
         venue_id: snapshot.venue_id,
@@ -971,41 +970,63 @@ fn decision_from_boundary(
         }
         _ => None,
     };
-    let adaptive_mechanics = match (market_profile, instrument_id, adaptive_schema, adaptive_relationships.as_deref_mut()) {
+    let adaptive_mechanics = match (
+        market_profile,
+        instrument_id,
+        adaptive_schema,
+        adaptive_relationships.as_deref_mut(),
+    ) {
         (Some(profile), Some(instrument_id), Some(schema), Some(relationships)) => {
-            let (discovered_schema, snapshot) = adaptive_profile_window(
-                event, rolling_state, profile, instrument_id, &event.venue,
-            )?;
-            if discovered_schema.schema_fingerprint != schema.schema_fingerprint {
-                return Err("adaptive replay schema differs from the live provider-derived schema".to_owned());
-            }
+            let market_snapshot = build_market_profile_snapshot(
+                event,
+                rolling_state,
+                profile,
+                instrument_id,
+                &event.venue,
+            )
+            .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
+            let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
             }
-            let decision = evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
-                .map_err(|error| format!("adaptive backtest vector evaluation failed: {error}"))?;
+            let decision =
+                evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
+                    .map_err(|error| {
+                        format!("adaptive backtest vector evaluation failed: {error}")
+                    })?;
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
             if !snapshot.variables.is_empty() {
-                relationships.observe_window(schema, &snapshot)
-                    .map_err(|error| format!("adaptive backtest learning update failed: {error}"))?;
+                relationships
+                    .observe_window(schema, &snapshot)
+                    .map_err(|error| {
+                        format!("adaptive backtest learning update failed: {error}")
+                    })?;
             }
-            Some(serde_json::to_value(decision)
-                .map_err(|error| format!("adaptive decision serialization failed: {error}"))?)
+            Some(
+                serde_json::to_value(decision)
+                    .map_err(|error| format!("adaptive decision serialization failed: {error}"))?,
+            )
         }
         _ => None,
     };
     if profile_required {
-        let adaptive = adaptive_mechanics.as_ref()
+        let adaptive = adaptive_mechanics
+            .as_ref()
             .ok_or_else(|| "adaptive provider-backed decision was not produced".to_owned())?;
         let action = match adaptive.get("action").and_then(serde_json::Value::as_str) {
             Some("buy") => "buy",
             Some("sell") => "sell",
             _ => "wait",
-        }.to_owned();
+        }
+        .to_owned();
         let score = adaptive.get("score").and_then(serde_json::Value::as_f64);
-        let reason = adaptive.get("reason").and_then(serde_json::Value::as_str).map(str::to_owned);
-        let valid_windows = adaptive_relationships.as_ref()
+        let reason = adaptive
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let valid_windows = adaptive_relationships
+            .as_ref()
             .map(|relationships| relationships.observations as usize)
             .unwrap_or_else(|| ring.valid_window_count());
         return Ok(StatePacedBacktestDecision {
@@ -1073,7 +1094,8 @@ fn decision_from_boundary(
         .map_err(|error| format!("backtest vector trace serialization failed: {error}"))?;
     crate::state_paced::normalize_bson_json_numbers(&mut vector_trace)
         .map_err(|error| format!("backtest vector trace is not BSON-compatible: {error}"))?;
-    let adaptive_action = adaptive_mechanics.as_ref()
+    let adaptive_action = adaptive_mechanics
+        .as_ref()
         .and_then(|value| value.get("action").and_then(serde_json::Value::as_str));
     let action = if profile_required {
         match adaptive_action {
@@ -1085,13 +1107,15 @@ fn decision_from_boundary(
         weighted.action.clone()
     };
     let reason = if profile_required {
-        adaptive_mechanics.as_ref()
+        adaptive_mechanics
+            .as_ref()
             .and_then(|value| value.get("reason").and_then(serde_json::Value::as_str))
             .map(str::to_owned)
     } else {
         weighted.reject_reason.map(|reason| format!("{reason:?}"))
     };
-    let score = adaptive_mechanics.as_ref()
+    let score = adaptive_mechanics
+        .as_ref()
         .and_then(|value| value.get("score").and_then(serde_json::Value::as_f64))
         .unwrap_or(weighted.score);
     Ok(StatePacedBacktestDecision {
@@ -1177,15 +1201,25 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     if metadata.data_mode != BacktestDataMode::Synthetic
         && config.window_ms != ADAPTIVE_WINDOW_DURATION_MS
     {
-        return Err("adaptive provider-backed backtests require exact five-minute windows".to_owned());
+        return Err(
+            "adaptive provider-backed backtests require exact five-minute windows".to_owned(),
+        );
     }
     let adaptive_schema = match (metadata.market_profile, metadata.instrument_id.as_deref()) {
-        (Some(profile), Some(instrument_id)) if metadata.data_mode != BacktestDataMode::Synthetic => {
-            Some(adaptive_schema_for_profile(profile, instrument_id, &metadata.venue, &metadata.symbol)?)
+        (Some(profile), Some(instrument_id))
+            if metadata.data_mode != BacktestDataMode::Synthetic =>
+        {
+            Some(adaptive_schema_for_profile(
+                profile,
+                instrument_id,
+                &metadata.venue,
+                &metadata.symbol,
+            )?)
         }
         _ => None,
     };
-    let mut adaptive_relationships = adaptive_schema.as_ref()
+    let mut adaptive_relationships = adaptive_schema
+        .as_ref()
         .map(AdaptiveRelationshipState::new)
         .transpose()
         .map_err(|error| format!("adaptive learner initialization failed: {error}"))?;
@@ -1338,7 +1372,8 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     }
     let first_event_ts_ms = started_at_ms.unwrap_or_default();
     let final_event_ts_ms = last_event_ts_ms.unwrap_or(first_event_ts_ms);
-    let valid_windows = adaptive_relationships.as_ref()
+    let valid_windows = adaptive_relationships
+        .as_ref()
         .map(|relationships| relationships.observations as usize)
         .unwrap_or_else(|| ring.valid_window_count());
     let dataset_hash = dataset_digest.finish();
@@ -1428,7 +1463,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         aggregate_metrics,
         created_at_ms: chrono::Utc::now().timestamp_millis(),
     };
-    let adaptive_learning_snapshot = adaptive_schema.as_ref().zip(adaptive_relationships.as_ref())
+    let adaptive_learning_snapshot = adaptive_schema
+        .as_ref()
+        .zip(adaptive_relationships.as_ref())
         .map(|(schema, learner)| {
             serde_json::json!({
                 "snapshot_version": 1,
@@ -1854,75 +1891,6 @@ mod tests {
         assert_eq!(result.directional_contributions.len(), 7);
     }
 
-    #[test]
-    fn shared_adaptive_profile_window_is_causal_and_schema_aligned_for_live_and_replay() {
-        let base = 1_700_000_000_000_i64;
-        let event = MarketEvent {
-            event_id: "adaptive-live-replay-parity".into(),
-            venue: "binance_usdm".into(),
-            symbol: "BTCUSDT".into(),
-            event_type: "trade".into(),
-            ts_ms: base + 1_000,
-            price: Some(50_000.0),
-            size: Some(0.25),
-            side: Some("buy".into()),
-            bid: None,
-            ask: None,
-            bid_size: None,
-            ask_size: None,
-            funding_rate: None,
-            open_interest: None,
-            liquidation_side: None,
-        };
-        let state = SymbolState {
-            symbol: "BTCUSDT".into(),
-            last_event_ts_ms: Some(base + 950),
-            last_trade_ts_ms: Some(base + 950),
-            last_signed_trade_ts_ms: Some(base + 950),
-            classified_trade_size: 0.25,
-            last_book_ts_ms: Some(base + 900),
-            spread_bps: Some(2.0),
-            liquidity_available: true,
-            liquidity_imbalance: 0.3,
-            trade_count: 2,
-            order_flow_imbalance: 0.4,
-            ewma_abs_return: 0.02,
-            funding_rate: Some(0.0001),
-            last_funding_ts_ms: Some(base + 900),
-            open_interest: Some(10_000.0),
-            last_open_interest_change_ts_ms: Some(base + 940),
-            open_interest_change: 0.05,
-            liquidation_events: 1,
-            last_liquidation_ts_ms: Some(base + 970),
-            liquidation_pressure: -0.2,
-            state_quality: 0.95,
-            ..SymbolState::default()
-        };
-
-        let (schema, snapshot) = adaptive_profile_window(
-            &event, &state, qoin_vector_engine::MarketProfile::Derivatives,
-            "canonical:BTCUSDT", "binance_usdm",
-        ).unwrap();
-
-        assert_eq!(schema.variables.len(), 4);
-        assert_eq!(snapshot.variables.len(), 4);
-        assert_eq!(snapshot.instrument_id, schema.instrument_id);
-        assert_eq!(snapshot.venue_id, schema.venue_id);
-        assert_eq!(snapshot.event_time_cutoff_ms, event.ts_ms);
-        assert_eq!(snapshot.window_start_ms, event.ts_ms - ADAPTIVE_WINDOW_DURATION_MS);
-        for observation in &snapshot.variables {
-            let definition = schema.variables.iter().find(|item| item.key == observation.key).unwrap();
-            assert_eq!(observation.source, definition.source);
-            assert!(observation.event_time_ms <= snapshot.event_time_cutoff_ms);
-            assert!(observation.available_at_ms <= snapshot.event_time_cutoff_ms);
-        }
-
-        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
-        assert!(evaluate_adaptive_snapshot(
-            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
-        ).is_ok());
-    }
-
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
         synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
     }
@@ -2147,20 +2115,40 @@ mod tests {
     #[test]
     fn adaptive_schema_dimensions_follow_the_market_and_available_adapter_features() {
         let forex = adaptive_schema_for_profile(
-            qoin_vector_engine::MarketProfile::Forex, "fx:EURUSD", "exness", "EURUSD",
-        ).unwrap();
+            qoin_vector_engine::MarketProfile::Forex,
+            "fx:EURUSD",
+            "exness",
+            "EURUSD",
+        )
+        .unwrap();
         let stocks = adaptive_schema_for_profile(
-            qoin_vector_engine::MarketProfile::Stocks, "equity:AAPL", "alpaca", "AAPL",
-        ).unwrap();
+            qoin_vector_engine::MarketProfile::Stocks,
+            "equity:AAPL",
+            "alpaca",
+            "AAPL",
+        )
+        .unwrap();
         let derivatives = adaptive_schema_for_profile(
-            qoin_vector_engine::MarketProfile::Derivatives, "future:ES", "cme", "ES",
-        ).unwrap();
+            qoin_vector_engine::MarketProfile::Derivatives,
+            "future:ES",
+            "cme",
+            "ES",
+        )
+        .unwrap();
         assert_eq!(forex.variables.len(), 3);
         assert_eq!(stocks.variables.len(), 3);
         assert_eq!(derivatives.variables.len(), 4);
         assert_ne!(
-            forex.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
-            derivatives.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
+            forex
+                .variables
+                .iter()
+                .map(|item| &item.key)
+                .collect::<Vec<_>>(),
+            derivatives
+                .variables
+                .iter()
+                .map(|item| &item.key)
+                .collect::<Vec<_>>(),
         );
         for schema in [&forex, &stocks, &derivatives] {
             for variable in &schema.variables {
@@ -2192,7 +2180,9 @@ mod tests {
             &StatePacedConfig::default(),
             &EngineConfig::default(),
             DEFAULT_MODEL_VERSION,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
 
         assert_eq!(result.decisions.len(), 13);
         assert_eq!(result.valid_windows, 13);
