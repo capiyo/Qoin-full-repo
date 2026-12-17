@@ -4602,3 +4602,72 @@ html, body, #root, #root * {
   font-size: 9px;
   line-height: 1.45;
 }
+
+
+/* Desktop workspace modal zones: keep overlays inside the originating column,
+   anchored to the lower half of the desktop workspace. Mobile sheets retain their
+   existing full-width behavior. */
+@media (min-width: 1100px) {
+  body > [data-modal-zone="archive"] {
+    inset: auto 25% 0 25% !important;
+    width: 50%;
+    height: 50dvh;
+    min-height: 300px;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 18px 18px !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    pointer-events: none;
+  }
+  body > [data-modal-zone="archive"] > .qoin-chart-sheet,
+  body > [data-modal-zone="archive"] > .funspot-history-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    pointer-events: auto;
+    border-radius: 18px 18px 0 0 !important;
+  }
+  body > .qoin-vector-modal-backdrop,
+  body > .qoin-mechanics-backdrop,
+  body > [data-modal-zone="mechanics"] {
+    inset: auto 0 0 auto !important;
+    width: 33.333vw !important;
+    height: 50dvh !important;
+    min-height: 300px;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 16px 18px !important;
+  }
+  body > .qoin-vector-modal-backdrop > .qoin-vector-modal,
+  body > .qoin-mechanics-backdrop > .qoin-mechanics-sheet,
+  body > [data-modal-zone="mechanics"] > * {
+    width: 100% !important;
+    max-width: none !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 18px 18px 0 0 !important;
+  }
+  body > [data-modal-zone="profile"],
+  body > .qoin-profile-backdrop {
+    inset: auto auto 0 0 !important;
+    width: 33.333vw !important;
+    height: 50dvh !important;
+    min-height: 300px;
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 16px 18px !important;
+  }
+  body > [data-modal-zone="profile"] > *,
+  body > .qoin-profile-backdrop > * {
+    width: 100% !important;
+    max-width: none !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 18px 18px 0 0 !important;
+  }
+}
