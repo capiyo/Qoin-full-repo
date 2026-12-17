@@ -779,7 +779,7 @@ def _client_id_for_ticket(broker_id: str, account_id: str, ticket: str) -> str:
     })
     if not record:
         raise LookupError("order ticket was not created through this Qoin bridge")
-    return str(record["client_order_id"])
+    return str(record.get("receipt_client_order_id") or record["client_order_id"])
 
 
 def order_state_name(terminal, order):
@@ -825,6 +825,9 @@ def order_status(broker_id: str, account_id: str, ticket: str):
 def order_executions(broker_id: str, account_id: str, ticket: str, from_ms: int, to_ms: int):
     if not ticket.isdigit() or len(ticket) > 24:
         raise ValueError("invalid MT5 order ticket")
+    # Execution history is only exposed for orders/position closes created by
+    # this bridge, never arbitrary tickets from the same broker account.
+    _client_id_for_ticket(broker_id, account_id, ticket)
     if from_ms <= 0 or to_ms <= from_ms or to_ms - from_ms > 90 * 24 * 60 * 60 * 1000:
         raise ValueError("execution report range must be positive and no longer than 90 days")
     terminal, account = account_for(broker_id, account_id)
@@ -1096,6 +1099,7 @@ def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
         "client_order_id": reservation_id,
         "broker_id": broker_id, "account_id": normalized_account,
         "operation_type": "position_close", "position_ticket": ticket,
+        "receipt_client_order_id": client_id,
         "broker_comment": comment_for(reservation_id),
         "request_fingerprint": fingerprint, "requested_volume": decimal_text(requested),
         "state": "submitting", "created_at_ms": now_ms(), "updated_at_ms": now_ms(),
@@ -1161,7 +1165,7 @@ def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
         )
         updated = collection.update_one(
             {"client_order_id": reservation_id, "state": "submitting"},
-            {"$set": {"state": "accepted", "ticket": str(close_ticket), "receipt": receipt, "updated_at_ms": now_ms()}},
+            {"$set": {"state": "partially_filled" if result.retcode == terminal.TRADE_RETCODE_DONE_PARTIAL else "accepted", "ticket": str(close_ticket), "receipt": receipt, "updated_at_ms": now_ms()}},
         )
         if updated.matched_count != 1:
             raise RuntimeError("MT5 close was accepted but MongoDB acknowledgement persistence failed; reconcile before retry")
