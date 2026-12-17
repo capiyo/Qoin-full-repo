@@ -4460,3 +4460,145 @@ html, body, #root, #root * {
   letter-spacing: 0 !important;
   line-height: normal !important;
 }
+
+
+/* Guest profile content: keep every statistic, channel and ranking vertically listed. */
+#root .qoin-shell .demo-profile-section {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fs-text, #eaecef);
+}
+#root .qoin-shell .demo-profile-section .qoin-demo-profile-label {
+  margin: 0;
+  color: var(--fs-yellow, #f0b90b);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+#root .qoin-shell .demo-profile-summary > strong,
+#root .qoin-shell .demo-profile-section-heading > strong,
+#root .qoin-shell .demo-profile-interests > strong {
+  color: var(--fs-text, #eaecef);
+  font-size: 12px;
+  font-weight: 700;
+}
+#root .qoin-shell .demo-profile-bio,
+#root .qoin-shell .demo-profile-interests > p {
+  margin: 4px 0 0;
+  color: var(--fs-muted, #848e9c);
+  font-size: 11px;
+  line-height: 1.5;
+}
+#root .qoin-shell .demo-profile-stats,
+#root .qoin-shell .demo-profile-channel-list,
+#root .qoin-shell .demo-profile-leaderboard {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+}
+#root .qoin-shell .demo-profile-stat,
+#root .qoin-shell .demo-profile-channel,
+#root .qoin-shell .demo-profile-leader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  border-bottom: 1px solid rgba(132, 142, 156, .16);
+  border-radius: 0;
+  background: transparent;
+}
+#root .qoin-shell .demo-profile-stat > span,
+#root .qoin-shell .demo-profile-channel-meta,
+#root .qoin-shell .demo-profile-leader-person small {
+  color: var(--fs-muted, #848e9c);
+  font-size: 10px;
+}
+#root .qoin-shell .demo-profile-stat > strong,
+#root .qoin-shell .demo-profile-channel-meta > strong,
+#root .qoin-shell .demo-profile-leader-points {
+  color: var(--fs-text, #eaecef);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+}
+#root .qoin-shell .demo-profile-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#root .qoin-shell .demo-profile-section-heading,
+#root .qoin-shell .demo-profile-channel-top,
+#root .qoin-shell .demo-profile-channel-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#root .qoin-shell .demo-profile-section-heading > small,
+#root .qoin-shell .demo-profile-channel-top > span {
+  color: var(--fs-muted, #848e9c);
+  font-size: 9px;
+}
+#root .qoin-shell .demo-profile-channel-top > strong {
+  min-width: 0;
+  color: var(--fs-text, #eaecef);
+  font-size: 11px;
+  font-weight: 600;
+}
+#root .qoin-shell .demo-profile-channel > p {
+  margin: 4px 0 7px;
+  color: var(--fs-muted, #848e9c);
+  font-size: 10px;
+  line-height: 1.45;
+}
+#root .qoin-shell .demo-profile-channel-meta {
+  justify-content: flex-start;
+}
+#root .qoin-shell .demo-profile-channel-meta > strong {
+  margin-left: auto;
+}
+#root .qoin-shell .demo-profile-leader {
+  align-items: center;
+}
+#root .qoin-shell .demo-profile-rank {
+  width: 18px;
+  flex: 0 0 18px;
+  color: var(--fs-muted, #848e9c);
+  font-size: 10px;
+}
+#root .qoin-shell .demo-profile-leader-person {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+#root .qoin-shell .demo-profile-leader-person > strong {
+  color: var(--fs-text, #eaecef);
+  font-size: 10px;
+  font-weight: 600;
+}
+#root .qoin-shell .demo-profile-leader.is-current {
+  background: rgba(240, 185, 11, .06);
+}
+#root .qoin-shell .demo-profile-leader.is-current .demo-profile-rank,
+#root .qoin-shell .demo-profile-leader.is-current .demo-profile-leader-points {
+  color: var(--fs-yellow, #f0b90b);
+}
+#root .qoin-shell .demo-profile-section .demo-content-notice {
+  margin: 0;
+  color: var(--fs-muted, #848e9c);
+  font-size: 9px;
+  line-height: 1.45;
+}
