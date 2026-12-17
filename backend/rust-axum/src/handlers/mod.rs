@@ -4411,6 +4411,11 @@ pub(crate) async fn ingest(
                                 serde_json::json!(market_mechanics_action.as_deref().unwrap_or("WAIT")));
                         }
                         entry_trace = Some(trace);
+                        // Model-driven position exits consume the same adaptive
+                        // directional signal used for entry, never the legacy shadow.
+                        if market_mechanics_decision.is_some() {
+                            learned_signal_for_exit = Some(signal.clone());
+                        }
                         actual_signal = Some(signal);
                         if let (Some(risk), Some(daily_loss_bps)) =
                             (config.position_risk.as_ref(), daily_realized_loss_bps)
