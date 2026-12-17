@@ -2133,6 +2133,17 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                dispatch_state_paced_decisions_for_owner(
+                    &state,
+                    &controls,
+                    &owner_uid,
+                    &worker_id,
+                    generation,
+                    &owner_account_documents,
+                    &selected_instruments,
+                    instrument_scope,
+                ).await;
+
                 // Discover and refresh live quote coverage independently for each
                 // selected owner/broker/account. Unsupported adapters remain visible
                 // as unavailable; no global Finnhub symbol is treated as a broker
