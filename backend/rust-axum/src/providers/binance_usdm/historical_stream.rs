@@ -1,0 +1,1 @@
+//! USD-M historical stream implementation shared with the existing backtest route.\npub(crate) use crate::binance_historical_stream::BinanceUsdMHistoricalStream;\n
