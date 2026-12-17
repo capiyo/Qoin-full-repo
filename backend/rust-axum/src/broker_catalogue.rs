@@ -183,7 +183,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
                     "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id.as_str(), "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
+            } else if matches!(id.as_str(), "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
                 item["execution_status"] = json!("mt5_bridge_not_configured");
             }
         }
@@ -250,7 +250,11 @@ mod tests {
         assert_eq!(exness["execution_status"], "mt5_bridge_available");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
-        for id in ["pepperstone", "ic_markets"] {
+        for id in [
+            "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
+            "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets",
+            "ava_trade_kenya",
+        ] {
             let provider = items.iter().find(|item| item["id"] == id).unwrap();
             // The MT5 bridge transport exists, but broker-specific account
             // connectivity and trading authorization remain unverified.
