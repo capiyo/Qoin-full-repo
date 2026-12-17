@@ -194,6 +194,39 @@ class Mt5BridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "trade server"):
                 BRIDGE.account_for("hfm", "77")
 
+    def test_account_snapshot_fails_closed_when_daily_deal_history_is_unavailable(self):
+        account = SimpleNamespace(
+            login=77, currency="USD", balance=1000, equity=1000,
+            margin_free=900, trade_allowed=True, trade_expert=True,
+        )
+        class SnapshotTerminal:
+            def account_info(self): return account
+            def positions_get(self): return []
+            def orders_get(self): return []
+            def history_deals_get(self, _start, _end): return None
+            def terminal_info(self): return SimpleNamespace(connected=True)
+        with patch.object(BRIDGE, "account_for", return_value=(SnapshotTerminal(), account)):
+            with self.assertRaisesRegex(RuntimeError, "daily execution history"):
+                BRIDGE.snapshot("hfm", "77")
+
+    def test_account_snapshot_fails_closed_when_open_position_cannot_be_valued(self):
+        account = SimpleNamespace(
+            login=77, currency="USD", balance=1000, equity=1000,
+            margin_free=900, trade_allowed=True, trade_expert=True,
+        )
+        class SnapshotTerminal:
+            def account_info(self): return account
+            def positions_get(self):
+                return [SimpleNamespace(symbol="EURUSD", volume=0.1, profit=0, swap=0)]
+            def orders_get(self): return []
+            def symbol_info(self, _symbol): return None
+            def symbol_info_tick(self, _symbol): return None
+            def history_deals_get(self, _start, _end): return []
+            def terminal_info(self): return SimpleNamespace(connected=True)
+        with patch.object(BRIDGE, "account_for", return_value=(SnapshotTerminal(), account)):
+            with self.assertRaisesRegex(RuntimeError, "value every open position"):
+                BRIDGE.snapshot("hfm", "77")
+
     def test_bridge_provider_allowlist_matches_supported_mt5_catalogue(self):
         self.assertEqual(BRIDGE.SUPPORTED_BROKERS, {
             "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
