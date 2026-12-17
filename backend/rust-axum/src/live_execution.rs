@@ -1430,6 +1430,14 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response(),
     };
+    dispatch_state_paced_order(state, owner_uid, submission).await
+}
+
+pub(crate) async fn dispatch_state_paced_order(
+    state: AppState,
+    owner_uid: String,
+    submission: BrokerOrderSubmission,
+) -> Response {
     let decision_id = submission.decision_id.trim();
     if decision_id.is_empty() || decision_id.len() > 128 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -1804,7 +1812,7 @@ pub(crate) async fn submit_state_paced_live_order(
             "dispatch_started":false
         }))).into_response(),
     }
-    let response = handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission.clone())).await.into_response();
+    let response = handlers::submit_live_order_for_owner(state.clone(), owner_uid.clone(), submission.clone()).await.into_response();
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
     if let Err(error) = approval_collection.update_one(
         doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
