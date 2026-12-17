@@ -104,3 +104,40 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
  c.update_one(doc!{"owner_uid":owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":mongodb::bson::Bson::Null,"nonce":mongodb::bson::Bson::Null,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id})))
 }
+
+/// Returns a provider access token to a trusted backend adapter. Expiring grants
+/// are refreshed server-side and the rotated token set is re-encrypted before use.
+pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Result<String,StatusCode>{
+ use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
+ let c=s.database.collection::<Document>("broker_oauth_connections");
+ let record=c.find_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id,"status":"authorized"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
+ let expires=record.get_i64("expires_at_ms").unwrap_or(0);
+ let nonce=URL_SAFE_NO_PAD.decode(record.get_str("nonce").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let ciphertext=URL_SAFE_NO_PAD.decode(record.get_str("encrypted_tokens").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if key.len()!=32||nonce.len()!=12{return Err(StatusCode::SERVICE_UNAVAILABLE);}
+ let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let plaintext=cipher.decrypt(Nonce::from_slice(&nonce),ciphertext.as_ref()).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let mut tokens:serde_json::Value=serde_json::from_slice(&plaintext).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let current=tokens.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
+ if expires>now_ms()+60_000{return Ok(current);}
+ let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
+ let p=registry()?.remove(broker_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+ let mut form=vec![("grant_type","refresh_token"),("refresh_token",refresh.as_str()),("client_id",p.client_id.as_str())];
+ let mut request=s.http_client.post(&p.token_url).form(&form);
+ if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(&p.token_url).form(&form);}
+ let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ if !response.status().is_success(){c.update_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id},doc!{"$set":{"status":"reauthorization_required","refresh_failed_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;return Err(StatusCode::UNAUTHORIZED);}
+ let renewed:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let access=renewed.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+ let refresh_new=renewed.get("refresh_token").and_then(|v|v.as_str()).unwrap_or(&refresh).to_owned();
+ let token_type=renewed.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
+ let duration=renewed.get("expires_in").and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
+ let plain=serde_json::to_vec(&serde_json::json!({"access_token":access,"refresh_token":refresh_new,"token_type":token_type})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ let mut nonce_new=[0u8;12];OsRng.fill_bytes(&mut nonce_new);
+ let encrypted=cipher.encrypt(Nonce::from_slice(&nonce_new),plain.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ c.update_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id},doc!{"$set":{"encrypted_tokens":URL_SAFE_NO_PAD.encode(encrypted),"nonce":URL_SAFE_NO_PAD.encode(nonce_new),"expires_at_ms":now_ms()+duration*1000,"updated_at":DateTime::now(),"status":"authorized"}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ tokens=serde_json::Value::Null;
+ Ok(access)
+}
