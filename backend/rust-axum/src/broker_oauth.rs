@@ -276,6 +276,53 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
    }
  }
 }
+/// Perform one read-only cTrader Open API request after authenticating the
+/// application and the exact linked trading account. JSON messages use the
+/// official Open API payload types; no execution request types are accepted here.
+pub(crate) async fn ctrader_market_data_request(
+ database:&mongodb::Database,
+ http_client:&reqwest::Client,
+ owner_uid:&str,
+ account_id:&str,
+ request_payload_type:u64,
+ request_payload:serde_json::Value,
+ expected_response_type:u64,
+ followup_event_type:Option<u64>,
+)->Result<serde_json::Value,StatusCode>{
+ let linked=database.collection::<Document>("broker_accounts")
+   .find_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,"oauth_authorized":true},None)
+   .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if linked.is_none(){return Err(StatusCode::UNAUTHORIZED);}
+ let providers=registry()?;
+ let provider=providers.get("ctrader").ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+ let token=access_token_for(database,http_client,owner_uid,"ctrader").await?;
+ let account_numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
+ use futures_util::SinkExt;
+ use tokio_tungstenite::{connect_async,tungstenite::Message};
+ let host=if provider.ctrader_environment=="demo"{"demo.ctraderapi.com"}else{"live.ctraderapi.com"};
+ let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),
+   connect_async(format!("wss://{host}:5036"))).await
+   .map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let app_auth=serde_json::json!({"clientMsgId":"funspot-market-app-auth","payloadType":2100,
+   "payload":{"clientId":provider.client_id,"clientSecret":provider.client_secret}});
+ socket.send(Message::Text(app_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let _=ctrader_receive_payload(&mut socket,2101).await?;
+ let account_auth=serde_json::json!({"clientMsgId":"funspot-market-account-auth","payloadType":2102,
+   "payload":{"ctidTraderAccountId":account_numeric,"accessToken":token}});
+ socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let account_result=ctrader_receive_payload(&mut socket,2103).await?;
+ let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
+ if authorized_id!=Some(account_numeric){return Err(StatusCode::UNAUTHORIZED);}
+ let request=serde_json::json!({"clientMsgId":format!("funspot-market-{request_payload_type}"),
+   "payloadType":request_payload_type,"payload":request_payload});
+ socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let response=ctrader_receive_payload(&mut socket,expected_response_type).await?;
+ if let Some(event_type)=followup_event_type {
+   return ctrader_receive_payload(&mut socket,event_type).await;
+ }
+ Ok(response)
+}
+
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
 /// are refreshed server-side and the rotated token set is re-encrypted before use.
 pub(crate) async fn ig_session_api_context(database:&mongodb::Database,owner_uid:&str)->Result<(String,String),StatusCode>{
