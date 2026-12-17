@@ -509,6 +509,58 @@ async fn persist_phase_weight_snapshot_once(
     Ok(())
 }
 
+/// Build the single terminal context that binds every persisted phase to
+/// the final replay result. Full learner matrices remain in the ordered
+/// checkpoints and the insert-once backtest_phase_weights collection; this
+/// summary points to those durable phase records without duplicating them.
+fn build_final_session_context(
+    session_id: &str,
+    checkpoints: &[serde_json::Value],
+    latest_result: &serde_json::Value,
+    phase_comparison: &serde_json::Value,
+) -> serde_json::Value {
+    let phases = checkpoints.iter().filter_map(|phase| {
+        let index = phase.get("index")?.as_i64()?;
+        Some(serde_json::json!({
+            "phase_index": index,
+            "status": phase.get("status").cloned().unwrap_or(serde_json::Value::Null),
+            "run_id": phase.get("run_id").cloned().unwrap_or(serde_json::Value::Null),
+            "historical_to_ms": phase.get("historical_to_ms").cloned().unwrap_or(serde_json::Value::Null),
+            "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
+            "phase_weight_record": format!("{session_id}:{index}")
+        }))
+    }).collect::<Vec<_>>();
+    let expected = checkpoints.len();
+    let all_phases_evaluated = expected > 0
+        && phases.len() == expected
+        && checkpoints.iter().all(|phase| phase.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        && checkpoints.iter().all(|phase| phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object));
+    let execution = latest_result.get("execution").cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::json!({
+        "context_version": 1,
+        "session_id": session_id,
+        "phase_count": expected,
+        "all_phases_evaluated": all_phases_evaluated,
+        "phases": phases,
+        "final_historical_range": {
+            "from_ms": latest_result.pointer("/run/from_ms").cloned().unwrap_or(serde_json::Value::Null),
+            "to_ms": latest_result.pointer("/run/to_ms").cloned().unwrap_or(serde_json::Value::Null)
+        },
+        "final_metrics": {
+            "events_processed": latest_result.get("events_processed").cloned().unwrap_or(serde_json::Value::Null),
+            "windows_processed": latest_result.get("windows_processed").cloned().unwrap_or(serde_json::Value::Null),
+            "valid_windows": latest_result.get("valid_windows").cloned().unwrap_or(serde_json::Value::Null),
+            "execution": execution
+        },
+        "phase_weight_comparison": phase_comparison,
+        "promotion": {
+            "status": "blocked_pending_independent_out_of_sample_validation_and_explicit_authorization",
+            "live_trading_authorized": false,
+            "real_orders_submitted": false
+        }
+    })
+}
+
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     let mut result = value.clone();
     if let Some(object) = result.as_object_mut() {
@@ -738,7 +790,16 @@ async fn run_session(
         }
         let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
         let result_bson = mongodb::bson::to_bson(&latest_result).unwrap_or(mongodb::bson::Bson::Null);
-        let phase_comparison_bson = mongodb::bson::to_bson(&compare_phase_weight_snapshots(&checkpoints, None))
+        let phase_comparison = compare_phase_weight_snapshots(&checkpoints, None);
+        let phase_comparison_bson = mongodb::bson::to_bson(&phase_comparison)
+            .unwrap_or(mongodb::bson::Bson::Null);
+        let final_context = if checkpoint == checkpoint_count {
+            Some(build_final_session_context(&session_id, &checkpoints, &latest_result, &phase_comparison))
+        } else {
+            None
+        };
+        let final_context_bson = final_context.as_ref()
+            .and_then(|value| mongodb::bson::to_bson(value).ok())
             .unwrap_or(mongodb::bson::Bson::Null);
         let update = state.backtest_sessions.update_one(
             doc! { "session_id": &session_id, "owner_uid": &owner_uid,
@@ -749,6 +810,8 @@ async fn run_session(
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "phase_weight_comparison":phase_comparison_bson,
+            "final_context":final_context_bson,
+            "final_context_version":if checkpoint==checkpoint_count {1_i64} else {0_i64},
             "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
             "active_owner_uid":if checkpoint==checkpoint_count {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
