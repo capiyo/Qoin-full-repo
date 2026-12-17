@@ -43,9 +43,13 @@ impl BinanceUsdmBrokerAdapter {
         credentials: Arc<BrokerEnvironment>,
     ) -> Result<Self, ContractError> {
         let config = Config::from_env().map_err(ContractError::Broker)?;
-        if credentials.credentials("binance_usdm").is_none() {
+        let configured = credentials.credentials("binance_usdm")
+            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M API key and secret are not configured".into()))?;
+        if configured.api_key().is_none() || configured.api_secret().is_none()
+            || configured.account_ids().len() != 1
+        {
             return Err(ContractError::InvalidAccount(
-                "Binance USD-M API key and secret are not configured".into(),
+                "Binance USD-M requires one API key/secret pair and exactly one allowlisted account ID".into(),
             ));
         }
         let http = reqwest::Client::builder()
