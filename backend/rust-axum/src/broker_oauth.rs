@@ -403,6 +403,8 @@ pub(crate) async fn ctrader_quote_stream(
    return Err(StatusCode::UNAUTHORIZED);
  }
  let mut active=Vec::<i64>::new();
+ let mut last_requested=tokio::time::Instant::now();
+ let mut heartbeat=tokio::time::interval(std::time::Duration::from_secs(30));
  loop{
    let desired=symbols.borrow().clone();
    if desired!=active{
@@ -421,7 +423,13 @@ pub(crate) async fn ctrader_quote_stream(
      active=desired;
    }
    tokio::select!{
-     changed=symbols.changed()=>{if changed.is_err(){return Ok(());}}
+     changed=symbols.changed()=>{
+       if changed.is_err(){return Ok(());}
+       last_requested=tokio::time::Instant::now();
+     }
+     _=heartbeat.tick()=>{
+       if last_requested.elapsed()>std::time::Duration::from_secs(120){return Ok(());}
+     }
      message=socket.next()=>match message{
        Some(Ok(Message::Text(text)))=>{
          let value:serde_json::Value=serde_json::from_str(&text).map_err(|_|StatusCode::BAD_GATEWAY)?;
