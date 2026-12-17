@@ -4012,6 +4012,20 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("adaptive_mechanics", market_mechanics_decision.as_ref()
                                                             .and_then(|value| mongodb::bson::to_bson(value).ok())
                                                             .unwrap_or(mongodb::bson::Bson::Null));
+                                                        if let Some(adaptive) = market_mechanics_decision.as_ref() {
+                                                            for field in [
+                                                                "score", "feature_names", "feature_values", "availability",
+                                                                "coverage", "attention", "learned_relationships",
+                                                                "attended_features", "directional_contributions",
+                                                                "reason", "schema_fingerprint",
+                                                            ] {
+                                                                if let Some(value) = adaptive.get(field) {
+                                                                    if let Ok(value) = mongodb::bson::to_bson(value) {
+                                                                        signal_document.insert(field, value);
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                         signal_document.insert("instrument_id", &definition.instrument_id);
                                                         signal_document.insert("market_class", mongodb::bson::to_bson(&definition.market_class).unwrap_or(mongodb::bson::Bson::Null));
                                                         signal_document.insert("venue_id", &definition.venue_id);
