@@ -599,12 +599,6 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         }
         let spec = self.instrument_spec(owner_uid, &order.account_id, &order.instrument_id).await?;
         order.validate(&spec)?;
-        if let Some(stop_price) = protective_stop_price {
-            if stop_price <= Decimal::ZERO {
-                return Err(ContractError::InvalidOrder("protective stop price must be positive".into()));
-            }
-            spec.validate_price(stop_price)?;
-        }
         let symbol = Self::symbol(&order.instrument_id)?;
         self.configure_symbol(&symbol).await?;
         let hedge_mode = self.position_mode().await?;
