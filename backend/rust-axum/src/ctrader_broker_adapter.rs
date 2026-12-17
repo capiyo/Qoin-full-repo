@@ -121,15 +121,18 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             vec![
                 (2114,serde_json::json!({"ctidTraderAccountId":numeric,"includeArchivedSymbols":false}),2115),
                 (2112,serde_json::json!({"ctidTraderAccountId":numeric}),2113),
+                (2121,serde_json::json!({"ctidTraderAccountId":numeric}),2122),
             ],None,
         ).await.map_err(|status|ContractError::Broker(format!(
             "cTrader account symbol catalogue failed with HTTP {status}"
         )))?;
-        if responses.len()!=2{return Err(ContractError::Broker("cTrader symbol catalogue response was incomplete".into()));}
+        if responses.len()!=3{return Err(ContractError::Broker("cTrader symbol catalogue response was incomplete".into()));}
         let symbols=responses[0].get("symbol").and_then(serde_json::Value::as_array)
             .ok_or_else(||ContractError::Broker("cTrader symbols response omitted symbol catalogue".into()))?;
         let assets=responses[1].get("asset").and_then(serde_json::Value::as_array)
             .ok_or_else(||ContractError::Broker("cTrader asset response omitted asset catalogue".into()))?;
+        let deposit_asset_id=Self::integer(responses[2].get("depositAssetId"))
+            .ok_or_else(||ContractError::Broker("cTrader trader response omitted deposit asset".into()))?;
         let asset_name=|id:i64|assets.iter().find(|asset|Self::integer(asset.get("assetId"))==Some(id))
             .and_then(|asset|asset.get("name").and_then(serde_json::Value::as_str));
         let mut result=std::collections::BTreeSet::new();
@@ -139,7 +142,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 Self::integer(symbol.get("baseAssetId")),Self::integer(symbol.get("quoteAssetId"))
             ) else{continue;};
             let (Some(base),Some(quote))=(asset_name(base_id),asset_name(quote_id)) else{continue;};
-            if !Self::is_currency_code(base)||!Self::is_currency_code(quote){continue;}
+            if !Self::is_currency_code(base)||!Self::is_currency_code(quote)||quote_id!=deposit_asset_id{continue;}
             if let Some(id)=Self::integer(symbol.get("symbolId")).filter(|value|*value>0){
                 result.insert(id.to_string());
             }
