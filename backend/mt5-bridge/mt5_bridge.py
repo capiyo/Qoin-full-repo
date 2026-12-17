@@ -27,6 +27,7 @@ HOST = os.getenv("QOIN_MT5_BRIDGE_HOST", "127.0.0.1")
 PORT = int(os.getenv("QOIN_MT5_BRIDGE_PORT", "8765"))
 TOKEN = os.getenv("QOIN_MT5_BRIDGE_TOKEN", "")
 ACCOUNT_MAP = json.loads(os.getenv("QOIN_MT5_ACCOUNT_MAP", "{}") or "{}")
+SERVER_MAP = json.loads(os.getenv("QOIN_MT5_SERVER_MAP", "{}") or "{}")
 LOCK = threading.RLock()
 MAX_BODY = 1_000_000
 MAGIC_BASE = 26012026
@@ -150,12 +151,17 @@ def account_for(broker_id: str, account_id: str):
     allowed = ACCOUNT_MAP.get(broker_id, [])
     if str(account_id) not in {str(value) for value in allowed}:
         raise PermissionError("broker account is not allowlisted on this bridge")
+    expected_servers = {str(value) for value in SERVER_MAP.get(broker_id, []) if str(value).strip()}
+    if not expected_servers:
+        raise PermissionError("exact MT5 trade-server names are not configured for this broker")
     terminal = require_terminal()
     account = terminal.account_info()
     if account is None or str(account.login) != str(account_id):
         raise PermissionError("active MT5 terminal account does not match requested account")
     if not account.server:
         raise RuntimeError("MT5 terminal has no connected trade server")
+    if str(account.server) not in expected_servers:
+        raise PermissionError("active MT5 trade server does not match the configured broker server allowlist")
     return terminal, account
 
 
@@ -1271,13 +1277,20 @@ class Handler(BaseHTTPRequestHandler):
                     idempotency_store_ready = True
                 except Exception:
                     idempotency_store_ready = False
-                ready = bool(terminal_info and terminal_info.connected and account and idempotency_store_ready)
+                active_providers = [
+                    broker_id for broker_id in SUPPORTED_BROKERS
+                    if account
+                    and str(account.login) in {str(value) for value in ACCOUNT_MAP.get(broker_id, [])}
+                    and str(account.server) in {str(value) for value in SERVER_MAP.get(broker_id, [])}
+                ]
+                ready = bool(terminal_info and terminal_info.connected and account and idempotency_store_ready and active_providers)
                 self.send_json(200 if ready else 503, {
                     "service":"qoin-mt5-bridge","mt5_package":True,"ready":ready,
                     "terminal_connected":bool(terminal_info and terminal_info.connected),
                     "idempotency_store_ready":idempotency_store_ready,
                     "active_account_id":str(account.login) if account else None,
-                    "server":account.server if account else None
+                    "server":account.server if account else None,
+                    "configured_provider_ids":sorted(active_providers)
                 })
                 return
             if len(parts) < 4 or parts[0:2] != ["v1","accounts"]:
