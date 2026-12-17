@@ -450,6 +450,13 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/research/portfolio");
     }, {drogon::Post});
 
+    // Owner-authenticated trading preferences are stored by Axum in MongoDB.
+    drogon::app().registerHandler("/api/v1/trading/preferences", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/trading/preferences");
+        else proxyGet(req, std::move(cb), "/internal/trading/preferences");
+    }, {drogon::Get, drogon::Put});
+
     // Owner-authenticated scanner controls and validated opportunity archive.
     drogon::app().registerHandler("/api/v1/scanner", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
