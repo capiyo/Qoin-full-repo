@@ -7,6 +7,11 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 - A cleared Funspot/Qoin wallet balance is not the same as broker margin. The live-order endpoint now requires a matching `broker_funding_transfers` record for the authenticated owner, broker and account with `source: "qoin_wallet"`, `status: "confirmed"`, `broker_balance_verified: true`, and `reconciled: true`. A wallet balance or an existing broker balance alone cannot satisfy this gate.
 - No production wallet-to-broker funding adapter is currently registered. Until a broker-supported funding rail and its reconciliation writer create that confirmation record, live order submission remains locked. Do not manually insert confirmation records or bypass this gate.
 
+- The authenticated API now exposes `POST /api/v1/broker-funding/intents` and `GET /api/v1/broker-funding/intents`. Intent creation requires an owner-matched, OAuth-authorized live broker account and an `Idempotency-Key`. It records a durable `manual_required` transfer intent; it does **not** debit the Qoin wallet, call a broker, or claim that money moved.
+- The shared frontend client exports `createBrokerFundingIntent` and `getBrokerFundingIntents`. The current result is intentionally explicit that manual broker funding is required.
+- No broker adapter currently implements an official wallet-deposit/transfer operation plus provider-side balance reconciliation. Therefore automatic Qoin-wallet-to-broker funding is not enabled for any provider. A future adapter must implement provider submission, idempotent retry semantics, provider receipt verification, account-currency/fee handling, and independent balance reconciliation before any intent may become `confirmed`.
+- The intent API never exposes a client confirmation endpoint. A client-uploaded receipt or user assertion cannot set `broker_balance_verified`, `reconciled`, or unlock live trading.
+
 - Web and React Native call the shared `@qoin/core` wallet API.
 - Drogon exposes the public `/api/v1/payments/*` gateway and forwards requests to the private Axum service.
 - Axum verifies the existing Qoin signed session and active Qoin account before any wallet operation.
