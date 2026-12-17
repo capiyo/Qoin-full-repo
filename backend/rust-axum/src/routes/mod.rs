@@ -89,7 +89,6 @@ async fn refresh_broker_account_instrument_quotes(
             && !value.chars().any(char::is_control)
             && seen.insert(value.to_ascii_uppercase())
     });
-    symbols.truncate(max_instruments);
     if symbols.is_empty() {
         tracing::debug!(owner_uid, broker_id, account_id,
             "selected broker account returned an empty instrument catalogue");
@@ -116,11 +115,22 @@ async fn refresh_broker_account_instrument_quotes(
         return (symbols.len(), 0);
     }
 
+    // Keep the complete discovered catalogue; rotate the bounded quote window
+    // so larger accounts receive eventual coverage instead of permanently losing
+    // every symbol after the first page.
+    let mut quote_symbols = symbols.clone();
+    if quote_symbols.len() > max_instruments {
+        let offset = ((now_ms.max(0) as usize / 5_000).saturating_mul(max_instruments))
+            % quote_symbols.len();
+        quote_symbols.rotate_left(offset);
+        quote_symbols.truncate(max_instruments);
+    }
+
     use futures_util::StreamExt;
     let owner = owner_uid.to_owned();
     let broker = broker_id.to_owned();
     let account = account_id.to_owned();
-    let quote_count = futures_util::stream::iter(symbols.into_iter())
+    let quote_count = futures_util::stream::iter(quote_symbols.into_iter())
         .map(|symbol| {
             let adapter = adapter.clone();
             let quotes = quotes.clone();
