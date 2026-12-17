@@ -505,6 +505,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
   const [windowMinutes,setWindowMinutes]=useState(5);
+  const [durationMinutes,setDurationMinutes]=useState(60);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
   useEffect(()=>{
@@ -570,17 +571,17 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         maxEvents:adapter.maxEvents,windowMinutes,exnessTimeframe,
       };
       const sessionRequest=adapter.sessionRequest(input);
-      const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request);
+      const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request,durationMinutes);
       sessionStarted=true;
       setSessionError("");setSession(null);setResult(null);
       setSession({
         session_id:startedSession.session_id,provider:sessionRequest.provider,status:"queued",
-        duration_ms:startedSession.duration_ms,checkpoint_interval_ms:startedSession.checkpoint_interval_ms,
+        duration_minutes:startedSession.duration_minutes,duration_ms:startedSession.duration_ms,checkpoint_interval_ms:startedSession.checkpoint_interval_ms,
         checkpoint_count:startedSession.checkpoint_count,checkpoint_index:0,
         started_at_ms:Date.now(),next_checkpoint_at_ms:Date.now()+startedSession.checkpoint_interval_ms,
         checkpoints:[],latest_result:null,
       });
-      setStatus("Autonomous backtest started. Historical replay and portfolio evaluation run every 10 minutes.");
+      setStatus("Autonomous "+durationMinutes+"-minute backtest started. Historical replay checkpoints run every "+formatSessionTime(startedSession.checkpoint_interval_ms)+".");
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{if(!sessionStarted)setBusy(false);}
   };
@@ -603,9 +604,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
+      <label>Backtest duration <select value={durationMinutes} onChange={event=>setDurationMinutes(Number(event.target.value))} disabled={busy}>
+        <option value={15}>15 minutes</option><option value={30}>30 minutes</option><option value={60}>1 hour</option>
+        <option value={120}>2 hours</option><option value={240}>4 hours</option><option value={480}>8 hours</option><option value={720}>12 hours</option>
+      </select></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
     </div>
-    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start 1-hour autonomous backtest"}</button>
+    <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Autonomous backtest running…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.status}</strong></div>
@@ -619,7 +624,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <ol className="backtest-checkpoint-list">{Array.from({length:session.checkpoint_count},(_,index)=>{
         const item=session.checkpoints.find(checkpoint=>checkpoint.index===index+1);
         return <li key={index} data-state={item?.status|| (session.checkpoint_index>index?"evaluated":"pending")}>
-          <span>{(index+1)*10} min</span>
+          <span>{formatSessionTime(session.duration_ms*(index+1)/session.checkpoint_count)}</span>
           <strong>{item?.status==="evaluated"?"Evaluated":item?.status||"Pending"}</strong>
           {item?<small>{item.events_processed??0} events · {item.simulated_fills??0} simulated fills{item.net_pnl===undefined?"":` · P/L ${item.net_pnl.toFixed(2)}`}</small>:null}
           {item?.error?<small>{item.error}</small>:null}
