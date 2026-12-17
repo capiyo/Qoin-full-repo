@@ -601,7 +601,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
   const visibleDomains = adaptiveNames
     ? adaptiveNames.map(key => baseDomains.find(domain => domain.key === key) ?? ({
         key,
-        name: key.replaceAll("_", " ").replace(/\\b\\w/g, letter => letter.toUpperCase()),
+        name: key.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()),
         short: key.replaceAll("_", " "),
         feeders: [],
       }))
