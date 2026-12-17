@@ -150,3 +150,32 @@ pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Res
  tokens=serde_json::Value::Null;
  Ok(access)
 }
+
+
+#[derive(Deserialize)]
+pub(crate) struct AccountsQuery { pub broker_id:String }
+
+/// Provider-configured account discovery. JSON pointers are explicit per
+/// provider so a generic vault never guesses account ownership or field names.
+pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<AccountsQuery>)->Result<Json<serde_json::Value>,StatusCode>{
+ let (owner_uid,_)=owner(&s,&headers).await?;
+ if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
+ let providers=registry()?;let p=providers.get(&q.broker_id).ok_or(StatusCode::NOT_FOUND)?;
+ let endpoint=p.accounts_url.as_ref().ok_or(StatusCode::NOT_IMPLEMENTED)?;
+ let token=access_token(&s,&owner_uid,&q.broker_id).await?;
+ let response=s.http_client.get(endpoint).bearer_auth(token).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ if !response.status().is_success(){return Err(StatusCode::BAD_GATEWAY);}
+ let payload:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let rows=payload.pointer(p.accounts_path.as_deref().unwrap_or("/accounts"))
+   .and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
+ let id_path=p.account_id_path.as_deref().unwrap_or("/id");
+ let name_path=p.account_name_path.as_deref().unwrap_or("/name");
+ let mut items=Vec::new();
+ for row in rows{
+   let Some(id)=row.pointer(id_path).and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()&&v.len()<=128) else{continue;};
+   let name=row.pointer(name_path).and_then(serde_json::Value::as_str).unwrap_or(id);
+   items.push(serde_json::json!({"broker_id":q.broker_id,"account_id":id,"name":name}));
+ }
+ if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
+ Ok(Json(serde_json::json!({"items":items})))
+}
