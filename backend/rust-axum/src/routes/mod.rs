@@ -314,7 +314,7 @@ async fn refresh_broker_account_instrument_quotes(
                     "$unset": {"engine_symbol": "", "engine_ingested_at_ms": ""}
                 };
                 let stored = quotes.update_one(
-                    filter, update,
+                    filter.clone(), update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
                 ).await.is_ok();
                 if stored {
