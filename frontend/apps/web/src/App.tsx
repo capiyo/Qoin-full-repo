@@ -2140,15 +2140,15 @@ export default function App() {
         </main>}
         <aside className="desktop-profile-column" aria-label="Profile">
           <div className="desktop-profile-identity">
-            <div className="desktop-profile-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "G").slice(0,1).toUpperCase()}</div>
+            <div className="desktop-profile-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
             <div className="desktop-profile-copy">
-              <strong>{qoinUser?.displayName || "Guest"}</strong>
-              <span>{qoinUser?.email || "Guest profile"}</span>
-              <small>{qoinUser ? "Funspot account" : "Browsing Funspot"}</small>
+              <strong>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "John Doe")}</strong>
+              <span>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</span>
+              <small>{qoinUser ? "Funspot account" : "Guest · Arsenal · Kenya"}</small>
             </div>
           </div>
           <div className="desktop-profile-actions">
-            <button type="button" onClick={() => openAccountPage("profile")}>{qoinUser ? "Account" : "Sign in"}</button>
+            <button type="button" onClick={() => openAccountPage("profile")}>{qoinUser ? "Account" : "View profile"}</button>
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? <span>{unreadNotifications}</span> : null}</button>
             <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
           </div>
