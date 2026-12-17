@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -389,7 +389,7 @@ type HistoricalBacktestInput = {
   accountId?: string; fromMs: number; toMs: number; maxEvents: number;
   windowMinutes: number; exnessTimeframe: "M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1";
 };
-type HistoricalBacktestOutput = Awaited<ReturnType<typeof runQoinMt5StatePacedBacktest>>;
+type HistoricalBacktestOutput = QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary };
 type HistoricalBacktestAdapter = {
   assetClasses: readonly HistoricalBacktestAssetClass[];
   requiresAccount: boolean;
@@ -409,8 +409,6 @@ function normalizeHistoricalAssetClass(value: string, providerId = ""): Historic
   }
   return null;
 }
-
-const SUPPORTED_MT5_BACKTEST_BROKERS = ["hfm","xm","fxpesa","fxtm","pepperstone","ic_markets","windsor","ingot_ke","admirals","fp_markets","ava_trade_kenya"] as const;
 
 const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = {
   exness: {
@@ -444,26 +442,6 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
 
 function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktestAdapter | null {
   const id = providerId.trim().toLowerCase();
-  if (id.startsWith("mt5_")) {
-    const brokerId = id.slice(4);
-    if (!(SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(brokerId)) return null;
-    return {
-      assetClasses: ["forex", "stocks"], requiresAccount: true,
-      maxEvents: 250_000, dataMode: "Broker historical tick stream via authenticated MT5 bridge",
-      run: input => runQoinMt5StatePacedBacktest({
-        broker_id: brokerId, account_id: input.accountId!, instrument: input.instrument,
-        asset_class: input.assetClass as "forex"|"stocks",
-        from_ms: input.fromMs, to_ms: input.toMs, max_events: input.maxEvents,
-        window_minutes: input.windowMinutes,
-      }),
-      sessionRequest: input => ({provider:"mt5",request:{
-        broker_id:brokerId,account_id:input.accountId!,instrument:input.instrument,
-        asset_class:input.assetClass as "forex"|"stocks",
-        from_ms:input.fromMs,to_ms:input.toMs,max_events:input.maxEvents,
-        window_minutes:input.windowMinutes,
-      }}),
-    };
-  }
   return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
 }
 
@@ -473,14 +451,11 @@ function historicalProviderSupportsAssetClass(providerId: string, assetClass: st
   return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized) && (!adapter.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
 }
 
-function historicalProviderId(provider: string, venue: string): string {
+function historicalProviderId(provider: string, _venue: string): string {
   const id=provider.trim().toLowerCase();
-  const venueId=venue.trim().toLowerCase();
-  if(id.startsWith("mt5_")) return id;
   if(id.includes("exness")) return "exness";
   if(id.includes("binance") && id.includes("spot")) return "binance_spot";
   if(id.includes("binance")) return "binance_usdm";
-  if((SUPPORTED_MT5_BACKTEST_BROKERS as readonly string[]).includes(venueId)) return "mt5_"+venueId;
   return id;
 }
 
@@ -543,9 +518,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const exnessMinimumWindow=exnessIntervalMinutes*30;
   const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
   useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
-  useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:sourceProvider.startsWith("mt5_")?3:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
+  useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
-  useEffect(()=>{const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
+  useEffect(()=>{const brokerId=sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -575,7 +550,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         setStatus("The selected provider does not support the selected asset class. Choose a provider compatible with "+normalizedAssetClass+".");
         return;
       }
-      const brokerId=sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider;
+      const brokerId=sourceProvider;
       const linkedAccount=adapter.requiresAccount
         ? brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active")
         : undefined;
@@ -628,14 +603,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Broker / historical data source <select value={sourceProvider} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
-        {!["exness","binance_spot","binance_usdm","binance_coinm",...brokerAccounts.map(account=>"mt5_"+account.broker_id)].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
+        {!["exness","binance_spot","binance_usdm","binance_coinm",].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
         <option value="exness" disabled={!brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active")||!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
         <option value="binance_spot" disabled>Binance Spot · CryptoSpot mechanics profile pending</option>
         <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades</option>
         <option value="binance_coinm" disabled>Binance COIN-M · inverse-contract accounting unavailable</option>
-        {Array.from(new Set(brokerAccounts.filter(account=>account.status==="active").map(account=>account.broker_id))).filter(brokerId=>brokerId!=="exness").sort().map(brokerId=>{const providerId="mt5_"+brokerId;const adapter=resolveHistoricalBacktestAdapter(providerId);const supported=Boolean(adapter&&historicalProviderSupportsAssetClass(providerId,assetClass));return <option key={brokerId} value={providerId} disabled={!supported}>{brokerId.replace(/_/g," ").toUpperCase()} · {supported?"MT5 historical ticks":"historical adapter unavailable"}</option>;})}
+
       </select></label>
-      {resolveHistoricalBacktestAdapter(sourceProvider)?.requiresAccount?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider.startsWith("mt5_")?sourceProvider.slice(4):sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
+      {resolveHistoricalBacktestAdapter(sourceProvider)?.requiresAccount?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={resolveHistoricalBacktestAdapter(sourceProvider)?.dataMode||"Provider not registered"}/></label>
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
@@ -934,11 +909,11 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Funspot adapter pending.", selectable:true },
   { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Funspot adapter pending.", selectable:true },
   { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
-  { id:"hfm", name:"HFM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed", fundingStatus:"payment_minimum_unconfirmed" },
-  { id:"xm", name:"XM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"$5 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"hfm", name:"HFM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed", fundingStatus:"payment_minimum_unconfirmed" },
+  { id:"xm", name:"XM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"$5 (published estimate)", fundingStatus:"above_kes_200_target" },
   { id:"exness", name:"Exness", category:"Forex broker", status:"native_order_adapter_available", detail:"Native signed Trader API supports market positions and asynchronous operation reconciliation; live dispatch remains release-gated.", selectable:true, minimumDeposit:"$10 (published estimate)", fundingStatus:"above_kes_200_target" },
-  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"Around $10 (published estimate)", fundingStatus:"above_kes_200_target" },
-  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"mt5_bridge_available", detail:"Shared MT5 terminal bridge; account and bridge setup required.", selectable:true, minimumDeposit:"$30 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"Around $10 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"$30 (published estimate)", fundingStatus:"above_kes_200_target" },
 ] as const;
 
 export function BrokerCollectionPanel() {
