@@ -497,8 +497,23 @@ impl Default for PortfolioRiskPolicy {
     }
 }
 impl PortfolioRiskPolicy {
+    /// Permissive owner-account defaults. Freshness, broker-reported margin,
+    /// owner mapping, idempotency and the operator kill switch remain enforced.
+    /// Operators can tighten every numeric appetite through the QOIN_RISK_* settings.
+    fn live_defaults() -> Self {
+        Self {
+            max_risk_fraction: Decimal::ONE,
+            max_order_notional_fraction: Decimal::ONE,
+            max_gross_leverage: Decimal::from(1_000),
+            max_daily_loss_fraction: Decimal::ONE,
+            max_open_positions: 1_000,
+            max_market_data_age_ms: 5_000,
+            max_spread_bps: Decimal::from(1_000),
+        }
+    }
+
     /// Load the live pre-trade limits from environment configuration. Missing
-    /// values retain conservative defaults; malformed values fail closed.
+    /// values use permissive owner-account defaults; malformed values fail closed.
     pub fn from_env() -> Result<Self, ContractError> {
         fn decimal_value(name: &str, fallback: Decimal) -> Result<Decimal, ContractError> {
             match std::env::var(name) {
@@ -516,7 +531,7 @@ impl PortfolioRiskPolicy {
                 Err(_) => Err(ContractError::InvalidOrder(format!("{name} is not valid UTF-8"))),
             }
         }
-        let defaults = Self::default();
+        let defaults = Self::live_defaults();
         let max_open_positions = integer_value(
             "QOIN_RISK_MAX_OPEN_POSITIONS",
             i64::try_from(defaults.max_open_positions).unwrap_or(5),
@@ -1357,6 +1372,18 @@ mod tests {
             open_positions: 2, pending_orders: 0, observed_at_ms: 1,
         };
         assert_eq!(account.current_daily_loss().unwrap(), d("1500"));
+    }
+
+    #[test]
+    fn live_risk_defaults_are_permissive_but_keep_market_data_freshness() {
+        let policy = PortfolioRiskPolicy::live_defaults();
+        assert_eq!(policy.max_risk_fraction, Decimal::ONE);
+        assert_eq!(policy.max_order_notional_fraction, Decimal::ONE);
+        assert_eq!(policy.max_gross_leverage, Decimal::from(1_000));
+        assert_eq!(policy.max_daily_loss_fraction, Decimal::ONE);
+        assert_eq!(policy.max_open_positions, 1_000);
+        assert_eq!(policy.max_market_data_age_ms, 5_000);
+        assert_eq!(policy.max_spread_bps, Decimal::from(1_000));
     }
 
     #[test]
