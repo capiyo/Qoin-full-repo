@@ -1329,7 +1329,7 @@ export default function App() {
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Funspot feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications" | "payments" | "settings", paymentMode: "deposit" | "withdraw" = "deposit") {
-    if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Funspot profile." : page === "payments" ? "Sign in to manage your Funspot wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
+    if (!qoinUser && page !== "profile") { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "payments" ? "Sign in to manage your Funspot wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
     if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
     if (page === "settings") {
@@ -1926,25 +1926,26 @@ export default function App() {
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
-        {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page">
-        <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Profile</h1><p>Manage your identity and account security.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
-        <section className="account-page-card">
+        {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page funspot-profile-page">
+        <div className="account-page-heading"><div><p className="eyebrow">FUNSPOT ACCOUNT</p><h1>Profile</h1><p>{qoinUser ? "Your identity and account overview." : "Guest preview · explore before creating an account."}</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back</button></div>
+        <section className="account-page-card funspot-profile-hero">
           <div className="account-page-identity">
-            <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</div>
-            <div><h2>{qoinUser?.displayName || "Funspot user"}</h2><p>{qoinUser?.email || "Email unavailable"}</p><span>Email verified</span></div>
+            <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
+            <div className="funspot-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
           </div>
-          <div className="account-page-actions"><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>
+          {!qoinUser && <button className="funspot-profile-join" onClick={() => requireAuthentication("Create or sign in to your Funspot account.")}>Sign in / Join</button>}
+          {qoinUser && <div className="account-page-actions"><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>}
         </section>
-         <DemoProfileSummary />
-        <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Funspot account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
-        <BrokerCollectionPanel />
-        <section className="account-page-card"><p className="eyebrow">PRIVACY</p><h2>Your research stays yours</h2><p>Validated opportunities and account-specific research selections are associated with your authenticated Funspot account.</p><button className="secondary-button" onClick={()=>{setAccountPage(null);goToHomeSlide("Archive");}}>Open your Archive</button></section>
-        <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Funspot should send. These settings are saved to your account.</p>
-          {notificationPreferences ? <div className="account-preference-list">
-            {([["market_alerts","Market research updates","Changes affecting instruments in your Archive"],["security_alerts","Security alerts","Important account and access events"],["system_alerts","System updates","Service availability and platform notices"]] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><label className="account-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="checkbox" checked={notificationPreferences[key]} onChange={(event)=>void changeNotificationPreference(key,event.target.checked)} /></label>)}
-          </div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}
-          {notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}
+        <section className="funspot-profile-grid">
+          <div className="account-page-card funspot-profile-card"><p className="eyebrow">PERSONAL DETAILS</p><div className="funspot-profile-detail"><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div><div className="funspot-profile-detail"><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div><div className="funspot-profile-detail"><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div><div className="funspot-profile-detail"><span>Phone</span><strong>Not set</strong></div><div className="funspot-profile-detail"><span>Community</span><strong>{qoinUser ? "Funspot" : "Arsenal"}</strong></div></div>
+          <div className="account-page-card funspot-profile-card"><p className="eyebrow">ACCOUNT ACCESS</p><div className="funspot-profile-detail"><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div><div className="funspot-profile-detail"><span>Profile visibility</span><strong>Public preview</strong></div><div className="funspot-profile-detail"><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div><div className="funspot-profile-detail"><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div></div>
         </section>
+        {!qoinUser ? <section className="account-page-card funspot-profile-guest-note"><div><strong>Browsing as a guest</strong><p>Your profile is a local preview. Private account information, wallet actions and broker connections stay locked until you sign in.</p></div><button className="secondary-button" onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); }}>Explore Archive</button></section> : <>
+          <DemoProfileSummary />
+          <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Funspot account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
+          <BrokerCollectionPanel />
+          <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Funspot should send. These settings are saved to your account.</p>{notificationPreferences ? <div className="account-preference-list">{([["market_alerts","Market research updates","Changes affecting instruments in your Archive"],["security_alerts","Security alerts","Important account and access events"],["system_alerts","System updates","Service availability and platform notices"]] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><label className="account-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="checkbox" checked={notificationPreferences[key]} onChange={(event)=>void changeNotificationPreference(key,event.target.checked)} /></label>)}</div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}{notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}</section>
+        </>}
       </main> : accountPage === "settings" ? <main className="qoin-account-page">
           <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Trading settings</h1><p>Choose the accounts, instruments and learning phases used by the trading engine and scanner.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
           {tradingPreferences ? <section className="account-page-card">
@@ -2074,7 +2075,7 @@ export default function App() {
             </div>
           </div>
           <div className="desktop-profile-actions">
-            <button type="button" onClick={() => qoinUser ? openAccountPage("profile") : requireAuthentication("Sign in to manage your Funspot profile.")}>{qoinUser ? "Account" : "Sign in"}</button>
+            <button type="button" onClick={() => openAccountPage("profile")}>{qoinUser ? "Account" : "Sign in"}</button>
             <button type="button" onClick={() => openAccountPage("notifications")}>Notifications{unreadNotifications ? <span>{unreadNotifications}</span> : null}</button>
             <button type="button" onClick={() => openAccountPage("payments")}>Wallet</button>
           </div>
