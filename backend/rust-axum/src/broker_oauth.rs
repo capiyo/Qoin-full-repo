@@ -277,6 +277,14 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
    }
  }
 }
+fn ctrader_scope_allows(scope:Option<&serde_json::Value>,require_trade_scope:bool)->bool{
+ let trade=scope.and_then(serde_json::Value::as_i64)==Some(1)
+   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
+ let view=scope.and_then(serde_json::Value::as_i64)==Some(0)
+   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_VIEW");
+ if require_trade_scope{trade}else{trade||view}
+}
+
 /// Perform a bounded batch of read-only cTrader Open API requests on one
 /// authenticated account WebSocket. This avoids opening a connection per symbol
 /// metadata field while retaining strict owner/account/token validation.
@@ -313,13 +321,7 @@ pub(crate) async fn ctrader_market_data_batch(
  socket.send(Message::Text(accounts_request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let accounts_response=ctrader_receive_payload(&mut socket,2150).await?;
  let scope=accounts_response.get("permissionScope");
- let view_scope=scope.and_then(serde_json::Value::as_i64)==Some(0)
-   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_VIEW");
- let trade_scope=scope.and_then(serde_json::Value::as_i64)==Some(1)
-   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
- if (require_trade_scope&&!trade_scope)||(!require_trade_scope&&!view_scope&&!trade_scope){
-   return Err(StatusCode::UNAUTHORIZED);
- }
+ if !ctrader_scope_allows(scope,require_trade_scope){return Err(StatusCode::UNAUTHORIZED);}
  let expected_live=provider.ctrader_environment=="live";
  let accounts=accounts_response.get("ctidTraderAccount").and_then(serde_json::Value::as_array)
    .ok_or(StatusCode::BAD_GATEWAY)?;
@@ -733,4 +735,21 @@ pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap
  }
  if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
  Ok(Json(serde_json::json!({"items":items})))
+}
+
+#[cfg(test)]
+mod ctrader_scope_tests {
+ use super::ctrader_scope_allows;
+ #[test]
+ fn cTrader_trade_requests_reject_view_only_and_unknown_scopes(){
+  let view=serde_json::json!("SCOPE_VIEW");
+  let trade=serde_json::json!("SCOPE_TRADE");
+  let unknown=serde_json::json!("SCOPE_NONE");
+  assert!(ctrader_scope_allows(Some(&view),false));
+  assert!(!ctrader_scope_allows(Some(&view),true));
+  assert!(ctrader_scope_allows(Some(&trade),false));
+  assert!(ctrader_scope_allows(Some(&trade),true));
+  assert!(!ctrader_scope_allows(Some(&unknown),false));
+  assert!(!ctrader_scope_allows(None,true));
+ }
 }
