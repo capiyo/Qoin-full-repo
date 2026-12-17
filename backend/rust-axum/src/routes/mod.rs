@@ -2592,6 +2592,7 @@ pub(crate) async fn run(){
         .route("/auth/request-code",post(qoin_auth::request_code))
         .route("/auth/verify-code",post(qoin_auth::verify_code))
         .route("/auth/me",get(qoin_auth::me))
+        .route("/broker-oauth/providers",get(crate::broker_oauth::providers))
         .route("/broker-oauth/start",get(crate::broker_oauth::start))
         .route("/broker-oauth/callback",get(crate::broker_oauth::callback))
         .route("/broker-oauth/connections",get(crate::broker_oauth::list))
