@@ -42,33 +42,31 @@ impl CTraderBrokerAdapter {
         value.and_then(|v|v.as_u64().or_else(||v.as_str().and_then(|s|s.parse::<u64>().ok())))
     }
 
-    async fn light_symbol(
-        &self, owner_uid:&str, account_id:&str, symbol_id:i64,
-    )->Result<serde_json::Value,ContractError>{
-        let payload=self.market_request(owner_uid,account_id,2114,
-            serde_json::json!({"ctidTraderAccountId":account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?,
-                "includeArchivedSymbols":false}),2115,None).await?;
-        payload.get("symbol").and_then(serde_json::Value::as_array)
-            .and_then(|items|items.iter().find(|item|Self::integer(item.get("symbolId"))==Some(symbol_id)))
-            .cloned().ok_or_else(||ContractError::InvalidInstrument("cTrader symbol is not available on this account".into()))
-    }
-
     async fn symbol_metadata(
         &self, owner_uid:&str, account_id:&str, symbol_id:i64,
     )->Result<(serde_json::Value,serde_json::Value,serde_json::Value,serde_json::Value),ContractError>{
         let account_numeric=account_id.parse::<u64>()
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
-        let light=self.light_symbol(owner_uid,account_id,symbol_id).await?;
-        let full=self.market_request(owner_uid,account_id,2116,
-            serde_json::json!({"ctidTraderAccountId":account_numeric,"symbolId":[symbol_id]}),2117,None).await?;
-        let symbol=full.get("symbol").and_then(serde_json::Value::as_array)
+        let responses=crate::broker_oauth::ctrader_market_data_batch(
+            &self.database,&self.http_client,owner_uid,account_id,
+            vec![
+                (2114,serde_json::json!({"ctidTraderAccountId":account_numeric,"includeArchivedSymbols":false}),2115),
+                (2116,serde_json::json!({"ctidTraderAccountId":account_numeric,"symbolId":[symbol_id]}),2117),
+                (2112,serde_json::json!({"ctidTraderAccountId":account_numeric}),2113),
+                (2121,serde_json::json!({"ctidTraderAccountId":account_numeric}),2122),
+            ],
+            None,
+        ).await.map_err(|status|ContractError::Broker(format!(
+            "cTrader symbol metadata batch failed with HTTP {status}"
+        )))?;
+        if responses.len()!=4{return Err(ContractError::Broker("cTrader metadata batch returned an incomplete response set".into()));}
+        let light=responses[0].get("symbol").and_then(serde_json::Value::as_array)
+            .and_then(|items|items.iter().find(|item|Self::integer(item.get("symbolId"))==Some(symbol_id)))
+            .cloned().ok_or_else(||ContractError::InvalidInstrument("cTrader symbol is not available on this account".into()))?;
+        let symbol=responses[1].get("symbol").and_then(serde_json::Value::as_array)
             .and_then(|items|items.first()).cloned()
             .ok_or_else(||ContractError::Broker("cTrader full symbol response omitted symbol metadata".into()))?;
-        let assets=self.market_request(owner_uid,account_id,2112,
-            serde_json::json!({"ctidTraderAccountId":account_numeric}),2113,None).await?;
-        let trader=self.market_request(owner_uid,account_id,2121,
-            serde_json::json!({"ctidTraderAccountId":account_numeric}),2122,None).await?;
-        Ok((light,symbol,assets,trader))
+        Ok((light,symbol,responses[2].clone(),responses[3].clone()))
     }
 }
 
@@ -89,9 +87,6 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn discover_instruments(&self,owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
-        let environment=crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_|ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid,account_id,&environment).await?;
         let numeric=account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
         let payload=self.market_request(owner_uid,account_id,2114,
             serde_json::json!({"ctidTraderAccountId":numeric,"includeArchivedSymbols":false}),2115,None).await?;
@@ -116,9 +111,6 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn instrument_spec(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
-        let environment=crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_|ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid,account_id,&environment).await?;
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
         let (light,symbol,assets,trader)=self.symbol_metadata(owner_uid,account_id,symbol_id).await?;
@@ -176,9 +168,6 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn latest_quote(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<BrokerQuote,ContractError>{
-        let environment=crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_|ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid,account_id,&environment).await?;
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
         let numeric=account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
