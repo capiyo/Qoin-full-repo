@@ -1946,7 +1946,7 @@ export default function App() {
               demoPrice={selected.demoPrice}
               onBack={closeInstrument}
               onSwitchMode={(mode) => switchInstrumentMode(selected, mode)}
-              showBacktestsPane={false}
+              showBacktestsPane
             />
           ) : selected ? (
             <div className="desktop-mechanics-backtest-state">
