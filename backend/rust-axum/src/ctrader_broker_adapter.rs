@@ -233,7 +233,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let now_ms=chrono::Utc::now().timestamp_millis();
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get_mut(&key){
-            if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
+            if ctrader_stream_tasks_live(existing.stream.is_finished(),existing.consumer.is_finished()){
                 let desired = reconcile_ctrader_account_subscriptions(
                     &mut existing.desired, account_id, symbol_ids, now_ms,
                 );
