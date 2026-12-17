@@ -86,7 +86,7 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  let providers=registry()?;let p=providers.get(&broker).ok_or(StatusCode::NOT_FOUND)?;
  let mut form=vec![("grant_type","authorization_code"),("code",code.as_str()),("redirect_uri",p.redirect_uri.as_str()),("client_id",p.client_id.as_str()),("code_verifier",verifier.as_str())];
  let mut request=http_client.post(&p.token_url).form(&form);
- if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(&p.token_url).form(&form);}
+ if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=http_client.post(&p.token_url).form(&form);}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(broker_id=%broker,status=%response.status(),"broker OAuth token exchange rejected");return Err(StatusCode::BAD_GATEWAY);}
  let token:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
