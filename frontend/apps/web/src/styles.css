@@ -4420,3 +4420,31 @@ html, body, #root, #root * {
     font-weight: 500 !important;
   }
 }
+
+
+
+/* Archive SAMPLE typography is the single source of truth for every navbar text
+   across web, mobile layouts and the Tauri desktop header. Icon geometry is untouched. */
+.qoin-shell > .topbar > .brand,
+.qoin-shell > .topbar .desktop-header-navigation .desktop-header-nav-item,
+.qoin-shell > .topbar .header-broker-count,
+.qoin-shell > .topbar .header-broker-names button,
+.qoin-shell > .topbar .topbar-right button:not(.avatar):not(.header-notifications),
+.qoin-shell > .topbar .market-scan-toggle,
+.qoin-shell > .topbar .funspot-navbar-search input,
+.qoin-shell > .topbar .funspot-navbar-search kbd {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: normal !important;
+}
+.qoin-shell > .topbar .header-broker-count,
+.qoin-shell > .topbar .header-broker-names button {
+  font-size: 11px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell > .topbar .funspot-navbar-search input {
+    font-size: 11px !important;
+  }
+}
