@@ -499,9 +499,15 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
         take_profit = Decimal(requested.get("take_profit", str(order.tp or 0)))
         entry_price = Decimal(str(order.price_open))
         target_entry_price = Decimal(requested.get("price", str(order.price_open)))
-        if order.type in (terminal.ORDER_TYPE_BUY_LIMIT, terminal.ORDER_TYPE_BUY_STOP):
+        if order.type in (
+            terminal.ORDER_TYPE_BUY_LIMIT, terminal.ORDER_TYPE_BUY_STOP,
+            terminal.ORDER_TYPE_BUY_STOP_LIMIT,
+        ):
             is_buy = True
-        elif order.type in (terminal.ORDER_TYPE_SELL_LIMIT, terminal.ORDER_TYPE_SELL_STOP):
+        elif order.type in (
+            terminal.ORDER_TYPE_SELL_LIMIT, terminal.ORDER_TYPE_SELL_STOP,
+            terminal.ORDER_TYPE_SELL_STOP_LIMIT,
+        ):
             is_buy = False
         else:
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
@@ -524,6 +530,19 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
                     or abs(take_profit - target_entry_price) < minimum_distance))):
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
             raise ValueError("entry and protective prices must be finite, tick-aligned, on the correct side of the pending entry, satisfy broker stop distance, and never loosen an existing stop-loss")
+        is_stop_limit = order.type in (
+            terminal.ORDER_TYPE_BUY_STOP_LIMIT, terminal.ORDER_TYPE_SELL_STOP_LIMIT,
+        )
+        stop_limit_price = Decimal(str(getattr(order, "price_stoplimit", 0) or 0))
+        if is_stop_limit and (
+            not stop_limit_price.is_finite() or stop_limit_price <= 0
+            or stop_limit_price % tick_size != 0
+            or (is_buy and stop_limit_price >= target_entry_price)
+            or (not is_buy and stop_limit_price <= target_entry_price)
+        ):
+            journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
+            raise ValueError("existing stop-limit execution price is invalid relative to its trigger")
+
         if "price" in requested:
             tick = terminal.symbol_info_tick(order.symbol)
             if tick is None or tick.bid <= 0 or tick.ask < tick.bid:
@@ -540,6 +559,8 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
                 valid_market_distance = target_entry_price > ask and target_entry_price - ask >= minimum_distance
             elif order.type == terminal.ORDER_TYPE_SELL_LIMIT:
                 valid_market_distance = target_entry_price > bid and target_entry_price - bid >= minimum_distance
+            elif order.type == terminal.ORDER_TYPE_BUY_STOP_LIMIT:
+                valid_market_distance = target_entry_price > ask and target_entry_price - ask >= minimum_distance
             else:
                 valid_market_distance = target_entry_price < bid and bid - target_entry_price >= minimum_distance
             if not valid_market_distance:
@@ -549,6 +570,7 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
             "action": terminal.TRADE_ACTION_MODIFY,
             "order": int(ticket),
             "price": float(target_entry_price),
+            "stoplimit": float(stop_limit_price) if is_stop_limit else 0.0,
             "sl": float(stop_loss),
             "tp": float(take_profit),
             "type_time": order.type_time,
