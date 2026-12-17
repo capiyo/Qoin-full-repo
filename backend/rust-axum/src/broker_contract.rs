@@ -472,7 +472,6 @@ impl fmt::Display for ContractError {
 
 impl std::error::Error for ContractError {}
 
-#[allow(clippy::match_like_matches_macro)]
 fn parse_local_margin_preflight_enabled(value: Option<&str>) -> bool {
     matches!(
         value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
