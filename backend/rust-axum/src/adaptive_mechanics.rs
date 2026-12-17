@@ -723,4 +723,73 @@ mod tests {
         let learner = AdaptiveRelationshipState::new(&schema).unwrap();
         assert_eq!(evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()), Err(AdaptiveMechanicsError::InvalidSnapshot));
     }
+
+    #[test]
+    fn attention_and_relationships_expand_beyond_the_legacy_seven_dimensions() {
+        let keys = (0..12).map(|index| format!("provider_feature_{index}")).collect::<Vec<_>>();
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "adaptive-twelve".into(),
+            venue_id: "verified-provider".into(),
+            market_type: "derivatives".into(),
+            supported_variable_keys: keys.clone(),
+        };
+        let capabilities = keys.iter().enumerate().map(|(index, key)| ProviderVariableCapability {
+            key: key.clone(),
+            label: format!("Provider feature {index}"),
+            source: format!("adapter:verified-provider:field-{index}"),
+            prior_directional_weight: if index % 2 == 0 { 0.1 } else { -0.1 },
+            enabled: true,
+        }).collect::<Vec<_>>();
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        assert_eq!(schema.variables.len(), 12);
+
+        let make_window = |window: i64| AdaptiveWindowSnapshot {
+            instrument_id: metadata.instrument_id.clone(),
+            venue_id: metadata.venue_id.clone(),
+            window_start_ms: 1 + window * ADAPTIVE_WINDOW_DURATION_MS,
+            event_time_cutoff_ms: 1 + (window + 1) * ADAPTIVE_WINDOW_DURATION_MS,
+            variables: schema.variables.iter().enumerate().map(|(index, definition)| {
+                let event_time_ms = 100 + window * ADAPTIVE_WINDOW_DURATION_MS;
+                AdaptiveVariableObservation {
+                    key: definition.key.clone(),
+                    value: Some(((index as f64 / 12.0) - 0.5).clamp(-1.0, 1.0)),
+                    quality: 1.0,
+                    source: definition.source.clone(),
+                    event_time_ms,
+                    available_at_ms: event_time_ms,
+                }
+            }).collect(),
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(10),
+        };
+
+        let first = make_window(0);
+        let second = make_window(1);
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &first).unwrap();
+        learner.observe_window(&schema, &second).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &second, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+
+        assert_eq!(decision.feature_names.len(), 12);
+        assert_eq!(decision.feature_values.len(), 12);
+        assert_eq!(decision.directional_contributions.len(), 12);
+        assert_eq!(decision.attention.len(), 12);
+        assert!(decision.attention.iter().all(|row| row.len() == 12));
+        assert_eq!(decision.learned_relationships.len(), 12);
+        assert!(decision.learned_relationships.iter().all(|row| row.len() == 12));
+    }
+
+    #[test]
+    fn observation_cannot_claim_a_different_provider_than_the_discovered_schema() {
+        let (schema, mut snapshot) = fixture();
+        snapshot.variables[0].source = "unverified-client-claim".into();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert_eq!(
+            evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()),
+            Err(AdaptiveMechanicsError::InvalidSnapshot)
+        );
+    }
+
 }
