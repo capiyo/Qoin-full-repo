@@ -552,6 +552,9 @@ impl DynamicWindowRing {
             || summary.mean.len() != self.dimension_count
             || summary.co_moment.len() != self.dimension_count.saturating_mul(self.dimension_count)
             || summary.window_end_ms <= summary.window_start_ms
+            || summary.first_observation_ms.is_some_and(|timestamp| timestamp < summary.window_start_ms || timestamp >= summary.window_end_ms)
+            || summary.last_observation_ms.is_some_and(|timestamp| timestamp < summary.window_start_ms || timestamp >= summary.window_end_ms)
+            || summary.first_observation_ms.zip(summary.last_observation_ms).is_some_and(|(first,last)| last < first)
             || self.windows.back().is_some_and(|last| summary.window_start_ms < last.window_end_ms)
         {
             return Err("dynamic window summary does not match ring schema or chronology");
@@ -634,7 +637,10 @@ impl DynamicMomentAccumulator {
             || checkpoint.window_end_ms != end_ms || checkpoint.window_end_ms <= checkpoint.window_start_ms
             || checkpoint.mean.len() != dimensions || checkpoint.co_moment.len() != dimensions.saturating_mul(dimensions)
             || checkpoint.mean.iter().chain(&checkpoint.co_moment).any(|v| !v.is_finite())
-            || (checkpoint.n == 0) != (checkpoint.first_observation_ms.is_none() && checkpoint.last_observation_ms.is_none())
+            || (checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some()))
+            || (checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none()))
+            || checkpoint.first_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
+            || checkpoint.last_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
             || checkpoint.first_observation_ms.zip(checkpoint.last_observation_ms).is_some_and(|(a,b)| b < a)
         { return Err("dynamic accumulator checkpoint does not match schema or is invalid"); }
         Ok(Self { schema_fingerprint: checkpoint.schema_fingerprint.clone(), dimension_count: dimensions,
