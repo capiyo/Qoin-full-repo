@@ -1042,6 +1042,13 @@ pub trait BrokerAdapter: Send + Sync {
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
     /// Fresh provider quote for the authenticated user's connected account.
     async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError>;
+    /// Ensure a provider-native live quote stream covers the requested account instruments.
+    /// Adapters without a verified streaming API remain explicitly unsupported.
+    async fn ensure_quote_streams(
+        &self, _owner_uid: &str, _account_id: &str, _instrument_ids: &[String],
+    ) -> Result<(), ContractError> {
+        Err(ContractError::Unsupported("account-scoped live quote subscriptions are not implemented by this adapter".into()))
+    }
     /// Current provider-published commission terms for this exact account and
     /// instrument. Adapters without a trustworthy schedule return None.
     async fn commission_schedule(

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use async_trait::async_trait;
-use std::{collections::HashMap, sync::{Arc, OnceLock, RwLock}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{HashMap, HashSet}, sync::{Arc, OnceLock, RwLock}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::connect_async;
@@ -24,7 +24,7 @@ use crate::broker_env::BrokerCredentials;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String, String), ExnessTick>>> = OnceLock::new();
-static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
+static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, ExnessTickStreamState>>> = OnceLock::new();
 static EXNESS_TRANSACTION_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
 
 #[derive(Serialize)]
@@ -44,6 +44,11 @@ pub struct ExnessTick {
     pub bid: f64,
     pub ask: f64,
     pub observed_at_ms: i64,
+}
+
+struct ExnessTickStreamState {
+    instruments: HashSet<String>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 fn json_number(value: Option<&Value>) -> Option<f64> {
@@ -434,23 +439,33 @@ impl ExnessApiClient {
     /// Ensure one account-scoped provider WebSocket is running for this instrument.
     /// The stream task is shared by quote requests; callers only wait for its cache.
     pub async fn ensure_tick_stream(&self, instrument: &str) -> Result<(), String> {
-        validate_instrument(instrument)?;
+        self.ensure_tick_streams(&[instrument.to_owned()]).await
+    }
+
+    /// Reconcile one account's complete desired symbol set onto a single
+    /// provider WebSocket. A newly discovered symbol replaces the old socket
+    /// with the union, so subscriptions grow dynamically without per-symbol
+    /// connection fan-out.
+    pub async fn ensure_tick_streams(&self, requested: &[String]) -> Result<(), String> {
         let owner_uid = self.tick_persistence.as_ref().map(|(_, owner)| owner.as_str())
             .ok_or_else(|| "Exness tick stream requires authenticated owner-scoped persistence".to_string())?;
-        let key = format!("{}:{}:{}", owner_uid, self.account_id, instrument);
+        let key = format!("{}:{}", owner_uid, self.account_id);
         let streams = EXNESS_TICK_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
         let mut streams = streams.lock().await;
-        if streams.get(&key).is_some_and(|task| !task.is_finished()) {
+        let previous_instruments = streams.get(&key)
+            .map(|state| state.instruments.clone())
+            .unwrap_or_default();
+        let instruments = reconcile_tick_subscription(&previous_instruments, requested)?;
+        if instruments == previous_instruments
+            && streams.get(&key).is_some_and(|state| !state.task.is_finished())
+        {
             return Ok(());
         }
-        if streams.len() >= 100 && !streams.contains_key(&key) {
-            return Err("Exness live tick stream capacity reached".into());
+        if let Some(previous) = streams.remove(&key) {
+            previous.task.abort();
         }
-        if let Some(task) = streams.remove(&key) {
-            task.abort();
-        }
-        if self.tick_persistence.is_none() { return Err("Exness live tick stream requires owner-scoped MongoDB persistence".into()); }
-        let (database, _) = self.tick_persistence.as_ref().expect("persistence checked above");
+        let (database, _) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness tick stream requires owner-scoped MongoDB persistence".to_string())?;
         let ticks = database.collection::<mongodb::bson::Document>("broker_market_ticks");
         ticks.create_index(mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "instrument": 1, "provider_timestamp_ms": -1 })
@@ -460,7 +475,7 @@ impl ExnessApiClient {
             .options(mongodb::options::IndexOptions::builder()
                 .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60))).build())
             .build(), None).await.map_err(|_| "could not create Exness tick retention index".to_string())?;
-        let (sender, mut receiver) = mpsc::channel(32);
+        let (sender, mut receiver) = mpsc::channel(256);
         let persistence_client = self.clone();
         let drain = tokio::spawn(async move {
             while let Some(tick) = receiver.recv().await {
@@ -471,17 +486,18 @@ impl ExnessApiClient {
             }
         });
         let client = self.clone();
-        let instrument_name = instrument.to_owned();
-        let instruments = vec![instrument_name.clone()];
+        let mut subscribed_instruments = instruments.iter().cloned().collect::<Vec<_>>();
+        subscribed_instruments.sort();
+        let task_instruments = subscribed_instruments.clone();
         let task = tokio::spawn(async move {
-            let result = client.stream_ticks_once(&instruments, sender).await;
+            let result = client.stream_ticks_once(&task_instruments, sender).await;
             let _ = drain.await;
             if let Err(error) = result {
-                tracing::warn!(account_id=%client.account_id, instrument=%instrument_name,
-                    error=%error, "Exness live tick stream stopped");
+                tracing::warn!(account_id=%client.account_id, instruments=task_instruments.len(),
+                    error=%error, "Exness account live tick stream stopped");
             }
         });
-        streams.insert(key, task);
+        streams.insert(key, ExnessTickStreamState { instruments, task });
         Ok(())
     }
 
@@ -977,6 +993,26 @@ impl ExnessApiClient {
         }
         Err("Exness tick stream ended unexpectedly".into())
     }
+}
+
+fn reconcile_tick_subscription(
+    existing: &HashSet<String>,
+    requested: &[String],
+) -> Result<HashSet<String>, String> {
+    if requested.is_empty() || requested.len() > 100 {
+        return Err("Exness tick subscription requires 1 to 100 instruments".into());
+    }
+    for instrument in requested { validate_instrument(instrument)?; }
+    let requested_set = requested.iter().cloned().collect::<HashSet<_>>();
+    let mut desired = existing.clone();
+    desired.extend(requested_set.iter().cloned());
+    // The provider caps each WebSocket subscription at 100 symbols. If the
+    // catalogue is larger, rotate to the scanner's next bounded window instead
+    // of permanently pinning the first 100 instruments.
+    if desired.len() > 100 {
+        desired = requested_set;
+    }
+    Ok(desired)
 }
 
 fn validate_instrument(instrument: &str) -> Result<(), String> {
@@ -2322,6 +2358,20 @@ mod exness_stream_currency_tests {
         assert_eq!(exness_candle_limits(&limits), Some((500, 2_000)));
     }
     
+    #[test]
+    fn account_tick_subscriptions_merge_and_rotate_with_provider_limit() {
+        let existing = HashSet::from(["EURUSD".to_owned(), "GBPUSD".to_owned()]);
+        let merged = reconcile_tick_subscription(&existing, &["USDJPY".to_owned()]).unwrap();
+        assert_eq!(merged.len(), 3);
+        assert!(merged.contains("EURUSD"));
+        assert!(merged.contains("USDJPY"));
+
+        let full = (0..100).map(|index| format!("S{index}")).collect::<HashSet<_>>();
+        let rotated = reconcile_tick_subscription(&full, &["EURUSD".to_owned()]).unwrap();
+        assert_eq!(rotated, HashSet::from(["EURUSD".to_owned()]));
+        assert!(reconcile_tick_subscription(&HashSet::new(), &[]).is_err());
+    }
+
     #[test]
     fn parses_valid_exness_tick_and_preserves_provider_timestamp() {
         let payload = serde_json::json!({"data":{"instrument":"EURUSD","bid":"1.08450","ask":"1.08462","timestamp_ms":1_800_000_000_000_i64}});

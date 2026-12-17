@@ -708,6 +708,19 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         Ok(schedule)
     }
 
+    async fn ensure_quote_streams(
+        &self, owner_uid: &str, account_id: &str, instrument_ids: &[String],
+    ) -> Result<(), ContractError> {
+        if instrument_ids.is_empty() {
+            return Err(ContractError::InvalidInstrument("quote subscription requires at least one instrument".into()));
+        }
+        let client = self.client(owner_uid, account_id).await?;
+        let symbols = instrument_ids.iter()
+            .map(|instrument_id| Self::symbol(instrument_id))
+            .collect::<Result<Vec<_>, _>>()?;
+        client.ensure_tick_streams(&symbols).await.map_err(ContractError::Broker)
+    }
+
     async fn latest_quote(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
