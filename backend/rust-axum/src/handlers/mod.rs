@@ -1866,6 +1866,27 @@ pub(crate) async fn submit_live_order_for_owner(
     if !enabled {
         return (StatusCode::LOCKED, Json(serde_json::json!({"error":"trading kill switch is engaged; order rejected"})));
     }
+    let scanner_control = match s.database.collection::<Document>("scanner_controls").find_one(doc!{
+        "owner_uid":&owner_uid,
+        "desired_state":"running",
+        "execution_enabled":true,
+        "execution_mode":"live"
+    }, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner execution control lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"scanner execution control is unavailable; order rejected",
+                "dispatch_started":false
+            })));
+        }
+    };
+    if scanner_control.is_none() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"scanner has not been started for this owner; execution_enabled is false",
+            "dispatch_started":false
+        })));
+    }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     if broker_id.is_empty() || broker_id.len() > 64 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id is required"})));
