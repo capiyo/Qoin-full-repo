@@ -87,4 +87,21 @@ mod tests {
         assert_eq!(descriptor("BINANCE_USDM").map(|provider| provider.id), Some("binance_usdm"));
         assert_eq!(descriptor("alpaca").map(|provider| provider.live_ready), Some(false));
     }
+
+    #[test]
+    fn provider_registry_covers_the_remaining_scaffolds_and_planned_stock_provider() {
+        for id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
+            assert!(descriptor(id).is_some(), "missing provider descriptor for {id}");
+        }
+        assert!(descriptor("alpaca").is_some());
+        for retired in ["pepperstone", "ic_markets", "hfm", "xm", "fxpesa", "fxtm", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
+            assert!(descriptor(retired).is_none(), "retired bridge provider {retired} remains registered");
+        }
+    }
+
+    #[test]
+    fn default_runtime_registry_is_empty() {
+        let registry = crate::broker_contract::BrokerRegistry::default();
+        assert!(registry.configured_brokers().unwrap().is_empty());
+    }
 }
