@@ -422,6 +422,40 @@ impl ExnessApiClient {
         )).await
     }
 
+    /// Resolve an asynchronous Exness operation without ever resubmitting it.
+    /// Timeout and unknown provider states are surfaced as ambiguous outcomes.
+    pub async fn wait_for_operation(
+        &self,
+        operation_id: &str,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        if timeout.is_zero() || timeout > Duration::from_secs(120) {
+            return Err("Exness operation polling timeout must be between 1ms and 120s".into());
+        }
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut delay = Duration::from_millis(250);
+        loop {
+            let payload = self.get_operation_status(operation_id).await?;
+            let status = payload.get("status")
+                .or_else(|| payload.get("data").and_then(|data| data.get("status")))
+                .and_then(Value::as_str)
+                .map(|value| value.trim().to_ascii_lowercase())
+                .ok_or_else(|| "Exness operation response omitted its authoritative status; outcome requires reconciliation".to_string())?;
+            match status.as_str() {
+                "confirmed" | "completed" | "executed" | "filled" => return Ok(payload),
+                "rejected" | "failed" | "cancelled" | "canceled" => return Err(format!("Exness operation was definitively {status}")),
+                "pending" | "processing" | "accepted" | "in_progress" => {}
+                _ => return Err(format!("Exness returned unknown operation state '{status}'; outcome requires reconciliation")),
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Err("Exness operation remains pending at the polling deadline; outcome is ambiguous and must be reconciled without resubmission".into());
+            }
+            tokio::time::sleep(delay.min(deadline.saturating_duration_since(now))).await;
+            delay = (delay * 2).min(Duration::from_secs(2));
+        }
+    }
+
     pub fn latest_cached_tick(&self, instrument: &str, max_age_ms: i64) -> Result<ExnessTick, String> {
         validate_instrument(instrument)?;
         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
