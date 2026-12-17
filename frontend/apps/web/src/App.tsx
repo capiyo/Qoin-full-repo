@@ -1214,7 +1214,6 @@ export default function App() {
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
-  const scannerStale = scannerSnapshot?.status === "stale";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
   const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
