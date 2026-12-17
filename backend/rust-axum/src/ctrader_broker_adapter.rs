@@ -507,8 +507,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 side,quantity,entry_price,mark_price,unrealized_pnl,
                 stop_loss:row.get("stopLoss").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain),
                 take_profit:row.get("takeProfit").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain),
-                observed_at_ms:row.get("utcLastUpdateTimestamp").and_then(serde_json::Value::as_i64)
-                    .filter(|value|*value>0).unwrap_or_else(||chrono::Utc::now().timestamp_millis()),
+                observed_at_ms:quote.observed_at_ms,
             };
             snapshot.validate("ctrader",account_id)?;
             result.push(snapshot);
