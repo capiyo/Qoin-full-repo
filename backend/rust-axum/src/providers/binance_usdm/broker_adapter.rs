@@ -389,7 +389,7 @@ impl BinanceUsdmBrokerAdapter {
     }
 
     fn symbol(value: &str) -> Result<String, ContractError> {
-        let symbol = value.trim().to_ascii_uppercase().replace(['/', '-', '_'], "");
+        let symbol = value.trim().to_ascii_uppercase().replace('/', "").replace('-', "").replace('_', "");
         if symbol.is_empty() || symbol.len() > 32
             || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
         {
@@ -729,7 +729,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             let symbol = row.get("symbol").and_then(Value::as_str)
                 .ok_or_else(|| ContractError::Broker("Binance USD-M position omitted symbol".into()))?;
             let position_side = row.get("positionSide").and_then(Value::as_str).unwrap_or("BOTH");
-            let side = if position_side == "SHORT" || amount.is_sign_negative() { OrderSide::Sell } else { OrderSide::Buy };
+            let side = if position_side == "SHORT" || amount < Decimal::ZERO { OrderSide::Sell } else { OrderSide::Buy };
             let entry = Self::decimal(row.get("entryPrice"), "entryPrice")?;
             let mark = Self::decimal(row.get("markPrice"), "markPrice")?;
             let pnl = Self::decimal(row.get("unRealizedProfit").or_else(|| row.get("unrealizedProfit")), "unrealizedProfit")?;
