@@ -2641,6 +2641,7 @@ pub(crate) async fn run(){
     spawn_scanner_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
+    broker_funding::initialize(&state).await.expect("broker funding indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
         .route("/auth/request-code",post(qoin_auth::request_code))
@@ -2660,6 +2661,7 @@ pub(crate) async fn run(){
         .route("/payments/withdraw",post(payments::withdraw))
         .route("/payments/balance",get(payments::balance))
         .route("/payments/transactions",get(payments::transactions))
+        .route("/broker-funding/intents",post(broker_funding::create).get(broker_funding::list))
         .route("/payments/callback/stk",post(payments::stk_callback))
         .route("/payments/callback/b2c/result",post(payments::b2c_result))
         .route("/payments/callback/b2c/timeout",post(payments::b2c_timeout))
