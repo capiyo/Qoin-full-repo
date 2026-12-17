@@ -617,6 +617,22 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
                 broker, account, payload if payload is not None else self.payload
             )
 
+    def test_pending_margin_requires_the_order_native_price_not_reference_fallback(self):
+        terminal = FakeTerminal()
+        payload = {
+            "order": {
+                "instrument_id": "EURUSD", "quantity": "0.10",
+                "side": "buy", "order_type": "limit",
+                "limit_price": None,
+            },
+            "reference_price": "100.0",
+        }
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=77, currency="USD"))), \
+             patch.object(BRIDGE, "symbol_for", return_value=self.info):
+            with self.assertRaisesRegex(ValueError, "positive reference price"):
+                BRIDGE.order_margin("hfm", "77", payload)
+        self.assertFalse(hasattr(terminal, "margin_request"))
+
     def test_stop_limit_margin_uses_native_type_and_limit_execution_price(self):
         terminal = FakeTerminal()
         payload = {
