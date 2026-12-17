@@ -2672,7 +2672,7 @@ pub(crate) async fn run(){
         .route("/internal/events",post(ingest))
         .route("/internal/instrument-definitions",post(put_market_instrument_definition))
         .route("/internal/asset-universe/weights",get(get_asset_universe_weights))
-        .route("/internal/trading/preferences",get(put_trading_preferences).put(put_trading_preferences))
+        .route("/internal/trading/preferences",get(get_trading_preferences).put(put_trading_preferences))
         .route("/internal/scanner",get(get_scanner_state))
         .route("/internal/scanner/opportunities",get(get_scanner_opportunities))
         .route("/internal/scanner/start",post(start_scanner))
