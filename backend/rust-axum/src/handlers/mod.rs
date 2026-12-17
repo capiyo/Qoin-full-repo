@@ -3611,7 +3611,9 @@ pub(crate) async fn ingest(
     // Complete a checkpointed position transition before advancing the
     // session. Position persistence precedes its decision record on recovery.
     let mut checkpoint_persisted =
-        session.pending_position.is_some() || session.pending_decision.is_some();
+        session.pending_position.is_some()
+            || session.pending_adaptive_position.is_some()
+            || session.pending_decision.is_some();
     if let Some(pending_position) = session.pending_position.clone() {
         if let Err(error) =
             crate::state_paced::persist_position_state(&s.positions, &pending_position).await
@@ -3628,6 +3630,24 @@ pub(crate) async fn ingest(
                 "pending state-paced position checkpoint cleanup failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                 "error":"position checkpoint recovery cleanup failed"
+            })));
+        }
+    }
+
+    if let Some(pending_position) = session.pending_adaptive_position.clone() {
+        if let Err(error) = crate::state_paced::persist_dynamic_position_state(&s.positions, &pending_position).await {
+            tracing::error!(error=%error,position_id=%pending_position.position_id,
+                "pending adaptive position recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"adaptive position recovery unavailable"
+            })));
+        }
+        session.pending_adaptive_position = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "adaptive position checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"adaptive position checkpoint cleanup failed"
             })));
         }
     }
@@ -4586,7 +4606,9 @@ pub(crate) async fn ingest(
             windows_used: session.ring.windows.iter().cloned().collect(),
             combined_state: combined_state.clone(),
             decision: decision_label,
-            size: new_position.as_ref().map_or(0.0, |position| position.size),
+            size: new_position.as_ref().map(|position| position.size)
+                .or_else(|| session.pending_adaptive_position.as_ref().map(|position| position.size))
+                .unwrap_or(0.0),
             trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
             entry_trace: entry_trace.clone(),
             // Persist the same enriched live snapshot returned to clients,
@@ -4612,7 +4634,8 @@ pub(crate) async fn ingest(
                 "broker_order_submitted":false
             }),
             order_id: None,
-            position_id: new_position.as_ref().map(|position| position.position_id.clone()),
+            position_id: new_position.as_ref().map(|position| position.position_id.clone())
+                .or_else(|| session.pending_adaptive_position.as_ref().map(|position| position.position_id.clone())),
             created_at_ms: received_at_ms,
         };
         session.last_decision_id = Some(decision_id);
@@ -4685,6 +4708,18 @@ pub(crate) async fn ingest(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
         }
         checkpoint_persisted = true;
+        if let Some(pending_position) = session.pending_adaptive_position.clone() {
+            if let Err(error) = crate::state_paced::persist_dynamic_position_state(&s.positions, &pending_position).await {
+                if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                    sessions.insert(session_id.clone(), session.clone());
+                }
+                tracing::error!(error=%error,position_id=%pending_position.position_id,
+                    "adaptive position persistence failed; pending checkpoint retained");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"adaptive position persistence failed","checkpoint_persisted":true
+                })));
+            }
+        }
         if let Some(pending_position) = session.pending_position.clone() {
             if let Err(error) =
                 crate::state_paced::persist_position_state(&s.positions, &pending_position).await
@@ -4708,10 +4743,13 @@ pub(crate) async fn ingest(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"decision persistence failed","checkpoint_persisted":true})));
         }
         let pending_position = session.pending_position.clone();
+        let pending_adaptive_position = session.pending_adaptive_position.clone();
         session.pending_position = None;
+        session.pending_adaptive_position = None;
         session.pending_decision = None;
         if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
             session.pending_position = pending_position;
+            session.pending_adaptive_position = pending_adaptive_position;
             session.pending_decision = Some(record.clone());
             if let Ok(mut sessions) = s.state_paced_sessions.write() {
                 sessions.insert(session_id.clone(), session.clone());
