@@ -567,7 +567,7 @@ function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: str
 
 export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
-  const domains = MARKET_DOMAINS[mechanicsMarket];
+  const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
@@ -592,12 +592,21 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       market_mechanics: source.market_mechanics ?? null,
     } as QoinVectorDecision;
   }, [decision, replayFrame, symbol]);
-  const adaptiveNames = historicalReplay && isAdaptiveReplayDecision(visibleDecision)
+  // Live and replay Mechanics both render the backend's discovered schema.
+  // Known definitions provide explanatory feeder labels; unknown discovered
+  // variables remain visible instead of being dropped by a market template.
+  const adaptiveNames = isAdaptiveReplayDecision(visibleDecision)
     ? visibleDecision.feature_names
     : null;
   const visibleDomains = adaptiveNames
-    ? domains.filter(domain => adaptiveNames.includes(domain.key))
-    : domains;
+    ? adaptiveNames.map(key => baseDomains.find(domain => domain.key === key) ?? ({
+        key,
+        name: key.replaceAll("_", " ").replace(/\\b\\w/g, letter => letter.toUpperCase()),
+        short: key.replaceAll("_", " "),
+        feeders: [],
+      }))
+    : baseDomains;
+  const domains = visibleDomains;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
@@ -693,9 +702,9 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
 
     {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
-        <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>Center vector plus six feeder variables · every feeder connects to the center and all other feeders.</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
+        <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? [] : undefined} />
-        <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>6 feeders · 21 edges · no self-loops</strong></footer>
+        <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} feeders · {activeDomain.feeders.length * (activeDomain.feeders.length + 1) / 2} edges · no self-loops</strong></footer>
       </section>
     </div>, document.body) : null}
 
