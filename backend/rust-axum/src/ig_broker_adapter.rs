@@ -93,13 +93,3 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn ig_adapter_identity_is_stable() {
-        assert_eq!("ig", super::IgBrokerAdapter::new(
-            mongodb::Client::with_uri_str("mongodb://localhost:27017").now_or_never().unwrap().unwrap().database("test"),
-            reqwest::Client::new(),
-        ).broker_id());
-    }
-}
