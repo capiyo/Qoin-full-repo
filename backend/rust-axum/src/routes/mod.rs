@@ -206,7 +206,7 @@ async fn ingest_broker_account_quote_into_engine(
     if !midpoint.is_finite() || midpoint <= 0.0 { return false; }
     let event = MarketEvent {
         event_id: format!("broker_quote:{}:{}:{}:{}:{}", broker_id, native_symbol,
-            quote.observed_at_ms, bid, ask),
+            quote.observed_at_ms, quote.bid, quote.ask),
         venue: spec.venue_id.clone(),
         symbol: native_symbol,
         event_type: "book".to_owned(),
