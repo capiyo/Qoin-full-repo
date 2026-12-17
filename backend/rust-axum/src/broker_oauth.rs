@@ -33,7 +33,7 @@ fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&!p.client_id.is_empty()&&!p.client_secret.is_empty()).collect())
+ Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post")&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
 fn valid_https(s:&str)->bool{url::Url::parse(s).is_ok_and(|u|u.scheme()=="https"&&u.host_str().is_some())}
