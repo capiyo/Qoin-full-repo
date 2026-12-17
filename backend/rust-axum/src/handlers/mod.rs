@@ -4441,18 +4441,38 @@ pub(crate) async fn ingest(
                                     ) {
                                         let entry_windows =
                                             session.ring.windows.iter().cloned().collect::<Vec<_>>();
-                                        match crate::state_paced::position_from_entry(
-                                            &session.session_id,
-                                            &session.venue,
-                                            &session.symbol,
-                                            window_end_ms,
-                                            crate::state_paced::DEFAULT_MODEL_VERSION,
-                                            entry_signal,
-                                            mark_price,
-                                            &combined_state,
-                                            &entry_windows,
-                                            risk,
-                                        ) {
+                                        let position_result = if let Some(adaptive) = market_mechanics_decision.as_ref() {
+                                            let observed_features = adaptive.get("feature_values")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|values| values.iter().filter_map(serde_json::Value::as_f64)
+                                                    .collect::<Vec<_>>())
+                                                .unwrap_or_default();
+                                            crate::state_paced::position_from_adaptive_entry(
+                                                &session.session_id,
+                                                &session.venue,
+                                                &session.symbol,
+                                                window_end_ms,
+                                                "adaptive-mechanics-v1",
+                                                entry_signal,
+                                                mark_price,
+                                                &observed_features,
+                                                risk,
+                                            )
+                                        } else {
+                                            crate::state_paced::position_from_entry(
+                                                &session.session_id,
+                                                &session.venue,
+                                                &session.symbol,
+                                                window_end_ms,
+                                                crate::state_paced::DEFAULT_MODEL_VERSION,
+                                                entry_signal,
+                                                mark_price,
+                                                &combined_state,
+                                                &entry_windows,
+                                                risk,
+                                            )
+                                        };
+                                        match position_result {
                                             Ok(position) => new_position = Some(position),
                                             Err(error) => tracing::warn!(
                                                 error=%error,session_id=%session.session_id,
