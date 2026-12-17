@@ -2755,7 +2755,7 @@ fn spawn_scanner_worker(state: AppState) {
                     // this exact owner/account has fresh, complete risk-and-cost
                     // evidence. The shared live-order handler owns wallet, funding,
                     // release, kill-switch, ledger, preflight and reconciliation gates.
-                    let Some(signal_object_id) = candidate.get_object_id("source_signal_id").ok().cloned() else {
+                    let Some(signal_object_id) = candidate.get_object_id("source_signal_id").ok() else {
                         continue;
                     };
                     let dispatch_now_ms = chrono::Utc::now().timestamp_millis();
