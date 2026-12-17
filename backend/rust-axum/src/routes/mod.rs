@@ -299,18 +299,20 @@ async fn refresh_broker_account_instrument_quotes(
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
                 let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
-                let update = doc! { "$set": {
-                    "owner_uid": &owner,
-                    "broker_id": &broker,
-                    "account_id": &account,
-                    "instrument_id": &symbol,
-                    "engine_symbol": &engine_symbol,
-                    "quote": quote_document,
-                    "instrument_spec": spec_document,
-                    "spec_updated_at_ms": spec_updated_at_ms,
-                    "observed_at_ms": quote.observed_at_ms,
-                    "updated_at_ms": observed_now
-                }};
+                let update = doc! {
+                    "$set": {
+                        "owner_uid": &owner,
+                        "broker_id": &broker,
+                        "account_id": &account,
+                        "instrument_id": &symbol,
+                        "quote": quote_document,
+                        "instrument_spec": spec_document,
+                        "spec_updated_at_ms": spec_updated_at_ms,
+                        "observed_at_ms": quote.observed_at_ms,
+                        "updated_at_ms": observed_now
+                    },
+                    "$unset": {"engine_symbol": "", "engine_ingested_at_ms": ""}
+                };
                 let stored = quotes.update_one(
                     filter, update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
@@ -319,7 +321,21 @@ async fn refresh_broker_account_instrument_quotes(
                     let ingested = ingest_broker_account_quote_into_engine(
                         &state, &broker, &spec, &quote,
                     ).await;
-                    if !ingested {
+                    if ingested {
+                        let engine_marker = quotes.update_one(
+                            filter.clone(),
+                            doc! {"$set": {
+                                "engine_symbol": &engine_symbol,
+                                "engine_ingested_at_ms": quote.observed_at_ms
+                            }},
+                            None,
+                        ).await.is_ok();
+                        if !engine_marker {
+                            tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                                instrument=%symbol,
+                                "canonical quote ingested but account engine-symbol marker persistence failed");
+                        }
+                    } else {
                         tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
                             instrument=%symbol,
                             "fresh broker quote cached but canonical engine ingestion did not accept it");
