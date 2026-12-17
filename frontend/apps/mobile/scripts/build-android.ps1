@@ -98,7 +98,7 @@ allprojects {
         }
     }
 }
-'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) }
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
 
         Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
         Push-Location $AndroidDir
