@@ -4173,11 +4173,10 @@ html, body, #root, #root * {
 }
 
 
-/* Native Tauri window chrome: integrated into the Funspot surface, not a separate titlebar. */
-.qoin-tauri-shell{padding-top:34px}
-.funspot-native-titlebar{position:fixed;z-index:10000;top:0;right:0;left:0;height:34px;display:flex;align-items:stretch;background:#0b0e11;color:#eaecef;-webkit-user-select:none;user-select:none}
-.funspot-native-drag-region{flex:1;min-width:0;-webkit-app-region:drag}
-.funspot-native-window-actions{display:flex;height:34px;flex:0 0 auto;-webkit-app-region:no-drag}
-.funspot-native-window-actions button{display:grid;place-items:center;width:46px;height:34px;padding:0;border:0;border-radius:0;background:transparent;color:#eaecef;font-family:Arial,sans-serif;font-size:17px;font-weight:400;line-height:1}
+
+/* Native controls share the existing Funspot header row beside the profile avatar. */
+.funspot-native-window-actions{display:flex;align-items:center;height:34px;flex:0 0 auto;gap:2px;-webkit-app-region:no-drag}
+.funspot-native-window-actions button{display:grid;place-items:center;width:34px;height:30px;padding:0;border:0;border-radius:4px;background:transparent;color:#eaecef;font-family:Arial,sans-serif;font-size:17px;font-weight:400;line-height:1}
 .funspot-native-window-actions button:hover{background:#2b3139}
 .funspot-native-window-actions .funspot-native-close:hover{background:#f6465d;color:#fff}
+@media(max-width:650px){.qoin-shell>.topbar .funspot-native-window-actions{gap:0}.qoin-shell>.topbar .funspot-native-window-actions button{width:27px;height:29px;font-size:15px}}
