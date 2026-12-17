@@ -62,6 +62,8 @@ async fn owner(s:&AppState,h:&HeaderMap)->Result<(String,String),StatusCode>{
 pub(crate) async fn providers()->Result<Json<serde_json::Value>,StatusCode>{
  let items:Vec<String>=registry().map(|providers|providers.keys().cloned().collect()).unwrap_or_default();Ok(Json(serde_json::json!({"items":items})))
 }
+pub(crate) fn has_provider(broker_id:&str)->bool{registry().is_ok_and(|providers|providers.contains_key(broker_id))}
+
 pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<StartResponse>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;
  if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
